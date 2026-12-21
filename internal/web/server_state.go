@@ -432,9 +432,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	started := time.Now()
-	selected := r.URL.Query().Get("session")
-	phone := pairedDeviceAuthenticated(r)
-	if !phone && r.URL.Query().Get("about") == "1" {
+	c := callerOf(r)
+	if !c.paired && r.URL.Query().Get("about") == "1" {
 		if ready := s.protection.signingReady; ready != nil {
 			select {
 			case <-ready:
@@ -445,6 +444,25 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"signature": s.signingState(), "update": s.currentUpdateState()})
 		return
 	}
+	out := s.stateReply(c, r.URL.Query().Get("session"))
+	if out.raw == nil {
+		writeReply(w, out)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	written, _ := w.Write(append(out.raw, '\n'))
+	s.noteState(written, started)
+}
+
+func (s *Server) noteState(written int, started time.Time) {
+	if s.app != nil {
+		s.app.NoteState(int64(written), time.Since(started))
+	}
+}
+
+// stateReply is the opening state: the page's, or a phone's list (or one chat it names).
+func (s *Server) stateReply(c caller, selected string) reply {
+	phone := c.paired
 	// A phone's default state is its list. Only an explicit resync selects
 	// transcript content; choosing the newest chat here can copy a large history.
 	if phone && selected == "" {
@@ -501,18 +519,12 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		body, err = json.Marshal(snapshot)
 	}
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "could not encode state", "state")
-		return
+		return errorReply(http.StatusInternalServerError, "could not encode state", "state")
 	}
 	if len(body)+1 > firstScreenBytes {
-		writeError(w, http.StatusRequestEntityTooLarge, "state metadata exceeds 512 KiB", "state")
-		return
+		return errorReply(http.StatusRequestEntityTooLarge, "state metadata exceeds 512 KiB", "state")
 	}
-	w.Header().Set("Content-Type", "application/json")
-	written, _ := w.Write(append(body, '\n'))
-	if s.app != nil {
-		s.app.NoteState(int64(written), time.Since(started))
-	}
+	return reply{status: http.StatusOK, raw: body}
 }
 
 func trimStateHistory(snapshot map[string]any) bool {

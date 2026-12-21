@@ -112,23 +112,25 @@ func (s *Server) attachments(w http.ResponseWriter, r *http.Request) {
 		}
 		part.Close()
 	}
+	writeReply(w, s.attach(callerOf(r), sessionID, uploadID, filename, content))
+}
+
+// attach stores one file a chat was given, from the page's form or a phone's upload.
+// content is nil when no file came.
+func (s *Server) attach(c caller, sessionID, uploadID, filename string, content []byte) reply {
 	if sessionID == "" {
-		writeError(w, http.StatusBadRequest, "session_id is required", "session_id")
-		return
+		return errorReply(http.StatusBadRequest, "session_id is required", "session_id")
 	}
 	if filename == "" || content == nil {
-		writeError(w, http.StatusBadRequest, "file is required", "file")
-		return
+		return errorReply(http.StatusBadRequest, "file is required", "file")
 	}
 	name, err := attachmentfile.SanitizeName(filename)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error(), "file")
-		return
+		return errorReply(http.StatusBadRequest, err.Error(), "file")
 	}
 	kind := attachmentfile.ClassifyContent(name, content)
 	if kind == attachmentfile.ZIP {
-		writeError(w, http.StatusBadRequest, "zip attachments are refused; extract and attach individual files", "file")
-		return
+		return errorReply(http.StatusBadRequest, "zip attachments are refused; extract and attach individual files", "file")
 	}
 	item, err := s.registry.BeginSubmission(sessionID, false)
 	if err != nil {
@@ -136,24 +138,21 @@ func (s *Server) attachments(w http.ResponseWriter, r *http.Request) {
 		if err.Error() == "session not found" {
 			code = http.StatusNotFound
 		}
-		writeError(w, code, err.Error(), "session_id")
-		return
+		return errorReply(code, err.Error(), "session_id")
 	}
 	defer item.EndSubmission()
 	snapshot := item.Snapshot()
 	connection, ok := s.Connection(snapshot.ConnectionID)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "connection not found", "session_id")
-		return
+		return errorReply(http.StatusBadRequest, "connection not found", "session_id")
 	}
 	result, resolved, created, err := storeAttachment(snapshot.Workspace, name, content, connection, kind)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error(), "file")
-		return
+		return errorReply(http.StatusInternalServerError, err.Error(), "file")
 	}
 	result.Kind = string(kind)
 	reuseNote := result.Note
-	ctx := r.Context()
+	ctx := c.ctx
 	if uploadID != "" {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithCancel(ctx)
@@ -173,13 +172,12 @@ func (s *Server) attachments(w http.ResponseWriter, r *http.Request) {
 	}
 	result.Tier, result.Note, result.Sidecar, err = s.extractAttachment(ctx, *connection, resolved, result.Path, kind, progress)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "field": "file", "path": result.Path, "retained": created || result.Reused})
-		return
+		return jsonReply(http.StatusBadGateway, map[string]any{"error": err.Error(), "field": "file", "path": result.Path, "retained": created || result.Reused})
 	}
 	if reuseNote != "" {
 		result.Note = reuseNote + "; " + result.Note
 	}
-	writeJSON(w, http.StatusOK, result)
+	return jsonReply(http.StatusOK, result)
 }
 
 func (s *Server) stopAttachment(w http.ResponseWriter, r *http.Request) {

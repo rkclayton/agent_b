@@ -49,15 +49,14 @@ func protectedShellConfigField(patch map[string]any) string {
 	return ""
 }
 
-func (s *Server) requireOperatorConfigRequest(w http.ResponseWriter, r *http.Request, patch map[string]any) bool {
+func (s *Server) operatorConfigRefusal(patch map[string]any, operator func() error) (reply, bool) {
 	field := protectedShellConfigField(patch)
 	if field == "" {
-		return true
+		return reply{}, true
 	}
-	if err := s.operatorState.request(r); err != nil {
+	if err := operator(); err != nil {
 		log.Printf("SECURITY: protected config mutation refused field=%s: %v", field, err)
-		writeError(w, http.StatusForbidden, "security-sensitive shell settings refused: "+err.Error(), field)
-		return false
+		return errorReply(http.StatusForbidden, "security-sensitive shell settings refused: "+err.Error(), field), false
 	}
-	return true
+	return reply{}, true
 }

@@ -35,18 +35,20 @@ func (s *Server) chatSearch(w http.ResponseWriter, r *http.Request) {
 		method(w)
 		return
 	}
-	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	writeReply(w, s.searchChats(callerOf(r), r.URL.Query().Get("q")))
+}
+
+func (s *Server) searchChats(c caller, query string) reply {
+	query = strings.TrimSpace(query)
 	answer := struct {
 		Matches []chatSearchMatch `json:"matches"`
 	}{Matches: []chatSearchMatch{}}
 	if len([]rune(query)) < 2 || s.writers == nil || s.chatState.storeSnapshot() == nil {
-		writeJSON(w, 200, answer)
-		return
+		return jsonReply(200, answer)
 	}
 	entries, err := s.chatState.storeSnapshot().Scan()
 	if err != nil {
-		writeChatActionError(w, r, 500, err)
-		return
+		return chatActionError(c, 500, err)
 	}
 	for _, entry := range entries {
 		message, found, searchErr := s.writers.SearchChatMessage(entry.Metadata.ID, query)
@@ -54,8 +56,7 @@ func (s *Server) chatSearch(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if searchErr != nil {
-			writeChatActionError(w, r, 500, searchErr)
-			return
+			return chatActionError(c, 500, searchErr)
 		}
 		if found && message.RetainedRow {
 			// A candidate in an interrupted event or old seed is only a hit if
@@ -63,8 +64,7 @@ func (s *Server) chatSearch(w http.ResponseWriter, r *http.Request) {
 			path := filepath.Join(s.writers.ChatDir(), entry.Metadata.ID+".jsonl")
 			view, err := projection.ProjectFileState(path, 0)
 			if err != nil {
-				writeChatActionError(w, r, 500, err)
-				return
+				return chatActionError(c, 500, err)
 			}
 			found = false
 			for _, row := range view.Chat {
@@ -83,7 +83,7 @@ func (s *Server) chatSearch(w http.ResponseWriter, r *http.Request) {
 			activity = entry.Metadata.Created
 		}
 		match := chatSearchMatch{ID: entry.Metadata.ID, Name: entry.Metadata.Label, Line: chatMatchLine(message.Content, query), MessageID: message.ID, Archived: !entry.Metadata.ArchivedAt.IsZero(), activity: activity}
-		if !pairedDeviceAuthenticated(r) {
+		if !c.paired {
 			match.EntryKey = projection.ChatMessageEntryKey(message)
 		}
 		answer.Matches = append(answer.Matches, match)
@@ -92,7 +92,7 @@ func (s *Server) chatSearch(w http.ResponseWriter, r *http.Request) {
 	if len(answer.Matches) > 50 {
 		answer.Matches = answer.Matches[:50]
 	}
-	writeJSON(w, 200, answer)
+	return jsonReply(200, answer)
 }
 
 func chatMatchLine(content, query string) string {
@@ -136,25 +136,23 @@ func chatMatchLine(content, query string) string {
 func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		if pairedDeviceAuthenticated(r) {
-			s.writePhoneArchivedChats(w)
+			writeReply(w, s.phoneArchivedChats())
 		} else {
-			s.writeChatTree(w)
+			writeReply(w, s.chatTreeReply())
 		}
 		return
 	}
-	if r.Method != http.MethodPost {
-		method(w)
-		return
-	}
-	var body struct {
-		Action, Parent, Path, Name, ID, Folder string
-		Pinned                                 bool
-		Category, From, To, Workspace          string // item 346: category actions
+	pageOp(w, r, s.chatTreeAction)
+}
 
-	}
-	if !decode(w, r, &body) {
-		return
-	}
+type chatTreeInput struct {
+	Action, Parent, Path, Name, ID, Folder string
+	Pinned                                 bool
+	Category, From, To, Workspace          string // item 346: category actions
+
+}
+
+func (s *Server) chatTreeAction(c caller, body chatTreeInput) reply {
 	defer s.chatState.lockForMutation()()
 	store := s.chatState.storeSnapshot()
 	var err error
@@ -171,8 +169,7 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 	case "rename":
 		var destination string
 		if !filepath.IsLocal(body.Path) || filepath.Clean(body.Path) == "." {
-			writeChatActionError(w, r, 400, fmt.Errorf("invalid folder"))
-			return
+			return chatActionError(c, 400, fmt.Errorf("invalid folder"))
 		}
 		resume := s.chatState.pauseMutation("", filepath.Join(store.Root(), body.Path))
 		destination, err = store.RenameFolder(body.Path, body.Name)
@@ -183,8 +180,7 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 		}
 	case "delete":
 		if !filepath.IsLocal(body.Path) || filepath.Clean(body.Path) == "." {
-			writeChatActionError(w, r, 400, fmt.Errorf("invalid folder"))
-			return
+			return chatActionError(c, 400, fmt.Errorf("invalid folder"))
 		}
 		resume := s.chatState.pauseMutation("", filepath.Join(store.Root(), body.Path))
 		err = store.DeleteFolder(body.Path)
@@ -195,15 +191,13 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 		}
 	case "move":
 		var destination string
-		paired := pairedDeviceAuthenticated(r)
+		paired := c.paired
 		if paired {
 			if store == nil {
-				writeError(w, http.StatusBadRequest, "chat_folder_invalid", "folder")
-				return
+				return errorReply(http.StatusBadRequest, "chat_folder_invalid", "folder")
 			}
 			if _, err = store.ExistingFolder(body.Folder); err != nil {
-				writeError(w, http.StatusBadRequest, "chat_folder_invalid", "folder")
-				return
+				return errorReply(http.StatusBadRequest, "chat_folder_invalid", "folder")
 			}
 		}
 		resume := s.chatState.pauseMutation(body.ID)
@@ -219,8 +213,7 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 		}
 		resume()
 		if paired && err != nil {
-			writePairedChatMoveError(w, err)
-			return
+			return pairedChatMoveError(err)
 		}
 		if err == nil {
 			affected = []string{destination}
@@ -254,12 +247,10 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 			changed = map[string]any{"operation": body.Action, "session_id": body.ID}
 		}
 	default:
-		writeError(w, 400, "unknown chat tree action", "action")
-		return
+		return errorReply(400, "unknown chat tree action", "action")
 	}
 	if err != nil {
-		writeChatActionError(w, r, http.StatusConflict, err)
-		return
+		return chatActionError(c, http.StatusConflict, err)
 	}
 	if len(affected) > 0 {
 		s.chatState.refreshMutation(body.ID, affected...)
@@ -267,38 +258,39 @@ func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 	if changed != nil {
 		s.bus.Publish(events.New(events.ChatListPatch, "", "", changed))
 	}
-	if pairedDeviceAuthenticated(r) {
+	if c.paired {
 		if body.Action == "move" {
-			writeJSON(w, http.StatusOK, map[string]any{"session_id": body.ID, "folder": changed["folder"]})
-			return
+			return jsonReply(http.StatusOK, map[string]any{"session_id": body.ID, "folder": changed["folder"]})
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"session_id": body.ID, "archived": body.Action == "archive"})
-		return
+		return jsonReply(http.StatusOK, map[string]any{"session_id": body.ID, "archived": body.Action == "archive"})
 	}
-	s.writeChatTree(w)
+	return s.chatTreeReply()
 }
 
 func writePairedChatMoveError(w http.ResponseWriter, err error) {
+	writeReply(w, pairedChatMoveError(err))
+}
+
+func pairedChatMoveError(err error) reply {
 	switch {
 	case errors.Is(err, chatstore.ErrChatFolder):
-		writeError(w, http.StatusBadRequest, "chat_folder_invalid", "folder")
+		return errorReply(http.StatusBadRequest, "chat_folder_invalid", "folder")
 	case errors.Is(err, session.ErrChatMoveMissing), errors.Is(err, chatstore.ErrChatNotFound):
-		writeError(w, http.StatusNotFound, "chat_not_found", "session_id")
+		return errorReply(http.StatusNotFound, "chat_not_found", "session_id")
 	case errors.Is(err, session.ErrChatMoveScope):
-		writeError(w, http.StatusForbidden, "chat_scope_required", "session_id")
+		return errorReply(http.StatusForbidden, "chat_scope_required", "session_id")
 	case errors.Is(err, session.ErrChatMoveBusy):
-		writeError(w, http.StatusConflict, "chat_busy", "session_id")
+		return errorReply(http.StatusConflict, "chat_busy", "session_id")
 	default:
-		writeError(w, http.StatusConflict, "chat_move_failed", "chats")
+		return errorReply(http.StatusConflict, "chat_move_failed", "chats")
 	}
 }
 
-func writeChatActionError(w http.ResponseWriter, r *http.Request, status int, err error) {
-	if pairedDeviceAuthenticated(r) {
-		writeError(w, status, "could not complete the chat action", "chats")
-		return
+func chatActionError(c caller, status int, err error) reply {
+	if c.paired {
+		return errorReply(status, "could not complete the chat action", "chats")
 	}
-	writeError(w, status, err.Error(), "chats")
+	return errorReply(status, err.Error(), "chats")
 }
 
 func (s *Server) relativeChatPath(path string) string {
@@ -454,14 +446,13 @@ func turnActivity(event events.Event) string {
 	return ""
 }
 
-func (s *Server) writePhoneArchivedChats(w http.ResponseWriter) {
+func (s *Server) phoneArchivedChats() reply {
 	chats := []map[string]string{}
 	projector, _ := s.projectionView()
 	if store := s.chatState.storeSnapshot(); store != nil {
 		entries, err := s.chatState.cachedEntries()
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "could not list archived chats", "chats")
-			return
+			return errorReply(http.StatusInternalServerError, "could not list archived chats", "chats")
 		}
 		for _, entry := range entries {
 			if entry.Metadata.ArchivedAt.IsZero() {
@@ -479,23 +470,21 @@ func (s *Server) writePhoneArchivedChats(w http.ResponseWriter) {
 			chats = append(chats, map[string]string{"id": entry.Metadata.ID, "name": entry.Metadata.Label, "last_activity": activity.UTC().Format(time.RFC3339Nano), "last_said": lastSaid})
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"chats": chats})
+	return jsonReply(http.StatusOK, map[string]any{"chats": chats})
 }
 
-func (s *Server) writeChatTree(w http.ResponseWriter) {
+func (s *Server) chatTreeReply() reply {
 	// Replay has projected sessions but deliberately has no writable chat store.
 	// Settings still asks for the global chat tree, so answer with the honest
 	// empty filesystem view instead of dereferencing the absent store.
 	store := s.chatState.storeSnapshot()
 	if store == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"root": "", "folders": []string{}, "chats": []map[string]string{}})
-		return
+		return jsonReply(http.StatusOK, map[string]any{"root": "", "folders": []string{}, "chats": []map[string]string{}})
 	}
 	root := store.Root()
 	entries, err := s.chatState.cachedEntries()
 	if err != nil {
-		writeError(w, 500, err.Error(), "chats")
-		return
+		return errorReply(500, err.Error(), "chats")
 	}
 	folders, _ := s.chatFolders()
 	chats := make([]map[string]any, 0, len(entries))
@@ -551,23 +540,20 @@ func (s *Server) writeChatTree(w http.ResponseWriter) {
 			"workspace_key": keys[item.ID], "categories": memberships, "pinned": slices.Contains(memberships, chatstore.PinnedCategory),
 		})
 	}
-	writeJSON(w, 200, map[string]any{"root": root, "folders": folders, "chats": chats, "categories": categories.Categories, "workspaces": categories.Workspaces, "exceptions": categories.Exceptions})
+	return jsonReply(200, map[string]any{"root": root, "folders": folders, "chats": chats, "categories": categories.Categories, "workspaces": categories.Workspaces, "exceptions": categories.Exceptions})
+}
+
+type deleteAllInput struct {
+	Confirm bool `json:"confirm"`
 }
 
 func (s *Server) deleteAllChats(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		method(w)
-		return
-	}
-	var body struct {
-		Confirm bool `json:"confirm"`
-	}
-	if !decode(w, r, &body) {
-		return
-	}
+	pageOp(w, r, s.deleteEveryChat)
+}
+
+func (s *Server) deleteEveryChat(_ caller, body deleteAllInput) reply {
 	if !body.Confirm {
-		writeError(w, 400, "confirmation is required", "confirm")
-		return
+		return errorReply(400, "confirmation is required", "confirm")
 	}
 	items := s.registry.ListEntries()
 	if s.schedules != nil && s.scheduler != nil {
@@ -577,8 +563,7 @@ func (s *Server) deleteAllChats(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, item := range items {
 		if item.IsRunning() {
-			writeError(w, http.StatusConflict, item.Label+" is running", "chat")
-			return
+			return errorReply(http.StatusConflict, item.Label+" is running", "chat")
 		}
 	}
 	deleted, warnings := 0, []string{}
@@ -603,5 +588,5 @@ func (s *Server) deleteAllChats(w http.ResponseWriter, r *http.Request) {
 		deleted++
 		warnings = append(warnings, left...)
 	}
-	writeJSON(w, 200, map[string]any{"deleted": deleted, "message": chatDeletionMessage(deleted, warnings)})
+	return jsonReply(200, map[string]any{"deleted": deleted, "message": chatDeletionMessage(deleted, warnings)})
 }

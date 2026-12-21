@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -13,37 +14,31 @@ import (
 	"harness/internal/events"
 )
 
+type retryInput struct {
+	ID      string `json:"session_id"`
+	Run     string `json:"run_id"`
+	Preview *bool  `json:"preview"`
+}
+
 func (s *Server) retryAnswer(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		method(w)
-		return
-	}
-	var b struct {
-		ID      string `json:"session_id"`
-		Run     string `json:"run_id"`
-		Preview *bool  `json:"preview"`
-	}
-	if !decode(w, r, &b) {
-		return
-	}
+	pageOp(w, r, s.retry)
+}
+
+func (s *Server) retry(c caller, b retryInput) reply {
 	if b.Preview == nil {
-		writeError(w, 400, "Specify whether to preview Retry.", "preview")
-		return
+		return errorReply(400, "Specify whether to preview Retry.", "preview")
 	}
 	if s.projector == nil || s.scheduler == nil {
-		writeError(w, 503, "Retry unavailable.", "run_id")
-		return
+		return errorReply(503, "Retry unavailable.", "run_id")
 	}
 	user, calls := s.projector.RetryRecord(b.ID, b.Run)
 	if user == "" || s.fileUndo == nil {
-		writeError(w, 409, "Retry is only available for the latest completed answer.", "run_id")
-		return
+		return errorReply(409, "Retry is only available for the latest completed answer.", "run_id")
 	}
 	if *b.Preview {
 		files, _, err := s.fileUndo.Files(b.ID, b.Run)
 		if err != nil {
-			writeError(w, 409, "Could not check file changes.", "run_id")
-			return
+			return errorReply(409, "Could not check file changes.", "run_id")
 		}
 		n := len(files)
 		heading := "Runs this message again"
@@ -64,19 +59,21 @@ func (s *Server) retryAnswer(w http.ResponseWriter, r *http.Request) {
 		if len(lines) > 0 {
 			warning = strings.Join(lines, " and ") + " will run again and cannot be undone."
 		}
-		writeJSON(w, 200, map[string]any{"files": n, "heading": heading, "warning": warning})
-		return
+		return jsonReply(200, map[string]any{"files": n, "heading": heading, "warning": warning})
 	}
-	ctx := r.Context()
-	if pairing, _ := ctx.Value(pairedDeviceContextKey{}).(string); pairing != "" {
-		ctx = agent.WithPhoneOutput(ctx, pairing)
-	}
-	result, err := s.scheduler.Retry(ctx, b.ID, b.Run, user, s.fileUndo)
+	result, err := s.scheduler.Retry(c.runContext(), b.ID, b.Run, user, s.fileUndo)
 	if err != nil {
-		writeError(w, 409, err.Error(), "run_id")
-		return
+		return errorReply(409, err.Error(), "run_id")
 	}
-	writeJSON(w, 202, result)
+	return jsonReply(202, result)
+}
+
+// runContext is the caller's context, marked so a phone's run sends its output there.
+func (c caller) runContext() context.Context {
+	if c.device != "" {
+		return agent.WithPhoneOutput(c.ctx, c.device)
+	}
+	return c.ctx
 }
 
 func pluralRetry(count int) string {
@@ -86,84 +83,70 @@ func pluralRetry(count int) string {
 	return "s"
 }
 
+type messageInput struct {
+	SessionID   string              `json:"session_id"`
+	Text        string              `json:"text"`
+	Attachments []events.Attachment `json:"attachments,omitempty"`
+}
+
 func (s *Server) message(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		method(w)
-		return
-	}
-	var body struct {
-		SessionID   string              `json:"session_id"`
-		Text        string              `json:"text"`
-		Attachments []events.Attachment `json:"attachments,omitempty"`
-	}
-	if !decode(w, r, &body) {
-		return
-	}
-	// A SUBMIT THAT CAN BE REPEATED. Siri retries on a flaky network, and a
-	// retried request that starts a SECOND run is worse than one that fails. The key is a
-	// header, so the body shape is unchanged for every existing caller.
-	key := idempotencyKeyOf(r)
+	pageOp(w, r, func(c caller, body messageInput) reply {
+		// A SUBMIT THAT CAN BE REPEATED. Siri retries on a flaky network, and a
+		// retried request that starts a SECOND run is worse than one that fails. The key is a
+		// header, so the body shape is unchanged for every existing caller.
+		return s.submitMessage(c, idempotencyKeyOf(r), body)
+	})
+}
+
+func (s *Server) submitMessage(c caller, key string, body messageInput) reply {
 	if len(key) > idempotencyKeyMax {
-		writeError(w, http.StatusBadRequest, "Idempotency-Key is too long", "Idempotency-Key")
-		return
+		return errorReply(http.StatusBadRequest, "Idempotency-Key is too long", "Idempotency-Key")
 	}
 	// The session AS THE CALLER NAMED IT, before the voice default is resolved. A voice
 	// request names none, and its retry names none either, so the pair has to be the
 	// caller's words rather than what they resolved to — otherwise the retry would miss
 	// and start the second run this exists to prevent.
 	submittedSession := strings.TrimSpace(body.SessionID)
-	if reply, found := s.submissions.remembered(key, submittedSession); found {
+	if earlier, found := s.submissions.remembered(key, submittedSession); found {
 		// The same answer as the first time, and no second run.
-		writeJSON(w, reply.status, reply.body)
-		return
+		return jsonReply(earlier.status, earlier.body)
 	}
 	if strings.TrimSpace(body.SessionID) == "" {
-		writeError(w, http.StatusBadRequest, "session_id is required", "session_id")
-		return
+		return errorReply(http.StatusBadRequest, "session_id is required", "session_id")
 	}
 	source, requestID := "", ""
-	if pairedDeviceAuthenticated(r) {
-		source = "phone"
-		requestID, _ = r.Context().Value(pairedSubmitRequestKey{}).(string)
+	if c.paired {
+		source, requestID = "phone", c.requestID
 	}
 	if requestID != "" && s.registry != nil {
 		found, err := s.registry.SubmittedRequest(body.SessionID, requestID)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, "could not read submission history", "request_id")
-			return
+			return errorReply(http.StatusInternalServerError, "could not read submission history", "request_id")
 		}
 		if found {
-			writeJSON(w, http.StatusAccepted, map[string]string{"run_id": ""})
-			return
+			return jsonReply(http.StatusAccepted, map[string]string{"run_id": ""})
 		}
 	}
 	attachments, err := s.validateMessageAttachments(body.SessionID, body.Attachments)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error(), "attachments")
-		return
+		return errorReply(http.StatusBadRequest, err.Error(), "attachments")
 	}
 	if strings.TrimSpace(body.Text) == "" && len(attachments) == 0 {
-		writeError(w, http.StatusBadRequest, "text or attachments required", "text")
-		return
+		return errorReply(http.StatusBadRequest, "text or attachments required", "text")
 	}
-	ctx := r.Context()
-	if pairing, _ := ctx.Value(pairedDeviceContextKey{}).(string); pairing != "" {
-		ctx = agent.WithPhoneOutput(ctx, pairing)
-	}
-	result, err := s.scheduler.SubmitAttachmentsFromReopening(ctx, body.SessionID, body.Text, attachments, source, requestID)
+	result, err := s.scheduler.SubmitAttachmentsFromReopening(c.runContext(), body.SessionID, body.Text, attachments, source, requestID)
 	if err != nil {
 		status := 400
 		if strings.Contains(err.Error(), "in progress") || strings.Contains(err.Error(), "queue full") {
 			status = 409
 		}
-		writeError(w, status, err.Error(), "session_id")
-		return
+		return errorReply(status, err.Error(), "session_id")
 	}
 	if store := s.chatState.storeSnapshot(); store != nil {
 		_ = store.SetArchived(body.SessionID, false)
 	}
 	s.submissions.remember(key, submittedSession, 202, result)
-	writeJSON(w, 202, result)
+	return jsonReply(202, result)
 }
 
 func (s *Server) withdrawQueuedMessage(w http.ResponseWriter, r *http.Request) {
@@ -190,25 +173,21 @@ func (s *Server) withdrawQueuedMessage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"draft": map[string]any{"text": draft.Content, "attachments": draft.Attachments}})
 }
 
-func (s *Server) stop(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		method(w)
-		return
-	}
-	var body struct {
-		SessionID string `json:"session_id"`
-		All       bool   `json:"all"`
-	}
-	if !decode(w, r, &body) {
-		return
-	}
+type stopInput struct {
+	SessionID string `json:"session_id"`
+	All       bool   `json:"all"`
+}
+
+func (s *Server) stop(w http.ResponseWriter, r *http.Request) { pageOp(w, r, s.stopRun) }
+
+func (s *Server) stopRun(_ caller, body stopInput) reply {
 	s.cancelProbes(body.SessionID, body.All)
 	stopped, draft := s.scheduler.StopWithDraft(body.SessionID, body.All)
 	result := map[string]any{"stopped": stopped}
 	if draft != nil {
 		result["draft"] = map[string]any{"text": draft.Content, "attachments": draft.Attachments}
 	}
-	writeJSON(w, 200, result)
+	return jsonReply(200, result)
 }
 
 func (s *Server) hostWindow(w http.ResponseWriter, r *http.Request) {
@@ -250,29 +229,25 @@ func (s *Server) cancelProbes(sessionID string, all bool) {
 		s.connectionChecks.cancelProbe(item.ConnectionID)
 	}
 }
-func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		method(w)
-		return
-	}
-	var body struct {
-		SessionID string `json:"session_id"`
-		CallID    string `json:"call_id"`
-		Decision  string `json:"decision"`
-		Answer    string `json:"answer"`
-	}
-	if !decode(w, r, &body) {
-		return
-	}
+
+type approveInput struct {
+	SessionID string `json:"session_id"`
+	CallID    string `json:"call_id"`
+	Decision  string `json:"decision"`
+	Answer    string `json:"answer"`
+}
+
+func (s *Server) approve(w http.ResponseWriter, r *http.Request) { pageOp(w, r, s.decideCall) }
+
+func (s *Server) decideCall(c caller, body approveInput) reply {
 	if s.runner == nil {
-		writeError(w, 409, "runtime unavailable", "call_id")
-		return
+		return errorReply(409, "runtime unavailable", "call_id")
 	}
 	var before func()
 	// item 351: a paired phone's "approve" is its plain yes (docs/app-message-v1.md). On a
 	// card that offers a saved scope the desktop's "approve" is "Always allow"; the phone
 	// draws no such button, so its yes grants what the desktop's "Just once" grants.
-	if pairedDeviceAuthenticated(r) && body.Decision == "approve" {
+	if c.paired && body.Decision == "approve" {
 		body.Decision = "once"
 	}
 	var err error
@@ -287,10 +262,9 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(err.Error(), "not found") {
 			status = 404
 		}
-		writeError(w, status, err.Error(), "call_id")
-		return
+		return errorReply(status, err.Error(), "call_id")
 	}
-	writeJSON(w, 200, map[string]any{"session_id": body.SessionID, "call_id": body.CallID, "decision": body.Decision})
+	return jsonReply(200, map[string]any{"session_id": body.SessionID, "call_id": body.CallID, "decision": body.Decision})
 }
 func (s *Server) standingGrants(w http.ResponseWriter, r *http.Request) {
 	if s.runner == nil {
@@ -331,41 +305,36 @@ func (s *Server) standingGrants(w http.ResponseWriter, r *http.Request) {
 		method(w)
 	}
 }
+
+// toolInput is a tool switch. Name is the path segment again, as a device's `tool` body carries it.
+type toolInput struct {
+	Name      string `json:"name"`
+	SessionID string `json:"session_id"`
+	AgentID   string `json:"agent_id"`
+	Enabled   bool   `json:"enabled"`
+}
+
 func (s *Server) toggleTool(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		method(w)
-		return
-	}
 	name := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/tools/"), "/")
-	// name is the path segment again, as a device's `tool` body carries it.
-	var body struct {
-		Name      string `json:"name"`
-		SessionID string `json:"session_id"`
-		AgentID   string `json:"agent_id"`
-		Enabled   bool   `json:"enabled"`
-	}
-	if !decode(w, r, &body) {
-		return
-	}
+	pageOp(w, r, func(c caller, body toolInput) reply { return s.switchTool(c, name, body) })
+}
+
+func (s *Server) switchTool(c caller, name string, body toolInput) reply {
 	if body.Name != "" && body.Name != name {
-		writeError(w, http.StatusBadRequest, "name differs from the path", "name")
-		return
+		return errorReply(http.StatusBadRequest, "name differs from the path", "name")
 	}
 	if body.AgentID == "" {
 		item, ok := s.registry.Get(body.SessionID)
 		if !ok {
-			writeError(w, 404, "session not found", "session_id")
-			return
+			return errorReply(404, "session not found", "session_id")
 		}
 		if item.IsClosed() {
-			writeError(w, 409, "session is closed", "session_id")
-			return
+			return errorReply(409, "session is closed", "session_id")
 		}
 		body.AgentID = item.AgentID
 	}
 	if body.AgentID == "agent_b" && name != "image" {
-		writeError(w, http.StatusBadRequest, "agent_b tools are read-only", "agent_id")
-		return
+		return errorReply(http.StatusBadRequest, "agent_b tools are read-only", "agent_id")
 	}
 	s.mu.Lock()
 	foundAgent, foundTool := false, false
@@ -415,16 +384,13 @@ func (s *Server) toggleTool(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	if !foundAgent {
-		writeError(w, 404, "agent not found", "agent_id")
-		return
+		return errorReply(404, "agent not found", "agent_id")
 	}
 	if !foundTool {
-		writeError(w, 404, "tool not found", "name")
-		return
+		return errorReply(404, "tool not found", "name")
 	}
 	if saveErr != nil {
-		writeError(w, 500, saveErr.Error(), "config")
-		return
+		return errorReply(500, saveErr.Error(), "config")
 	}
 	if s.runner != nil {
 		s.runner.Configure(s.ConfigSnapshot())
@@ -451,14 +417,14 @@ func (s *Server) toggleTool(w http.ResponseWriter, r *http.Request) {
 				response["effective_enabled"], response["deferred"] = effective, deferred
 			}
 			if s.runner != nil {
-				s.runner.PublishBudget(r.Context(), affected)
+				s.runner.PublishBudget(c.ctx, affected)
 			}
 		}
 	}
 	if deferredChats > 0 {
 		response["deferred_chats"] = deferredChats
 	}
-	writeJSON(w, 200, response)
+	return jsonReply(200, response)
 }
 
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) {

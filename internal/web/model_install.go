@@ -115,40 +115,36 @@ func (s *Server) acquireModel(ctx context.Context, c *config.Connection, session
 	}
 	return s.models.Acquire(ctx, c.ID)
 }
+
+type modelControlInput struct {
+	ID string `json:"connection_id"`
+}
+
 func (s *Server) modelControl(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		method(w)
-		return
-	}
-	var body struct {
-		ID string `json:"connection_id"`
-	}
-	if !decode(w, r, &body) {
-		return
-	}
+	start := strings.HasSuffix(r.URL.Path, "/start")
+	pageOp(w, r, func(_ caller, body modelControlInput) reply { return s.startOrStopModel(start, body) })
+}
+
+func (s *Server) startOrStopModel(start bool, body modelControlInput) reply {
 	if s.models == nil || s.models.State(body.ID).ConnectionID == "" {
-		writeError(w, 409, "connection is not managed", "model_control")
-		return
+		return errorReply(409, "connection is not managed", "model_control")
 	}
 	var err error
-	if strings.HasSuffix(r.URL.Path, "/start") {
+	if start {
 		err = s.models.BeginStart(body.ID)
 	} else {
 		err = s.models.Stop(body.ID, "requested")
 	}
 	if err != nil {
 		if errors.Is(err, modelinstall.ErrStopCommandRequired) {
-			writeError(w, 409, err.Error(), "model_control")
-			return
+			return errorReply(409, err.Error(), "model_control")
 		}
 		if connection, ok := s.ConfigSnapshot().Connection(body.ID); ok && connection.StartCommand != "" {
-			writeError(w, 409, "Server did not start or stop; check the saved commands", "model_control")
-			return
+			return errorReply(409, "Server did not start or stop; check the saved commands", "model_control")
 		}
-		writeError(w, 409, "Model did not start or stop; check the installed files", "model_control")
-		return
+		return errorReply(409, "Model did not start or stop; check the installed files", "model_control")
 	}
-	writeJSON(w, 200, s.models.State(body.ID))
+	return jsonReply(200, s.models.State(body.ID))
 }
 
 func (s *Server) installedModelReady(_ context.Context, state modelinstall.State) error {

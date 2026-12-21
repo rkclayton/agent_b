@@ -771,10 +771,6 @@ func (contextBackground) Err() error                  { return nil }
 func (contextBackground) Value(any) any               { return nil }
 
 func (s *Server) config(w http.ResponseWriter, r *http.Request) {
-	s.saveSettingsRequest(w, r, false)
-}
-
-func (s *Server) saveSettingsRequest(w http.ResponseWriter, r *http.Request, scopedPhone bool) {
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, 200, s.ConfigSnapshot().Masked())
@@ -783,198 +779,190 @@ func (s *Server) saveSettingsRequest(w http.ResponseWriter, r *http.Request, sco
 		if !decode(w, r, &patch) {
 			return
 		}
-		if !s.requireOperatorConfigRequest(w, r, patch) {
-			return
-		}
-		// NO VALUE CARRYING THE MASK SENTINEL REACHES THE CONFIGURATION.
-		// The merge used to DELETE an api_key that equalled the sentinel exactly, which
-		// is a silent drop: a value that merely contained it, or arrived by another path,
-		// would have been stored as the operator's key. A refusal says what happened.
-		if field, found := patchCarriesMaskedKey(patch); found {
-			writeError(w, http.StatusBadRequest, "the API key field still holds the placeholder for a stored key; type the key to replace it, or leave it alone", field)
-			return
-		}
-		if context, ok := patch["context"].(map[string]any); ok {
-			for _, key := range []string{"soft_pct", "summary_pct"} {
-				if value, present := context[key]; present {
-					if fraction, valid := value.(float64); !valid || fraction <= 0 || fraction > 1 {
-						writeError(w, http.StatusBadRequest, "Enter a percentage greater than 0 and at most 100", "context."+key)
-						return
-					}
-				}
-			}
-		}
-		if _, changed := patch["agents"]; changed {
-			s.agentChangeMu.Lock()
-			defer s.agentChangeMu.Unlock()
-		}
-		s.mu.Lock()
-		currentBytes, _ := json.Marshal(s.cfg)
-		var current map[string]any
-		_ = json.Unmarshal(currentBytes, &current)
-		mergeConfig(current, patch)
-		merged, _ := json.Marshal(current)
-		var next config.Config
-		if err := json.Unmarshal(merged, &next); err != nil {
-			s.mu.Unlock()
-			writeError(w, 400, err.Error(), "config")
-			return
-		}
-		if _, changed := patch["agents"]; changed {
-			if err := preserveAgentOwners(s.cfg.Agents, next.Agents); err != nil {
-				s.mu.Unlock()
-				writeError(w, http.StatusBadRequest, err.Error(), "agents")
-				return
-			}
-		}
-		if context, ok := patch["context"].(map[string]any); ok && context["summary_pct"] == .85 && next.Context.SoftPct == .75 {
-			// The retired soft threshold used to identify the old default pair.
-			// Migrate that half so an explicit 85% survives the next load.
-			next.Context.SoftPct = config.Defaults("").Context.SoftPct
-		}
-		config.ApplyDefaults(&next)
-		next.NormalizeAgentModels()
-		if shell, ok := patch["shell"].(map[string]any); ok {
-			if _, changed := shell["trusted_folders"]; changed {
-				covered, err := normalizeTrustedFolders(&next, "settings", s.cfg.Shell.TrustedFolders)
-				if err != nil {
-					s.mu.Unlock()
-					writeError(w, 400, err.Error(), "shell.trusted_folders")
-					return
-				}
-				for _, parent := range covered {
-					s.mu.Unlock()
-					writeError(w, 409, "already allowed by "+parent, "shell.trusted_folders")
-					return
-				}
-			}
-		}
-		if err := next.Validate(); err != nil {
-			s.mu.Unlock()
-			writeError(w, 400, configMessage(err), configField(err, next))
-			return
-		}
-		// THE PLACEHOLDER IS NEVER WRITTEN BACK. An empty model
-		// still saves — an address is worth keeping before a model is chosen, which is
-		// the rule — but the literal "model" is not a model, and writing it
-		// again is what kept it alive on the operator's disk through three fixes. The
-		// refusal NAMES THE CONNECTION and the field, so one connection's problem is
-		// never an unexplained refusal about another.
-		for _, connection := range next.Connections {
-			if strings.TrimSpace(connection.Model) == "" || config.ModelChosen(connection.Model) {
-				continue
-			}
-			s.mu.Unlock()
-			writeError(w, http.StatusBadRequest,
-				fmt.Sprintf("%s: model is empty — Settings → Connections → %s → model, or Open setup guide", connection.Label, connection.Label),
-				fmt.Sprintf("connections.%s.model", connection.ID))
-			return
-		}
-		if scopedPhone {
-			// Only a local save may migrate an inline credential to the vault.
-			for _, connection := range next.Connections {
-				if connection.APIKey != "" && connection.Credential == "" {
-					s.mu.Unlock()
-					writeError(w, http.StatusConflict, "save the connection on the PC before changing this setting", "config")
-					return
-				}
-			}
-		} else {
-			if err := config.ResolveConnectionCredentials(&next, s.roots.Data); err != nil {
-				s.mu.Unlock()
-				writeError(w, 400, configMessage(err), configField(err, next))
-				return
-			}
-		}
-		workspacePath := next.Workspace
-		if !filepath.IsAbs(workspacePath) {
-			workspacePath = filepath.Join(s.roots.Profile, workspacePath)
-		}
-		workspaceRoot, err := filepath.Abs(workspacePath)
-		if err != nil {
-			s.mu.Unlock()
-			writeError(w, 400, err.Error(), "workspace")
-			return
-		}
-		previous := *s.cfg
-		markNewServerCapacity(previous.Connections, next.Connections)
-		for index := range next.Connections {
-			clearLegacyLearnedLimits(&next.Connections[index].Capabilities)
-			for model := range next.Connections[index].Models {
-				clearLegacyLearnedLimits(&next.Connections[index].Models[model].Capabilities)
-			}
-			for _, old := range previous.Connections {
-				if old.ID != next.Connections[index].ID || strings.EqualFold(strings.TrimRight(old.BaseURL, "/"), strings.TrimRight(next.Connections[index].BaseURL, "/")) {
-					continue
-				}
-				next.Connections[index].Capabilities.ObservedByteLimit = 0
-				kept := next.Connections[index].Capabilities.Findings[:0]
-				for _, finding := range next.Connections[index].Capabilities.Findings {
-					if !strings.HasPrefix(finding, "size limit:") && !strings.HasPrefix(finding, "usable ceiling:") {
-						kept = append(kept, finding)
-					}
-				}
-				next.Connections[index].Capabilities.Findings = kept
-			}
-		}
-		// turning the switch on issues a NEW install id, so two runs
-		// of telemetry from one machine cannot be joined. It is reissued here,
-		// before the save, so the new id is what lands on disk.
-		if next.Telemetry.Enabled && (!previous.Telemetry.Enabled || !telemetry.ValidInstallID(next.Telemetry.InstallID)) {
-			next.Telemetry.InstallID = NewInstallID()
-		}
-		*s.cfg = next
-		if s.profiles != nil {
-			if err := s.profiles.SaveActive(); err != nil {
-				*s.cfg = previous
-				s.mu.Unlock()
-				writeError(w, 500, err.Error(), "profiles")
-				return
-			}
-		}
-		if err := s.saveMachineConfig(next); err != nil {
-			*s.cfg = previous
-			if s.profiles != nil {
-				_ = s.profiles.SaveActive()
-			}
-			s.mu.Unlock()
-			writeError(w, 500, err.Error(), "config")
-			return
-		}
-		s.roots.Workspace = filepath.Clean(workspaceRoot)
-		masked := next.Masked()
-		s.mu.Unlock()
-		if s.runner != nil {
-			s.runner.Configure(s.ConfigSnapshot())
-		}
-		// the switch does not filter, it detaches. Applying the
-		// configuration is the only place collection starts or stops, so there is
-		// one answer to "is anything collecting" rather than two.
-		s.applyTelemetry(s.ConfigSnapshot())
-		if s.registry != nil {
-			s.registry.RefreshRunnable()
-		}
-		if s.prompt != nil {
-			if err := s.prompt.Reload(); err != nil {
-				writeError(w, 500, err.Error(), "prompts/system.md")
-				return
-			}
-		}
-		if s.runner != nil {
-			go func() {
-				for _, item := range s.registry.List() {
-					s.runner.PublishBudget(contextBackground{}, item)
-				}
-			}()
-		}
-		s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked}))
-		if s.updater != nil {
-			s.updater.ConfigChanged(context.Background())
-		}
-		writeJSON(w, 200, masked)
+		writeReply(w, s.saveSettings(patch, func() error { return s.operatorOwnedRequest(r) }, false))
 	default:
 		method(w)
 	}
+}
+
+// saveSettings applies one settings patch. operator says whether the person at this PC
+// asked; scopedPhone is a paired phone's save of a setting it was granted.
+func (s *Server) saveSettings(patch map[string]any, operator func() error, scopedPhone bool) reply {
+	if refused, ok := s.operatorConfigRefusal(patch, operator); !ok {
+		return refused
+	}
+	// NO VALUE CARRYING THE MASK SENTINEL REACHES THE CONFIGURATION.
+	// The merge used to DELETE an api_key that equalled the sentinel exactly, which
+	// is a silent drop: a value that merely contained it, or arrived by another path,
+	// would have been stored as the operator's key. A refusal says what happened.
+	if field, found := patchCarriesMaskedKey(patch); found {
+		return errorReply(http.StatusBadRequest, "the API key field still holds the placeholder for a stored key; type the key to replace it, or leave it alone", field)
+	}
+	if context, ok := patch["context"].(map[string]any); ok {
+		for _, key := range []string{"soft_pct", "summary_pct"} {
+			if value, present := context[key]; present {
+				if fraction, valid := value.(float64); !valid || fraction <= 0 || fraction > 1 {
+					return errorReply(http.StatusBadRequest, "Enter a percentage greater than 0 and at most 100", "context."+key)
+				}
+			}
+		}
+	}
+	if _, changed := patch["agents"]; changed {
+		s.agentChangeMu.Lock()
+		defer s.agentChangeMu.Unlock()
+	}
+	s.mu.Lock()
+	currentBytes, _ := json.Marshal(s.cfg)
+	var current map[string]any
+	_ = json.Unmarshal(currentBytes, &current)
+	mergeConfig(current, patch)
+	merged, _ := json.Marshal(current)
+	var next config.Config
+	if err := json.Unmarshal(merged, &next); err != nil {
+		s.mu.Unlock()
+		return errorReply(400, err.Error(), "config")
+	}
+	if _, changed := patch["agents"]; changed {
+		if err := preserveAgentOwners(s.cfg.Agents, next.Agents); err != nil {
+			s.mu.Unlock()
+			return errorReply(http.StatusBadRequest, err.Error(), "agents")
+		}
+	}
+	if context, ok := patch["context"].(map[string]any); ok && context["summary_pct"] == .85 && next.Context.SoftPct == .75 {
+		// The retired soft threshold used to identify the old default pair.
+		// Migrate that half so an explicit 85% survives the next load.
+		next.Context.SoftPct = config.Defaults("").Context.SoftPct
+	}
+	config.ApplyDefaults(&next)
+	next.NormalizeAgentModels()
+	if shell, ok := patch["shell"].(map[string]any); ok {
+		if _, changed := shell["trusted_folders"]; changed {
+			covered, err := normalizeTrustedFolders(&next, "settings", s.cfg.Shell.TrustedFolders)
+			if err != nil {
+				s.mu.Unlock()
+				return errorReply(400, err.Error(), "shell.trusted_folders")
+			}
+			for _, parent := range covered {
+				s.mu.Unlock()
+				return errorReply(409, "already allowed by "+parent, "shell.trusted_folders")
+			}
+		}
+	}
+	if err := next.Validate(); err != nil {
+		s.mu.Unlock()
+		return errorReply(400, configMessage(err), configField(err, next))
+	}
+	// THE PLACEHOLDER IS NEVER WRITTEN BACK. An empty model
+	// still saves — an address is worth keeping before a model is chosen, which is
+	// the rule — but the literal "model" is not a model, and writing it
+	// again is what kept it alive on the operator's disk through three fixes. The
+	// refusal NAMES THE CONNECTION and the field, so one connection's problem is
+	// never an unexplained refusal about another.
+	for _, connection := range next.Connections {
+		if strings.TrimSpace(connection.Model) == "" || config.ModelChosen(connection.Model) {
+			continue
+		}
+		s.mu.Unlock()
+		return errorReply(http.StatusBadRequest,
+			fmt.Sprintf("%s: model is empty — Settings → Connections → %s → model, or Open setup guide", connection.Label, connection.Label),
+			fmt.Sprintf("connections.%s.model", connection.ID))
+	}
+	if scopedPhone {
+		// Only a local save may migrate an inline credential to the vault.
+		for _, connection := range next.Connections {
+			if connection.APIKey != "" && connection.Credential == "" {
+				s.mu.Unlock()
+				return errorReply(http.StatusConflict, "save the connection on the PC before changing this setting", "config")
+			}
+		}
+	} else {
+		if err := config.ResolveConnectionCredentials(&next, s.roots.Data); err != nil {
+			s.mu.Unlock()
+			return errorReply(400, configMessage(err), configField(err, next))
+		}
+	}
+	workspacePath := next.Workspace
+	if !filepath.IsAbs(workspacePath) {
+		workspacePath = filepath.Join(s.roots.Profile, workspacePath)
+	}
+	workspaceRoot, err := filepath.Abs(workspacePath)
+	if err != nil {
+		s.mu.Unlock()
+		return errorReply(400, err.Error(), "workspace")
+	}
+	previous := *s.cfg
+	markNewServerCapacity(previous.Connections, next.Connections)
+	for index := range next.Connections {
+		clearLegacyLearnedLimits(&next.Connections[index].Capabilities)
+		for model := range next.Connections[index].Models {
+			clearLegacyLearnedLimits(&next.Connections[index].Models[model].Capabilities)
+		}
+		for _, old := range previous.Connections {
+			if old.ID != next.Connections[index].ID || strings.EqualFold(strings.TrimRight(old.BaseURL, "/"), strings.TrimRight(next.Connections[index].BaseURL, "/")) {
+				continue
+			}
+			next.Connections[index].Capabilities.ObservedByteLimit = 0
+			kept := next.Connections[index].Capabilities.Findings[:0]
+			for _, finding := range next.Connections[index].Capabilities.Findings {
+				if !strings.HasPrefix(finding, "size limit:") && !strings.HasPrefix(finding, "usable ceiling:") {
+					kept = append(kept, finding)
+				}
+			}
+			next.Connections[index].Capabilities.Findings = kept
+		}
+	}
+	// turning the switch on issues a NEW install id, so two runs
+	// of telemetry from one machine cannot be joined. It is reissued here,
+	// before the save, so the new id is what lands on disk.
+	if next.Telemetry.Enabled && (!previous.Telemetry.Enabled || !telemetry.ValidInstallID(next.Telemetry.InstallID)) {
+		next.Telemetry.InstallID = NewInstallID()
+	}
+	*s.cfg = next
+	if s.profiles != nil {
+		if err := s.profiles.SaveActive(); err != nil {
+			*s.cfg = previous
+			s.mu.Unlock()
+			return errorReply(500, err.Error(), "profiles")
+		}
+	}
+	if err := s.saveMachineConfig(next); err != nil {
+		*s.cfg = previous
+		if s.profiles != nil {
+			_ = s.profiles.SaveActive()
+		}
+		s.mu.Unlock()
+		return errorReply(500, err.Error(), "config")
+	}
+	s.roots.Workspace = filepath.Clean(workspaceRoot)
+	masked := next.Masked()
+	s.mu.Unlock()
+	if s.runner != nil {
+		s.runner.Configure(s.ConfigSnapshot())
+	}
+	// the switch does not filter, it detaches. Applying the
+	// configuration is the only place collection starts or stops, so there is
+	// one answer to "is anything collecting" rather than two.
+	s.applyTelemetry(s.ConfigSnapshot())
+	if s.registry != nil {
+		s.registry.RefreshRunnable()
+	}
+	if s.prompt != nil {
+		if err := s.prompt.Reload(); err != nil {
+			return errorReply(500, err.Error(), "prompts/system.md")
+		}
+	}
+	if s.runner != nil {
+		go func() {
+			for _, item := range s.registry.List() {
+				s.runner.PublishBudget(contextBackground{}, item)
+			}
+		}()
+	}
+	s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked}))
+	if s.updater != nil {
+		s.updater.ConfigChanged(context.Background())
+	}
+	return jsonReply(200, masked)
 }
 
 // A settings patch may update the catalog or provision the first agent. Only

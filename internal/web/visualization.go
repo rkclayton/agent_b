@@ -18,36 +18,36 @@ import (
 	"harness/internal/tools"
 )
 
+type exportInput struct {
+	Session string `json:"session_id"`
+	Key     string `json:"entry_key"`
+}
+
 func (s *Server) exportAnswer(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		method(w)
-		return
-	}
-	var b struct {
-		Session string `json:"session_id"`
-		Key     string `json:"entry_key"`
-	}
-	if !decode(w, r, &b) {
-		return
-	}
+	pageOp(w, r, func(c caller, b exportInput) reply {
+		out := s.exportTables(c, b)
+		if out.status == http.StatusOK {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		return out
+	})
+}
+
+func (s *Server) exportTables(_ caller, b exportInput) reply {
 	item, ok := s.registry.Get(b.Session)
 	if !ok || !strings.HasPrefix(b.Key, "tool:") || len(b.Key) > 256 {
-		http.NotFound(w, r)
-		return
+		return notFoundReply()
 	}
 	entry, ok := s.retainedToolResult(b.Session, b.Key)
 	if !ok || entry.Name != "visualization" || entry.Result["ok"] != true || entry.Args == nil {
-		http.NotFound(w, r)
-		return
+		return notFoundReply()
 	}
 	html, _ := (*entry.Args)["html"].(string)
 	tables, err := frame.Export(html, tools.NewVisualization(s.VisualizationSource).ExportSource(item))
 	if err != nil {
-		writeError(w, 410, "Full source rows unavailable", "entry_key")
-		return
+		return errorReply(410, "Full source rows unavailable", "entry_key")
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, 200, map[string]any{"tables": tables})
+	return jsonReply(200, map[string]any{"tables": tables})
 }
 
 // visualizationFrame serves one finished frame (item 38k) as its own sealed document. The

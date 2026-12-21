@@ -729,7 +729,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 func (s *Server) replayGuard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.replay != nil && r.Method != http.MethodGet {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "replay mode"})
+			writeReply(w, replayReply())
 			return
 		}
 		next(w, r)
@@ -786,10 +786,8 @@ func mergeConfig(dst, src map[string]any) {
 	}
 }
 func decode(w http.ResponseWriter, r *http.Request, value any) bool {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(value); err != nil {
-		writeError(w, 400, err.Error(), "body")
+	if err := decodeBody(w, r.Body, value); err != nil {
+		writeReply(w, decodeRefusal(err))
 		return false
 	}
 	return true

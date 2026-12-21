@@ -42,101 +42,94 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, values)
 	case http.MethodPost:
-		var body struct {
-			Label           string `json:"label"`
-			AgentID         string `json:"agent_id"`
-			ConnectionID    string `json:"connection_id"`
-			SourceSessionID string `json:"source_session_id"`
-			Role            string `json:"role"`
-			Repository      string `json:"repository"`
-			Folder          string `json:"folder"`
-		}
-		if !decode(w, r, &body) {
-			return
-		}
-		if body.SourceSessionID != "" {
-			if body.Label != "" || body.AgentID != "" || body.ConnectionID != "" || body.Role != "" || body.Repository != "" || body.Folder != "" {
-				writeError(w, 400, "source_session_id cannot be combined with overrides", "session")
-				return
-			}
-			item, err := s.registry.CreateOperatorLike(body.SourceSessionID)
-			if err != nil {
-				if !strings.Contains(err.Error(), "source session not found") {
-					writeError(w, 400, err.Error(), "session")
-					return
-				}
-				s.mu.RLock()
-				agentID := s.cfg.DefaultAgentID()
-				s.mu.RUnlock()
-				item, err = s.registry.CreateOperatorRole("", agentID, "", "b")
-				if err != nil {
-					writeError(w, 400, err.Error(), "session")
-					return
-				}
-			}
-			if s.runner != nil {
-				s.runner.PublishBudget(r.Context(), item)
-			}
-			writeJSON(w, 201, map[string]any{"session": item.Snapshot()})
-			return
-		}
-		if body.ConnectionID != "" {
-			if runnable, reason := s.registry.ConnectionRunnable(body.ConnectionID); !runnable {
-				writeError(w, http.StatusBadRequest, reason, "connection_id")
-				return
-			}
-		}
-
-		if body.AgentID == "" {
-			s.mu.RLock()
-			body.AgentID = s.cfg.DefaultAgentID()
-			s.mu.RUnlock()
-		}
-		role := body.Role
-		if role == "" {
-			role = "b"
-		}
-		if runnable, reason := s.registry.AgentRoleRunnable(body.AgentID, role); body.ConnectionID == "" && !runnable {
-			writeError(w, 400, reason, "agent_id")
-			return
-		}
-		var item *session.Session
-		var err error
-		if body.Folder != "" {
-			if pairedDeviceAuthenticated(r) {
-				defer s.chatState.lockForMutation()()
-				item, err = s.registry.CreateOperatorChatInFolder(body.Label, body.AgentID, body.Folder, body.ConnectionID)
-				if errors.Is(err, chatstore.ErrChatFolder) {
-					writeError(w, http.StatusBadRequest, "chat_folder_invalid", "folder")
-					return
-				}
-				if err == nil {
-					path, _ := item.WorkspaceLocation()
-					s.chatState.refreshMutation(item.ID, path)
-				}
-			} else if body.Repository != "" || !filepath.IsAbs(body.Folder) {
-				writeError(w, http.StatusBadRequest, "choose a local folder for this new chat", "folder")
-				return
-			} else {
-				item, err = s.registry.CreateWithPickedFolder(body.Label, body.AgentID, body.Folder, body.ConnectionID)
-			}
-		} else if body.Repository != "" {
-			item, err = s.registry.CreateInRepository(body.Label, body.AgentID, body.Repository, body.ConnectionID)
-		} else {
-			item, err = s.registry.CreateOperatorRole(body.Label, body.AgentID, "", role, body.ConnectionID)
-		}
-		if err != nil {
-			writeError(w, 400, err.Error(), "session")
-			return
-		}
-
-		if s.runner != nil {
-			s.runner.PublishBudget(r.Context(), item)
-		}
-		writeJSON(w, 201, map[string]any{"session": item.Snapshot()})
+		pageOp(w, r, s.createChat)
 	default:
 		method(w)
 	}
+}
+
+type createChatInput struct {
+	Label           string `json:"label"`
+	AgentID         string `json:"agent_id"`
+	ConnectionID    string `json:"connection_id"`
+	SourceSessionID string `json:"source_session_id"`
+	Role            string `json:"role"`
+	Repository      string `json:"repository"`
+	Folder          string `json:"folder"`
+}
+
+func (s *Server) createChat(c caller, body createChatInput) reply {
+	if body.SourceSessionID != "" {
+		if body.Label != "" || body.AgentID != "" || body.ConnectionID != "" || body.Role != "" || body.Repository != "" || body.Folder != "" {
+			return errorReply(400, "source_session_id cannot be combined with overrides", "session")
+		}
+		item, err := s.registry.CreateOperatorLike(body.SourceSessionID)
+		if err != nil {
+			if !strings.Contains(err.Error(), "source session not found") {
+				return errorReply(400, err.Error(), "session")
+			}
+			s.mu.RLock()
+			agentID := s.cfg.DefaultAgentID()
+			s.mu.RUnlock()
+			item, err = s.registry.CreateOperatorRole("", agentID, "", "b")
+			if err != nil {
+				return errorReply(400, err.Error(), "session")
+			}
+		}
+		if s.runner != nil {
+			s.runner.PublishBudget(c.ctx, item)
+		}
+		return jsonReply(201, map[string]any{"session": item.Snapshot()})
+	}
+	if body.ConnectionID != "" {
+		if runnable, reason := s.registry.ConnectionRunnable(body.ConnectionID); !runnable {
+			return errorReply(http.StatusBadRequest, reason, "connection_id")
+		}
+	}
+
+	if body.AgentID == "" {
+		s.mu.RLock()
+		body.AgentID = s.cfg.DefaultAgentID()
+		s.mu.RUnlock()
+	}
+	role := body.Role
+	if role == "" {
+		role = "b"
+	}
+	if runnable, reason := s.registry.AgentRoleRunnable(body.AgentID, role); body.ConnectionID == "" && !runnable {
+		return errorReply(400, reason, "agent_id")
+	}
+	var item *session.Session
+	var err error
+	if body.Folder != "" {
+		if c.paired {
+			defer s.chatState.lockForMutation()()
+			item, err = s.registry.CreateOperatorChatInFolder(body.Label, body.AgentID, body.Folder, body.ConnectionID)
+			if errors.Is(err, chatstore.ErrChatFolder) {
+				return errorReply(http.StatusBadRequest, "chat_folder_invalid", "folder")
+			}
+			if err == nil {
+				path, _ := item.WorkspaceLocation()
+				s.chatState.refreshMutation(item.ID, path)
+			}
+		} else if body.Repository != "" || !filepath.IsAbs(body.Folder) {
+			return errorReply(http.StatusBadRequest, "choose a local folder for this new chat", "folder")
+		} else {
+			item, err = s.registry.CreateWithPickedFolder(body.Label, body.AgentID, body.Folder, body.ConnectionID)
+		}
+	} else if body.Repository != "" {
+		item, err = s.registry.CreateInRepository(body.Label, body.AgentID, body.Repository, body.ConnectionID)
+	} else {
+		item, err = s.registry.CreateOperatorRole(body.Label, body.AgentID, "", role, body.ConnectionID)
+	}
+	if err != nil {
+		return errorReply(400, err.Error(), "session")
+	}
+
+	if s.runner != nil {
+		s.runner.PublishBudget(c.ctx, item)
+	}
+	return jsonReply(201, map[string]any{"session": item.Snapshot()})
 }
 
 // setChatPermissions is one chat's permissions change, for the PC's toggle and a phone's
@@ -521,48 +514,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(parts) == 2 && parts[1] == "history" && r.Method == http.MethodGet {
-		var value projection.Snapshot
-		var ok bool
-		if s.replay != nil {
-			value, ok = s.replay.Sessions[id]
-		} else if s.projector != nil {
-			from := "pc"
-			if pairedDeviceAuthenticated(r) {
-				from = "phone"
-			}
-			value, _, ok = s.openChatTimed(id, from)
-		}
-		if !ok {
-			writeError(w, http.StatusNotFound, "session not found", "session_id")
-			return
-		}
-		before := len(value.Chat)
-		if key := r.URL.Query().Get("entry_key"); key != "" && !pairedDeviceAuthenticated(r) {
-			at := slices.IndexFunc(value.Chat, func(entry projection.ChatEntry) bool { return entry.Key == key })
-			if at < 0 {
-				writeError(w, http.StatusNotFound, "message is no longer in chat history", "entry_key")
-				return
-			}
-			before = min(before, max(0, at-12)+firstScreenEntries)
-		} else if raw := r.URL.Query().Get("before"); raw != "" {
-			parsed, err := strconv.Atoi(raw)
-			if err != nil || parsed < 0 || parsed > before {
-				writeError(w, http.StatusBadRequest, "before is outside this chat", "before")
-				return
-			}
-			before = parsed
-		}
-		start := max(0, before-firstScreenEntries)
-		chat := value.Chat[start:before]
-		if pairedDeviceAuthenticated(r) {
-			chat, _ = phoneStatusSlice(chat, phoneStatusEntry)
-		} else {
-			chat = toolRowSummaries(chat)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"session_id": id, "start": start, "before": before, "total": len(value.Chat),
-			"chat": chat,
-		})
+		writeReply(w, s.chatHistory(callerOf(r), id, r.URL.Query().Get("entry_key"), r.URL.Query().Get("before")))
 		return
 	}
 	if len(parts) == 2 && parts[1] == "result-label" && r.Method == http.MethodPost {
@@ -706,15 +658,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(parts) == 2 && parts[1] == "reopen" && r.Method == http.MethodPost {
-		if err := s.registry.Reopen(id); err != nil {
-			status := http.StatusConflict
-			if strings.Contains(err.Error(), "not found") {
-				status = http.StatusNotFound
-			}
-			writeError(w, status, err.Error(), "session")
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"session_id": id})
+		writeReply(w, s.reopenChat(id))
 		return
 	}
 	if len(parts) == 2 && parts[1] == "report" {
@@ -762,18 +706,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	// the existing inverse above. Permanent deletion remains DELETE below and
 	// refuses an open chat.
 	if len(parts) == 2 && parts[1] == "close" && r.Method == http.MethodPost {
-		if err := s.registry.Close(id); err != nil {
-			status := http.StatusConflict
-			if strings.Contains(err.Error(), "not found") {
-				status = http.StatusNotFound
-			}
-			writeError(w, status, err.Error(), "session")
-			return
-		}
-		if s.runner != nil {
-			s.runner.LapseSessionGrants(id)
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"session_id": id})
+		writeReply(w, s.closeChat(id))
 		return
 	}
 	if len(parts) != 1 {
@@ -782,150 +715,210 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodPost:
-		var body struct {
-			Label        *string `json:"label"`
-			AgentID      *string `json:"agent_id"`
-			ConnectionID *string `json:"connection_id"`
-			Notify       *string `json:"notify"`
-			// item 345: "Model for this chat" — a connection id, or "agent-default"
-			Model *string `json:"model"`
-		}
-		if !decode(w, r, &body) {
-			return
-		}
-		if body.Label == nil && body.AgentID == nil && body.ConnectionID == nil && body.Notify == nil && body.Model == nil {
-			writeError(w, 400, "label, agent_id, connection_id, model, or notify is required", "session")
-			return
-		}
-		if body.Model != nil {
-			pending, err := s.registry.SetChatModel(id, *body.Model)
-			if err != nil {
-				status, field := http.StatusBadRequest, "model"
-				if strings.Contains(err.Error(), "session not found") {
-					status, field = http.StatusNotFound, "session"
-				} else if strings.Contains(err.Error(), "closed") || strings.Contains(err.Error(), "read-only") {
-					status, field = http.StatusConflict, "session"
-				}
-				writeError(w, status, err.Error(), field)
-				return
-			}
-			if pending {
-				writeJSON(w, http.StatusAccepted, map[string]any{"status": "pending", "model": *body.Model})
-				return
-			}
-		}
-		if body.Notify != nil {
-			manager, ok := s.notifications.(chatNotificationManager)
-			if !ok {
-				writeError(w, http.StatusConflict, "notification runtime is unavailable", "notify")
-				return
-			}
-			if err := manager.SetChatMode(id, *body.Notify); err != nil {
-				writeError(w, http.StatusBadRequest, err.Error(), "notify")
-				return
-			}
-		}
-		if body.AgentID != nil {
-			if item, ok := s.registry.Get(id); ok && item.IsRunning() {
-				s.setOrQueueSessionAgent(id, *body.AgentID)
-				writeJSON(w, http.StatusAccepted, map[string]any{"status": "pending", "agent_id": *body.AgentID})
-				return
-			}
-			if err := s.registry.SetAgent(id, *body.AgentID); err != nil {
-				status := http.StatusBadRequest
-				field := "agent_id"
-				if strings.Contains(err.Error(), "not found") {
-					status, field = http.StatusNotFound, "session"
-				} else if strings.Contains(err.Error(), "running") || strings.Contains(err.Error(), "closed") {
-					status, field = http.StatusConflict, "session"
-				}
-				writeError(w, status, err.Error(), field)
-				return
-			}
-		}
-		if body.ConnectionID != nil {
-			if item, ok := s.registry.Get(id); ok && item.IsRunning() {
-				if runnable, reason := s.registry.ConnectionRunnable(*body.ConnectionID); !runnable {
-					writeError(w, http.StatusBadRequest, reason, "connection_id")
-					return
-				}
-				s.setOrQueueSessionConnection(id, *body.ConnectionID)
-				writeJSON(w, http.StatusAccepted, map[string]any{"status": "pending", "connection_id": *body.ConnectionID})
-				return
-			}
-			if err := s.registry.SetConnection(id, *body.ConnectionID); err != nil {
-				status := http.StatusBadRequest
-				field := "connection_id"
-				if strings.Contains(err.Error(), "session not found") {
-					status, field = http.StatusNotFound, "session"
-				} else if strings.Contains(err.Error(), "running") || strings.Contains(err.Error(), "closed") {
-					status, field = http.StatusConflict, "session"
-				}
-				writeError(w, status, err.Error(), field)
-				return
-			}
-		}
-		if body.Label != nil {
-			item, stored := s.registry.Get(id)
-			if err := s.registry.Rename(id, *body.Label); err != nil {
-				status := http.StatusNotFound
-				if strings.Contains(err.Error(), "closed") {
-					status = http.StatusConflict
-				}
-				writeError(w, status, err.Error(), "session")
-				return
-			}
-			if stored && item.Snapshot().Scratch {
-				if _, err := s.renameStoredChat(id, *body.Label); err != nil {
-					log.Printf("chat rename: label changed; stored folder kept its name: %v", err)
-				} else if entries, err := s.chatState.storeSnapshot().Scan(); err == nil {
-					s.registry.ReconcileChatHomes(entries)
-				}
-			}
-		}
-		item, ok := s.registry.Get(id)
-		if !ok {
-			writeError(w, 404, "session not found", "session")
-			return
-		}
-		if (body.AgentID != nil || body.ConnectionID != nil) && s.runner != nil {
-			s.runner.PublishBudget(r.Context(), item)
-		}
-		writeJSON(w, 200, map[string]any{"session": item.Snapshot()})
+		pageOp(w, r, func(c caller, body chatChange) reply { return s.changeChat(c, id, body) })
 	case http.MethodDelete:
-		item, ok := s.registry.Get(id)
-		if !ok {
-			writeError(w, http.StatusNotFound, "session not found", "session")
-			return
-		}
-		// DELETE ON AN OPEN OR RUNNING CHAT IS ONE ACT. "if its live chat
-		// you close the chat then delete it": a running run is stopped, the chat is
-		// closed, and then it is deleted.
-		if s.schedules != nil && s.scheduler != nil {
-			s.scheduler.CancelOwnedSchedules(id)
-		}
-		if item.IsRunning() && s.scheduler != nil {
-			s.scheduler.Stop(id, false)
-		}
-		if !item.Snapshot().Closed {
-			if err := s.registry.Close(id); err != nil {
-				writeError(w, http.StatusConflict, err.Error(), "session")
-				return
-			}
-		}
-		// as 2py changed it: the journal, the scratch folder, its
-		// attachments, its history entry and its tab go, and no copy is written;
-		// what the chat produced elsewhere - memory notes and files written
-		// into a repository - is not the chat and stays.
-		inventory, warnings, err := s.deleteChat(item)
-		if err != nil {
-			writeError(w, http.StatusConflict, err.Error(), "session")
-			return
-		}
-		writeJSON(w, 200, map[string]any{"session_id": id, "inventory": inventory, "message": chatDeletionMessage(1, warnings)})
+		writeReply(w, s.removeChat(id))
 	default:
 		method(w)
 	}
+}
+
+// chatHistory is one page of a chat's history. entryKey (the page's only) and before are
+// the page's query words; before is a count of entries.
+func (s *Server) chatHistory(c caller, id, entryKey, rawBefore string) reply {
+	var value projection.Snapshot
+	var ok bool
+	if s.replay != nil {
+		value, ok = s.replay.Sessions[id]
+	} else if s.projector != nil {
+		from := "pc"
+		if c.paired {
+			from = "phone"
+		}
+		value, _, ok = s.openChatTimed(id, from)
+	}
+	if !ok {
+		return errorReply(http.StatusNotFound, "session not found", "session_id")
+	}
+	before := len(value.Chat)
+	if entryKey != "" && !c.paired {
+		at := slices.IndexFunc(value.Chat, func(entry projection.ChatEntry) bool { return entry.Key == entryKey })
+		if at < 0 {
+			return errorReply(http.StatusNotFound, "message is no longer in chat history", "entry_key")
+		}
+		before = min(before, max(0, at-12)+firstScreenEntries)
+	} else if rawBefore != "" {
+		parsed, err := strconv.Atoi(rawBefore)
+		if err != nil || parsed < 0 || parsed > before {
+			return errorReply(http.StatusBadRequest, "before is outside this chat", "before")
+		}
+		before = parsed
+	}
+	start := max(0, before-firstScreenEntries)
+	chat := value.Chat[start:before]
+	if c.paired {
+		chat, _ = phoneStatusSlice(chat, phoneStatusEntry)
+	} else {
+		chat = toolRowSummaries(chat)
+	}
+	return jsonReply(http.StatusOK, map[string]any{
+		"session_id": id, "start": start, "before": before, "total": len(value.Chat),
+		"chat": chat,
+	})
+}
+
+func (s *Server) reopenChat(id string) reply {
+	if err := s.registry.Reopen(id); err != nil {
+		status := http.StatusConflict
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		return errorReply(status, err.Error(), "session")
+	}
+	return jsonReply(http.StatusOK, map[string]string{"session_id": id})
+}
+
+func (s *Server) closeChat(id string) reply {
+	if err := s.registry.Close(id); err != nil {
+		status := http.StatusConflict
+		if strings.Contains(err.Error(), "not found") {
+			status = http.StatusNotFound
+		}
+		return errorReply(status, err.Error(), "session")
+	}
+	if s.runner != nil {
+		s.runner.LapseSessionGrants(id)
+	}
+	return jsonReply(http.StatusOK, map[string]string{"session_id": id})
+}
+
+type chatChange struct {
+	Label        *string `json:"label"`
+	AgentID      *string `json:"agent_id"`
+	ConnectionID *string `json:"connection_id"`
+	Notify       *string `json:"notify"`
+	// item 345: "Model for this chat" — a connection id, or "agent-default"
+	Model *string `json:"model"`
+}
+
+func (s *Server) changeChat(c caller, id string, body chatChange) reply {
+	if body.Label == nil && body.AgentID == nil && body.ConnectionID == nil && body.Notify == nil && body.Model == nil {
+		return errorReply(400, "label, agent_id, connection_id, model, or notify is required", "session")
+	}
+	if body.Model != nil {
+		pending, err := s.registry.SetChatModel(id, *body.Model)
+		if err != nil {
+			status, field := http.StatusBadRequest, "model"
+			if strings.Contains(err.Error(), "session not found") {
+				status, field = http.StatusNotFound, "session"
+			} else if strings.Contains(err.Error(), "closed") || strings.Contains(err.Error(), "read-only") {
+				status, field = http.StatusConflict, "session"
+			}
+			return errorReply(status, err.Error(), field)
+		}
+		if pending {
+			return jsonReply(http.StatusAccepted, map[string]any{"status": "pending", "model": *body.Model})
+		}
+	}
+	if body.Notify != nil {
+		manager, ok := s.notifications.(chatNotificationManager)
+		if !ok {
+			return errorReply(http.StatusConflict, "notification runtime is unavailable", "notify")
+		}
+		if err := manager.SetChatMode(id, *body.Notify); err != nil {
+			return errorReply(http.StatusBadRequest, err.Error(), "notify")
+		}
+	}
+	if body.AgentID != nil {
+		if item, ok := s.registry.Get(id); ok && item.IsRunning() {
+			s.setOrQueueSessionAgent(id, *body.AgentID)
+			return jsonReply(http.StatusAccepted, map[string]any{"status": "pending", "agent_id": *body.AgentID})
+		}
+		if err := s.registry.SetAgent(id, *body.AgentID); err != nil {
+			status := http.StatusBadRequest
+			field := "agent_id"
+			if strings.Contains(err.Error(), "not found") {
+				status, field = http.StatusNotFound, "session"
+			} else if strings.Contains(err.Error(), "running") || strings.Contains(err.Error(), "closed") {
+				status, field = http.StatusConflict, "session"
+			}
+			return errorReply(status, err.Error(), field)
+		}
+	}
+	if body.ConnectionID != nil {
+		if item, ok := s.registry.Get(id); ok && item.IsRunning() {
+			if runnable, reason := s.registry.ConnectionRunnable(*body.ConnectionID); !runnable {
+				return errorReply(http.StatusBadRequest, reason, "connection_id")
+			}
+			s.setOrQueueSessionConnection(id, *body.ConnectionID)
+			return jsonReply(http.StatusAccepted, map[string]any{"status": "pending", "connection_id": *body.ConnectionID})
+		}
+		if err := s.registry.SetConnection(id, *body.ConnectionID); err != nil {
+			status := http.StatusBadRequest
+			field := "connection_id"
+			if strings.Contains(err.Error(), "session not found") {
+				status, field = http.StatusNotFound, "session"
+			} else if strings.Contains(err.Error(), "running") || strings.Contains(err.Error(), "closed") {
+				status, field = http.StatusConflict, "session"
+			}
+			return errorReply(status, err.Error(), field)
+		}
+	}
+	if body.Label != nil {
+		item, stored := s.registry.Get(id)
+		if err := s.registry.Rename(id, *body.Label); err != nil {
+			status := http.StatusNotFound
+			if strings.Contains(err.Error(), "closed") {
+				status = http.StatusConflict
+			}
+			return errorReply(status, err.Error(), "session")
+		}
+		if stored && item.Snapshot().Scratch {
+			if _, err := s.renameStoredChat(id, *body.Label); err != nil {
+				log.Printf("chat rename: label changed; stored folder kept its name: %v", err)
+			} else if entries, err := s.chatState.storeSnapshot().Scan(); err == nil {
+				s.registry.ReconcileChatHomes(entries)
+			}
+		}
+	}
+	item, ok := s.registry.Get(id)
+	if !ok {
+		return errorReply(404, "session not found", "session")
+	}
+	if (body.AgentID != nil || body.ConnectionID != nil) && s.runner != nil {
+		s.runner.PublishBudget(c.ctx, item)
+	}
+	return jsonReply(200, map[string]any{"session": item.Snapshot()})
+}
+
+func (s *Server) removeChat(id string) reply {
+	item, ok := s.registry.Get(id)
+	if !ok {
+		return errorReply(http.StatusNotFound, "session not found", "session")
+	}
+	// DELETE ON AN OPEN OR RUNNING CHAT IS ONE ACT. "if its live chat
+	// you close the chat then delete it": a running run is stopped, the chat is
+	// closed, and then it is deleted.
+	if s.schedules != nil && s.scheduler != nil {
+		s.scheduler.CancelOwnedSchedules(id)
+	}
+	if item.IsRunning() && s.scheduler != nil {
+		s.scheduler.Stop(id, false)
+	}
+	if !item.Snapshot().Closed {
+		if err := s.registry.Close(id); err != nil {
+			return errorReply(http.StatusConflict, err.Error(), "session")
+		}
+	}
+	// as 2py changed it: the journal, the scratch folder, its
+	// attachments, its history entry and its tab go, and no copy is written;
+	// what the chat produced elsewhere - memory notes and files written
+	// into a repository - is not the chat and stays.
+	inventory, warnings, err := s.deleteChat(item)
+	if err != nil {
+		return errorReply(http.StatusConflict, err.Error(), "session")
+	}
+	return jsonReply(200, map[string]any{"session_id": id, "inventory": inventory, "message": chatDeletionMessage(1, warnings)})
 }
 
 func (s *Server) deleteChat(item *session.Session) (events.SessionInventory, []string, error) {

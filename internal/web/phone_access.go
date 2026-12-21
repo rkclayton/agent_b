@@ -1,12 +1,10 @@
 package web
 
 import (
-	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -439,17 +437,17 @@ func (s *Server) setPhoneSetting(req appRequestUnit, a *phoneAccessState) []byte
 		patch = map[string]any{parts[i]: patch}
 	}
 	encoded, _ := json.Marshal(patch)
-	recorder := httptest.NewRecorder()
-	s.saveSettingsRequest(recorder, httptest.NewRequest(http.MethodPost, "/api/config", bytes.NewReader(encoded)), true)
-	if recorder.Code != http.StatusOK {
-		var problem struct {
-			Field string `json:"field"`
-			Error string `json:"error"`
+	// A granted setting is saved as the settings page saves it, without the page's replay guard.
+	var decoded map[string]any
+	out := decodeRefusal(phoneDecode(encoded, &decoded))
+	if out.status == 0 {
+		out = s.saveSettings(decoded, notTheOperator, true)
+	}
+	if out.status != http.StatusOK {
+		if problem, ok := out.body.(map[string]string); ok && out.status == http.StatusBadRequest && problem["field"] == field.ID {
+			return s.appProblem(req.ID, out.status, problem["error"])
 		}
-		if recorder.Code == http.StatusBadRequest && json.Unmarshal(recorder.Body.Bytes(), &problem) == nil && problem.Field == field.ID {
-			return s.appProblem(req.ID, recorder.Code, problem.Error)
-		}
-		return s.appProblem(req.ID, recorder.Code, "the PC could not save this setting")
+		return s.appProblem(req.ID, out.status, "the PC could not save this setting")
 	}
 	field.Value, field.Writable = field.read(s.ConfigSnapshot()), true
 	return s.appResponse(req.ID, http.StatusOK, field)

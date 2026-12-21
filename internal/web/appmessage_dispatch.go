@@ -9,13 +9,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"mime/multipart"
 	"net/http"
-	"net/http/httptest"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,7 +25,6 @@ import (
 )
 
 type pairedDeviceContextKey struct{}
-type pairedSubmitRequestKey struct{}
 
 func pairedDeviceAuthenticated(r *http.Request) bool {
 	_, ok := r.Context().Value(pairedDeviceContextKey{}).(string)
@@ -36,15 +33,15 @@ func pairedDeviceAuthenticated(r *http.Request) bool {
 
 // THE DISPATCHER.
 //
-// Every route docs/app-message-v1.md names is served by calling THE SAME HANDLER the
-// local page calls. There is no second implementation of anything: a unit arrives over
-// the broker session, becomes an in-process HTTP request against this server's own mux,
-// and its response becomes a unit again. If the desktop's behaviour changes, the phone's
-// changes with it, because it is the same code.
+// Every route docs/app-message-v1.md names is served by calling THE SAME OPERATION the
+// local page's handler calls (ops.go). There is no second implementation of anything: a
+// unit arrives over the broker session, its body is decoded into the operation's input,
+// and the operation's reply becomes a unit. No HTTP request is made up for it. If the
+// desktop's behaviour changes, the phone's changes with it, because it is the same code.
 //
-// THE PHONE'S IDENTITY, not the operator's browser. The request carries the broker-paired
-// device's id in its context and no mutation token — the document is explicit that a
-// device never learns one.
+// THE PHONE'S IDENTITY, not the operator's browser. The caller is the broker-paired
+// device, with no browser session and no mutation token — the document is explicit that
+// a device never learns one.
 // Authority on this transport is the pairing, and revoking it ends every request.
 //
 // A CONTROL-PLANE PATH under this runs in the harness process, and no tool
@@ -53,56 +50,18 @@ func pairedDeviceAuthenticated(r *http.Request) bool {
 // appMessageRoutes is the closed set. A route name is not a URL path, so a device cannot
 // compose a path this desktop never published; anything not in this table is answered
 // 501 rather than guessed at.
-var appMessageRoutes = map[string]struct {
-	method string
-	path   string
-}{
-	"message":                {http.MethodPost, "/api/message"},
-	"chat.export":            {http.MethodPost, "/api/message/export"},
-	"chat.retry":             {http.MethodPost, "/api/message/retry"},
-	"stop":                   {http.MethodPost, "/api/stop"},
-	"approve":                {http.MethodPost, "/api/approve"},
-	"tool":                   {http.MethodPost, "/api/tools/"},
-	"state":                  {http.MethodGet, "/api/state"},
-	"resync":                 {http.MethodGet, "/api/state"},
-	"chat.create":            {http.MethodPost, "/api/sessions"},
-	"chat.move":              {http.MethodPost, "/api/chats/tree"},
-	"chat.open":              {http.MethodPost, ""},
-	"chat.rename":            {http.MethodPost, "/api/sessions/"},
-	"chat.delete":            {http.MethodDelete, "/api/sessions/"},
-	"chat.close":             {http.MethodPost, "/api/sessions/"},
-	"chat.reopen":            {http.MethodPost, "/api/sessions/"},
-	"chat.archive":           {http.MethodPost, "/api/chats/tree"},
-	"chat.unarchive":         {http.MethodPost, "/api/chats/tree"},
-	"chat.archived":          {http.MethodGet, "/api/chats/tree"},
-	"chat.delete.all":        {http.MethodPost, "/api/chats/delete-all"},
-	"chat.search":            {http.MethodGet, "/api/chats/search"},
-	"notification.target":    {http.MethodGet, "/api/notifications/target"},
-	"chat.file":              {http.MethodPost, ""},
-	"capture.list":           {http.MethodPost, ""},
-	"capture.send":           {http.MethodPost, ""},
-	"capture.remove":         {http.MethodPost, ""},
-	"capture.flows":          {http.MethodPost, ""},
-	"capture.status":         {http.MethodPost, ""},
-	"capture.routes":         {http.MethodPost, ""},
-	"capture.batch.deliver":  {http.MethodPost, ""},
-	"capture.batch.status":   {http.MethodPost, ""},
-	"photo.answer":           {http.MethodPost, ""},
-	"chat.attachment.upload": {http.MethodPost, "/api/attachments"},
-	"chat.history":           {http.MethodGet, "/api/sessions/"},
-	"chat.list.page":         {http.MethodPost, ""},
-	"chat.permissions":       {http.MethodPost, ""},
-	"chat.mirror":            {http.MethodPost, ""},
-	"chat.mirror.since":      {http.MethodPost, ""},
-	"chat.mirror.take":       {http.MethodPost, ""},
-	"skill.author":           {http.MethodPost, ""},
-	"model.start":            {http.MethodPost, "/api/model/start"},
-	"model.stop":             {http.MethodPost, "/api/model/stop"},
-	"phone.access":           {http.MethodPost, ""},
-	"phone.setting.set":      {http.MethodPost, ""},
-	"phone.folder.list":      {http.MethodPost, ""},
-	"phone.file.pull":        {http.MethodPost, ""},
-	"phone.file.send":        {http.MethodPost, ""},
+var appMessageRoutes = map[string]struct{}{
+	"message": {}, "chat.export": {}, "chat.retry": {}, "stop": {}, "approve": {}, "tool": {},
+	"state": {}, "resync": {}, "chat.create": {}, "chat.move": {}, "chat.open": {}, "chat.rename": {},
+	"chat.delete": {}, "chat.close": {}, "chat.reopen": {}, "chat.archive": {}, "chat.unarchive": {},
+	"chat.archived": {}, "chat.delete.all": {}, "chat.search": {}, "notification.target": {},
+	"chat.file": {}, "capture.list": {}, "capture.send": {}, "capture.remove": {},
+	"capture.flows": {}, "capture.status": {}, "capture.routes": {}, "capture.batch.deliver": {},
+	"capture.batch.status": {}, "photo.answer": {}, "chat.attachment.upload": {}, "chat.history": {},
+	"chat.list.page": {}, "chat.permissions": {}, "chat.mirror": {}, "chat.mirror.since": {},
+	"chat.mirror.take": {}, "skill.author": {}, "model.start": {}, "model.stop": {},
+	"phone.access": {}, "phone.setting.set": {}, "phone.folder.list": {}, "phone.file.pull": {},
+	"phone.file.send": {},
 }
 
 type appRequestUnit struct {
@@ -295,82 +254,14 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 		}
 		return s.appResponse(request.ID, http.StatusOK, map[string]string{"session_id": asked.SessionID, "permissions": answer})
 	}
-	route, known := appMessageRoutes[request.Route]
-	if !known {
+	if _, known := appMessageRoutes[request.Route]; !known {
 		// The document's own rule: a route this desktop did not publish is 501, which
 		// is what makes adding one compatible.
 		return s.appProblem(request.ID, http.StatusNotImplemented, "this desktop does not publish the route "+request.Route)
 	}
-	if request.Route == "skill.author" {
-		return s.dispatchSkillAuthor(request)
-	}
-
-	body := request.Body
-	path := route.path
-	holdEpoch, holdSession := uint64(0), ""
 	switch request.Route {
-	case "chat.close", "chat.reopen", "chat.archive", "chat.unarchive":
-		var asked struct {
-			SessionID string `json:"session_id"`
-		}
-		if !decodePhoneFields(body, &asked) || !phoneChatID(asked.SessionID) {
-			return s.appProblem(request.ID, http.StatusBadRequest, "a chat action requires only session_id")
-		}
-		switch request.Route {
-		case "chat.close", "chat.reopen":
-			path += url.PathEscape(asked.SessionID) + "/" + strings.TrimPrefix(request.Route, "chat.")
-			body = nil
-		case "chat.archive", "chat.unarchive":
-			action := "archive"
-			if request.Route == "chat.unarchive" {
-				action = "restore"
-			}
-			body, _ = json.Marshal(map[string]string{"action": action, "id": asked.SessionID})
-		}
-	case "chat.move":
-		var asked struct {
-			SessionID string  `json:"session_id"`
-			Folder    *string `json:"folder"`
-		}
-		if !decodePhoneFields(body, &asked) || !phoneChatID(asked.SessionID) {
-			return s.appProblem(request.ID, http.StatusBadRequest, "invalid_chat_move")
-		}
-		if asked.Folder == nil {
-			return s.appProblem(request.ID, http.StatusBadRequest, "chat_folder_invalid")
-		}
-		body, _ = json.Marshal(map[string]string{"action": "move", "id": asked.SessionID, "folder": *asked.Folder})
-	case "chat.archived":
-		if !decodePhoneFields(body, &struct{}{}) {
-			return s.appProblem(request.ID, http.StatusBadRequest, "an archived list request carries an empty object")
-		}
-		body = nil
-	case "chat.delete.all":
-		var asked struct {
-			Confirm bool `json:"confirm"`
-		}
-		if !decodePhoneFields(body, &asked) || !asked.Confirm {
-			return s.appProblem(request.ID, http.StatusBadRequest, "Delete all requires an explicit confirmation")
-		}
-	case "chat.search":
-		var asked struct {
-			Query string `json:"query"`
-		}
-		if !decodePhoneFields(body, &asked) {
-			return s.appProblem(request.ID, http.StatusBadRequest, "chat search requires only query")
-		}
-		path += "?q=" + url.QueryEscape(asked.Query)
-		body = nil
-	case "notification.target":
-		// item 344: a tapped phone asks which response its last alert for a chat
-		// was for; the push itself stays {kind, chat_id, notice}.
-		var asked struct {
-			ChatID string `json:"chat_id"`
-		}
-		if !decodePhoneFields(body, &asked) || strings.TrimSpace(asked.ChatID) == "" {
-			return s.appProblem(request.ID, http.StatusBadRequest, "notification.target requires only chat_id")
-		}
-		path += "?chat_id=" + url.QueryEscape(asked.ChatID)
-		body = nil
+	case "skill.author":
+		return s.dispatchSkillAuthor(request)
 	case "capture.list", "capture.remove", "capture.send":
 		return s.captureAction(deviceID, request)
 	case "capture.flows", "capture.status":
@@ -382,106 +273,16 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 	case "chat.file":
 		return s.readPhoneDelivery(deviceID, request)
 	case "chat.attachment.upload":
-		return s.uploadPhoneAttachment(deviceID, request, path)
-	case "tool":
-		// The path segment arrives as a field for the same reason the route set is
-		// closed: a device never composes a path.
-		var named struct {
-			Name string `json:"name"`
-		}
-		if err := json.Unmarshal(body, &named); err != nil || strings.TrimSpace(named.Name) == "" {
-			return s.appProblem(request.ID, http.StatusBadRequest, "the tool route needs a name")
-		}
-		if strings.ContainsAny(named.Name, "/?#%") {
-			return s.appProblem(request.ID, http.StatusBadRequest, "a tool name is a name, not a path")
-		}
-		path += named.Name
-	case "chat.create":
-		fallthrough
-	case "model.start", "model.stop":
-		// A phone may choose one advertised agent, while released clients may still
-		// name a connection and receive the deterministic compatibility mapping.
-		if len(body) > 0 && string(body) != "null" {
-			var fields map[string]json.RawMessage
-			if err := json.Unmarshal(body, &fields); err != nil {
-				return s.appProblem(request.ID, http.StatusBadRequest, "the chat.create body is not an object")
-			}
-			for name := range fields {
-				if (request.Route != "chat.create" && name != "connection_id") || (request.Route == "chat.create" && name != "label" && name != "connection_id" && name != "agent_id" && name != "folder") {
-					return s.appProblem(request.ID, http.StatusBadRequest, request.Route+" does not carry "+name)
-				}
-			}
-			if raw, found := fields["folder"]; found {
-				var folder *string
-				if json.Unmarshal(raw, &folder) != nil || folder == nil {
-					return s.appProblem(request.ID, http.StatusBadRequest, "chat_folder_invalid")
-				}
-			}
-		}
-	case "chat.rename", "chat.delete":
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(body, &fields); err != nil {
-			return s.appProblem(request.ID, http.StatusBadRequest, "the "+request.Route+" body is not an object")
-		}
-		var sessionID string
-		if raw := fields["session_id"]; json.Unmarshal(raw, &sessionID) != nil || strings.TrimSpace(sessionID) == "" || strings.ContainsAny(sessionID, "/\\?#%") {
-			return s.appProblem(request.ID, http.StatusBadRequest, request.Route+" needs a session_id")
-		}
-		path += url.PathEscape(sessionID)
-		if request.Route == "chat.rename" {
-			var label string
-			if raw := fields["label"]; json.Unmarshal(raw, &label) != nil || strings.TrimSpace(label) == "" {
-				return s.appProblem(request.ID, http.StatusBadRequest, "chat.rename needs a label")
-			}
-			for name := range fields {
-				if name != "session_id" && name != "label" {
-					return s.appProblem(request.ID, http.StatusBadRequest, "chat.rename carries session_id and label only; it does not carry "+name)
-				}
-			}
-			body, _ = json.Marshal(map[string]string{"label": label})
-		} else {
-			for name := range fields {
-				if name != "session_id" {
-					return s.appProblem(request.ID, http.StatusBadRequest, "chat.delete carries session_id only; it does not carry "+name)
-				}
-			}
-			body = nil
-		}
-	case "chat.history":
-		var history struct {
-			SessionID string `json:"session_id"`
-			Before    *int   `json:"before"`
-		}
-		if err := json.Unmarshal(body, &history); err != nil || strings.TrimSpace(history.SessionID) == "" || strings.ContainsAny(history.SessionID, "/\\?#%") {
-			return s.appProblem(request.ID, http.StatusBadRequest, "chat.history needs a session_id")
-		}
-		path += url.PathEscape(history.SessionID) + "/history"
-		if history.Before != nil {
-			if *history.Before < 0 {
-				return s.appProblem(request.ID, http.StatusBadRequest, "chat.history before must be non-negative")
-			}
-			path += fmt.Sprintf("?before=%d", *history.Before)
-		}
-		body = nil
-	case "resync":
-		// One session's state. The route stands for the same GET the page makes.
-		var session struct {
-			SessionID string `json:"session_id"`
-		}
-		if err := json.Unmarshal(body, &session); err == nil && session.SessionID != "" {
-			path += "?session=" + url.QueryEscape(session.SessionID)
-			if live != nil {
-				holdSession, holdEpoch = session.SessionID, live.begin(session.SessionID)
-				defer live.abortUnlessPrepared(holdEpoch)
-			}
-		}
-		body = nil
-	case "state":
-		body = nil
+		return s.uploadPhoneAttachment(deviceID, request)
 	}
-
-	request.Body = body
-	answer := s.serveAsPhone(deviceID, request, route.method, path, body)
+	holdEpoch, holdSession := uint64(0), ""
+	if request.Route == "resync" && live != nil {
+		if holdSession = resyncSession(request.Body); holdSession != "" {
+			holdEpoch = live.begin(holdSession)
+			defer live.abortUnlessPrepared(holdEpoch)
+		}
+	}
+	answer := s.phoneReply(request.ID, s.phoneRoute(deviceID, request))
 	if live != nil && holdSession != "" {
 		var response appResponseUnit
 		var state struct {
@@ -494,6 +295,233 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 		}
 	}
 	return answer
+}
+
+// resyncSession is the one chat a resync names, or "" for the list.
+func resyncSession(body json.RawMessage) string {
+	var session struct {
+		SessionID string `json:"session_id"`
+	}
+	if json.Unmarshal(body, &session) != nil {
+		return ""
+	}
+	return session.SessionID
+}
+
+func problem(status int, detail string) reply {
+	return jsonReply(status, map[string]string{"error": detail})
+}
+
+// movedReply is what the page's router answers a path naming "." or "..": the
+// route's id is a path segment there, so the phone's answer is the same status.
+func movedReply() reply { return reply{status: http.StatusTemporaryRedirect, text: "moved"} }
+
+func dotSegment(id string) bool { return id == "." || id == ".." }
+
+// phoneMessage is a phone's "message": the page's submit, with the request id that
+// refuses a repeat.
+func (s *Server) phoneMessage(deviceID, requestID string, body json.RawMessage) reply {
+	return phoneOp(s, phoneCaller(deviceID, requestID), body, func(c caller, in messageInput) reply { return s.submitMessage(c, "", in) })
+}
+
+// phoneRoute answers one route by the operation the page's handler for it calls. The
+// phone's own checks come first; then, as on the page, a change is refused while a
+// replay is shown (the page's replayGuard), and the operation runs.
+func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
+	c := phoneCaller(deviceID, "")
+	body := request.Body
+	switch request.Route {
+	case "message":
+		return s.phoneMessage(deviceID, request.ID, body)
+	case "chat.export":
+		// The page's export has no replay guard.
+		var in exportInput
+		if err := phoneDecode(body, &in); err != nil {
+			return decodeRefusal(err)
+		}
+		return s.exportTables(c, in)
+	case "chat.retry":
+		return phoneOp(s, c, body, s.retry)
+	case "stop":
+		return phoneOp(s, c, body, s.stopRun)
+	case "approve":
+		return phoneOp(s, c, body, s.decideCall)
+	case "state":
+		return s.phoneState(c, "")
+	case "resync":
+		// One session's state. The route stands for the same read the page makes.
+		return s.phoneState(c, resyncSession(body))
+	case "chat.close", "chat.reopen", "chat.archive", "chat.unarchive":
+		var asked struct {
+			SessionID string `json:"session_id"`
+		}
+		if !decodePhoneFields(body, &asked) || !phoneChatID(asked.SessionID) {
+			return problem(http.StatusBadRequest, "a chat action requires only session_id")
+		}
+		if s.replay != nil {
+			return replayReply()
+		}
+		switch request.Route {
+		case "chat.close":
+			return s.closeChat(asked.SessionID)
+		case "chat.reopen":
+			return s.reopenChat(asked.SessionID)
+		case "chat.archive":
+			return s.chatTreeAction(c, chatTreeInput{Action: "archive", ID: asked.SessionID})
+		}
+		return s.chatTreeAction(c, chatTreeInput{Action: "restore", ID: asked.SessionID})
+	case "chat.move":
+		var asked struct {
+			SessionID string  `json:"session_id"`
+			Folder    *string `json:"folder"`
+		}
+		if !decodePhoneFields(body, &asked) || !phoneChatID(asked.SessionID) {
+			return problem(http.StatusBadRequest, "invalid_chat_move")
+		}
+		if asked.Folder == nil {
+			return problem(http.StatusBadRequest, "chat_folder_invalid")
+		}
+		if s.replay != nil {
+			return replayReply()
+		}
+		return s.chatTreeAction(c, chatTreeInput{Action: "move", ID: asked.SessionID, Folder: *asked.Folder})
+	case "chat.archived":
+		if !decodePhoneFields(body, &struct{}{}) {
+			return problem(http.StatusBadRequest, "an archived list request carries an empty object")
+		}
+		return s.phoneArchivedChats()
+	case "chat.delete.all":
+		var asked deleteAllInput
+		if !decodePhoneFields(body, &asked) || !asked.Confirm {
+			return problem(http.StatusBadRequest, "Delete all requires an explicit confirmation")
+		}
+		if s.replay != nil {
+			return replayReply()
+		}
+		return s.deleteEveryChat(c, asked)
+	case "chat.search":
+		var asked struct {
+			Query string `json:"query"`
+		}
+		if !decodePhoneFields(body, &asked) {
+			return problem(http.StatusBadRequest, "chat search requires only query")
+		}
+		return s.searchChats(c, asked.Query)
+	case "notification.target":
+		// item 344: a tapped phone asks which response its last alert for a chat
+		// was for; the push itself stays {kind, chat_id, notice}.
+		var asked struct {
+			ChatID string `json:"chat_id"`
+		}
+		if !decodePhoneFields(body, &asked) || strings.TrimSpace(asked.ChatID) == "" {
+			return problem(http.StatusBadRequest, "notification.target requires only chat_id")
+		}
+		return s.alertTarget(asked.ChatID)
+	case "tool":
+		// The tool's name arrives as a field for the same reason the route set is
+		// closed: a device never composes a path.
+		var named struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(body, &named); err != nil || strings.TrimSpace(named.Name) == "" {
+			return problem(http.StatusBadRequest, "the tool route needs a name")
+		}
+		if strings.ContainsAny(named.Name, "/?#%") {
+			return problem(http.StatusBadRequest, "a tool name is a name, not a path")
+		}
+		if dotSegment(named.Name) {
+			return movedReply()
+		}
+		return phoneOp(s, c, body, func(c caller, in toolInput) reply { return s.switchTool(c, named.Name, in) })
+	case "chat.create", "model.start", "model.stop":
+		// A phone may choose one advertised agent, while released clients may still
+		// name a connection and receive the deterministic compatibility mapping.
+		if len(body) > 0 && string(body) != "null" {
+			var fields map[string]json.RawMessage
+			if err := json.Unmarshal(body, &fields); err != nil {
+				return problem(http.StatusBadRequest, "the chat.create body is not an object")
+			}
+			for name := range fields {
+				if (request.Route != "chat.create" && name != "connection_id") || (request.Route == "chat.create" && name != "label" && name != "connection_id" && name != "agent_id" && name != "folder") {
+					return problem(http.StatusBadRequest, request.Route+" does not carry "+name)
+				}
+			}
+			if raw, found := fields["folder"]; found {
+				var folder *string
+				if json.Unmarshal(raw, &folder) != nil || folder == nil {
+					return problem(http.StatusBadRequest, "chat_folder_invalid")
+				}
+			}
+		}
+		if request.Route == "chat.create" {
+			return phoneOp(s, c, body, s.createChat)
+		}
+		start := request.Route == "model.start"
+		return phoneOp(s, c, body, func(_ caller, in modelControlInput) reply { return s.startOrStopModel(start, in) })
+	case "chat.rename", "chat.delete":
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(body, &fields); err != nil {
+			return problem(http.StatusBadRequest, "the "+request.Route+" body is not an object")
+		}
+		var sessionID string
+		if raw := fields["session_id"]; json.Unmarshal(raw, &sessionID) != nil || strings.TrimSpace(sessionID) == "" || strings.ContainsAny(sessionID, "/\\?#%") {
+			return problem(http.StatusBadRequest, request.Route+" needs a session_id")
+		}
+		var label string
+		if request.Route == "chat.rename" {
+			if raw := fields["label"]; json.Unmarshal(raw, &label) != nil || strings.TrimSpace(label) == "" {
+				return problem(http.StatusBadRequest, "chat.rename needs a label")
+			}
+		}
+		for name := range fields {
+			if request.Route == "chat.rename" && name != "session_id" && name != "label" {
+				return problem(http.StatusBadRequest, "chat.rename carries session_id and label only; it does not carry "+name)
+			}
+			if request.Route == "chat.delete" && name != "session_id" {
+				return problem(http.StatusBadRequest, "chat.delete carries session_id only; it does not carry "+name)
+			}
+		}
+		if dotSegment(sessionID) {
+			return movedReply()
+		}
+		if s.replay != nil {
+			return replayReply()
+		}
+		if request.Route == "chat.rename" {
+			return s.changeChat(c, sessionID, chatChange{Label: &label})
+		}
+		return s.removeChat(sessionID)
+	case "chat.history":
+		var history struct {
+			SessionID string `json:"session_id"`
+			Before    *int   `json:"before"`
+		}
+		if err := json.Unmarshal(body, &history); err != nil || strings.TrimSpace(history.SessionID) == "" || strings.ContainsAny(history.SessionID, "/\\?#%") {
+			return problem(http.StatusBadRequest, "chat.history needs a session_id")
+		}
+		before := ""
+		if history.Before != nil {
+			if *history.Before < 0 {
+				return problem(http.StatusBadRequest, "chat.history before must be non-negative")
+			}
+			before = strconv.Itoa(*history.Before)
+		}
+		if dotSegment(history.SessionID) {
+			return movedReply()
+		}
+		return s.chatHistory(c, history.SessionID, "", before)
+	}
+	return problem(http.StatusNotImplemented, "this desktop does not publish the route "+request.Route)
+}
+
+// phoneState is the page's state read, for a phone: its list, or the one chat it names.
+func (s *Server) phoneState(c caller, selected string) reply {
+	started := time.Now()
+	out := s.stateReply(c, selected)
+	if out.raw != nil {
+		s.noteState(len(out.raw)+1, started)
+	}
+	return out
 }
 
 func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState) []byte {
@@ -623,16 +651,6 @@ func (s *Server) dispatchChatListPage(request appRequestUnit, live *phoneStreamS
 	return s.appResponse(request.ID, http.StatusOK, map[string]any{"sessions": s.firstScreenDeviceSessions(page, "-"), "next": listOrNone(next)})
 }
 
-func (s *Server) serveAsPhone(deviceID string, request appRequestUnit, method, path string, body json.RawMessage) []byte {
-	reader := strings.NewReader("")
-	if len(body) > 0 && method != http.MethodGet {
-		reader = strings.NewReader(string(body))
-	}
-	httpRequest := httptest.NewRequest(method, path, reader)
-	httpRequest.Header.Set("Content-Type", "application/json")
-	return s.servePhoneRequest(deviceID, request, httpRequest)
-}
-
 func decodePhoneFields(body json.RawMessage, value any) bool {
 	if strings.TrimSpace(string(body)) == "null" {
 		return false
@@ -653,7 +671,7 @@ func phoneFileName(name string) bool {
 	return filepath.IsLocal(name) && name != "." && !strings.ContainsAny(name, "/\\:\x00\r\n")
 }
 
-func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, path string) []byte {
+func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit) []byte {
 	var asked struct {
 		CaptureID   string  `json:"capture_id,omitempty"`
 		Flow        string  `json:"flow,omitempty"`
@@ -764,7 +782,7 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 			}
 			return s.receiveCapture(deviceID, request, asked.CaptureID, capture.Destination{Chat: asked.SessionID, Instruction: asked.Instruction, Flow: asked.Flow, Pairing: deviceID}, io.NewSectionReader(t.file, 0, t.offset), t.offset)
 		}
-		return s.storePhoneAttachment(deviceID, request, path, asked.SessionID, asked.Name, io.NewSectionReader(t.file, 0, t.offset))
+		return s.storePhoneAttachment(deviceID, request, asked.SessionID, asked.Name, io.NewSectionReader(t.file, 0, t.offset))
 	}
 	if asked.Bytes != nil && *asked.Bytes != size {
 		return s.appProblem(request.ID, http.StatusBadRequest, "attachment byte count mismatch")
@@ -783,7 +801,7 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit, 
 		}
 		return s.receiveCapture(deviceID, request, asked.CaptureID, capture.Destination{Chat: asked.SessionID, Instruction: asked.Instruction, Flow: asked.Flow, Pairing: deviceID}, bytes.NewReader(content), int64(len(content)))
 	}
-	return s.storePhoneAttachment(deviceID, request, path, asked.SessionID, asked.Name, bytes.NewReader(content))
+	return s.storePhoneAttachment(deviceID, request, asked.SessionID, asked.Name, bytes.NewReader(content))
 }
 
 const phoneChunkSize = 512 << 10
@@ -891,59 +909,24 @@ func (t *phoneTransfer) close() {
 	t.clear()
 }
 
-func (s *Server) storePhoneAttachment(deviceID string, request appRequestUnit, path, chat, name string, content io.Reader) []byte {
-	reader, writer := io.Pipe()
-	form := multipart.NewWriter(writer)
-	contentType := form.FormDataContentType()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		err := form.WriteField("session_id", chat)
-		if err == nil {
-			var file io.Writer
-			if file, err = form.CreateFormFile("file", name); err == nil {
-				_, err = io.Copy(file, content)
-			}
-		}
-		if err == nil {
-			err = form.Close()
-		}
-		writer.CloseWithError(err)
-	}()
-	httpRequest := httptest.NewRequest(http.MethodPost, path, reader)
-	httpRequest.Header.Set("Content-Type", contentType)
-	answer := s.servePhoneRequest(deviceID, request, httpRequest)
-	reader.Close()
-	<-done
-	return answer
-}
-
-func (s *Server) servePhoneRequest(deviceID string, request appRequestUnit, httpRequest *http.Request) []byte {
-	// The broker-paired phone's identity. No mutation token: a device never learns one.
-	httpRequest = httpRequest.WithContext(context.WithValue(httpRequest.Context(), pairedDeviceContextKey{}, deviceID))
-	if request.Route == "message" {
-		httpRequest = httpRequest.WithContext(context.WithValue(httpRequest.Context(), pairedSubmitRequestKey{}, request.ID))
+// storePhoneAttachment is the page's attachment store for a phone's file, with the
+// limits the page's form reader applies to its fields.
+func (s *Server) storePhoneAttachment(deviceID string, request appRequestUnit, chat, name string, content io.Reader) []byte {
+	if s.replay != nil {
+		return s.phoneReply(request.ID, replayReply())
 	}
-	recorder := httptest.NewRecorder()
-	s.appMessageHandler().ServeHTTP(recorder, httpRequest)
-
-	response := appResponseUnit{V: 1, Kind: "response", ID: request.ID, Status: recorder.Code}
-	if payload := recorder.Body.Bytes(); len(payload) > 0 && json.Valid(payload) {
-		response.Body = payload
+	maxBytes := s.ConfigSnapshot().Tools.Attachments.MaxBytes
+	if len(chat) > 256 {
+		return s.phoneReply(request.ID, errorReply(http.StatusBadRequest, "invalid session_id", "session_id"))
 	}
-	out, err := json.Marshal(response)
+	data, err := io.ReadAll(io.LimitReader(content, maxBytes+1))
 	if err != nil {
-		return s.appProblem(request.ID, http.StatusInternalServerError, "the response could not be encoded")
+		return s.phoneReply(request.ID, errorReply(http.StatusBadRequest, "read attachment", "file"))
 	}
-	return out
-}
-
-// appMessageHandler is the mux WITHOUT the browser and mutation guards: those two are
-// about a browser page's CSRF and session cookie, and this transport has neither. The
-// authority here is the pairing, which the caller has already established and which
-// revocation ends.
-func (s *Server) appMessageHandler() http.Handler {
-	return s.routes()
+	if int64(len(data)) > maxBytes {
+		return s.phoneReply(request.ID, errorReply(http.StatusRequestEntityTooLarge, fmt.Sprintf("attachment is %d bytes; limit is %d bytes", len(data), maxBytes), "file"))
+	}
+	return s.phoneReply(request.ID, s.attach(phoneCaller(deviceID, ""), chat, "", name, data))
 }
 
 func (s *Server) appProblem(id string, status int, detail string) []byte {

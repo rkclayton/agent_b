@@ -25,7 +25,7 @@ import (
 // THE ASSEMBLY. 2kq built the session client, the dispatcher and the push
 // boxes and wired none of them, so a paired phone's every request timed out. While a
 // pairing exists, one authenticated broker session is held with the existing client:
-// every request is answered by DispatchAppMessage (the same handlers the page calls),
+// every request is answered by DispatchAppMessage (the same operations the page calls),
 // and the device receives the same snapshot, patches and global events the tailnet
 // client does.
 //

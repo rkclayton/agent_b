@@ -34,18 +34,20 @@ func (s *Server) notificationTarget(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "notification target is read with GET", "method")
 		return
 	}
+	writeReply(w, s.alertTarget(r.URL.Query().Get("chat_id")))
+}
+
+func (s *Server) alertTarget(chatID string) reply {
 	targets, ok := s.notifications.(alertTargets)
-	chatID := strings.TrimSpace(r.URL.Query().Get("chat_id"))
+	chatID = strings.TrimSpace(chatID)
 	if !ok || chatID == "" {
-		writeError(w, http.StatusNotFound, "no alert was sent for this chat", "chat_id")
-		return
+		return errorReply(http.StatusNotFound, "no alert was sent for this chat", "chat_id")
 	}
 	alert, found := targets.AlertTarget(chatID)
 	if !found {
-		writeError(w, http.StatusNotFound, "no alert was sent for this chat", "chat_id")
-		return
+		return errorReply(http.StatusNotFound, "no alert was sent for this chat", "chat_id")
 	}
-	writeJSON(w, http.StatusOK, alert)
+	return jsonReply(http.StatusOK, alert)
 }
 
 func (s *Server) ChatNoticeStates() (map[string]notifications.ChatNoticeState, error) {

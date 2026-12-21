@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -278,15 +277,8 @@ func (s *Server) sendCaptureFrom(device string, req appRequestUnit, r capture.Re
 	if err != nil {
 		return s.appProblem(req.ID, 500, "capture submission unavailable"), false
 	}
-	message := appRequestUnit{V: 1, Kind: "request", ID: key, Route: "message", Body: body}
-	answer := s.serveAsPhone(device, message, http.MethodPost, "/api/message", body)
-	var parsed appResponseUnit
-	if json.Unmarshal(answer, &parsed) != nil {
-		return s.appProblem(req.ID, 500, "capture submission unavailable"), false
-	}
-	parsed.ID = req.ID
-	answer, _ = json.Marshal(parsed)
-	return answer, parsed.Status >= 200 && parsed.Status < 300
+	out := s.phoneMessage(device, key, body)
+	return s.phoneReply(req.ID, out), out.status >= 200 && out.status < 300
 }
 
 func chatCaptureCopies(workspace, folder string, r capture.Record, owner string) ([]events.Attachment, error) {

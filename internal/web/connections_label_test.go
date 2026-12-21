@@ -38,7 +38,7 @@ func TestTestProposesALabelFromTheDiscoveredModel2mh(t *testing.T) {
 	}
 	// And the browser applies it through the same proposal path every other learned
 	// value travels on, under the same untouched rule.
-	source, err := os.ReadFile(filepath.Join("..", "..", "web", "js", "settings.js"))
+	source, err := os.ReadFile(filepath.Join("..", "..", "web", "js", "settings-fields.js"))
 	if err != nil {
 		t.Fatal(err)
 	}

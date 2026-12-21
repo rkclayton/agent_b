@@ -221,7 +221,8 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `resync` | `GET /api/state` for one session | `{session_id}` |
 | `chat.create` | `POST /api/sessions` | `{label?,agent_id?,connection_id?,folder?}` — connection selection added 2026-09-30; agent selection added 2026-10-09; folder added 2026-12-13 |
 | `chat.move` | `POST /api/chats/tree` | `{session_id,folder}` — 200 `{session_id,folder}`, added 2026-12-13 |
-| `chat.open` | open one chat's phone stream | `{session_id,have?}` — added 2026-10-13 |
+| `chat.open` | open one chat's phone stream | `{session_id,have?,accepts?}` — added 2026-10-13; `accepts` 2026-12-21 |
+| `chat.permissions` | set one chat to ask or skip | `{session_id,permissions}` with `permissions` `ask` or `skip` — 200 `{session_id,permissions}`; 400 for any other mode (Contained is never set from a phone) or when policy locks it; 404 for no such chat. Only that chat; no standing grant. Added 2026-12-21 (item 3bq) |
 | `chat.history` | `GET /api/sessions/{session_id}/history` | `{session_id,before?}` — 50 older entries at a time |
 | `chat.list.page` | the next chats of the device's list | `{before,n?}` — added 2026-10-26 |
 | `chat.mirror` | append one owner's journal event to its mirror | `MirrorAppend` — added 2026-09-30 |
@@ -423,7 +424,7 @@ cursor or `null` after the last. Running and waiting chats are never in a page �
 
 The optional session `permissions` value is `ask` or `skip` (absent means ask). The desktop's permission choice is stored per chat; the local projection patch path is `/permissions`. Until phone clients admit that path, the PC omits it from their patch operations while continuing the cursor. The phone mutation route requires its own admitted contract.
 
-`chat.open` accepts `have:{generation,offset}` when the phone holds that chat. It answers `200` with either `{session_id,snapshot}` (the newest page) or `{session_id,patches:[…],cursor}` (every change after `have`). Patches are used only for the current generation, a cursor not ahead, and a smaller encoding than the snapshot; otherwise it snapshots. From the answer cursor onward only the newest opened chat's content patches are live; `{session_id:""}` makes none live. Other chats still send list activity, run state, rename, move, delete and creation. A device that never sends `chat.open` keeps the join, resume and all-chat patch stream unchanged.
+`chat.open` takes `accepts:["permissions"]` from a phone whose reducer knows the `/permissions` patch path (the chat's `ask`, `skip` or `contained`); until a phone's latest `chat.open` lists it, that patch is left out of its stream, and an older PC answers the field with 400 (item 3bq). `chat.open` accepts `have:{generation,offset}` when the phone holds that chat. It answers `200` with either `{session_id,snapshot}` (the newest page) or `{session_id,patches:[…],cursor}` (every change after `have`). Patches are used only for the current generation, a cursor not ahead, and a smaller encoding than the snapshot; otherwise it snapshots. From the answer cursor onward only the newest opened chat's content patches are live; `{session_id:""}` makes none live. Other chats still send list activity, run state, rename, move, delete and creation. A device that never sends `chat.open` keeps the join, resume and all-chat patch stream unchanged.
 
 ### Paired visualizations: the finished frame (item 38k)
 

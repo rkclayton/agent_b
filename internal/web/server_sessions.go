@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -136,6 +137,26 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 	default:
 		method(w)
 	}
+}
+
+// setChatPermissions is one chat's permissions change, for the PC's toggle and a phone's
+// chat.permissions (item 3bq): the chat's mode or the refusal and the field it names.
+func (s *Server) setChatPermissions(ctx context.Context, id, mode string) (int, string, string) {
+	chat, ok := s.registry.Get(id)
+	if !ok || chat.ReadOnlyHistory || s.runner == nil {
+		return http.StatusNotFound, "chat not found", "session_id"
+	}
+	policy := permissionpolicy.Read()
+	if policy.Locked || !policy.Permits(mode) || mode == permissionpolicy.Contained && !containedEnabled(policy) {
+		return http.StatusBadRequest, "Permissions mode is unavailable or locked by policy", "permissions"
+	}
+	if mode == permissionpolicy.Contained {
+		if err := runner.Check(ctx); err != nil {
+			return http.StatusConflict, err.Error(), "permissions"
+		}
+	}
+	s.runner.Gate().SetPermissions(chat, mode)
+	return http.StatusOK, chat.Permissions(), ""
 }
 
 func (s *Server) repositories(w http.ResponseWriter, r *http.Request) {
@@ -505,7 +526,11 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		if s.replay != nil {
 			value, ok = s.replay.Sessions[id]
 		} else if s.projector != nil {
-			value, _, ok = s.openProjectedChat(id)
+			from := "pc"
+			if pairedDeviceAuthenticated(r) {
+				from = "phone"
+			}
+			value, _, ok = s.openChatTimed(id, from)
 		}
 		if !ok {
 			writeError(w, http.StatusNotFound, "session not found", "session_id")
@@ -611,30 +636,18 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "The agent cannot change its own chat's permissions", "session_id")
 			return
 		}
-		chat, ok := s.registry.Get(id)
-		if !ok || chat.ReadOnlyHistory || s.runner == nil {
-			writeError(w, http.StatusNotFound, "chat not found", "session_id")
-			return
-		}
 		var body struct {
 			Permissions string `json:"permissions"`
 		}
-		if !decode(w, r, &body) {
+		if _, ok := s.registry.Get(id); ok && !decode(w, r, &body) {
 			return
 		}
-		policy := permissionpolicy.Read()
-		if policy.Locked || !policy.Permits(body.Permissions) || body.Permissions == permissionpolicy.Contained && !containedEnabled(policy) {
-			writeError(w, http.StatusBadRequest, "Permissions mode is unavailable or locked by policy", "permissions")
+		status, answer, field := s.setChatPermissions(r.Context(), id, body.Permissions)
+		if status != http.StatusOK {
+			writeError(w, status, answer, field)
 			return
 		}
-		if body.Permissions == permissionpolicy.Contained {
-			if err := runner.Check(r.Context()); err != nil {
-				writeError(w, http.StatusConflict, err.Error(), "permissions")
-				return
-			}
-		}
-		s.runner.Gate().SetPermissions(chat, body.Permissions)
-		writeJSON(w, http.StatusOK, map[string]string{"permissions": chat.Permissions()})
+		writeJSON(w, http.StatusOK, map[string]string{"permissions": answer})
 		return
 	}
 	if len(parts) == 3 && parts[1] == "grants" && parts[2] == "revoke" && r.Method == http.MethodPost {

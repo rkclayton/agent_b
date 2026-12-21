@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"harness/internal/events"
+	"harness/internal/telemetry"
 )
 
 // what went wrong, said without anyone relaying it. A run's health is
@@ -254,6 +255,18 @@ func generationRate(timings map[string]any, completion int) (int, bool) {
 	return nonnegativeMetric(tokens * 1000 / ms)
 }
 
+// DecidedBy is who answered a card (item 3bq): the person, skip turned on while it waited,
+// or policy (ten minutes unanswered, or the unattended boundary).
+func DecidedBy(data map[string]any) string {
+	switch {
+	case data["auto_allowed"] == true:
+		return "skip"
+	case data["unanswered"] == true || data["unattended"] == true:
+		return "policy"
+	}
+	return "person"
+}
+
 func (h *health) decided(data map[string]any, at time.Time) {
 	id := text(data["call_id"])
 	waiting, ok := h.approvals[id]
@@ -280,7 +293,7 @@ func (h *health) decided(data map[string]any, at time.Time) {
 		outcome = "chat"
 	}
 	if len(h.waits) < maxWaits {
-		wait := map[string]any{"card_kind": waiting.kind, "seconds": seconds, "outcome": outcome}
+		wait := map[string]any{"card_kind": waiting.kind, "seconds": seconds, "outcome": outcome, "decided_by": DecidedBy(data)}
 		if waiting.confirmation {
 			wait["outside_kind"], wait["purpose_present"] = waiting.outsideKind, waiting.purposePresent
 		}
@@ -359,7 +372,7 @@ func (h *health) emits(summary map[string]any) []emitted {
 		out = append(out, emitted{events.Compaction, h.compaction})
 	}
 	for _, wait := range h.waits {
-		out = append(out, emitted{events.ApprovalWait, wait})
+		out = append(out, emitted{events.ApprovalWait, telemetry.WithoutProposed(events.ApprovalWait, wait)})
 	}
 	keys := make([]string, 0, len(h.refusals))
 	for key := range h.refusals {

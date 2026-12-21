@@ -149,6 +149,8 @@ classification is explicit rather than implied by absence. The classification
 test in `internal/telemetry` fails if the product emits a type this document has
 not named in either list.
 
+`chat.open` (item 3bq) is built by the PC for each chat a person opens and is proposed in [the trace schema](telemetry-trace.md); it is dropped until the intake admits it.
+
 Dropped: `model.delta`, `model.progress`, `model.request`, `model.response`,
 `model.unreachable`, `model.reachable`, `model.busy`,
 `delegate.usage`, `stage`, `budget`, `message.appended`, `message.updated`,

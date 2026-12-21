@@ -46,6 +46,7 @@ const (
 	// startup. Its journal is left on disk untouched.
 	SessionRestoreFailed = "session.restore_failed"
 	ChatRestoreFailed    = "chat.restore_failed"
+	ChatOpen             = "chat.open" // item 3bq: telemetry only, built by the web server
 	// item 380: run outcomes the telemetry listener derives; never published on the bus
 	ModelRetryOutcome = "model_retry"
 	RunNotSent        = "run.not_sent"

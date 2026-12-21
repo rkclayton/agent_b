@@ -700,9 +700,9 @@ func TestTheCommandConfirmationsWaitCarriesItsAdditions34z(t *testing.T) {
 	h.observe(events.ApprovalRequired, map[string]any{"call_id": "d", "name": "write_file"}, at)
 	h.observe(events.ApprovalDecided, map[string]any{"call_id": "d", "decision": "once"}, at)
 	want := []string{
-		"card_kind=shell.operator_override outcome=once outside_kind=web_page purpose_present=true seconds=9",
-		"card_kind=shell.operator_override outcome=chat outside_kind=other purpose_present=false seconds=0",
-		"card_kind=write_file outcome=answered seconds=0",
+		"card_kind=shell.operator_override decided_by=person outcome=once outside_kind=web_page purpose_present=true seconds=9",
+		"card_kind=shell.operator_override decided_by=person outcome=chat outside_kind=other purpose_present=false seconds=0",
+		"card_kind=write_file decided_by=person outcome=answered seconds=0",
 	}
 	if len(h.waits) != len(want) {
 		t.Fatalf("waits %v", h.waits)

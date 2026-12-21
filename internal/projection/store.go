@@ -42,6 +42,14 @@ func (s *Store) SeedChatList(state Snapshot, load func() (Snapshot, error)) {
 	s.deferred[state.ID] = &deferredProjection{load: load}
 }
 
+// DeferredLoaded is false while id is a chat whose transcript has not been read yet.
+func (s *Store) DeferredLoaded(id string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	entry := s.deferred[id]
+	return entry == nil || entry.loaded
+}
+
 // OpenDeferred reads one transcript independently of the operational session.
 // A live append, deletion or profile replacement wins over a pending read.
 func (s *Store) OpenDeferred(id string) (Snapshot, bool, error) {

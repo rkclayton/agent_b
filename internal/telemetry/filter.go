@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -37,6 +38,37 @@ type Classification struct {
 var dropped = Classification{Sent: false}
 
 func sent(fields ...string) Classification { return Classification{Fields: fields, Sent: true} }
+
+// Item 3bq, proposed in docs/telemetry-trace.md: the PC builds approval.wait's decided_by
+// and one chat.open per chat opened, with these words only. Neither leaves until the
+// intake admits it; then decided_by joins approval.wait's list and chat.open is sent.
+//
+// Proposed fields are built and never sent: the intake refuses a field it has not admitted,
+// and with it the whole batch. When it admits one, the field leaves Proposed and joins its
+// type's sent list and vector.
+var Proposed = map[string][]string{"approval.wait": {"decided_by"}}
+
+// WithoutProposed is record less its type's proposed fields.
+func WithoutProposed(kind string, record map[string]any) map[string]any {
+	if len(Proposed[kind]) == 0 {
+		return record
+	}
+	out := make(map[string]any, len(record))
+	for key, value := range record {
+		if !slices.Contains(Proposed[kind], key) {
+			out[key] = value
+		}
+	}
+	return out
+}
+
+var (
+	DecidedBy        = []string{"person", "skip", "policy"}
+	ChatOpenFields   = []string{"ms", "source", "status", "from"}
+	ChatOpenSources  = []string{"journal", "cache"}
+	ChatOpenStatuses = []string{"ok", "not_loaded", "error"}
+	ChatOpenFrom     = []string{"pc", "phone"}
+)
 
 // allowList is docs/TELEMETRY.md, as code. Every event type the product emits
 // appears exactly once.
@@ -138,6 +170,8 @@ var allowList = map[string]Classification{
 	// projection.patch and snapshot are the same material: the whole conversation
 	// as a client reads it. Dropped, emphatically.
 	"projection.patch": dropped, "snapshot": dropped,
+	// item 3bq: proposed, built by the PC, sent once the intake admits it
+	"chat.open": dropped,
 	// the recorder reads it; the name is the model's own word.
 	"tool.unoffered": dropped,
 }

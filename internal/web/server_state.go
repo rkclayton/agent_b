@@ -23,6 +23,7 @@ import (
 	"harness/internal/modelinstall"
 	"harness/internal/permissionpolicy"
 	"harness/internal/projection"
+	"harness/internal/recorder"
 	"harness/internal/tools"
 )
 
@@ -31,7 +32,7 @@ func (s *Server) snapshot() map[string]any {
 		return s.snapshotWithSessions(s.firstScreenSessions(s.replay.Sessions, ""), true)
 	}
 	if projector, writers := s.projectionView(); projector != nil && writers != nil {
-		sessions := s.currentChatList("")
+		sessions := s.currentChatList("", "")
 		s.decorateChatList(sessions)
 		return s.snapshotWithSessions(s.firstScreenSessions(sessions, ""), false)
 	}
@@ -311,37 +312,74 @@ var deviceStateKeys = []string{
 
 // openProjectedChat projects only the requested chat when a restart has left
 // its operational journal ready but no browser or phone has subscribed yet.
-func (s *Server) openProjectedChat(id string) (view projection.Snapshot, cursor events.LogCursor, ok bool) {
+// openChatTimed is openProjectedChat for a person opening a chat, on the PC or a phone: it
+// also builds item 3bq's chat.open record (bucketed ms, where it came from, how it ended).
+func (s *Server) openChatTimed(id, from string) (projection.Snapshot, events.LogCursor, bool) {
+	started := time.Now()
+	view, cursor, source, status := s.openProjectedChatFrom(id)
+	s.queueRunTelemetry(events.ChatOpen, chatOpenRecord(time.Since(started), source, status, from))
+	return view, cursor, status == "ok"
+}
+
+func chatOpenRecord(took time.Duration, source, status, from string) map[string]any {
+	return map[string]any{"ms": recorder.Bucket(took.Milliseconds()), "source": source, "status": status, "from": from}
+}
+
+func (s *Server) openProjectedChat(id string) (projection.Snapshot, events.LogCursor, bool) {
+	view, cursor, _, status := s.openProjectedChatFrom(id)
+	return view, cursor, status == "ok"
+}
+
+// openProjectedChatFrom says whether the chat was already held (cache) or read from its
+// journal, and ok, not_loaded (no such chat) or error.
+func (s *Server) openProjectedChatFrom(id string) (view projection.Snapshot, cursor events.LogCursor, source, status string) {
+	view, cursor, source, ok, failed := s.openProjected(id)
+	switch {
+	case ok:
+		status = "ok"
+	case failed:
+		status = "error"
+	default:
+		status = "not_loaded"
+	}
+	return view, cursor, source, status
+}
+
+func (s *Server) openProjected(id string) (view projection.Snapshot, cursor events.LogCursor, source string, ok, failed bool) {
+	source = "cache"
 	projector, writers := s.projectionView()
 	if projector == nil || writers == nil {
-		return projection.Snapshot{}, events.LogCursor{}, false
+		return projection.Snapshot{}, events.LogCursor{}, source, false, false
 	}
 	defer func() {
 		if active, _ := s.projectionView(); active != projector {
 			view, cursor, ok = projection.Snapshot{}, events.LogCursor{}, false
 		}
 	}()
+	if !projector.DeferredLoaded(id) {
+		source = "journal"
+	}
 	if current, found, err := projector.OpenDeferred(id); err != nil {
 		s.reportProjectionReadError(err)
-		return projection.Snapshot{}, events.LogCursor{}, false
+		return projection.Snapshot{}, events.LogCursor{}, source, false, true
 	} else if found {
-		source := events.LogCursor{Generation: current.Cursor.Generation, Offset: current.Cursor.Offset, Path: current.LogPath}
-		return current, source, true
+		at := events.LogCursor{Generation: current.Cursor.Generation, Offset: current.Cursor.Offset, Path: current.LogPath}
+		return current, at, source, true, false
 	}
-	source, found := writers.SessionCursor(id)
+	at, found := writers.SessionCursor(id)
 	if !found {
-		return projection.Snapshot{}, source, false
+		return projection.Snapshot{}, at, source, false, false
 	}
 	if current, ok := projector.CurrentChat(id, true); ok {
-		return current, source, true
+		return current, at, "cache", true, false
 	}
-	snapshots, err := projector.Snapshot(map[string]events.LogCursor{id: source})
+	snapshots, err := projector.Snapshot(map[string]events.LogCursor{id: at})
 	if err != nil {
 		s.reportProjectionReadError(err)
-		return projection.Snapshot{}, source, false
+		return projection.Snapshot{}, at, "journal", false, true
 	}
 	current, found := snapshots[id]
-	return current, source, found
+	return current, at, "journal", found, false
 }
 
 func (s *Server) reportProjectionReadError(err error) {
@@ -355,7 +393,9 @@ func (s *Server) reportProjectionReadError(err error) {
 	s.queueRunTelemetry(events.ChatRestoreFailed, map[string]any{"stage": stage, "reason": reason})
 }
 
-func (s *Server) currentChatList(selected string) map[string]projection.Snapshot {
+// currentChatList; from is "pc" or "phone" when a person asked for selected by name, and
+// only then is the open timed (item 3bq).
+func (s *Server) currentChatList(selected, from string) map[string]projection.Snapshot {
 	projector, _ := s.projectionView()
 	if projector == nil {
 		return map[string]projection.Snapshot{}
@@ -365,7 +405,11 @@ func (s *Server) currentChatList(selected string) map[string]projection.Snapshot
 	}
 	list := projector.CurrentList("-")
 	if selected != "" && selected != "-" {
-		if chat, _, ok := s.openProjectedChat(selected); ok {
+		open := s.openProjectedChat
+		if from != "" {
+			open = func(id string) (projection.Snapshot, events.LogCursor, bool) { return s.openChatTimed(id, from) }
+		}
+		if chat, _, ok := open(selected); ok {
 			list[selected] = chat
 		}
 	}
@@ -411,7 +455,11 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	if s.replay != nil {
 		snapshot = s.snapshotWithSessions(firstScreen(s.replay.Sessions, selected, phone), true)
 	} else if projector, writers := s.projectionView(); projector != nil && writers != nil {
-		sessions := s.currentChatList(selected)
+		from := ""
+		if selected != "" && selected != "-" {
+			from = map[bool]string{false: "pc", true: "phone"}[phone]
+		}
+		sessions := s.currentChatList(selected, from)
 		total = len(sessions)
 		if phone {
 			s.decorateChatList(sessions)

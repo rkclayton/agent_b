@@ -631,6 +631,23 @@ type phoneStreamState struct {
 	changed  chan struct{}
 	listed   deviceListed
 	device   string
+	// permissions: the phone's last chat.open listed "permissions" in accepts (item 3bq)
+	permissions bool
+}
+
+func (l *phoneStreamState) setPermissions(on bool) {
+	l.mu.Lock()
+	l.permissions = on
+	l.mu.Unlock()
+}
+
+func (l *phoneStreamState) acceptsPermissions() bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.permissions
 }
 
 func newPhoneStreamState() *phoneStreamState {
@@ -751,7 +768,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 	joining := true
 	deliver := func(unit map[string]any) int {
 		if patch, ok := unit["data"].(projection.Patch); ok {
-			unit["data"] = phoneStatusPatch(patch)
+			unit["data"] = phoneStatusPatch(patch, live.acceptsPermissions())
 		}
 		encoded, err := appCanonical(unit)
 		sink := mirrorSink(client, unit)

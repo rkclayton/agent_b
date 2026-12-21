@@ -51,7 +51,8 @@
     "phone.file.send",
     "capture.routes",
     "capture.batch.deliver",
-    "capture.batch.status"
+    "capture.batch.status",
+    "chat.permissions"
   ],
   "vectors": [
     {
@@ -2189,6 +2190,59 @@
       "bytes": "{\"body\":{\"batch_id\":\"b0c1d2e3f405162738495a6b7c8d9e0f\",\"format\":\"csv\",\"revision\":1,\"route\":\"0123456789abcdef\"},\"id\":\"capture.batch.status\",\"kind\":\"request\",\"route\":\"capture.batch.status\",\"v\":1}",
       "byte_length": 193,
       "sha256": "3dd0b0a1a1f1de7e97ff9f0606a1c186944c6f207488ba6cad278a3763f37c32"
+    },
+    {
+      "name": "chat-permissions",
+      "note": "Paired phone sets one chat to ask or skip, added 2026-12-21 (item 3bq). Contained is never set from a phone.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "perm-1",
+        "route": "chat.permissions",
+        "body": {
+          "session_id": "s1",
+          "permissions": "skip"
+        }
+      },
+      "bytes": "{\"body\":{\"permissions\":\"skip\",\"session_id\":\"s1\"},\"id\":\"perm-1\",\"kind\":\"request\",\"route\":\"chat.permissions\",\"v\":1}",
+      "byte_length": 113,
+      "sha256": "08ece163c69ece900d6b6f9d42c3191cd634c376817ccbae53ec886c92746cd2"
+    },
+    {
+      "name": "chat-permissions-answer",
+      "note": "The chat's mode after the change (item 3bq).",
+      "decoded": {
+        "v": 1,
+        "kind": "response",
+        "id": "perm-1",
+        "status": 200,
+        "body": {
+          "session_id": "s1",
+          "permissions": "skip"
+        }
+      },
+      "bytes": "{\"body\":{\"permissions\":\"skip\",\"session_id\":\"s1\"},\"id\":\"perm-1\",\"kind\":\"response\",\"status\":200,\"v\":1}",
+      "byte_length": 100,
+      "sha256": "4c92bc7b8f1e69299f6502a403c8194e568a68919e6642b347e2007001b5efc2"
+    },
+    {
+      "name": "chat-open-accepts-permissions",
+      "note": "chat.open from a phone that reduces the /permissions patch (item 3bq).",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "open-1",
+        "route": "chat.open",
+        "body": {
+          "session_id": "s1",
+          "accepts": [
+            "permissions"
+          ]
+        }
+      },
+      "bytes": "{\"body\":{\"accepts\":[\"permissions\"],\"session_id\":\"s1\"},\"id\":\"open-1\",\"kind\":\"request\",\"route\":\"chat.open\",\"v\":1}",
+      "byte_length": 111,
+      "sha256": "f7cbe47b2af128827f22e0be27c9ff03700ece15b78514130c29eef6c2e804f3"
     }
   ],
   "split": {

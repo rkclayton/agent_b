@@ -355,6 +355,28 @@ Proposed for the outside-folder card (item 36d), NOT SENT until the intake admit
 |---|---|---|
 | `trust_failure` | enum | "Always" could not keep the folder, and why: `logon_refused`, `unreachable`, `not_found`, `access_denied`, `read_only`, `invalid`, `unavailable`, `other`. Absent when the folder was kept or another answer was given |
 
+Proposed (item 3bq), built by the PC and NOT SENT until the intake admits it (an unknown field loses the whole batch):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `decided_by` | enum | who answered the card: `person`; `skip` (the chat was set to skip while the card waited); `policy` (ten minutes unanswered, or the unattended boundary) |
+
+```json proposed-vector:approval.wait
+{"type":"approval.wait","at":"2026-12-21T00:00:05Z","card_kind":"write_file","seconds":4,"outcome":"answered","decided_by":"skip"}
+```
+
+### `chat.open` (proposed)
+
+Item 3bq. One per chat a person opens by name, on the PC or from a phone, built
+by the PC and NOT SENT until the intake admits the type. `ms` is the time to
+have the chat, rounded up to a power of two; `source` is `journal` (its
+transcript was read) or `cache` (already held); `status` is `ok`, `not_loaded`
+(no such chat) or `error`; `from` is `pc` or `phone`. No chat id, path or name.
+
+```json proposed-vector:chat.open
+{"type":"chat.open","at":"2026-12-21T00:00:05Z","ms":256,"source":"journal","status":"ok","from":"phone"}
+```
+
 ### `model.refused`
 
 One per distinct refusal in the run, at most four: the HTTP `status`, the

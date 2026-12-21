@@ -15,11 +15,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"harness/internal/capture"
+	"harness/internal/permissionpolicy"
 	"harness/internal/projection"
 	"harness/internal/skills"
 )
@@ -89,6 +91,7 @@ var appMessageRoutes = map[string]struct {
 	"chat.attachment.upload": {http.MethodPost, "/api/attachments"},
 	"chat.history":           {http.MethodGet, "/api/sessions/"},
 	"chat.list.page":         {http.MethodPost, ""},
+	"chat.permissions":       {http.MethodPost, ""},
 	"chat.mirror":            {http.MethodPost, ""},
 	"chat.mirror.since":      {http.MethodPost, ""},
 	"chat.mirror.take":       {http.MethodPost, ""},
@@ -276,6 +279,21 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 	}
 	if request.Route == "chat.list.page" {
 		return s.dispatchChatListPage(request, live)
+	}
+	if request.Route == "chat.permissions" {
+		// item 3bq: ask or skip for one chat; Contained is never set from a phone
+		var asked struct {
+			SessionID   string `json:"session_id"`
+			Permissions string `json:"permissions"`
+		}
+		if !decodePhoneFields(request.Body, &asked) || !phoneChatID(asked.SessionID) || asked.Permissions != permissionpolicy.Ask && asked.Permissions != permissionpolicy.Skip {
+			return s.appProblem(request.ID, http.StatusBadRequest, "chat.permissions carries session_id and permissions ask or skip")
+		}
+		status, answer, _ := s.setChatPermissions(context.Background(), asked.SessionID, asked.Permissions)
+		if status != http.StatusOK {
+			return s.appProblem(request.ID, status, answer)
+		}
+		return s.appResponse(request.ID, http.StatusOK, map[string]string{"session_id": asked.SessionID, "permissions": answer})
 	}
 	route, known := appMessageRoutes[request.Route]
 	if !known {
@@ -486,9 +504,18 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 		return s.appProblem(request.ID, http.StatusBadRequest, "the chat.open body is not an object")
 	}
 	for name := range fields {
-		if name != "session_id" && name != "have" {
-			return s.appProblem(request.ID, http.StatusBadRequest, "chat.open carries session_id and have only; it does not carry "+name)
+		if name != "session_id" && name != "have" && name != "accepts" {
+			return s.appProblem(request.ID, http.StatusBadRequest, "chat.open carries session_id, have and accepts only; it does not carry "+name)
 		}
+	}
+	// item 3bq: a phone that lists "permissions" in accepts is sent the /permissions patch
+	var accepts []string
+	if raw, present := fields["accepts"]; present && (json.Unmarshal(raw, &accepts) != nil || len(accepts) > 16) {
+		return s.appProblem(request.ID, http.StatusBadRequest, "chat.open accepts is a list of words")
+	}
+	permissions := slices.Contains(accepts, "permissions")
+	if live != nil {
+		live.setPermissions(permissions)
 	}
 	var sessionID string
 	if json.Unmarshal(fields["session_id"], &sessionID) != nil || strings.ContainsAny(sessionID, "/\\?#%") {
@@ -510,7 +537,7 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 	if s.projector == nil || s.writers == nil {
 		return s.appProblem(request.ID, http.StatusNotFound, "chat not found")
 	}
-	current, source, found := s.openProjectedChat(sessionID)
+	current, source, found := s.openChatTimed(sessionID, "phone")
 	if !found {
 		return s.appProblem(request.ID, http.StatusNotFound, "chat not found")
 	}
@@ -545,7 +572,7 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 		if err == nil && base.Cursor == *have {
 			end, patches, tailErr := projection.ProjectTailPatches(source.Path, have.Offset, base)
 			for i, patch := range patches {
-				patches[i] = phoneStatusPatch(patch)
+				patches[i] = phoneStatusPatch(patch, permissions)
 			}
 			patchBytes, _ := json.Marshal(patches)
 			snapshotBytes, _ := json.Marshal(bounded)

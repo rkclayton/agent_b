@@ -1648,6 +1648,48 @@ test("3bm skip permission lines remain visible during a run",async({browser},tes
   await f.context.close();
 });
 
+test("3c7 a Skip chat wears black sunglasses and nothing else marks it",async({browser})=>{
+  const folder="logs/evidence/rel-1.62.627";await mkdir(folder,{recursive:true});
+  const ask=await thinkingFixture(browser);
+  await ask.emit([fixtureThought],false,{permissions:"ask"});
+  const asking=await ask.page.locator("#chat-log").evaluate(node=>getComputedStyle(node).boxShadow);
+  await ask.context.close();
+  const f=await thinkingFixture(browser);
+  await f.emit([fixtureThought],false,{permissions:"skip"});
+  await expect(f.page.locator(".chat-list-title")).toHaveCount(1);
+  await expect(f.page.locator(".chat-list-title .agent-robot")).toHaveCount(0);
+  const plain=await f.page.locator("#chat-log").evaluate(node=>getComputedStyle(node).boxShadow);
+  expect(plain).toBe(asking);
+  const robots=f.page.locator(".chat-work-summary .permission-skip, .chat-permission-choice .permission-skip");
+  expect(await robots.count()).toBeGreaterThan(0);
+  await expect(robots.first().locator(".agent-robot-lenses")).toBeVisible();
+  expect(await robots.first().locator(".agent-robot-eye-window").evaluate(node=>getComputedStyle(node).clipPath)).toMatch(/^url\(/);
+  await f.page.screenshot({path:`${folder}/skip-chat-1280.png`});
+  await f.page.locator(".chat-list-panel").screenshot({path:`${folder}/skip-chat-list.png`});
+  await f.page.locator(".chat-permission-choice").screenshot({path:`${folder}/skip-bottom-bar.png`});
+  // the chat's own robot, zoomed, at the furthest frame of each eye movement
+  const robot=f.page.locator(".chat-work-summary .permission-skip").first();
+  for(const [doing,name,fraction] of [["","agent-robot-glance",.54],["reading","agent-robot-read",.82],["reading","agent-robot-read",0],["thinking","agent-robot-think",1]]){
+    await robot.evaluate((node,[doing,name,fraction])=>{
+      if(doing) node.dataset.doing=doing; else delete node.dataset.doing;
+      node.style.width=node.style.height="160px";
+      for(const animation of node.getAnimations({subtree:true})){
+        animation.pause();
+        const duration=animation.effect.getTiming().duration;
+        animation.currentTime=animation.animationName===name?Math.min(duration*fraction,duration-1):0;
+      }
+    },[doing,name,fraction]);
+    await robot.screenshot({path:`${folder}/skip-robot-${doing||"glance"}-${Math.round(fraction*100)}.png`});
+  }
+  await f.context.close();
+  const c=await thinkingFixture(browser);
+  await c.emit([fixtureThought],false,{permissions:"contained"});
+  await expect(c.page.locator(".chat-list-title .permission-contained")).toBeVisible();
+  expect(await c.page.locator("#chat-log").evaluate(node=>getComputedStyle(node).boxShadow)).not.toBe(plain);
+  await c.page.screenshot({path:`${folder}/contained-chat-1280.png`});
+  await c.context.close();
+});
+
 test("cutoff keeps the partial answer above its context line 2yf",async({browser})=>{
  const baseline=!!process.env.AGENTB_CUTOFF_BASELINE,folder=`logs/evidence/rel-1.62.217/${baseline?'before':'captures'}`;
  const record=baseline?JSON.parse(await readFile('logs/evidence/rel-1.62.217/baseline-cutoff.json','utf8')):{answer:'The first part of the story.\n\n[truncated]',detail:"the reply ran out of room in this model's context (32768 tokens) and was cut off; what it wrote is kept above, marked truncated. Reasoning path: reasoning was off, so neither a server reasoning budget nor the two-pass fallback applied"};await mkdir(folder,{recursive:true});

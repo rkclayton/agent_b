@@ -3033,7 +3033,7 @@ test("3bb folder is chosen at creation and fixed once the chat exists", async ({
     await expect(permissions).toHaveText("Permissions · Skip");
     await expect(label).not.toContainText("skip");
     await expect(page.locator(".shell-app-robot")).toHaveClass(/permission-skip/);
-    await expect(page.locator(".chat-list-title .permission-skip")).toBeVisible();
+    await expect(page.locator(".chat-list-title .permission-skip")).toHaveCount(0);
     await page.screenshot({path:testInfo.outputPath("3bm-skip.png")});
     for(const width of [304,1280,1920]){
       await page.setViewportSize({width,height:width===304?254:860});

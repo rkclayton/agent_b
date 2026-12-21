@@ -708,7 +708,7 @@ function createShell(options = {}) {
         row.append(renameEditor(session));
       } else {
         const title = node("div", "chat-list-title");
-        if(["skip","contained"].includes(session.permissions)){const icon=createAgentRobot(document,{place:"chat"});updateAgentRobot(icon,{state:"running",skip:session.permissions==="skip",contained:session.permissions==="contained"});title.append(icon);}
+        if(session.permissions==="contained"){const icon=createAgentRobot(document,{place:"chat"});updateAgentRobot(icon,{state:"running",contained:true});title.append(icon);}
         title.append(name);
         patchScheduleRobot(title, session.id, openRun);
         row.append(title);

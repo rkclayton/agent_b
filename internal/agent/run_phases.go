@@ -340,6 +340,7 @@ func (x *runState) turnBoundary() runOutcome {
 	if found {
 		localConnection = connectionWithProfileThinking(localConnection, *profile)
 	}
+	localConnection = connectionWithChatThinking(localConnection, x.s.Thinking())
 	x.connection = &localConnection
 	// 2wb: the turn whose server refused an attached part sends it as text, that turn only.
 	if x.attachmentsAsTextTurn == x.turn {

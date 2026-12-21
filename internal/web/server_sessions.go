@@ -576,6 +576,36 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"session_id": id, "run_id": body.RunID, "label": body.Label})
 		return
 	}
+	// item 3by: the chat's thinking level; empty returns it to the agent's setting
+	if len(parts) == 2 && parts[1] == "thinking" && r.Method == http.MethodPost {
+		chat, ok := s.registry.Get(id)
+		if !ok || chat.ReadOnlyHistory {
+			writeError(w, http.StatusNotFound, "chat not found", "session_id")
+			return
+		}
+		var body struct {
+			Level string `json:"level"`
+		}
+		if !decode(w, r, &body) {
+			return
+		}
+		var levels []string
+		s.mu.RLock()
+		if s.cfg != nil {
+			if connection, found := s.cfg.Connection(chat.Snapshot().ConnectionID); found {
+				levels = connection.ThinkingLevels()
+			}
+		}
+		s.mu.RUnlock()
+		if body.Level != "" && !slices.Contains(levels, body.Level) {
+			writeError(w, http.StatusBadRequest, "This chat's model does not offer that thinking level", "level")
+			return
+		}
+		chat.SetThinking(body.Level)
+		s.bus.Publish(events.New(events.SessionUpdated, id, "", map[string]any{"session_id": id, "thinking": body.Level}))
+		writeJSON(w, http.StatusOK, map[string]string{"thinking": body.Level})
+		return
+	}
 	if len(parts) == 2 && parts[1] == "permissions" && r.Method == http.MethodPost {
 		if pairedDeviceAuthenticated(r) || s.operatorOwnedRequest(r) != nil {
 			writeError(w, http.StatusForbidden, "Chat permissions require the verified local user", "session_id")

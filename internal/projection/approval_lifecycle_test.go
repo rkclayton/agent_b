@@ -305,3 +305,26 @@ func TestSkipPermissionProjection3bm(t *testing.T) {
 		t.Fatalf("unexpected projection: mode=%s, pending=%v, chat=%+v", state.Permissions, state.PendingApproval, state.Chat)
 	}
 }
+
+// item 3by: the chat's thinking level is journaled, replays, reaches a phone as a patch
+// operation, and an empty value returns it to the agent's setting.
+func TestAChatThinkingLevelReplaysAndPatches3by(t *testing.T) {
+	state := Empty("chat")
+	var patch Patch
+	for i, level := range []string{"low", ""} {
+		event := events.New(events.SessionUpdated, "chat", "", map[string]any{"session_id": "chat", "thinking": level})
+		event.Seq = int64(i + 1)
+		var err error
+		state, patch, err = Next(state, Record{Cursor: Cursor{Generation: "chat", Offset: int64(i + 1)}, Event: event})
+		if err != nil {
+			t.Fatal(err)
+		}
+		patched := false
+		for _, operation := range patch.Operations {
+			patched = patched || operation.Path == "/thinking"
+		}
+		if state.Thinking != level || !patched {
+			t.Fatalf("level %q: projected %q, operations %+v", level, state.Thinking, patch.Operations)
+		}
+	}
+}

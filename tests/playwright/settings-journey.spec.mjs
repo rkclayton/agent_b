@@ -3027,6 +3027,7 @@ test("3bb folder is chosen at creation and fixed once the chat exists", async ({
     await expect(page.locator(".chat-folder-menu")).toBeHidden();
     const permissions=page.locator(".chat-permission-choice");
     await expect(permissions).toHaveText("Permissions · Ask");
+    await expect(page.locator(".chat-thinking-choice")).toBeHidden(); // item 3by: a model with no thinking control shows no item
     await page.screenshot({path:testInfo.outputPath("3bm-ask.png")});
     await permissions.click();
     await expect(permissions).toHaveText("Permissions · Skip");

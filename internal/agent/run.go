@@ -364,6 +364,24 @@ func connectionWithProfileThinking(connection config.Connection, profile config.
 	}
 	return connection
 }
+// connectionWithChatThinking applies the chat's own thinking level (item 3by) to one step's copy of
+// the connection. A level the model does not offer is ignored. On a server that takes a thinking
+// budget, low, medium and high send a quarter, half and all of the model's ceiling.
+func connectionWithChatThinking(connection config.Connection, level string) config.Connection {
+	if level == "" || !slices.Contains(connection.ThinkingLevels(), level) {
+		return connection
+	}
+	connection.Reasoning.Enabled = level != "off"
+	if level == "off" {
+		return connection
+	}
+	if slices.Contains(connection.Reasoning.ValidEfforts, level) {
+		connection.Reasoning.Effort = level
+	}
+	connection.Reasoning.MaxTokens = connection.Reasoning.TokenCap() * map[string]int{"low": 1, "medium": 2, "high": 4}[level] / 4
+	return connection
+}
+
 func (r *Runner) Gate() *Gate { return r.gate }
 func (r *Runner) SetDeliverer(fn func(*session.Session, string, []delivery.Source) delivery.Result) {
 	r.deliver = fn

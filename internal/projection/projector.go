@@ -178,6 +178,7 @@ type Snapshot struct {
 	OutsideSource       string `json:"-"`
 	UntrustedConfirmOff bool   `json:"-"`
 	Permissions         string `json:"permissions,omitempty"`
+	Thinking            string `json:"thinking,omitempty"` // item 3by: optional; old phones ignore it
 
 	// item 345: the chat's own model, and a choice waiting for the run to end
 	ModelOverride bool   `json:"model_override,omitempty"`
@@ -700,6 +701,7 @@ type seed struct {
 	OutsideSource        string           `json:"outside_source,omitempty"`
 	UntrustedConfirmOff  bool             `json:"untrusted_confirm_off,omitempty"`
 	Permissions          string           `json:"permissions,omitempty"`
+	Thinking             string           `json:"thinking,omitempty"`
 	ModelOverride        bool             `json:"model_override,omitempty"`
 	PendingModel         string           `json:"pending_model,omitempty"`
 	LegacyFolderTools    bool             `json:"-"`
@@ -773,7 +775,7 @@ func (value seed) snapshot(cursor Cursor) Snapshot {
 	return Snapshot{
 		SchemaVersion: SchemaVersion, Cursor: cursor, Complete: true,
 		Permissions: value.Permissions, ExternalContentSeen: value.ExternalContentSeen, OutsideSource: value.OutsideSource, UntrustedConfirmOff: value.UntrustedConfirmOff,
-		ModelOverride: value.ModelOverride, PendingModel: value.PendingModel,
+		ModelOverride: value.ModelOverride, PendingModel: value.PendingModel, Thinking: value.Thinking,
 		ID: value.ID, Label: value.Label, AgentID: value.AgentID, OwnerID: value.OwnerID, ConnectionID: value.ConnectionID, AgentName: value.AgentName, BConnection: value.BConnection, Role: firstString(value.Role, "b"), ReadOnlyHistory: value.ReadOnlyHistory, CreatedAt: value.CreatedAt, Closed: value.Closed, NamePinned: value.NamePinned, Origin: value.Origin, Owner: value.Owner, Workspace: value.Workspace, WorkspaceDir: firstString(value.WorkspaceDir, value.Workspace), WorkspaceMissing: value.WorkspaceMissing, Scratch: value.Scratch, ProjectContent: value.ProjectContent, ProjectFiles: append([]string(nil), value.ProjectFiles...), ProjectNotes: append([]string(nil), value.ProjectNotes...), ProjectRoots: append([]string(nil), value.ProjectRoots...), LegacyFolderTools: value.LegacyFolderTools,
 		Run: value.Run, Tools: cloneTools(value.Tools), Messages: cloneMessages(value.Messages), Budget: value.Budget,
 		QueuedMessages: value.QueuedMessages, QueuedMessageIDs: append([]string(nil), value.QueuedMessageIDs...), Runnable: value.Runnable, NotRunnableReason: value.NotRunnableReason,
@@ -792,7 +794,7 @@ func diff(before, after Snapshot) Patch {
 		path        string
 		before, now any
 	}{
-		{"permissions", before.Permissions, after.Permissions}, {"complete", before.Complete, after.Complete}, {"id", before.ID, after.ID}, {"label", before.Label, after.Label},
+		{"permissions", before.Permissions, after.Permissions}, {"thinking", before.Thinking, after.Thinking}, {"complete", before.Complete, after.Complete}, {"id", before.ID, after.ID}, {"label", before.Label, after.Label},
 		{"owner_id", before.OwnerID, after.OwnerID}, {"agent_id", before.AgentID, after.AgentID}, {"connection_id", before.ConnectionID, after.ConnectionID}, {"agent_name", before.AgentName, after.AgentName},
 		{"b_connection", before.BConnection, after.BConnection}, {"role", before.Role, after.Role}, {"read_only_history", before.ReadOnlyHistory, after.ReadOnlyHistory}, {"created_at", before.CreatedAt, after.CreatedAt}, {"workspace", before.Workspace, after.Workspace}, {"workspace_dir", before.WorkspaceDir, after.WorkspaceDir}, {"workspace_missing", before.WorkspaceMissing, after.WorkspaceMissing}, {"scratch", before.Scratch, after.Scratch}, {"project_content", before.ProjectContent, after.ProjectContent}, {"project_files", before.ProjectFiles, after.ProjectFiles}, {"project_notes", before.ProjectNotes, after.ProjectNotes}, {"project_roots", before.ProjectRoots, after.ProjectRoots},
 		{"tools", before.Tools, after.Tools}, {"messages", before.Messages, after.Messages}, {"budget", before.Budget, after.Budget},

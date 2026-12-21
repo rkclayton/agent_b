@@ -499,6 +499,27 @@ func ReserveOutputFor(nCtx int) int {
 // DefaultReasoningTokenCap is the visible default for a blank reasoning cap.
 const DefaultReasoningTokenCap = 1024
 
+// ThinkingLevels lists the thinking levels a chat on this connection can pick (item 3by):
+// none without a thinking control; "off", then each level the model lists as an effort or,
+// on a server that takes a thinking budget, every level.
+func (c Connection) ThinkingLevels() []string {
+	control := c.Reasoning.Control
+	if control == "auto" {
+		control = c.Capabilities.ReasoningControl
+	}
+	if control == "" || control == "none" {
+		return nil
+	}
+	budget := slices.ContainsFunc(c.Capabilities.Findings, func(f string) bool { return strings.HasPrefix(f, "server reasoning budget: accepted") })
+	levels := []string{"off"}
+	for _, level := range []string{"low", "medium", "high"} {
+		if budget || slices.Contains(c.Reasoning.ValidEfforts, level) || slices.Contains(c.Capabilities.ValidEfforts, level) {
+			levels = append(levels, level)
+		}
+	}
+	return levels
+}
+
 func (r Reasoning) TokenCap() int {
 	if r.MaxTokens > 0 {
 		return r.MaxTokens

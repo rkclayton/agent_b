@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -460,6 +461,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		outsideSource:       saved.OutsideSource,
 		untrustedConfirmOff: saved.UntrustedConfirmOff,
 		permissions:         saved.Permissions,
+		thinking:            saved.Thinking,
 		modelOverride:       saved.ModelOverride,
 		pendingModel:        saved.PendingModel,
 		initialAgentPending: saved.InitialAgentPending && !saved.started(),
@@ -1068,6 +1070,9 @@ func (r *Registry) SetChatModel(id, connectionID string) (pending bool, err erro
 	}
 	item.mu.Lock()
 	item.modelOverride, item.pendingModel = connectionID != "", ""
+	if connection, ok := r.connections(item.ConnectionID); item.thinking != "" && (!ok || !slices.Contains(connection.ThinkingLevels(), item.thinking)) {
+		item.thinking = ""
+	}
 	item.mu.Unlock()
 	r.publishModelChoice(item)
 	return false, nil
@@ -1092,7 +1097,7 @@ func (r *Registry) ApplyPendingModel(id string) error {
 func (r *Registry) publishModelChoice(item *Session) {
 	snapshot := item.Snapshot()
 	r.bus.Publish(events.New(events.SessionUpdated, snapshot.ID, "", map[string]any{"session_id": snapshot.ID,
-		"model_override": snapshot.ModelOverride, "pending_model": snapshot.PendingModel}))
+		"model_override": snapshot.ModelOverride, "pending_model": snapshot.PendingModel, "thinking": snapshot.Thinking}))
 }
 
 // RebindConnection changes the chat's route while retaining its agent.

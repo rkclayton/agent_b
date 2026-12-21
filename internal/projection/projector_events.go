@@ -462,6 +462,9 @@ func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Sn
 	if _, ok := data["pending_model"]; ok {
 		next.PendingModel = stringValue(data["pending_model"])
 	}
+	if value, ok := data["thinking"]; ok {
+		next.Thinking = stringValue(value)
+	}
 	if value := stringValue(data["workspace"]); value != "" {
 		next.Workspace, next.WorkspaceDir, next.WorkspaceMissing = value, value, false
 	}

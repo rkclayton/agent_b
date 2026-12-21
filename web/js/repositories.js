@@ -13,6 +13,23 @@ const element = (tag, text) => {
   if (tag === "button") node.type = "button";
   return node;
 };
+// item 3by: the levels a chat's model offers, the same rule as the server's ThinkingLevels
+const LEVELS = ["off", "low", "medium", "high"];
+export function thinkingLevels(connection) {
+  const reasoning = connection?.reasoning || {}, capabilities = connection?.capabilities || {};
+  const control = reasoning.control === "auto" ? capabilities.reasoning_control : reasoning.control;
+  if (!control || control === "none") return [];
+  const efforts = [...(reasoning.valid_efforts || []), ...(capabilities.valid_efforts || [])];
+  const budget = (capabilities.findings || []).some(finding => String(finding).startsWith("server reasoning budget: accepted"));
+  return LEVELS.filter((level, index) => !index || budget || efforts.includes(level));
+}
+// the agent's own setting: the model's thinking switch and the agent's effort
+export function agentThinkingLevel(session, connection, levels) {
+  if (!connection?.reasoning?.enabled) return "off";
+  const agent = (store.config?.agents || []).find(value => value.owner_id && value.owner_id === session?.owner_id);
+  const effort = agent?.effort || connection.reasoning.effort;
+  return levels.includes(effort) ? effort : levels.at(-1);
+}
 const folderName = path => path?.split(/[\\/]/).filter(Boolean).at(-1) || "this chat's own";
 
 function folderIcon() {
@@ -27,7 +44,7 @@ function folderIcon() {
 }
 
 export function mountFolderChoices(composer, actions = {}) {
-  const choices = composer.querySelector(".chat-folder-choices"), fixedFolder = element("button"), folder = element("button"), permissions=element("button");
+  const choices = composer.querySelector(".chat-folder-choices"), fixedFolder = element("button"), folder = element("button"), permissions=element("button"), thinking = element("button");
   const status = element("span"), menu = element("div");
   let current, mountedKey, controller, active, selectionSerial = 0, draftPath = "";
   choices.className = "chat-folder-choices";
@@ -38,6 +55,8 @@ export function mountFolderChoices(composer, actions = {}) {
   menu.hidden = true;
   choices.prepend(folder, fixedFolder,permissions);
   permissions.className="chat-permission-choice";
+  thinking.className = "chat-thinking-choice";
+  choices.insertBefore(thinking, choices.querySelector("#chat-agent-choice"));
   choices.append(status, menu);
   const displayFolder = (session, node) => {
     const path = session?.workspace_dir || session?.workspace || "";
@@ -60,7 +79,7 @@ export function mountFolderChoices(composer, actions = {}) {
     if (active === anchor && !menu.hidden) { controller.close(); return false; }
     controller?.close();
     menu.replaceChildren();
-    menu.classList.toggle("chat-folder-actions",anchor===fixedFolder);
+    menu.classList.toggle("chat-folder-actions",anchor===fixedFolder || anchor===thinking);
     controller = registerMenu(menu, { anchor, escapeFocus: () => anchor, onClose: () => anchor.setAttribute("aria-expanded", "false") });
     active = anchor;
     anchor.setAttribute("aria-expanded", "true");
@@ -121,6 +140,42 @@ export function mountFolderChoices(composer, actions = {}) {
     permissions.replaceChildren(robot,element("b",(policy.locked?"🔒 ":"")+"Permissions · "+word));
     permissions.setAttribute("aria-label","Permissions · "+word);
   };
+  const thinkingState = session => {
+    const connection = (store.connections || []).find(value => value.id === session?.connection_id);
+    const levels = thinkingLevels(connection), base = agentThinkingLevel(session, connection, levels);
+    return { levels, base, level: levels.includes(session?.thinking) ? session.thinking : base };
+  };
+  const renderThinking = session => {
+    const { levels, level } = thinkingState(session);
+    thinking.hidden = !session || !!store.replay || !levels.length;
+    if (thinking.hidden || thinking.dataset.level === level) return;
+    thinking.dataset.level = level;
+    const bars = element("span");
+    bars.className = "chat-thinking-bars";
+    for (let bar = 1; bar <= 3; bar++) { const mark = element("i"); if (bar <= LEVELS.indexOf(level)) mark.className = "on"; bars.append(mark); }
+    const word = element("span", "Thinking · ");
+    word.className = "chat-thinking-word";
+    const name = element("b", level);
+    name.prepend(word);
+    thinking.replaceChildren(bars, name, element("span", " ▾"));
+    thinking.setAttribute("aria-label", `Thinking · ${level}`);
+    thinking.title = `Thinking · ${level}`;
+  };
+  thinking.onclick = () => {
+    const session = current;
+    if (!session || store.replay || !open(thinking)) return;
+    const { levels, base, level: shown } = thinkingState(session);
+    menu.append(element("span", "Thinking for this chat"));
+    for (const level of levels) {
+      const row = option(level[0].toUpperCase() + level.slice(1), [level === base ? "agent's setting" : "", level === shown ? "✓" : ""].filter(Boolean).join(" "), async () => {
+        controller.close();
+        try { await api(`/api/sessions/${encodeURIComponent(session.id)}/thinking`, { level: level === base ? "" : level }); }
+        catch (error) { status.textContent = error.message; }
+      });
+      if (level === shown) row.setAttribute("aria-current", "true");
+    }
+    place(thinking);
+  };
   permissions.onclick=async()=>{
     if(!current || permissions.disabled)return;
     const session=current, modes=store.containedPermissions?.modes||["ask","skip"];
@@ -170,6 +225,7 @@ export function mountFolderChoices(composer, actions = {}) {
     const canChoose = !store.replay && !session && store.loaded && Boolean(store.config.agents?.length);
     const key = JSON.stringify([session?.id, session?.workspace_dir, session?.workspace, session?.scratch, draftPath, canChoose]);
     renderPermissions(session);
+    renderThinking(session);
     if (mountedKey === key) return;
     mountedKey = key;
     controller?.close();

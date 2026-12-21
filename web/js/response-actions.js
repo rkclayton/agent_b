@@ -7,12 +7,37 @@ const icons = {
   negative: '<svg viewBox="0 0 16 16" aria-hidden="true"><path transform="rotate(180 8 8)" d="M5 7l3-4a1 1 0 0 1 2 1v3h3a1 1 0 0 1 1 1.2l-1 4a1 1 0 0 1-1 .8H5M2 7h3v6H2z"/></svg>',
 };
 
+// item 3c6: what speech says for an address, a path or an identifier; the chat text is unchanged
+const linkPattern = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi;
+const pathPattern = /(?:\b[a-z]:\\|~[\\/]|\.{1,2}[\\/]|(?<![\w.])[\\/](?=[\w.@-]+[\\/]))[^\s"'<>]*|\b[\w.@~-]+(?:[\\/][\w.@~-]+){2,}/gi;
+const idPattern = /\b(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{8,}\b/gi;
+const trailing = value => value.match(/[.,;:!?)\]]*$/)[0];
+export function spokenSite(address) {
+  const bare = address.slice(0, address.length - trailing(address).length);
+  try {
+    const host = new URL(/^www\./i.test(bare) ? "https://" + bare : bare).hostname.replace(/^www\./i, "");
+    return (host ? host.split(".").filter(Boolean).join(" dot ") : "a link") + trailing(address);
+  } catch { return "a link" + trailing(address); }
+}
+export function spokenWords(text) {
+  return text.replace(linkPattern, spokenSite)
+    .replace(pathPattern, path => {
+      const end = trailing(path), name = path.slice(0, path.length - end.length).split(/[\\/]/).filter(Boolean).at(-1);
+      return (name || "a folder") + end;
+    })
+    .replace(idPattern, "code")
+    .replace(/(^|\s)[^\p{L}\p{N}\s]{2,}(?=\s|$)/gu, "$1");
+}
+
 export function spokenAnswer(root) {
   const excluded = "button,[hidden],[aria-hidden='true'],.chat-code-toolbar";
   const inline = node => {
     if (node.matches?.(excluded)) return "";
-    if (node.nodeType === 3) return node.textContent;
+    if (node.nodeType === 3) return spokenWords(node.textContent);
     if (node.tagName === "IMG") return " Image. ";
+    const label = [...node.childNodes].map(child => child.textContent ?? "").join("").trim();
+    if (node.tagName === "A" && (!label || /^(?:https?:\/\/|www\.)/i.test(label) || label === node.getAttribute?.("href"))) return spokenSite(node.getAttribute?.("href") || label);
+    if (node.tagName === "CODE" && label.split(/\s+/).length > 3) return "code";
     return [...node.childNodes].map(inline).join("");
   };
   const sentence = value => {

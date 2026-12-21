@@ -23,6 +23,20 @@ test("read aloud preserves rows, pauses and numbers while skipping executable te
   assert.equal(speechChunks(words)[0], "Sample answer.");
 });
 
+test("read aloud names a site, a file or code instead of spelling them out 3c6", () => {
+  const text = textContent => ({nodeType:3, textContent});
+  const node = (tagName, attributes, ...childNodes) => ({tagName, childNodes, getAttribute: name => attributes[name]});
+  const reply = node("DIV", {},
+    node("P", {}, text("Open https://github.com/example/acme/pull/42?tab=files#diff-0123456789abcdef and see "), node("A", {href:"https://example.org/docs"}, text("the guide")), text(".")),
+    node("P", {}, text("Edit C:\\work\\acme\\INBOX.md and ~/src/acme-app/Foo.swift, then check commit 79c65381e2f4.")),
+    node("P", {}, text("Run "), node("CODE", {}, text("git log -1")), text(" or "), node("CODE", {}, text("git log --oneline -5 main")), text(" ==> done.")),
+    node("P", {}, node("A", {href:"https://www.example.org/a/b"}, text("https://www.example.org/a/b")), text(" and www.example.org lead there.")),
+    node("P", {}, text("The weather is fine today, and 12 items cost $5.")));
+  const spoken = spokenAnswer(reply);
+  assert.equal(spoken, "Open github dot com and see the guide. Edit INBOX.md and Foo.swift, then check commit code. Run git log -1 or code done. example dot org and example dot org lead there. The weather is fine today, and 12 items cost $5.");
+  assert.equal(kokoroText(spoken).split(". ").at(-1), "The weather is fine today, and twelve items cost five dollars.");
+});
+
 test("Kokoro prepares one piece ahead and stops playback with the request", async () => {
   const playback = [];
   const requests = [];

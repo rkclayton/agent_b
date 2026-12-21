@@ -20,6 +20,7 @@ import (
 
 	"harness/internal/broker"
 	"harness/internal/config"
+	"harness/internal/phoneaccess"
 	"harness/internal/quietproc"
 )
 
@@ -38,9 +39,9 @@ func newPhoneAccessFixture(t *testing.T) *phoneAccessFixture {
 	s := dispatchServer(t)
 	s.cfg.Connections[1].Credential = "fixture-remote"
 	s.operatorState.request = func(*http.Request) error { return nil }
-	s.phoneAccess.setPeer("fixture-phone")
+	s.phone.Access.SetPeer("fixture-phone")
 	f := &phoneAccessFixture{t: t, server: s, clock: time.Now(), stream: newPhoneStreamState()}
-	s.phoneAccess.now = func() time.Time { return f.clock }
+	s.phone.Access.Now = func() time.Time { return f.clock }
 	return f
 }
 
@@ -86,7 +87,7 @@ func (f *phoneAccessFixture) local(body map[string]any, want int) map[string]any
 func (f *phoneAccessFixture) folder(path string, write bool) string {
 	f.t.Helper()
 	result := f.local(map[string]any{"action": "grant_folder", "path": path, "write": write}, http.StatusOK)
-	f.t.Cleanup(func() { f.server.phoneAccess.setPeer("") })
+	f.t.Cleanup(func() { f.server.phone.Access.SetPeer("") })
 	return result["folders"].([]any)[0].(map[string]any)["id"].(string)
 }
 
@@ -135,7 +136,7 @@ func TestPhoneSettingsRequirePCGrants36b(t *testing.T) {
 	f.request("phone.setting.set", map[string]any{"setting": "chat.text_color", "value": "cyan"}, 403)
 	f.local(map[string]any{"action": "revoke_setting", "id": "chat.text_size"}, 200)
 	f.request("phone.setting.set", setting, 403)
-	f.server.phoneAccess.setPeer("")
+	f.server.phone.Access.SetPeer("")
 	f.request("phone.access", map[string]any{}, 403)
 }
 
@@ -195,7 +196,7 @@ func TestPhonePullResumesFiftyMegabytes36b(t *testing.T) {
 	f := newPhoneAccessFixture(t)
 	root := t.TempDir()
 	const size = 50 * 1024 * 1024
-	block := bytes.Repeat([]byte("fixture-file-data"), phoneAccessPartSize/17+1)[:phoneAccessPartSize]
+	block := bytes.Repeat([]byte("fixture-file-data"), phoneaccess.PartSize/17+1)[:phoneaccess.PartSize]
 	file, err := os.Create(filepath.Join(root, "fixture.bin"))
 	if err != nil {
 		t.Fatal(err)
@@ -232,7 +233,7 @@ func TestPhonePullResumesFiftyMegabytes36b(t *testing.T) {
 	}
 	t.Logf("resumed %d bytes in %s", offset, time.Since(started))
 	lastID := fmt.Sprint(f.serial)
-	repeat := map[string]any{"folder": grant, "path": "fixture.bin", "transfer": transfer, "offset": offset - phoneAccessPartSize}
+	repeat := map[string]any{"folder": grant, "path": "fixture.bin", "transfer": transfer, "offset": offset - phoneaccess.PartSize}
 	f.clock = f.clock.Add(time.Hour)
 	if result := f.requestID(lastID, route, repeat, 403); result["error"] != "phone_scope_expired" {
 		t.Fatalf("expired grant replayed a file part: %v", result)
@@ -290,7 +291,7 @@ func TestPhonePublishPreservesALateArrival36b(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dir.Close()
-	stage, err := createPhoneStage(root, dir, "pending")
+	stage, err := phoneaccess.CreateStage(root, dir, "pending")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +302,7 @@ func TestPhonePublishPreservesALateArrival36b(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(path, "received"), []byte("local file"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := publishPhoneFile(dir, stage, path, "pending", "received"); !errors.Is(err, os.ErrExist) {
+	if err := phoneaccess.PublishFile(dir, stage, path, "pending", "received"); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("publish should report the collision: %v", err)
 	}
 	if data, err := os.ReadFile(filepath.Join(path, "received")); err != nil || string(data) != "local file" {

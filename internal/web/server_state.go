@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"harness/internal/chats"
 	"harness/internal/config"
+	"harness/internal/phoneaccess"
 	"log"
 	"maps"
 	"net/http"
@@ -173,7 +174,7 @@ func firstScreen(sessions map[string]projection.Snapshot, selected string, phone
 			value.Chat, value.Messages, value.Timeline = nil, nil, nil
 		}
 		if phone {
-			value = phoneStatusSnapshot(value)
+			value = phoneaccess.StatusSnapshot(value)
 			lines = append(lines, value.LastSaid)
 			value.PhoneLastSaid = &lines[len(lines)-1]
 		}

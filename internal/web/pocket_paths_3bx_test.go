@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"harness/internal/phoneaccess"
 )
 
 func b64(text string) string { return base64.RawURLEncoding.EncodeToString([]byte(text)) }
@@ -43,7 +45,7 @@ func TestUploadsFromOnePhoneRunSideBySideAndResume3bx(t *testing.T) {
 	part("second.txt", 5, second["transfer"].(string), "re", 200)
 
 	open := []string{}
-	for range phoneUploadsPerPairing {
+	for range phoneaccess.UploadsPerPairing {
 		open = append(open, part("held.txt", 0, "", "fi", 202)["transfer"].(string))
 	}
 	if busy := part("held.txt", 0, "", "fi", 409); busy["error"] != "file transfer busy" {

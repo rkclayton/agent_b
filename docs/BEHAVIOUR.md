@@ -128,6 +128,8 @@ timer internal/modelinstall/lifecycle.go 3
 timer internal/modelinstall/start_other.go 1
 timer internal/notifications/manager.go 1
 timer internal/operatorfiles/manager.go 1
+timer internal/phoneaccess/access.go 1
+timer internal/phoneaccess/transfer.go 1
 timer internal/recorder/app.go 2
 timer internal/recorder/recorder.go 1
 timer internal/runner/client_windows.go 1
@@ -143,12 +145,10 @@ timer internal/tools/shell_execution.go 1
 timer internal/tools/shell_process.go 1
 timer internal/updater/manager.go 2
 timer internal/web/account.go 1
-timer internal/web/appmessage_dispatch.go 1
 timer internal/web/broker_host.go 3
 timer internal/web/broker_session.go 1
 timer internal/web/capture_watch.go 1
 timer internal/web/kokoro.go 1
-timer internal/web/phone_access.go 1
 timer internal/web/server_core.go 1
 timer internal/web/server_state.go 4
 timer internal/web/telemetry.go 1
@@ -209,6 +209,7 @@ write internal/memory/records.go 9
 write internal/modelinstall/install.go 16
 write internal/modelinstall/lifecycle.go 5
 write internal/operatorfiles/manager.go 12
+write internal/phoneaccess/temp_other.go 2
 write internal/profiles/manager.go 9
 write internal/projection/file.go 5
 write internal/projection/persisted_cache.go 5
@@ -248,7 +249,6 @@ write internal/web/folder_windows.go 2
 write internal/web/kokoro.go 8
 write internal/web/measure.go 2
 write internal/web/phone_photo.go 1
-write internal/web/phone_temp_other.go 2
 write internal/web/server_actions.go 1
 write internal/web/server_connections.go 2
 write internal/web/server_core.go 1

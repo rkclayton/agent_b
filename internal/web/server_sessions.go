@@ -16,6 +16,7 @@ import (
 	"harness/internal/events"
 	"harness/internal/memory"
 	"harness/internal/permissionpolicy"
+	"harness/internal/phoneaccess"
 	"harness/internal/projection"
 	"harness/internal/runner"
 	workspaceinfo "harness/internal/workspace"
@@ -668,7 +669,7 @@ func (s *Server) chatHistory(c caller, id, entryKey, rawBefore string) reply {
 	start := max(0, before-firstScreenEntries)
 	chat := value.Chat[start:before]
 	if c.paired {
-		chat, _ = phoneStatusSlice(chat, phoneStatusEntry)
+		chat, _ = phoneaccess.StatusSlice(chat, phoneaccess.StatusEntry)
 	} else {
 		chat = toolRowSummaries(chat)
 	}

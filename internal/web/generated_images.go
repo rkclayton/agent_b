@@ -18,6 +18,7 @@ import (
 
 	"harness/internal/broker"
 	"harness/internal/events"
+	"harness/internal/phoneaccess"
 )
 
 const (
@@ -42,21 +43,21 @@ func (s *Server) readGeneratedImage(device, id string, asked broker.GeneratedIma
 		return missing()
 	}
 	if asked.Offset != nil && *asked.Offset > 0 {
-		transfer := &s.phoneDownload
-		transfer.mu.Lock()
-		defer transfer.mu.Unlock()
-		key := transfer.key
-		if transfer.file == nil || key.device != device || key.chat != asked.SessionID ||
-			key.run != asked.RunID || key.outputID != asked.OutputID {
+		transfer := &s.phone.Download
+		transfer.Mu.Lock()
+		defer transfer.Mu.Unlock()
+		key := transfer.Key
+		if transfer.File == nil || key.Device != device || key.Chat != asked.SessionID ||
+			key.Run != asked.RunID || key.OutputID != asked.OutputID {
 			return s.appProblem(id, http.StatusConflict, "restart file download")
 		}
-		return s.phoneChunkResponse(transfer, id, *asked.Offset)
+		return responseUnit(id)(transfer.Chunk(*asked.Offset))
 	}
 	record, workspace, found := s.generatedImageRecord(device, asked)
 	if !found {
 		return missing()
 	}
-	if record.Bytes > phoneTransferLimit {
+	if record.Bytes > phoneaccess.TransferLimit {
 		return s.appProblem(id, http.StatusRequestEntityTooLarge, "file_too_large")
 	}
 	file, info, ok := openWorkspaceFile(workspace, record.Name)
@@ -114,7 +115,7 @@ func (s *Server) generatedImageRecord(device string, asked broker.GeneratedImage
 			continue
 		}
 		for _, picture := range generated.Images {
-			if picture.ID != asked.OutputID || !picture.Valid() || !phoneFileName(picture.Name) {
+			if picture.ID != asked.OutputID || !picture.Valid() || !phoneaccess.FileName(picture.Name) {
 				continue
 			}
 			expected := broker.GeneratedImageID(device, asked.SessionID, asked.RunID, generated.CallID, picture)
@@ -132,28 +133,28 @@ func (s *Server) generatedImageRecord(device string, asked broker.GeneratedImage
 }
 
 func (s *Server) startGeneratedImageTransfer(device, id string, asked broker.GeneratedImageRequest, picture broker.GeneratedImage, file *os.File) []byte {
-	transfer := &s.phoneDownload
-	transfer.mu.Lock()
-	defer transfer.mu.Unlock()
-	key := phoneTransferKey{
-		device: device, chat: asked.SessionID, run: asked.RunID, outputID: asked.OutputID,
-		name: picture.Name, size: picture.Bytes, digest: picture.SHA256, mime: picture.MIME,
+	transfer := &s.phone.Download
+	transfer.Mu.Lock()
+	defer transfer.Mu.Unlock()
+	key := phoneaccess.TransferKey{
+		Device: device, Chat: asked.SessionID, Run: asked.RunID, OutputID: asked.OutputID,
+		Name: picture.Name, Size: picture.Bytes, Digest: picture.SHA256, MIME: picture.MIME,
 	}
-	if transfer.file != nil && transfer.key != key && transfer.key.device != device {
+	if transfer.File != nil && transfer.Key != key && transfer.Key.Device != device {
 		return s.appProblem(id, http.StatusConflict, "file transfer busy")
 	}
-	if transfer.file == nil || transfer.key != key {
-		if err := transfer.begin(key); err != nil {
+	if transfer.File == nil || transfer.Key != key {
+		if err := transfer.Begin(key); err != nil {
 			return s.appProblem(id, http.StatusInternalServerError, "could not stage file")
 		}
 		hash := sha256.New()
-		count, err := io.Copy(io.MultiWriter(transfer.file, hash), io.LimitReader(file, picture.Bytes+1))
+		count, err := io.Copy(io.MultiWriter(transfer.File, hash), io.LimitReader(file, picture.Bytes+1))
 		if err != nil || count != picture.Bytes || fmt.Sprintf("%x", hash.Sum(nil)) != picture.SHA256 {
-			transfer.clear()
+			transfer.Clear()
 			return s.appProblem(id, http.StatusNotFound, "generated image is unavailable")
 		}
 	}
-	return s.phoneChunkResponse(transfer, id, 0)
+	return responseUnit(id)(transfer.Chunk(0))
 }
 
 func generatedImagePreview(source []byte, picture broker.GeneratedImage) ([]byte, string) {

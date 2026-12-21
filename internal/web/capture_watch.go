@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"harness/internal/capture"
+	"harness/internal/phoneaccess"
 	"harness/internal/skills"
 )
 
@@ -282,7 +283,7 @@ func storeWatchedCapture(root, id, path string, route capture.Destination) (capt
 	}
 	name := filepath.Base(path)
 	kind, media := captureFolderKind(name)
-	if kind == "" || !info.Mode().IsRegular() || info.Size() > phoneTransferLimit {
+	if kind == "" || !info.Mode().IsRegular() || info.Size() > phoneaccess.TransferLimit {
 		return capture.Record{}, capture.ErrInvalid
 	}
 	record := capture.Record{V: 1, ID: id, CapturedAt: info.ModTime().UTC(), Source: capture.Source{Device: "folder", Engine: "watch"}}

@@ -1,4 +1,4 @@
-package web
+package phoneaccess
 
 import (
 	"crypto/rand"
@@ -28,7 +28,7 @@ type phoneFolderGrant struct {
 	root     *os.Root
 }
 
-type phoneAccessState struct {
+type Access struct {
 	mu       sync.Mutex
 	peer     string
 	profile  string
@@ -37,19 +37,20 @@ type phoneAccessState struct {
 	listing  phoneAccessListing
 	pull     phoneAccessTransfer
 	send     phoneAccessTransfer
-	now      func() time.Time
+	Now      func() time.Time
 	sweep    *time.Timer
 	sweepAt  time.Time
+	host     func() Deps
 }
 
-func (a *phoneAccessState) clock() time.Time {
-	if a.now != nil {
-		return a.now()
+func (a *Access) clock() time.Time {
+	if a.Now != nil {
+		return a.Now()
 	}
 	return time.Now()
 }
 
-func (a *phoneAccessState) setPeer(peer string) {
+func (a *Access) SetPeer(peer string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.peer == peer {
@@ -59,7 +60,7 @@ func (a *phoneAccessState) setPeer(peer string) {
 	a.peer = peer
 }
 
-func (a *phoneAccessState) clear() {
+func (a *Access) clear() {
 	if a.sweep != nil {
 		a.sweep.Stop()
 		a.sweep = nil
@@ -76,12 +77,12 @@ func (a *phoneAccessState) clear() {
 	a.profile = ""
 }
 
-func (a *phoneAccessState) removeFolder(id string) {
+func (a *Access) removeFolder(id string) {
 	a.closeFolder(id)
 	delete(a.folders, id)
 }
 
-func (a *phoneAccessState) closeFolder(id string) {
+func (a *Access) closeFolder(id string) {
 	if a.listing.folder == id {
 		a.listing.clear()
 	}
@@ -99,8 +100,8 @@ func (a *phoneAccessState) closeFolder(id string) {
 
 // Calls hold mu. One timer releases idle files and Windows directory handles.
 // Expired folder IDs survive as bounded tombstones until regrant or revocation.
-func (a *phoneAccessState) scheduleSweep() {
-	if a.now != nil {
+func (a *Access) scheduleSweep() {
+	if a.Now != nil {
 		return
 	}
 	var next time.Time
@@ -188,7 +189,7 @@ type phoneAccessFolder struct {
 	Writable bool   `json:"writable"`
 }
 
-func (a *phoneAccessState) listingOfGrants(cfg config.Config, local bool) map[string]any {
+func (a *Access) listingOfGrants(cfg config.Config, local bool) map[string]any {
 	now := a.clock()
 	settings := []phoneSetting{}
 	for _, field := range phoneSettings {
@@ -223,42 +224,42 @@ func phoneAccessID() (string, error) {
 	return hex.EncodeToString(seed[:]), err
 }
 
-func (s *Server) localPhoneAccess(w http.ResponseWriter, r *http.Request) {
-	if pairedDeviceAuthenticated(r) || !s.operatorRequestAvailable() || s.operatorOwnedRequest(r) != nil {
-		writeError(w, http.StatusForbidden, "manage phone access in local Settings", "phone_access")
-		return
-	}
-	a := &s.phoneAccess
+// LocalInput is the PC's own change to what the paired phone may reach.
+type LocalInput struct {
+	Action  string   `json:"action"`
+	ID      string   `json:"id"`
+	Path    string   `json:"path"`
+	Write   bool     `json:"write"`
+	Name    string   `json:"name"`
+	Formats []string `json:"formats"`
+}
+
+// Local is the PC's own phone access page: a GET lists it, a POST changes it first.
+// decode reads the POST's body and answers a body that does not decode itself, in
+// which case Local reports nothing to write.
+func (a *Access) Local(method string, decode func(*LocalInput) bool) (status int, body any, write bool) {
+	d := a.deps()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	defer a.scheduleSweep()
-	profile := s.profileRoot()
+	profile := d.Profile
 	if a.profile != "" && a.profile != profile {
 		a.clear()
 	}
-	if r.Method == http.MethodPost {
-		var body struct {
-			Action  string   `json:"action"`
-			ID      string   `json:"id"`
-			Path    string   `json:"path"`
-			Write   bool     `json:"write"`
-			Name    string   `json:"name"`
-			Formats []string `json:"formats"`
-		}
-		if !decode(w, r, &body) {
-			return
+	if method == http.MethodPost {
+		var body LocalInput
+		if !decode(&body) {
+			return 0, nil, false
 		}
 		if a.peer == "" {
-			writeError(w, http.StatusConflict, "pair a phone before granting access", "phone_access")
-			return
+			return refuse(http.StatusConflict, "pair a phone before granting access", "phone_access")
 		}
 		a.profile = profile
 		grant := phonePermission{write: body.Write, expires: a.clock().Add(time.Hour)}
 		switch body.Action {
 		case "grant_setting":
 			if phoneSettingIndex(body.ID) < 0 {
-				writeError(w, http.StatusBadRequest, "choose an available setting", "setting")
-				return
+				return refuse(http.StatusBadRequest, "choose an available setting", "setting")
 			}
 			if a.settings == nil {
 				a.settings = make(map[string]phonePermission)
@@ -267,39 +268,39 @@ func (s *Server) localPhoneAccess(w http.ResponseWriter, r *http.Request) {
 		case "revoke_setting":
 			delete(a.settings, body.ID)
 		case "grant_folder":
-			if err := s.grantPhoneFolder(a, body.Path, grant); err != "" {
-				writeError(w, http.StatusBadRequest, err, "folder")
-				return
+			if err := a.grantFolder(d, body.Path, grant); err != "" {
+				return refuse(http.StatusBadRequest, err, "folder")
 			}
 		case "revoke_folder":
 			a.removeFolder(body.ID)
 		case "add_route", "remove_route":
 			// item 379: a capture route is a standing PC setting for this paired phone
-			if err := s.changeCaptureRoutes(a.peer, body.Action, body.ID, body.Name, body.Path, body.Formats); err != "" {
-				writeError(w, http.StatusBadRequest, err, "route")
-				return
+			if err := d.ChangeRoutes(a.peer, body.Action, body.ID, body.Name, body.Path, body.Formats); err != "" {
+				return refuse(http.StatusBadRequest, err, "route")
 			}
 		default:
-			writeError(w, http.StatusBadRequest, "choose a phone access action", "action")
-			return
+			return refuse(http.StatusBadRequest, "choose a phone access action", "action")
 		}
-	} else if r.Method != http.MethodGet {
-		method(w)
-		return
+	} else if method != http.MethodGet {
+		return refuse(405, "method not allowed", "method")
 	}
-	answer := a.listingOfGrants(s.ConfigSnapshot(), true)
+	listing := a.listingOfGrants(d.Config(), true)
 	approved := []string{}
 	for _, field := range phoneSettings {
 		if grant, ok := a.settings[field.ID]; ok && grant.expires.After(a.clock()) {
 			approved = append(approved, field.ID)
 		}
 	}
-	answer["approved"], answer["paired"] = approved, a.peer != ""
-	answer["routes"] = s.captureRoutesFor(a.peer)
-	writeJSON(w, http.StatusOK, answer)
+	listing["approved"], listing["paired"] = approved, a.peer != ""
+	listing["routes"] = d.RoutesFor(a.peer)
+	return http.StatusOK, listing, true
 }
 
-func (s *Server) grantPhoneFolder(a *phoneAccessState, name string, permission phonePermission) string {
+func refuse(status int, message, field string) (int, any, bool) {
+	return status, map[string]string{"error": message, "field": field}, true
+}
+
+func (a *Access) grantFolder(d Deps, name string, permission phonePermission) string {
 	if !filepath.IsAbs(name) {
 		return "choose an absolute folder on this PC"
 	}
@@ -326,7 +327,7 @@ func (s *Server) grantPhoneFolder(a *phoneAccessState, name string, permission p
 	if err != nil || !filepath.IsAbs(path) {
 		return "the PC could not identify that folder"
 	}
-	if s.protectedPhoneFolder(path) {
+	if ProtectedFolder(path, d.Protected...) {
 		return "choose a folder outside protected system and application data"
 	}
 	for id, old := range a.folders {
@@ -349,10 +350,11 @@ func (s *Server) grantPhoneFolder(a *phoneAccessState, name string, permission p
 	return ""
 }
 
-// protectedPhoneFolder is true for a folder in or around system and application data; a phone
-// never reads or writes there, whether by a folder grant or a capture route (item 379).
-func (s *Server) protectedPhoneFolder(path string) bool {
-	for _, protected := range []string{s.profileRoot(), s.roots.Data, s.roots.Application, os.Getenv("SystemRoot"), os.Getenv("ProgramData"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")} {
+// ProtectedFolder is true for a folder in or around system and application data, or in or
+// around one of roots; a phone never reads or writes there, whether by a folder grant or a
+// capture route (item 379).
+func ProtectedFolder(path string, roots ...string) bool {
+	for _, protected := range append(slices.Clone(roots), os.Getenv("SystemRoot"), os.Getenv("ProgramData"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")) {
 		if protected == "" {
 			continue
 		}
@@ -375,61 +377,76 @@ func phonePathContains(parent, path string) bool {
 	return err == nil && (rel == "." || filepath.IsLocal(rel))
 }
 
-func (s *Server) scopedPhoneAccess(peer string, req appRequestUnit) []byte {
-	a := &s.phoneAccess
+// Request is one request unit from the paired phone.
+type Request struct {
+	ID, Route string
+	Body      json.RawMessage
+}
+
+// Scoped answers a phone access request from peer.
+func (a *Access) Scoped(peer string, req Request) (int, any) {
+	d := a.deps()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	defer a.scheduleSweep()
-	if peer == "" || peer != a.peer || a.profile != "" && s.profileRoot() != a.profile {
-		return s.appProblem(req.ID, http.StatusForbidden, "phone_access_required")
+	if peer == "" || peer != a.peer || a.profile != "" && d.Profile != a.profile {
+		return problem(http.StatusForbidden, "phone_access_required")
 	}
 	switch req.Route {
 	case "phone.access":
-		if !decodePhoneFields(req.Body, &struct{}{}) {
-			return s.appProblem(req.ID, http.StatusBadRequest, "phone_access_required")
+		if !DecodeFields(req.Body, &struct{}{}) {
+			return problem(http.StatusBadRequest, "phone_access_required")
 		}
-		return s.appResponse(req.ID, http.StatusOK, a.listingOfGrants(s.ConfigSnapshot(), false))
+		return answer(http.StatusOK, a.listingOfGrants(d.Config(), false))
 	case "phone.setting.set":
-		return s.setPhoneSetting(req, a)
+		return a.setSetting(d, req)
 	case "phone.folder.list", "phone.file.pull", "phone.file.send":
-		return s.scopedPhoneFile(req, a)
+		return a.scopedFile(req)
 	}
-	return s.appProblem(req.ID, http.StatusNotImplemented, "phone_access_required")
+	return problem(http.StatusNotImplemented, "phone_access_required")
 }
 
-func (s *Server) phoneChatFolderScope(peer string) bool {
-	a := &s.phoneAccess
+// ChatFolderScope is whether peer is the paired phone of this profile.
+func (a *Access) ChatFolderScope(peer string) bool {
+	profile := a.deps().Profile
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return peer != "" && peer == a.peer && (a.profile == "" || s.profileRoot() == a.profile)
+	return peer != "" && peer == a.peer && (a.profile == "" || profile == a.profile)
 }
 
-func (s *Server) setPhoneSetting(req appRequestUnit, a *phoneAccessState) []byte {
+// Peer is the paired phone.
+func (a *Access) Peer() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.peer
+}
+
+func (a *Access) setSetting(d Deps, req Request) (int, any) {
 	var asked struct {
 		Setting string          `json:"setting"`
 		Value   json.RawMessage `json:"value"`
 	}
-	if !decodePhoneFields(req.Body, &asked) || len(asked.Value) == 0 || len(asked.Value) > 128 || string(asked.Value) == "null" {
-		return s.appProblem(req.ID, http.StatusBadRequest, "phone_access_required")
+	if !DecodeFields(req.Body, &asked) || len(asked.Value) == 0 || len(asked.Value) > 128 || string(asked.Value) == "null" {
+		return problem(http.StatusBadRequest, "phone_access_required")
 	}
 	i := phoneSettingIndex(asked.Setting)
 	grant, granted := a.settings[asked.Setting]
 	if i < 0 || !granted || !grant.write {
-		return s.appProblem(req.ID, http.StatusForbidden, "phone_access_required")
+		return problem(http.StatusForbidden, "phone_access_required")
 	}
 	if !grant.expires.After(a.clock()) {
-		return s.appProblem(req.ID, http.StatusForbidden, "phone_scope_expired")
+		return problem(http.StatusForbidden, "phone_scope_expired")
 	}
 	var value any
 	if json.Unmarshal(asked.Value, &value) != nil {
-		return s.appProblem(req.ID, http.StatusBadRequest, "phone_access_required")
+		return problem(http.StatusBadRequest, "phone_access_required")
 	}
 	field := phoneSettings[i]
 	_, isBool := value.(bool)
 	_, isNumber := value.(float64)
 	_, isChoice := value.(string)
 	if field.Kind == "switch" && !isBool || field.Kind == "number" && !isNumber || field.Kind == "choice" && !isChoice {
-		return s.appProblem(req.ID, http.StatusBadRequest, "setting value has the wrong type")
+		return problem(http.StatusBadRequest, "setting value has the wrong type")
 	}
 	var patch any = asked.Value
 	parts := strings.Split(asked.Setting, ".")
@@ -438,22 +455,19 @@ func (s *Server) setPhoneSetting(req appRequestUnit, a *phoneAccessState) []byte
 	}
 	encoded, _ := json.Marshal(patch)
 	// A granted setting is saved as the settings page saves it, without the page's replay guard.
-	var decoded map[string]any
-	out := decodeRefusal(phoneDecode(encoded, &decoded))
-	if out.status == 0 {
-		out = s.saveSettings(decoded, notTheOperator, true)
-	}
-	if out.status != http.StatusOK {
-		if problem, ok := out.body.(map[string]string); ok && out.status == http.StatusBadRequest && problem["field"] == field.ID {
-			return s.appProblem(req.ID, out.status, problem["error"])
+	status, body := d.Save(encoded)
+	if status != http.StatusOK {
+		if refused, ok := body.(map[string]string); ok && status == http.StatusBadRequest && refused["field"] == field.ID {
+			return problem(status, refused["error"])
 		}
-		return s.appProblem(req.ID, out.status, "the PC could not save this setting")
+		return problem(status, "the PC could not save this setting")
 	}
-	field.Value, field.Writable = field.read(s.ConfigSnapshot()), true
-	return s.appResponse(req.ID, http.StatusOK, field)
+	field.Value, field.Writable = field.read(d.Config()), true
+	return answer(http.StatusOK, field)
 }
 
-// The scoped dispatcher is attached to the already authenticated peer.
-func phoneAccessRoute(route string) bool {
+// Route is whether route is a phone access request; the scoped dispatcher is attached
+// to the already authenticated peer.
+func Route(route string) bool {
 	return route == "phone.access" || route == "phone.setting.set" || route == "phone.folder.list" || route == "phone.file.pull" || route == "phone.file.send"
 }

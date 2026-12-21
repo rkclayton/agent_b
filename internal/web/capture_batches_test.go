@@ -98,11 +98,11 @@ func TestReviewedBatchToAFolderRouteWithReceipts379(t *testing.T) {
 		t.Fatalf("invalid %v", invalid)
 	}
 	// another phone sees and reaches nothing; a removed route or a removed folder ends delivery
-	f.server.phoneAccess.setPeer("other-phone")
+	f.server.phone.Access.SetPeer("other-phone")
 	if got := f.server.captureRoutesFor("other-phone"); len(got) != 0 {
 		t.Fatalf("another pairing sees %v", got)
 	}
-	f.server.phoneAccess.setPeer("fixture-phone")
+	f.server.phone.Access.SetPeer("fixture-phone")
 	os.RemoveAll(folder)
 	if gone := f.request("capture.batch.deliver", map[string]any{"route": route, "format": "csv", "batch": batchVector(t, 1)}, 409); gone["error"] != "capture_route_unavailable" {
 		t.Fatalf("missing folder %v", gone)

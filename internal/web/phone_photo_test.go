@@ -23,6 +23,7 @@ import (
 	"harness/internal/capture"
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/phoneaccess"
 	"harness/internal/projection"
 	"harness/internal/tools"
 )
@@ -139,7 +140,7 @@ func TestPhonePhotoDirectReconnectDeclineQueueAndStop(t *testing.T) {
 			}
 			request := photoEvent(device, agent.PhotoRequested)
 			callID, _ := request["call_id"].(string)
-			if !validPhotoID(callID) || request["chat_name"] != "main" || request["pc_name"] == "" ||
+			if !phoneaccess.ValidPhotoID(callID) || request["chat_name"] != "main" || request["pc_name"] == "" ||
 				request["question"] != "Photograph the fixture label." || request["session_id"] != id {
 				t.Fatal("incomplete or incorrect photo card")
 			}

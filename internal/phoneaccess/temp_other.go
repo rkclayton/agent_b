@@ -1,10 +1,10 @@
 //go:build !windows
 
-package web
+package phoneaccess
 
 import "os"
 
-func temporaryPhoneFile() (*os.File, error) {
+func TempFile() (*os.File, error) {
 	f, err := os.CreateTemp("", "agentb-transfer-*")
 	if err != nil {
 		return nil, err

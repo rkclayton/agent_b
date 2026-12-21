@@ -5,45 +5,25 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"harness/internal/agent"
 	"harness/internal/capture"
+	"harness/internal/phoneaccess"
 )
 
-const photoQueueLimit = 64
-const photoQueueLife = 24 * time.Hour
-
-type queuedPhoto struct {
-	request agent.PhotoRequest
-	profile string
-	until   time.Time
-}
-
-type photoReceipt struct {
-	queuedPhoto
-	captureID, digest string
-}
-
-// Both maps are bounded and used under agentChangeMu.
-type phonePhotoState struct {
-	queued   map[string]queuedPhoto
-	receipts map[string]photoReceipt
-}
-
-func validPhotoID(id string) bool {
-	if len(id) != 26 {
-		return false
+func (s *Server) localPhoneAccess(w http.ResponseWriter, r *http.Request) {
+	if pairedDeviceAuthenticated(r) || !s.operatorRequestAvailable() || s.operatorOwnedRequest(r) != nil {
+		writeError(w, http.StatusForbidden, "manage phone access in local Settings", "phone_access")
+		return
 	}
-	for _, value := range id {
-		if (value < 'A' || value > 'Z') && (value < '2' || value > '7') {
-			return false
-		}
+	status, body, write := s.phone.Access.Local(r.Method, func(in *phoneaccess.LocalInput) bool { return decode(w, r, in) })
+	if write {
+		writeJSON(w, status, body)
 	}
-	return true
 }
 
 func (s *Server) photoPairing() string {
@@ -55,9 +35,7 @@ func (s *Server) photoPairing() string {
 	if route != "direct" && route != "relay" {
 		return ""
 	}
-	s.phoneAccess.mu.Lock()
-	defer s.phoneAccess.mu.Unlock()
-	return s.phoneAccess.peer
+	return s.phone.Access.Peer()
 }
 
 func (s *Server) answerPhonePhoto(device string, req appRequestUnit) []byte {
@@ -66,7 +44,7 @@ func (s *Server) answerPhonePhoto(device string, req appRequestUnit) []byte {
 		ID     string `json:"call_id"`
 		Answer string `json:"answer"`
 	}
-	if !decodePhoneFields(req.Body, &asked) || !phoneChatID(asked.Chat) || !validPhotoID(asked.ID) ||
+	if !decodePhoneFields(req.Body, &asked) || !phoneChatID(asked.Chat) || !phoneaccess.ValidPhotoID(asked.ID) ||
 		(asked.Answer != "declined" && asked.Answer != "queued") {
 		return s.appProblem(req.ID, 400, "invalid photo answer")
 	}
@@ -82,21 +60,21 @@ func (s *Server) answerPhonePhoto(device string, req appRequestUnit) []byte {
 	}
 	if asked.Answer == "queued" {
 		now := time.Now()
-		for id, item := range s.phonePhotos.queued {
-			if !item.until.After(now) {
-				delete(s.phonePhotos.queued, id)
+		for id, item := range s.phone.Photos.Queued {
+			if !item.Until.After(now) {
+				delete(s.phone.Photos.Queued, id)
 			}
 		}
-		if len(s.phonePhotos.queued) >= photoQueueLimit {
+		if len(s.phone.Photos.Queued) >= phoneaccess.PhotoQueueLimit {
 			return s.appProblem(req.ID, 429, "photo queue full")
 		}
-		if s.phonePhotos.queued == nil {
-			s.phonePhotos.queued = make(map[string]queuedPhoto)
+		if s.phone.Photos.Queued == nil {
+			s.phone.Photos.Queued = make(map[string]phoneaccess.QueuedPhoto)
 		}
-		s.phonePhotos.queued[asked.ID] = queuedPhoto{request: pending, profile: s.profileRoot(), until: now.Add(photoQueueLife)}
+		s.phone.Photos.Queued[asked.ID] = phoneaccess.QueuedPhoto{Request: pending, Profile: s.profileRoot(), Until: now.Add(phoneaccess.PhotoQueueLife)}
 	}
 	if err := gate.AnswerPhoto(device, asked.Chat, asked.ID, asked.Answer, nil); err != nil {
-		delete(s.phonePhotos.queued, asked.ID)
+		delete(s.phone.Photos.Queued, asked.ID)
 		return s.appProblem(req.ID, 409, "photo request closed")
 	}
 	return s.appResponse(req.ID, 200, map[string]string{"outcome": asked.Answer})
@@ -105,15 +83,15 @@ func (s *Server) answerPhonePhoto(device string, req appRequestUnit) []byte {
 func (s *Server) receivePhonePhoto(device string, req appRequestUnit, chat, id, captureID string, src io.Reader, size int64) []byte {
 	profile := s.profileRoot()
 	now := time.Now()
-	matches := func(item queuedPhoto) bool {
-		return item.request.Pairing == device && item.request.SessionID == chat && item.profile == profile && item.until.After(now)
+	matches := func(item phoneaccess.QueuedPhoto) bool {
+		return item.Request.Pairing == device && item.Request.SessionID == chat && item.Profile == profile && item.Until.After(now)
 	}
-	if receipt, ok := s.phonePhotos.receipts[id]; ok && matches(receipt.queuedPhoto) {
+	if receipt, ok := s.phone.Photos.Receipts[id]; ok && matches(receipt.QueuedPhoto) {
 		hash := sha256.New()
-		if receipt.captureID != captureID {
+		if receipt.CaptureID != captureID {
 			return s.appProblem(req.ID, 409, "photo request already holds a different capture")
 		}
-		if _, err := io.CopyN(hash, src, size); err != nil || fmt.Sprintf("%x", hash.Sum(nil)) != receipt.digest {
+		if _, err := io.CopyN(hash, src, size); err != nil || fmt.Sprintf("%x", hash.Sum(nil)) != receipt.Digest {
 			return s.appProblem(req.ID, 409, "photo request already holds different bytes")
 		}
 		return s.appResponse(req.ID, 200, map[string]string{"outcome": "duplicate"})
@@ -123,9 +101,9 @@ func (s *Server) receivePhonePhoto(device string, req appRequestUnit, chat, id, 
 	}
 	gate := s.runner.Gate()
 	pending, waiting := gate.PendingPhoto(device, chat, id)
-	item, queued := s.phonePhotos.queued[id]
+	item, queued := s.phone.Photos.Queued[id]
 	if waiting {
-		item = queuedPhoto{request: pending, profile: profile, until: now.Add(photoQueueLife)}
+		item = phoneaccess.QueuedPhoto{Request: pending, Profile: profile, Until: now.Add(phoneaccess.PhotoQueueLife)}
 	} else if !queued || !matches(item) {
 		return s.appProblem(req.ID, 404, "photo request unavailable")
 	}
@@ -171,8 +149,8 @@ func (s *Server) receivePhonePhoto(device string, req appRequestUnit, chat, id, 
 			return answer
 		}
 	}
-	delete(s.phonePhotos.queued, id)
-	s.phonePhotos.remember(id, photoReceipt{queuedPhoto: item, captureID: captureID, digest: string(digest)})
+	delete(s.phone.Photos.Queued, id)
+	s.phone.Photos.Remember(id, phoneaccess.PhotoReceipt{QueuedPhoto: item, CaptureID: captureID, Digest: string(digest)})
 	return s.appResponse(req.ID, 200, map[string]string{"outcome": "attached"})
 }
 
@@ -205,20 +183,4 @@ func (s *Server) attachWaitingPhoto(device string, req appRequestUnit, chatID, p
 		return s.appProblem(req.ID, 409, "photo request closed")
 	}
 	return nil
-}
-
-func (p *phonePhotoState) remember(id string, receipt photoReceipt) {
-	if p.receipts == nil {
-		p.receipts = make(map[string]photoReceipt)
-	}
-	if len(p.receipts) >= photoQueueLimit {
-		var oldest string
-		for key, saved := range p.receipts {
-			if oldest == "" || saved.until.Before(p.receipts[oldest].until) {
-				oldest = key
-			}
-		}
-		delete(p.receipts, oldest)
-	}
-	p.receipts[id] = receipt
 }

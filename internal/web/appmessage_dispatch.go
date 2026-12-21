@@ -10,8 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,6 +19,7 @@ import (
 	"harness/internal/capture"
 	"harness/internal/chats"
 	"harness/internal/permissionpolicy"
+	"harness/internal/phoneaccess"
 	"harness/internal/projection"
 	"harness/internal/skills"
 )
@@ -169,11 +168,11 @@ func (s *Server) dispatchAppMessage(deviceID string, unit []byte, live *phoneStr
 	if request.V != 1 || request.Kind != "request" || request.ID == "" {
 		return s.appProblem(request.ID, http.StatusBadRequest, "the unit is not an app-message v1 request")
 	}
-	if phoneAccessRoute(request.Route) {
+	if phoneaccess.Route(request.Route) {
 		// The scope is checked on every part, including retries after revocation.
-		return s.scopedPhoneAccess(deviceID, request)
+		return responseUnit(request.ID)(s.phone.Access.Scoped(deviceID, phoneaccess.Request{ID: request.ID, Route: request.Route, Body: request.Body}))
 	}
-	if (request.Route == "chat.move" || phoneCreateNamesFolder(request)) && !s.phoneChatFolderScope(deviceID) {
+	if (request.Route == "chat.move" || phoneCreateNamesFolder(request)) && !s.phone.Access.ChatFolderScope(deviceID) {
 		return s.appProblem(request.ID, http.StatusForbidden, "chat_scope_required")
 	}
 	cacheID := request.ID
@@ -595,13 +594,13 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 	sessions := map[string]projection.Snapshot{sessionID: current}
 	s.decorateChatList(sessions)
 	bounded := s.firstScreenSessions(map[string]projection.Snapshot{sessionID: sessions[sessionID]}, sessionID)[sessionID]
-	bounded = phoneStatusSnapshot(bounded)
+	bounded = phoneaccess.StatusSnapshot(bounded)
 	if have != nil && have.Generation == current.Cursor.Generation && have.Offset <= current.Cursor.Offset {
 		base, err := projection.ProjectFileState(source.Path, have.Offset)
 		if err == nil && base.Cursor == *have {
 			end, patches, tailErr := projection.ProjectTailPatches(source.Path, have.Offset, base)
 			for i, patch := range patches {
-				patches[i] = phoneStatusPatch(patch, permissions)
+				patches[i] = phoneaccess.StatusPatch(patch, permissions)
 			}
 			patchBytes, _ := json.Marshal(patches)
 			snapshotBytes, _ := json.Marshal(bounded)
@@ -652,25 +651,13 @@ func (s *Server) dispatchChatListPage(request appRequestUnit, live *phoneStreamS
 	return s.appResponse(request.ID, http.StatusOK, map[string]any{"sessions": s.firstScreenDeviceSessions(page, "-"), "next": listOrNone(next)})
 }
 
-func decodePhoneFields(body json.RawMessage, value any) bool {
-	if strings.TrimSpace(string(body)) == "null" {
-		return false
-	}
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.DisallowUnknownFields()
-	return decoder.Decode(value) == nil
-}
+var decodePhoneFields = phoneaccess.DecodeFields
 
 func phoneChatID(id string) bool {
 	return strings.TrimSpace(id) != "" && id != "." && id != ".." && !strings.ContainsAny(id, "/\\?#%")
 }
 
 const phoneFileLimit = 4 << 20
-const phoneTransferLimit = 500_000_000
-
-func phoneFileName(name string) bool {
-	return filepath.IsLocal(name) && name != "." && !strings.ContainsAny(name, "/\\:\x00\r\n")
-}
 
 func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit) []byte {
 	var asked struct {
@@ -692,26 +679,26 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit) 
 	if isCapture {
 		if !capture.ValidID(asked.CaptureID) || asked.Name != "" || (asked.SessionID != "" && !phoneChatID(asked.SessionID)) || len(asked.Instruction) > 65536 || (asked.SessionID == "" && asked.Instruction != "") ||
 			(asked.Flow != "" && (!skills.ValidCaptureFlowName(asked.Flow) || asked.SessionID != "")) ||
-			(asked.Photo != "" && (!validPhotoID(asked.Photo) || asked.SessionID == "" || asked.Instruction != "")) {
+			(asked.Photo != "" && (!phoneaccess.ValidPhotoID(asked.Photo) || asked.SessionID == "" || asked.Instruction != "")) {
 			return s.appProblem(request.ID, 400, "invalid capture destination")
 		}
 		s.agentChangeMu.Lock()
 		defer s.agentChangeMu.Unlock()
-	} else if !phoneChatID(asked.SessionID) || !phoneFileName(asked.Name) || asked.Instruction != "" || asked.Flow != "" || asked.Photo != "" {
+	} else if !phoneChatID(asked.SessionID) || !phoneaccess.FileName(asked.Name) || asked.Instruction != "" || asked.Flow != "" || asked.Photo != "" {
 		return s.appProblem(request.ID, http.StatusBadRequest, "attachment upload requires a chat, simple file name and content")
 	}
-	if asked.Bytes != nil && *asked.Bytes > phoneTransferLimit {
+	if asked.Bytes != nil && *asked.Bytes > phoneaccess.TransferLimit {
 		return s.appProblem(request.ID, http.StatusRequestEntityTooLarge, "file_too_large")
 	}
 	if asked.Content == nil {
 		return s.appProblem(request.ID, http.StatusBadRequest, "attachment content is required")
 	}
 	size := int64(base64.RawURLEncoding.DecodedLen(len(*asked.Content)))
-	if size > phoneTransferLimit {
+	if size > phoneaccess.TransferLimit {
 		return s.appProblem(request.ID, http.StatusRequestEntityTooLarge, "file_too_large")
 	}
 	if asked.Offset != nil {
-		if asked.Bytes == nil || *asked.Bytes < 0 || *asked.Offset < 0 || *asked.Offset > *asked.Bytes || size > *asked.Bytes-*asked.Offset || size > phoneChunkSize || (size == 0 && *asked.Bytes != 0) {
+		if asked.Bytes == nil || *asked.Bytes < 0 || *asked.Offset < 0 || *asked.Offset > *asked.Bytes || size > *asked.Bytes-*asked.Offset || size > phoneaccess.ChunkSize || (size == 0 && *asked.Bytes != 0) {
 			return s.appProblem(request.ID, 400, "invalid file chunk")
 		}
 		if *asked.Bytes > s.ConfigSnapshot().Tools.Attachments.MaxBytes {
@@ -731,59 +718,59 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit) 
 		}
 		// item 3bx: each upload has its own spool, so captures a phone held while the PC was
 		// away and sends together no longer cancel each other
-		spool := &s.phoneUploads
-		spool.mu.Lock()
-		defer spool.mu.Unlock()
-		key := phoneTransferKey{device: deviceID, chat: asked.SessionID, name: asked.Name, size: *asked.Bytes, transfer: asked.Transfer}
+		spool := &s.phone.Uploads
+		spool.Mu.Lock()
+		defer spool.Mu.Unlock()
+		key := phoneaccess.TransferKey{Device: deviceID, Chat: asked.SessionID, Name: asked.Name, Size: *asked.Bytes, Transfer: asked.Transfer}
 		if isCapture {
-			key.exchange = s.profileRoot()
-			key.digest = asked.CaptureID
-			key.run = asked.Instruction
-			key.flow = asked.Flow
-			key.photo = asked.Photo
+			key.Exchange = s.profileRoot()
+			key.Digest = asked.CaptureID
+			key.Run = asked.Instruction
+			key.Flow = asked.Flow
+			key.Photo = asked.Photo
 		}
-		var t *phoneTransfer
+		var t *phoneaccess.Transfer
 		if *asked.Offset == 0 {
-			if spool.live(deviceID) >= phoneUploadsPerPairing {
+			if spool.Live(deviceID) >= phoneaccess.UploadsPerPairing {
 				return s.appProblem(request.ID, 409, "file transfer busy")
 			}
-			key.transfer = request.ID
-			t = &phoneTransfer{}
-			t.mu.Lock()
-			defer t.mu.Unlock()
-			if err := t.begin(key); err != nil {
+			key.Transfer = request.ID
+			t = &phoneaccess.Transfer{}
+			t.Mu.Lock()
+			defer t.Mu.Unlock()
+			if err := t.Begin(key); err != nil {
 				return s.appProblem(request.ID, 500, "could not stage file")
 			}
-			spool.add(key.transfer, t)
-		} else if t = spool.open[asked.Transfer]; t != nil {
-			t.mu.Lock()
-			defer t.mu.Unlock()
+			spool.Add(key.Transfer, t)
+		} else if t = spool.Open[asked.Transfer]; t != nil {
+			t.Mu.Lock()
+			defer t.Mu.Unlock()
 		}
-		if t == nil || t.file == nil || t.key != key {
+		if t == nil || t.File == nil || t.Key != key {
 			return s.appProblem(request.ID, 409, "file chunk out of sequence")
 		}
-		if t.offset != *asked.Offset {
+		if t.Offset != *asked.Offset {
 			// item 3bx: say where the PC is, so the phone resumes rather than restarting
-			return s.appResponse(request.ID, 409, map[string]any{"error": "file chunk out of sequence", "next": t.offset, "transfer": key.transfer})
+			return s.appResponse(request.ID, 409, map[string]any{"error": "file chunk out of sequence", "next": t.Offset, "transfer": key.Transfer})
 		}
-		if _, err := t.file.Write(chunk); err != nil {
-			t.clear()
-			delete(spool.open, key.transfer)
+		if _, err := t.File.Write(chunk); err != nil {
+			t.Clear()
+			delete(spool.Open, key.Transfer)
 			return s.appProblem(request.ID, 500, "could not stage file")
 		}
-		t.offset += size
-		if t.offset < key.size {
-			t.touch()
-			return s.appResponse(request.ID, 202, map[string]any{"next": t.offset, "transfer": key.transfer})
+		t.Offset += size
+		if t.Offset < key.Size {
+			t.Touch()
+			return s.appResponse(request.ID, 202, map[string]any{"next": t.Offset, "transfer": key.Transfer})
 		}
-		defer func() { t.clear(); delete(spool.open, key.transfer) }()
+		defer func() { t.Clear(); delete(spool.Open, key.Transfer) }()
 		if isCapture {
 			if asked.Photo != "" {
-				return s.receivePhonePhoto(deviceID, request, asked.SessionID, asked.Photo, asked.CaptureID, io.NewSectionReader(t.file, 0, t.offset), t.offset)
+				return s.receivePhonePhoto(deviceID, request, asked.SessionID, asked.Photo, asked.CaptureID, io.NewSectionReader(t.File, 0, t.Offset), t.Offset)
 			}
-			return s.receiveCapture(deviceID, request, asked.CaptureID, capture.Destination{Chat: asked.SessionID, Instruction: asked.Instruction, Flow: asked.Flow, Pairing: deviceID}, io.NewSectionReader(t.file, 0, t.offset), t.offset)
+			return s.receiveCapture(deviceID, request, asked.CaptureID, capture.Destination{Chat: asked.SessionID, Instruction: asked.Instruction, Flow: asked.Flow, Pairing: deviceID}, io.NewSectionReader(t.File, 0, t.Offset), t.Offset)
 		}
-		return s.storePhoneAttachment(deviceID, request, asked.SessionID, asked.Name, io.NewSectionReader(t.file, 0, t.offset))
+		return s.storePhoneAttachment(deviceID, request, asked.SessionID, asked.Name, io.NewSectionReader(t.File, 0, t.Offset))
 	}
 	if asked.Bytes != nil && *asked.Bytes != size {
 		return s.appProblem(request.ID, http.StatusBadRequest, "attachment byte count mismatch")
@@ -803,111 +790,6 @@ func (s *Server) uploadPhoneAttachment(deviceID string, request appRequestUnit) 
 		return s.receiveCapture(deviceID, request, asked.CaptureID, capture.Destination{Chat: asked.SessionID, Instruction: asked.Instruction, Flow: asked.Flow, Pairing: deviceID}, bytes.NewReader(content), int64(len(content)))
 	}
 	return s.storePhoneAttachment(deviceID, request, asked.SessionID, asked.Name, bytes.NewReader(content))
-}
-
-const phoneChunkSize = 512 << 10
-
-type phoneTransferKey struct {
-	device, chat, name, run, digest, transfer, exchange string
-	outputID, mime                                      string
-	flow, photo                                         string
-	index                                               int
-	size                                                int64
-}
-
-// Each direction holds one private spool. Expiry and Close release interrupted transfers.
-type phoneTransfer struct {
-	mu      sync.Mutex
-	key     phoneTransferKey
-	file    *os.File
-	offset  int64
-	timer   *time.Timer
-	expires time.Time
-}
-
-func (t *phoneTransfer) begin(key phoneTransferKey) error {
-	t.clear()
-	file, err := temporaryPhoneFile()
-	if err != nil {
-		return err
-	}
-	t.key, t.file = key, file
-	t.touch()
-	return nil
-}
-
-func (t *phoneTransfer) touch() {
-	t.expires = time.Now().Add(appRequestLifetime)
-	if t.timer != nil {
-		t.timer.Reset(appRequestLifetime)
-		return
-	}
-	t.timer = time.AfterFunc(appRequestLifetime, func() {
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		if !time.Now().Before(t.expires) {
-			t.clear()
-		}
-	})
-}
-
-func (t *phoneTransfer) clear() {
-	if t.timer != nil {
-		t.timer.Stop()
-		t.timer = nil
-	}
-	if t.file != nil {
-		t.file.Close()
-		t.file = nil
-	}
-	t.offset = 0
-}
-
-// phoneUploadsPerPairing is how many uploads one pairing may have open at once; each idles
-// out after appRequestLifetime (item 3bx; it was one for every phone together).
-const phoneUploadsPerPairing = 4
-
-type phoneUploadSpool struct {
-	mu   sync.Mutex
-	open map[string]*phoneTransfer // by transfer id
-}
-
-// live counts device's open uploads and forgets those that idled out. Called with mu held.
-func (s *phoneUploadSpool) live(device string) int {
-	count := 0
-	for id, t := range s.open {
-		t.mu.Lock()
-		gone, mine := t.file == nil, t.key.device == device
-		t.mu.Unlock()
-		if gone {
-			delete(s.open, id)
-		} else if mine {
-			count++
-		}
-	}
-	return count
-}
-
-func (s *phoneUploadSpool) add(id string, t *phoneTransfer) {
-	if s.open == nil {
-		s.open = map[string]*phoneTransfer{}
-	}
-	s.open[id] = t
-}
-
-func (s *phoneUploadSpool) close() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for id, t := range s.open {
-		t.close()
-		delete(s.open, id)
-	}
-}
-
-func (t *phoneTransfer) close() {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.clear()
 }
 
 // storePhoneAttachment is the page's attachment store for a phone's file, with the

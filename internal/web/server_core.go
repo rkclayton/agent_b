@@ -32,6 +32,7 @@ import (
 	"harness/internal/memory"
 	"harness/internal/modelinstall"
 	"harness/internal/operatorfiles"
+	"harness/internal/phoneaccess"
 	"harness/internal/profiles"
 	"harness/internal/projection"
 	"harness/internal/recorder"
@@ -89,13 +90,10 @@ type Server struct {
 	openFolder          func(string) error
 	openFile            func(string) error
 	attachmentState     attachmentState
-	phoneUploads        phoneUploadSpool
-	phoneDownload       phoneTransfer
-	phoneAccess         phoneAccessState
+	phone               phoneaccess.Phone
 	captureJobs         captureJobs
 	stopCaptureWatch    func()
 	captureBatchMu      sync.Mutex
-	phonePhotos         phonePhotoState
 	detectLocal         func(context.Context) (any, error)
 	workspaceState      *workspaceinfo.Manager
 	memoryState         *memory.Manager
@@ -124,12 +122,8 @@ type Server struct {
 	agentChangeMu       sync.Mutex
 	fileUndo            *tools.FileUndoStore
 	languageSetup       *tools.LanguageSetup
-	// session-less events a device was not sent, by type (item 2wt).
-	deviceDroppedMu sync.Mutex
-	deviceDropped   map[string]int64
-	deviceStream    []deviceStreamCount
-	skillAuthorMu   sync.Mutex
-	skillAuthorChat func(context.Context, *config.Connection, llm.Request) (llm.Response, error)
+	skillAuthorMu       sync.Mutex
+	skillAuthorChat     func(context.Context, *config.Connection, llm.Request) (llm.Response, error)
 }
 
 const appRequestWatchdogDelay = 30 * time.Second
@@ -164,6 +158,22 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 		},
 	}
 	server.chats.Use(server.chatDeps)
+	server.phone.Access.Use(func() phoneaccess.Deps {
+		return phoneaccess.Deps{
+			Profile: server.profileRoot(), Protected: []string{server.profileRoot(), server.roots.Data, server.roots.Application},
+			Config: server.ConfigSnapshot,
+			// a granted setting is saved as the settings page saves it
+			Save: func(encoded []byte) (int, any) {
+				var decoded map[string]any
+				out := decodeRefusal(phoneDecode(encoded, &decoded))
+				if out.status == 0 {
+					out = server.saveSettings(decoded, notTheOperator, true)
+				}
+				return out.status, out.body
+			},
+			ChangeRoutes: server.changeCaptureRoutes, RoutesFor: func(peer string) any { return server.captureRoutesFor(peer) },
+		}
+	})
 	server.checks.Deps = func() connections.Deps {
 		return connections.Deps{Connection: server.Connection, Bus: server.bus, Scheduler: server.scheduler}
 	}
@@ -211,9 +221,7 @@ func (s *Server) Close() {
 		s.stopCaptureWatch()
 	}
 	s.captureJobs.close()
-	s.phoneUploads.close()
-	s.phoneDownload.close()
-	s.phoneAccess.setPeer("")
+	s.phone.Close()
 	if s.modelInstaller != nil {
 		s.modelInstaller.Close()
 	}

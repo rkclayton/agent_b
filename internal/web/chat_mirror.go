@@ -81,9 +81,16 @@ func (s *Server) dispatchMirror(request appRequestUnit) []byte {
 }
 
 func (s *Server) appResponse(id string, status int, body any) []byte {
-	payload, _ := json.Marshal(body)
-	out, _ := json.Marshal(appResponseUnit{V: 1, Kind: "response", ID: id, Status: status, Body: payload})
-	return out
+	return responseUnit(id)(status, body)
+}
+
+// responseUnit is the response unit for id of a status and a body.
+func responseUnit(id string) func(int, any) []byte {
+	return func(status int, body any) []byte {
+		payload, _ := json.Marshal(body)
+		out, _ := json.Marshal(appResponseUnit{V: 1, Kind: "response", ID: id, Status: status, Body: payload})
+		return out
+	}
 }
 
 func (s *Server) applyMirror(append mirrorAppend) (map[string]any, int, error) {

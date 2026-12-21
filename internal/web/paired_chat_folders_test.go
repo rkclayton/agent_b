@@ -43,7 +43,7 @@ func TestPairedChatFoldersFollowTheDesktopTree37x(t *testing.T) {
 	defer writers.Close()
 	server.bus.SetSink(nil)
 	server.bus.SetDurableSink(writers.WriteRecord, server.projector.Apply, server.projector.MarkStale)
-	server.phoneAccess.setPeer("fixture-phone")
+	server.phone.Access.SetPeer("fixture-phone")
 	manager := cron.New(t.TempDir(), nil, nil)
 	server.SetSchedules(manager)
 	for _, body := range []string{`{"action":"add","name":"Work"}`, `{"action":"add","name":"Later"}`} {

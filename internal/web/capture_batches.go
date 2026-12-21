@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"harness/internal/capture"
+	"harness/internal/phoneaccess"
 )
 
 const captureRouteLimit = 16
@@ -102,7 +103,7 @@ func (s *Server) captureRouteFolder(folder string) (string, string) {
 	if info, err := os.Stat(path); err != nil || !info.IsDir() {
 		return "", "the PC could not open that folder"
 	}
-	if s.protectedPhoneFolder(path) {
+	if phoneaccess.ProtectedFolder(path, s.profileRoot(), s.roots.Data, s.roots.Application) {
 		return "", "choose a folder outside protected system and application data"
 	}
 	return path, ""

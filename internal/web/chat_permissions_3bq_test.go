@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"harness/internal/agent"
+	"harness/internal/phoneaccess"
 	"harness/internal/projection"
 	"harness/internal/telemetry"
 	"harness/internal/tools"
@@ -48,7 +49,7 @@ func TestAPhoneFlipsAChatsPermissions3bq(t *testing.T) {
 	}
 
 	patch := projection.Patch{Operations: []projection.Operation{{Op: "replace", Path: "/permissions", Value: json.RawMessage(`"skip"`)}}}
-	if len(phoneStatusPatch(patch, false).Operations) != 0 || len(phoneStatusPatch(patch, true).Operations) != 1 {
+	if len(phoneaccess.StatusPatch(patch, false).Operations) != 0 || len(phoneaccess.StatusPatch(patch, true).Operations) != 1 {
 		t.Fatal("the /permissions patch is not sent by what the phone accepts")
 	}
 }

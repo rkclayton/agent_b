@@ -130,9 +130,9 @@ func TestPhoneImageOutputSurvivesReopenAndUsesDirectChunks37d(t *testing.T) {
 			first := decodeGeneratedImageFile(t, send(pairing, "chat.file", request, 200))
 			offset = first.next
 			send("new-pairing", "chat.file", request, 409)
-			server.phoneDownload.mu.Lock()
-			server.phoneDownload.clear()
-			server.phoneDownload.mu.Unlock()
+			server.phone.Download.Mu.Lock()
+			server.phone.Download.Clear()
+			server.phone.Download.Mu.Unlock()
 			send(pairing, "chat.file", request, 409)
 			var original bytes.Buffer
 			for offset = 0; offset < generated.Images[0].Bytes; {

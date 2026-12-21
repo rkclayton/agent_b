@@ -1813,7 +1813,7 @@ func TestADeviceReceivesOnlyTheListedSessionlessEvents2wt(t *testing.T) {
 	if got[events.ChatDeleted] != 1 || got[events.ConfigChanged]+got[events.UpdateChanged]+got[events.ConnectionHealth] != 0 {
 		t.Fatalf("the device received %v", got)
 	}
-	dropped := server.deviceEventsDropped()
+	dropped := server.phone.Stream.Dropped()
 	if dropped[events.ConfigChanged] != 1 || dropped[events.UpdateChanged] != 1 || dropped[events.ConnectionHealth] != 1 || len(dropped) != 3 {
 		t.Fatalf("dropped = %v", dropped)
 	}

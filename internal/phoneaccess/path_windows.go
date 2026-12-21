@@ -1,6 +1,6 @@
 //go:build windows
 
-package web
+package phoneaccess
 
 import (
 	"errors"
@@ -33,7 +33,7 @@ func phoneDirectoryPath(dir *os.File, _ string) (string, error) {
 	}
 }
 
-func createPhoneStage(_ *os.Root, dir *os.File, staging string) (*os.File, error) {
+func CreateStage(_ *os.Root, dir *os.File, staging string) (*os.File, error) {
 	name, err := windows.NewNTUnicodeString(staging)
 	if err != nil {
 		return nil, err
@@ -53,7 +53,7 @@ func createPhoneStage(_ *os.Root, dir *os.File, staging string) (*os.File, error
 	return os.NewFile(uintptr(file), staging), nil
 }
 
-func publishPhoneFile(_ *os.File, file *os.File, _, _, name string) error {
+func PublishFile(_ *os.File, file *os.File, _, _, name string) error {
 	units, err := windows.UTF16FromString(name)
 	if err != nil {
 		return err

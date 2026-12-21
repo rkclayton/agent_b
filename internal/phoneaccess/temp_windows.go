@@ -1,4 +1,4 @@
-package web
+package phoneaccess
 
 import (
 	"crypto/rand"
@@ -8,7 +8,7 @@ import (
 )
 
 // Let the OS reclaim a private spool even if the application exits during transfer.
-func temporaryPhoneFile() (*os.File, error) {
+func TempFile() (*os.File, error) {
 	name := filepath.Join(os.TempDir(), "agentb-transfer-"+rand.Text())
 	path, err := syscall.UTF16PtrFromString(name)
 	if err != nil {

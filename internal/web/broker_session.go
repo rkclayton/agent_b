@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
-	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -20,6 +19,7 @@ import (
 	"harness/internal/broker"
 	"harness/internal/chats"
 	"harness/internal/events"
+	"harness/internal/phoneaccess"
 	"harness/internal/projection"
 )
 
@@ -111,7 +111,7 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 			c.stopSessionLocked()
 			c.pairing, c.device = nil, ""
 			c.status = broker.Status{State: "not paired"}
-			server.phoneAccess.setPeer("")
+			server.phone.Access.SetPeer("")
 			if c.pairingStore != nil && c.pairingStore.Clear() != nil {
 				c.recordPairing("PC removal: saved pairing could not be cleared")
 			}
@@ -128,7 +128,7 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		stop()
 		return
 	}
-	server.phoneAccess.setPeer(device)
+	server.phone.Access.SetPeer(device)
 	c.client, c.stopSession, c.openChat = client, stop, live
 	c.mu.Unlock()
 	go func() {
@@ -355,21 +355,6 @@ func listOrNone(next string) any {
 	return next
 }
 
-func (s *Server) noteDeviceDropped(eventType string) {
-	s.deviceDroppedMu.Lock()
-	if s.deviceDropped == nil {
-		s.deviceDropped = map[string]int64{}
-	}
-	s.deviceDropped[eventType]++
-	s.deviceDroppedMu.Unlock()
-}
-
-func (s *Server) deviceEventsDropped() map[string]int64 {
-	s.deviceDroppedMu.Lock()
-	defer s.deviceDroppedMu.Unlock()
-	return maps.Clone(s.deviceDropped)
-}
-
 // deviceActivity is the /activity each chat last sent a device, with its run, so
 // a frame repeats it only when it changed (item 2x3). A streamed token rewrites the
 // stream's counters and clocks in /activity every frame and neither phone reads
@@ -484,41 +469,6 @@ func (b *deviceTextBatch) take() projection.Patch {
 	}
 	*b = deviceTextBatch{}
 	return patch
-}
-
-// deviceStreamRuns keeps the last runs' device stream counts for diagnostics.
-const deviceStreamRuns = 16
-
-type deviceStreamCount struct {
-	Session string `json:"session_id"`
-	Run     string `json:"run_id"`
-	Patches int64  `json:"patches"`
-	Frames  int64  `json:"frames"`
-	Bytes   int64  `json:"bytes"`
-}
-
-func (s *Server) noteDeviceStream(session, run string, patches int64, bytes int) {
-	s.deviceDroppedMu.Lock()
-	defer s.deviceDroppedMu.Unlock()
-	at := slices.IndexFunc(s.deviceStream, func(count deviceStreamCount) bool { return count.Session == session && count.Run == run })
-	if at < 0 {
-		if len(s.deviceStream) == deviceStreamRuns {
-			s.deviceStream = slices.Delete(s.deviceStream, 0, 1)
-		}
-		s.deviceStream = append(s.deviceStream, deviceStreamCount{Session: session, Run: run})
-		at = len(s.deviceStream) - 1
-	}
-	s.deviceStream[at].Patches += patches
-	if bytes > 0 {
-		s.deviceStream[at].Frames++
-		s.deviceStream[at].Bytes += int64(bytes)
-	}
-}
-
-func (s *Server) deviceStreamCounts() []deviceStreamCount {
-	s.deviceDroppedMu.Lock()
-	defer s.deviceDroppedMu.Unlock()
-	return slices.Clone(s.deviceStream)
 }
 
 // streamToDevice sends the bounded join, global events, and either the legacy
@@ -769,7 +719,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 	joining := true
 	deliver := func(unit map[string]any) int {
 		if patch, ok := unit["data"].(projection.Patch); ok {
-			unit["data"] = phoneStatusPatch(patch, live.acceptsPermissions())
+			unit["data"] = phoneaccess.StatusPatch(patch, live.acceptsPermissions())
 		}
 		encoded, err := appCanonical(unit)
 		sink := mirrorSink(client, unit)
@@ -807,7 +757,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		}
 		runID := batch.runID
 		patch := sentActivity.filter(batch.take(), runID)
-		s.noteDeviceStream(patch.SessionID, runID, 0, deliver(map[string]any{"v": 1, "kind": "patch", "data": patch}))
+		s.phone.Stream.Note(patch.SessionID, runID, 0, deliver(map[string]any{"v": 1, "kind": "patch", "data": patch}))
 		tick.Stop()
 		ticked = nil
 		if resume != nil {
@@ -880,7 +830,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				}
 			}
 			if !reconnect {
-				send(map[string]any{"v": 1, "kind": "snapshot", "session_id": id, "data": withPhoneLastSaid(phoneStatusSnapshot(bounded))})
+				send(map[string]any{"v": 1, "kind": "snapshot", "session_id": id, "data": withPhoneLastSaid(phoneaccess.StatusSnapshot(bounded))})
 			} else if previous.LastSaid != bounded.LastSaid {
 				row := phoneChatListPatch(bounded, projection.Patch{}, true)
 				send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", row)})
@@ -928,7 +878,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 					}
 				}
 			}
-			s.noteDeviceStream(patch.SessionID, current.Run.RunID, 1, 0)
+			s.phone.Stream.Note(patch.SessionID, current.Run.RunID, 1, 0)
 			batched := false
 			if live == nil || live.accept(patch) {
 				if batched = deviceTextPatch(patch); batched {
@@ -946,7 +896,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 					}
 				} else {
 					flush()
-					s.noteDeviceStream(patch.SessionID, current.Run.RunID, 0, deliver(map[string]any{"v": 1, "kind": "patch", "data": sentActivity.filter(patch, current.Run.RunID)}))
+					s.phone.Stream.Note(patch.SessionID, current.Run.RunID, 0, deliver(map[string]any{"v": 1, "kind": "patch", "data": sentActivity.filter(patch, current.Run.RunID)}))
 				}
 			}
 			if found {
@@ -1021,7 +971,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 			if event.SessionID == "" && slices.Contains(deviceSessionlessEvents, event.Type) {
 				send(map[string]any{"v": 1, "kind": "event", "data": event})
 			} else if event.SessionID == "" {
-				s.noteDeviceDropped(event.Type)
+				s.phone.Stream.NoteDropped(event.Type)
 			}
 		case <-ctx.Done():
 			return
@@ -1040,7 +990,7 @@ func phoneChatListPatch(current projection.Snapshot, patch projection.Patch, lis
 	if !listChange {
 		return nil
 	}
-	run, _ := phoneRunView(current.Run)
+	run, _ := phoneaccess.RunView(current.Run)
 	return map[string]any{"operation": "upsert", "session": map[string]any{
 		"id": current.ID, "label": current.Label, "agent_id": current.AgentID,
 		"connection_id": current.ConnectionID, "agent_name": current.AgentName,

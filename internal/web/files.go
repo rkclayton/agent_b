@@ -17,6 +17,7 @@ import (
 	"harness/internal/broker"
 	"harness/internal/delivery"
 	"harness/internal/events"
+	"harness/internal/phoneaccess"
 	"harness/internal/projection"
 	"harness/internal/quietproc"
 	"harness/internal/session"
@@ -435,14 +436,14 @@ func (s *Server) readPhoneDelivery(deviceID string, request appRequestUnit) []by
 		return missing()
 	}
 	if asked.Offset != nil && *asked.Offset != 0 {
-		t := &s.phoneDownload
-		t.mu.Lock()
-		defer t.mu.Unlock()
+		t := &s.phone.Download
+		t.Mu.Lock()
+		defer t.Mu.Unlock()
 		exchange, err := s.ConfigSnapshot().ResolvedExchangeFolder()
-		if err != nil || t.file == nil || t.key.exchange != exchange || t.key.device != deviceID || t.key.chat != asked.SessionID || t.key.run != asked.RunID || t.key.index != *asked.Item {
+		if err != nil || t.File == nil || t.Key.Exchange != exchange || t.Key.Device != deviceID || t.Key.Chat != asked.SessionID || t.Key.Run != asked.RunID || t.Key.Index != *asked.Item {
 			return s.appProblem(request.ID, 409, "restart file download")
 		}
-		return s.phoneChunkResponse(t, request.ID, *asked.Offset)
+		return responseUnit(request.ID)(t.Chunk(*asked.Offset))
 	}
 	snapshot, found := s.projector.CurrentChat(asked.SessionID, false)
 	if !found {
@@ -468,13 +469,13 @@ func (s *Server) readPhoneDelivery(deviceID string, request appRequestUnit) []by
 	item := result.Items[*asked.Item]
 	name := item.ExchangePath
 	exchange, err := s.ConfigSnapshot().ResolvedExchangeFolder()
-	if err != nil || result.ExchangeFolder != exchange || !phoneFileName(name) || (item.Status != "copied" && item.Status != "identical") {
+	if err != nil || result.ExchangeFolder != exchange || !phoneaccess.FileName(name) || (item.Status != "copied" && item.Status != "identical") {
 		return missing()
 	}
 	tooLarge := func() []byte {
 		return s.appProblem(request.ID, http.StatusRequestEntityTooLarge, "delivered item exceeds the download limit")
 	}
-	if item.Bytes > phoneTransferLimit {
+	if item.Bytes > phoneaccess.TransferLimit {
 		return s.appProblem(request.ID, http.StatusRequestEntityTooLarge, "file_too_large")
 	}
 	if asked.Offset == nil && item.Bytes > phoneFileLimit {
@@ -494,7 +495,7 @@ func (s *Server) readPhoneDelivery(deviceID string, request appRequestUnit) []by
 	if err != nil || !info.Mode().IsRegular() {
 		return missing()
 	}
-	if info.Size() > phoneTransferLimit {
+	if info.Size() > phoneaccess.TransferLimit {
 		return s.appProblem(request.ID, http.StatusRequestEntityTooLarge, "file_too_large")
 	}
 	if asked.Offset != nil {
@@ -504,25 +505,25 @@ func (s *Server) readPhoneDelivery(deviceID string, request appRequestUnit) []by
 		if info.Size() != item.Bytes {
 			return missing()
 		}
-		t := &s.phoneDownload
-		t.mu.Lock()
-		defer t.mu.Unlock()
-		key := phoneTransferKey{device: deviceID, chat: asked.SessionID, name: name, run: asked.RunID, digest: item.SHA256, exchange: exchange, size: item.Bytes, index: *asked.Item}
-		if t.file == nil || t.key != key {
-			if t.file != nil && t.key.device != deviceID {
+		t := &s.phone.Download
+		t.Mu.Lock()
+		defer t.Mu.Unlock()
+		key := phoneaccess.TransferKey{Device: deviceID, Chat: asked.SessionID, Name: name, Run: asked.RunID, Digest: item.SHA256, Exchange: exchange, Size: item.Bytes, Index: *asked.Item}
+		if t.File == nil || t.Key != key {
+			if t.File != nil && t.Key.Device != deviceID {
 				return s.appProblem(request.ID, 409, "file transfer busy")
 			}
-			if err := t.begin(key); err != nil {
+			if err := t.Begin(key); err != nil {
 				return s.appProblem(request.ID, 500, "could not stage file")
 			}
 			hash := sha256.New()
-			n, err := io.Copy(io.MultiWriter(t.file, hash), io.LimitReader(file, item.Bytes+1))
+			n, err := io.Copy(io.MultiWriter(t.File, hash), io.LimitReader(file, item.Bytes+1))
 			if err != nil || n != item.Bytes || fmt.Sprintf("%x", hash.Sum(nil)) != item.SHA256 {
-				t.clear()
+				t.Clear()
 				return missing()
 			}
 		}
-		return s.phoneChunkResponse(t, request.ID, *asked.Offset)
+		return responseUnit(request.ID)(t.Chunk(*asked.Offset))
 	}
 	if info.Size() > phoneFileLimit {
 		return tooLarge()
@@ -540,25 +541,4 @@ func (s *Server) readPhoneDelivery(deviceID string, request appRequestUnit) []by
 	return s.appResponse(request.ID, http.StatusOK, map[string]any{
 		"name": name, "bytes": item.Bytes, "sha256": item.SHA256, "content": base64.RawURLEncoding.EncodeToString(content),
 	})
-}
-
-func (s *Server) phoneChunkResponse(t *phoneTransfer, id string, offset int64) []byte {
-	if offset < 0 || offset > t.key.size {
-		return s.appProblem(id, 400, "invalid file offset")
-	}
-	t.touch()
-	chunk := make([]byte, min(int64(phoneChunkSize), t.key.size-offset))
-	if _, err := t.file.ReadAt(chunk, offset); err != nil {
-		t.clear()
-		return s.appProblem(id, 500, "could not read staged file")
-	}
-	next := offset + int64(len(chunk))
-	if next == t.key.size {
-		defer t.clear()
-	}
-	body := map[string]any{"name": t.key.name, "bytes": t.key.size, "sha256": t.key.digest, "offset": offset, "next": next, "content": base64.RawURLEncoding.EncodeToString(chunk)}
-	if t.key.mime != "" {
-		body["mime"] = t.key.mime
-	}
-	return s.appResponse(id, 200, body)
 }

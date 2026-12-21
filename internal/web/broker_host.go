@@ -704,7 +704,7 @@ func (c *BrokerClient) RevokePairing() error {
 	c.device = ""
 	c.status = broker.Status{State: "not paired"}
 	if c.server != nil {
-		c.server.phoneAccess.setPeer("")
+		c.server.phone.Access.SetPeer("")
 	}
 	return nil
 }

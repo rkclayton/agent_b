@@ -113,9 +113,12 @@ func stopBrowser(statePath, profile string, state browserState, kept ...bool) {
 		_ = os.Remove(statePath)
 		return
 	}
-	if socket, err := connectBrowser(ctx, state.Port); err == nil {
-		_, _ = socket.call(ctx, "Browser.close", nil)
-		socket.Close()
+	// Port 0 is the kept browser: its owner has closed the pipe, which ends it.
+	if state.Port > 0 {
+		if socket, err := connectBrowser(ctx, state.Port); err == nil {
+			_, _ = socket.call(ctx, "Browser.close", nil)
+			socket.Close()
+		}
 	}
 	cancel()
 	created := state.Created
@@ -147,23 +150,66 @@ func browserPaths(cwd string) (string, string) {
 	return filepath.Join(root, "state.json"), filepath.Join(root, "profile")
 }
 
-func startBrowser(statePath, profile, cwd string, owned ...bool) error {
+// startKeptBrowser opens the browser whose profile AgentB keeps, on a private pipe.
+func startKeptBrowser(statePath, profile, cwd string) (browserState, *browserPipe, error) {
+	var state browserState
 	prior, _ := readBrowserState(statePath)
 	if prior.Created != 0 && processRunning(prior.PID, prior.Created) {
-		stopBrowser(statePath, profile, prior, len(owned) > 0)
+		stopBrowser(statePath, profile, prior, true)
 	}
-	if len(owned) > 0 {
-		if err := trimBrowserCache(statePath, profile, prior); err != nil {
-			return err
+	if err := trimBrowserCache(statePath, profile, prior); err != nil {
+		return state, nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
+		return state, nil, err
+	}
+	edge, err := findEdge()
+	if err != nil {
+		return state, nil, err
+	}
+	pid, pipe, err := startBrowserPiped(edge, profile, cwd)
+	if err != nil {
+		return state, nil, err
+	}
+	state = browserState{PID: pid, Created: processCreated(pid)}
+	fail := func(err error) (browserState, *browserPipe, error) {
+		pipe.Close()
+		killBrowserProcess(pid)
+		_ = os.Remove(statePath)
+		return browserState{}, nil, err
+	}
+	if err := writeBrowserState(statePath, state); err != nil {
+		return fail(err)
+	}
+	// a cold Edge start on a busy machine took more than 15 s (item 34v).
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := pipe.call(ctx, "", "Browser.getVersion", nil); err != nil {
+		return fail(fmt.Errorf("Edge did not answer on its debugging pipe: %w", err))
+	}
+	if !strings.HasSuffix(strings.ToLower(os.Args[0]), ".test.exe") {
+		watchPID, err := startBrowserDetached(os.Args[0], []string{"browser", "watch-owned", statePath, strconv.Itoa(os.Getpid()), strconv.FormatInt(processCreated(os.Getpid()), 10)}, cwd)
+		if err != nil {
+			return fail(fmt.Errorf("browser owner watcher: %w", err))
 		}
+		state.WatcherPID, state.WatcherCreated = watchPID, processCreated(watchPID)
+		if err := writeBrowserState(statePath, state); err != nil {
+			return fail(err)
+		}
+	}
+	return state, pipe, nil
+}
+
+func startBrowser(statePath, profile, cwd string) error {
+	prior, _ := readBrowserState(statePath)
+	if prior.Created != 0 && processRunning(prior.PID, prior.Created) {
+		stopBrowser(statePath, profile, prior)
 	}
 	if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
 		return err
 	}
-	if len(owned) == 0 {
-		if err := os.RemoveAll(profile); err != nil {
-			return err
-		}
+	if err := os.RemoveAll(profile); err != nil {
+		return err
 	}
 	edge, err := findEdge()
 	if err != nil {
@@ -175,7 +221,7 @@ func startBrowser(statePath, profile, cwd string, owned ...bool) error {
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
-	pid, err := startBrowserDetached(edge, browserLaunchArgs(port, profile, len(owned) > 0), cwd)
+	pid, err := startBrowserDetached(edge, browserLaunchArgs(port, profile), cwd)
 	if err != nil {
 		return err
 	}
@@ -191,20 +237,7 @@ func startBrowser(statePath, profile, cwd string, owned ...bool) error {
 		_, err = browserPageURL(ctx, port)
 		cancel()
 		if err == nil {
-			if len(owned) > 0 && !strings.HasSuffix(strings.ToLower(os.Args[0]), ".test.exe") {
-				watchPID, watchErr := startBrowserDetached(os.Args[0], []string{"browser", "watch-owned", statePath, strconv.Itoa(os.Getpid()), strconv.FormatInt(processCreated(os.Getpid()), 10)}, cwd)
-				if watchErr != nil {
-					stopBrowser(statePath, profile, state, true)
-					return fmt.Errorf("browser owner watcher: %w", watchErr)
-				}
-				state.WatcherPID = watchPID
-				state.WatcherCreated = processCreated(watchPID)
-				if err := writeBrowserState(statePath, state); err != nil {
-					stopBrowser(statePath, profile, state, true)
-					return err
-				}
-			}
-			if len(owned) == 0 && !strings.HasSuffix(strings.ToLower(os.Args[0]), ".test.exe") {
+			if !strings.HasSuffix(strings.ToLower(os.Args[0]), ".test.exe") {
 				_, _ = startBrowserDetached(os.Args[0], []string{"browser", "watch", statePath}, cwd)
 			}
 			return nil
@@ -240,7 +273,7 @@ func readBrowserState(path string) (browserState, error) {
 		return state, err
 	}
 	err = json.Unmarshal(data, &state)
-	if state.PID <= 0 || state.Port <= 0 {
+	if state.PID <= 0 || state.Port < 0 {
 		return state, errors.New("invalid browser state")
 	}
 	return state, err
@@ -396,7 +429,11 @@ func (s *browserSocket) readFrame() ([]byte, byte, error) {
 	return payload, first & 0x0f, err
 }
 
-func browserEval(ctx context.Context, socket *browserSocket, expression string) (any, error) {
+type browserPage interface {
+	call(ctx context.Context, method string, params map[string]any) (map[string]any, error)
+}
+
+func browserEval(ctx context.Context, socket browserPage, expression string) (any, error) {
 	result, err := socket.call(ctx, "Runtime.evaluate", map[string]any{"expression": expression, "returnByValue": true, "awaitPromise": true})
 	if err != nil {
 		return nil, err
@@ -613,6 +650,7 @@ type keptBrowser struct {
 	mu         sync.Mutex
 	root       string
 	state      browserState
+	pipe       *browserPipe
 	active     int
 	generation uint64
 	timer      *time.Timer
@@ -630,6 +668,13 @@ func (b *keptBrowser) stopLocked() {
 		b.timer = nil
 	}
 	statePath, profile := b.paths()
+	if b.pipe != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_, _ = b.pipe.call(ctx, "", "Browser.close", nil)
+		cancel()
+		b.pipe.Close()
+		b.pipe = nil
+	}
 	if b.state.PID != 0 {
 		stopBrowser(statePath, profile, b.state, true)
 	}
@@ -724,15 +769,18 @@ func (b *keptBrowser) Fetch(ctx context.Context, address string) (string, error)
 		b.mu.Unlock()
 		return "", errors.New("browser is closed")
 	}
-	if b.state.PID == 0 || !processRunning(b.state.PID, b.state.Created) {
+	if b.pipe == nil || b.pipe.isClosed() || !processRunning(b.state.PID, b.state.Created) {
+		if b.pipe != nil {
+			b.pipe.Close()
+		}
 		statePath, profile := b.paths()
-		if err := startBrowser(statePath, profile, b.root, true); err != nil {
+		var err error
+		if b.state, b.pipe, err = startKeptBrowser(statePath, profile, b.root); err != nil {
 			b.mu.Unlock()
 			return "", err
 		}
-		b.state, _ = readBrowserState(statePath)
 	}
-	state := b.state
+	pipe := b.pipe
 	b.active++
 	b.generation++
 	if b.timer != nil {
@@ -748,32 +796,7 @@ func (b *keptBrowser) Fetch(ctx context.Context, address string) (string, error)
 			b.timer = time.AfterFunc(browserIdle, func() { b.idle(generation) })
 		}
 	}()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, fmt.Sprintf("http://127.0.0.1:%d/json/new?about:blank", state.Port), nil)
-	if err != nil {
-		return "", err
-	}
-	response, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	var target struct {
-		ID                   string
-		WebSocketDebuggerURL string
-	}
-	err = json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&target)
-	response.Body.Close()
-	if err != nil {
-		return "", err
-	}
-	defer func() {
-		closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		req, _ := http.NewRequestWithContext(closeCtx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/json/close/%s", state.Port, url.PathEscape(target.ID)), nil)
-		if response, err := http.DefaultClient.Do(req); err == nil {
-			response.Body.Close()
-		}
-	}()
-	socket, err := connectBrowserPage(ctx, target.WebSocketDebuggerURL)
+	socket, err := pipe.openTab(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -798,7 +821,7 @@ func (b *keptBrowser) Fetch(ctx context.Context, address string) (string, error)
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
-	value, err := browserEval(ctx, socket, `document.body?document.body.innerText:""`)
+	value, err := browserEval(ctx, socket, `document.body?document.body.innerText.slice(0,65537):""`)
 	if err != nil {
 		return "", err
 	}
@@ -832,13 +855,14 @@ func browserWatchOwner(statePath string, owner int, created int64) {
 	}
 }
 
-func browserLaunchArgs(port int, profile string, kept ...bool) []string {
-	args := []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + strconv.Itoa(port), "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile, "--window-size=1280,800", "--disk-cache-size=67108864", "--media-cache-size=16777216"}
-	if len(kept) != 0 && kept[0] {
-		// The kept profile needs website cookies, with no Edge sync confirmation page.
-		args = append(args, "--disable-sync")
-	}
-	return append(args, "about:blank")
+func browserLaunchArgs(port int, profile string) []string {
+	return []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-port=" + strconv.Itoa(port), "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile, "--window-size=1280,800", "--disk-cache-size=67108864", "--media-cache-size=16777216", "about:blank"}
+}
+
+// keptBrowserArgs opens no port. The kept profile needs website cookies, with no
+// Edge sync confirmation page.
+func keptBrowserArgs(pipes, profile string) []string {
+	return []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-pipe", "--remote-debugging-io-pipes=" + pipes, "--user-data-dir=" + profile, "--window-size=1280,800", "--disk-cache-size=67108864", "--media-cache-size=16777216", "--disable-sync", "about:blank"}
 }
 
 func removeLegacyBrowserProfiles(dataRoot, legacyRoot string) error {

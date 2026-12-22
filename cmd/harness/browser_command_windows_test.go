@@ -116,24 +116,13 @@ func TestBrowserVisitSurvivesRestart2yj(t *testing.T) {
 	}))
 	defer server.Close()
 	root := t.TempDir()
-	statePath, profile := filepath.Join(root, "state.json"), filepath.Join(root, "profile")
 	for i := 0; i < 2; i++ {
-		if err := startBrowser(statePath, profile, root, true); err != nil {
-			t.Fatal(err)
-		}
-		state, _ := readBrowserState(statePath)
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		socket, err := connectBrowser(ctx, state.Port)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = browserVerb(ctx, socket, root, []string{"nav", server.URL}); err != nil {
-			t.Fatal(err)
-		}
-		value, err := browserEval(ctx, socket, `document.body.innerText`)
-		socket.Close()
+		b := &keptBrowser{root: root}
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		value, err := b.Fetch(ctx, server.URL)
+		value = strings.TrimSpace(value)
 		cancel()
-		stopBrowser(statePath, profile, state, true)
+		b.Close()
 		want := "first visitor"
 		if i == 1 {
 			want = "returning visitor"
@@ -314,16 +303,14 @@ func TestKeptBrowserLifecycle2yj(t *testing.T) {
 	// moment later; on a busy machine the list can still show it (item 34v).
 	pages := 0
 	for wait := time.Now().Add(5 * time.Second); ; {
-		response, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/json/list", b.state.Port))
+		result, err := b.pipe.call(ctx, "", "Target.getTargets", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var tabs []map[string]any
-		json.NewDecoder(response.Body).Decode(&tabs)
-		response.Body.Close()
+		tabs, _ := result["targetInfos"].([]any)
 		pages = 0
 		for _, tab := range tabs {
-			if tab["type"] == "page" {
+			if tab.(map[string]any)["type"] == "page" {
 				pages++
 			}
 		}
@@ -366,6 +353,7 @@ func TestKeptBrowserLifecycle2yj(t *testing.T) {
 	}
 	pid = restarted.state.PID
 	created = processCreated(pid)
+	restarted.pipe.Close() // the owner's death closes its end
 	browserWatchOwner(statePath, 0, 0)
 	if processRunning(pid, created) {
 		t.Fatal("orphan remains after owner death")
@@ -389,14 +377,43 @@ func TestBrowserLaunchArgumentsUnchanged2yj(t *testing.T) {
 	}
 }
 
+// Item 3bs: the kept profile's sessions are not offered to other processes.
+func TestKeptBrowserOpensNoDebuggingPort3bs(t *testing.T) {
+	for _, arg := range keptBrowserArgs("1,2", "profile") {
+		if strings.HasPrefix(arg, "--remote-debugging-port") || strings.HasPrefix(arg, "--remote-debugging-address") {
+			t.Fatalf("kept browser is started with %s", arg)
+		}
+	}
+	b := &keptBrowser{root: t.TempDir()}
+	defer b.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "fixture") }))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	if _, err := b.Fetch(ctx, server.URL); err != nil {
+		t.Fatal(err)
+	}
+	output, err := quietproc.Quiet(exec.CommandContext(ctx, "netstat", "-ano", "-p", "TCP")).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(output), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 5 && fields[3] == "LISTENING" && fields[4] == strconv.Itoa(b.state.PID) {
+			t.Fatalf("kept browser listens: %s", strings.TrimSpace(line))
+		}
+	}
+}
+
 func TestBrowserProfileOnlyContainsBrowserFiles2yj(t *testing.T) {
 	root := t.TempDir()
 	statePath, profile := filepath.Join(root, "managed", "state.json"), filepath.Join(root, "managed", "profile")
-	if err := startBrowser(statePath, profile, root, true); err != nil {
+	state, pipe, err := startKeptBrowser(statePath, profile, root)
+	if err != nil {
 		t.Fatal(err)
 	}
-	state, _ := readBrowserState(statePath)
 	defer stopBrowser(statePath, profile, state, true)
+	defer pipe.Close()
 	bare := filepath.Join(root, "bare")
 	edge, err := findEdge()
 	if err != nil {

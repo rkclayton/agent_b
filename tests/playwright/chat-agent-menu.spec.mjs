@@ -1,8 +1,8 @@
 // Item 358, by real clicks: the chat's menu is one list of agents — a row is the agent's
 // name, its model and its state — with no model section, no Agent settings button, no
 // address and nothing twice; a chat that already carries its own model (item 345) keeps
-// running on it and the bar shows that model. Item 3bz: a model part appears only for an
-// agent ticked on more than one model (agent-default-model-3bz.spec.mjs).
+// running on it and the bar shows that model. Items 3bz and 3cg: a model part appears for an agent
+// ticked on more than one model, and for a chat that runs on another model than its agent's.
 import { expect, test } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp } from "node:fs/promises";
@@ -69,22 +69,22 @@ test("the chat's menu is one list of agents 358", async () => {
     await open();
 
     const host = new URL(harness.base).host.split(":")[0];
-    const contract = async (distinctModels) => {
+    const contract = async (ownModel) => {
       const text = await menu.innerText();
       expect(text).not.toContain("Agent settings");
-      expect(text).not.toContain("Model for this chat");
+      if (!ownModel) expect(text).not.toContain("Model for this chat");
       expect(text).not.toContain("Agent default");
       expect(text).not.toContain(host);
       expect(text).not.toMatch(/https?:|\d+\.\d+\.\d+\.\d+|localhost/);
-      await expect(menu.locator("button")).toHaveCount(2);
-      await expect(menu.locator("[data-model], .shell-menu-action")).toHaveCount(0);
-      await expect(menu.locator(".shell-agent-name")).toHaveText(["UI", "Reviewer"]);
+      await expect(menu.locator(".shell-menu-action")).toHaveCount(0);
+      await expect(menu.locator("[data-model]")).toHaveCount(ownModel ? 2 : 0);
+      await expect(menu.locator("button:not([data-model]) .shell-agent-name")).toHaveText(["UI", "Reviewer"]);
       // nothing twice: each agent once, and each model once where the agents' models differ
       const models = await menu.locator(".shell-connection-model").allInnerTexts();
-      if (distinctModels) expect(new Set(models).size).toBe(models.length);
+      if (!ownModel) expect(new Set(models).size).toBe(models.length);
       expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".shell-connection-menu"))).toEqual([]);
     };
-    await contract(true);
+    await contract(false);
     await expect(menu.locator(".shell-connection-choice").first()).toContainText("ui-harness");
     await page.keyboard.press("Escape");
 
@@ -97,9 +97,10 @@ test("the chat's menu is one list of agents 358", async () => {
     expect(modelFor("the same chat on its own model")).toBe("second-model");
     await page.reload();
     await open();
-    await contract(false);
-    // item 3bz: an agent row shows the agent's default; the chat's own model is beside the agent in the bar
-    await expect(menu.locator(".shell-connection-choice.selected")).toContainText("ui-harness");
+    await contract(true);
+    // item 3cg: the chat's agent row and the bar name the same model, and that model is listed
+    await expect(menu.locator(".shell-connection-choice.selected:not([data-model])")).toContainText("second-model");
+    await expect(menu.locator("[data-model].selected")).toContainText("second-model");
     await expect(page.locator("#chat-agent-choice .chat-agent-model")).toHaveText("second-model");
     await capture("own-model");
     await send("still its own model after a reload");

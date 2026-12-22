@@ -368,6 +368,14 @@ function createShell(options = {}) {
     return { preferred, offered };
   }
 
+  // item 3cg: the one answer to which model a chat runs on, for the bar and its menu alike
+  function chatModel(session, preferred) {
+    const pending = session?.pending_model === "agent-default" ? preferred : session?.pending_model || "";
+    const running = session ? session.connection_id : chosenModel || preferred;
+    const name = (id) => modelChoice(connectionsList().find((connection) => connection.id === id)).name;
+    return { running, using: pending || running, text: `${name(running) || "no model"}${pending && pending !== running ? ` → ${name(pending)}` : ""}` };
+  }
+
   function renderConnectionMenu() {
     const session = store.sessions[store.selection.session_id];
     connectionMenu.replaceChildren();
@@ -386,7 +394,8 @@ function createShell(options = {}) {
     heading("Agent");
     for (const agent of store.config.agents || []) {
       const id = agentKey(agent);
-      const value = row(agent.name, modelChoice(agentConnection(agent)).name || "no model", `Use ${agent.name}`, currentID === id);
+      const runs = currentID === id && !newChatAsk ? chatModel(session, agentModels(agent).preferred).text : modelChoice(agentConnection(agent)).name || "no model";
+      const value = row(agent.name, runs, `Use ${agent.name}`, currentID === id);
       if (pendingSessionAgents.get(session?.id) === id) value.classList.add("pending");
       value.onclick = () => {
         choosingAgent = choosingAgent.then(async () => {
@@ -412,10 +421,11 @@ function createShell(options = {}) {
     const agent = newChatAsk?.agent || configuredAgent(session);
     const { preferred, offered } = agentModels(agent);
     // an agent with no model is offered every model, so a chat can still be given one
-    const models = preferred ? offered : connectionsList().map(connection => connection.id);
+    const models = preferred ? [...offered] : connectionsList().map(connection => connection.id);
+    const { running, using } = newChatAsk ? {} : chatModel(session, preferred);
+    for (const id of [running, using]) if (id && !models.includes(id) && connectionsList().some(connection => connection.id === id)) models.push(id);
     if (models.length < 2 && preferred) return;
     heading("Model for this chat");
-    const using = newChatAsk ? "" : session ? (session.pending_model || session.connection_id) : chosenModel || preferred;
     for (const id of models) {
       const choice = modelChoice(connectionsList().find(value => value.id === id));
       const name = choice.name && choice.name !== "model" ? choice.name : "Choose a model";
@@ -1039,9 +1049,7 @@ function createShell(options = {}) {
 		void api("/api/header-state", { state, reason_code: reason }).catch(() => {});
 	}
     setProperty(agentLabel, "textContent", heading);
-    const selectedModel = connectionsList().find(connection=>connection.id===visibleConnection);
-    const pendingModel = connectionsList().find(connection=>connection.id===session?.pending_model);
-    const modelText = `${modelChoice(selectedModel).name || "no model"}${pendingModel ? " → "+modelChoice(pendingModel).name : ""}`;
+    const modelText = chatModel(session, agentModels(session ? configuredAgent(session) : nextAgent).preferred).text;
     setProperty(modelLabel, "textContent", modelText);
     setAttr(sessionHeading, "aria-label", `Agent · ${heading} · ${modelText}`);
     setProperty(sessionHeading, "title", notRunnableReason || (nextConnection ? `${heading} · ${nextModel}` : heading));

@@ -26,9 +26,10 @@ const accessMask = windows.FILE_GENERIC_READ | windows.FILE_GENERIC_WRITE | wind
 const inheritance = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE
 
 type folderGrant struct {
-	path  string
-	refs  int
-	added bool
+	path   string
+	refs   int
+	added  bool
+	forget func()
 }
 
 var grants = struct {
@@ -180,11 +181,15 @@ func Grant(path string) (func() error, error) {
 	defer grants.Unlock()
 	item := grants.folders[key]
 	if item == nil {
+		forget := recordLease("folder", resolved)
 		added, err := grantFolder(resolved, sid)
+		if err != nil || !added {
+			forget()
+		}
 		if err != nil {
 			return nil, fmt.Errorf("grant runner folder: %w", err)
 		}
-		item = &folderGrant{path: resolved, added: added}
+		item = &folderGrant{path: resolved, added: added, forget: forget}
 		grants.folders[key] = item
 	}
 	item.refs++
@@ -204,6 +209,7 @@ func Grant(path string) (func() error, error) {
 					revokeErr = revokeFolder(item.path, sid)
 				}
 				if revokeErr == nil {
+					item.forget()
 					delete(grants.folders, key)
 				}
 			}

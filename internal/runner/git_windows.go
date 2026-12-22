@@ -12,8 +12,9 @@ import (
 )
 
 type gitLease struct {
-	refs  int
-	added bool
+	refs   int
+	added  bool
+	forget func()
 }
 
 var gitLeases = struct {
@@ -47,12 +48,15 @@ func safeDirectory(path string) (func() error, error) {
 				break
 			}
 		}
+		forget := func() {}
 		if !present {
+			forget = recordLease("git", path)
 			if _, err := gitConfig("--add", "safe.directory", path); err != nil {
+				forget()
 				return nil, err
 			}
 		}
-		lease = &gitLease{added: !present}
+		lease = &gitLease{added: !present, forget: forget}
 		gitLeases.paths[path] = lease
 	}
 	lease.refs++
@@ -65,7 +69,10 @@ func safeDirectory(path string) (func() error, error) {
 			lease.refs--
 			if lease.refs == 0 {
 				if lease.added {
-					_, releaseErr = gitConfig("--fixed-value", "--unset-all", "safe.directory", path)
+					releaseErr = removeSafeDirectory(path)
+				}
+				if releaseErr == nil {
+					lease.forget()
 				}
 				delete(gitLeases.paths, path)
 			}

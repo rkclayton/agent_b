@@ -101,6 +101,7 @@ func main() {
 		return
 	}
 	a.loadConfig()
+	runner.RecoverLeases(filepath.Join(a.paths.Data, "runner-leases"))
 	policy := permissionpolicy.Read()
 	if runner.OwnsInstallation() && (runner.Enabled() || policy.Default == permissionpolicy.Contained) {
 		go func() {

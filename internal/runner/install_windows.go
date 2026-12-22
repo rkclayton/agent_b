@@ -257,6 +257,7 @@ func Remove() error {
 	if err := os.Remove(expected); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	_ = os.Remove(expected + ".previous")
 	// Home is exclusively the service's scratch/cache directory.
 	home := filepath.Join(root, "Home")
 	resolved, err := filepath.EvalSymlinks(home)
@@ -280,8 +281,84 @@ func Update(owner, account string, verify func(string) error) error {
 	if err := verify(executable); err != nil {
 		return err
 	}
-	if err := Remove(); err != nil {
+	manager, err := mgr.Connect()
+	if err != nil {
 		return err
 	}
-	return Install(owner, account, verify)
+	defer manager.Disconnect()
+	service, err := manager.OpenService(ServiceName)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return Install(owner, account, verify)
+	}
+	if err != nil {
+		return err
+	}
+	defer service.Close()
+	root, err := installRoot()
+	if err != nil {
+		return err
+	}
+	cfg, err := service.Config()
+	if err != nil {
+		return err
+	}
+	if account == "" {
+		account = `NT SERVICE\` + ServiceName
+	}
+	binary := filepath.Join(root, "AgentB.Runner.exe")
+	expected := windows.ComposeCommandLine([]string{binary, "runner-service", owner, filepath.Join(root, "Home")})
+	if !strings.EqualFold(cfg.BinaryPathName, expected) || !strings.EqualFold(cfg.ServiceStartName, account) {
+		// Another owner or identity needs a new registration, not a new file.
+		service.Close()
+		if err := Remove(); err != nil {
+			return err
+		}
+		return Install(owner, account, verify)
+	}
+	stop := func() error {
+		if status, err := service.Query(); err != nil || status.State == svc.Stopped {
+			return err
+		}
+		// A stop already pending answers with an error; the wait decides.
+		_, _ = service.Control(svc.Stop)
+		return waitService(service, svc.Stopped)
+	}
+	start := func() error {
+		if err := service.Start(); err != nil {
+			return err
+		}
+		return waitService(service, svc.Running)
+	}
+	return replaceRunner(executable, binary, stop, start)
+}
+
+// replaceRunner puts source in place of the stopped runner's executable. When
+// the new one cannot be copied or does not start, the earlier one is put back
+// and started, so a failed update can be tried again.
+func replaceRunner(source, binary string, stop, start func() error) error {
+	if err := stop(); err != nil {
+		return err
+	}
+	previous := binary + ".previous"
+	if err := os.Remove(previous); err != nil && !os.IsNotExist(err) {
+		return errors.Join(err, start())
+	}
+	if err := os.Rename(binary, previous); err != nil {
+		return errors.Join(err, start())
+	}
+	err := copyRunner(source, binary)
+	if err == nil {
+		if err = start(); err == nil {
+			_ = os.Remove(previous)
+			return nil
+		}
+		err = errors.Join(err, stop())
+	}
+	if removeErr := os.Remove(binary); removeErr != nil && !os.IsNotExist(removeErr) {
+		return errors.Join(err, removeErr)
+	}
+	if restoreErr := os.Rename(previous, binary); restoreErr != nil {
+		return errors.Join(err, restoreErr)
+	}
+	return errors.Join(err, start())
 }

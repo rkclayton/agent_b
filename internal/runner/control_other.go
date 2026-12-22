@@ -13,6 +13,8 @@ func Check(context.Context) error          { return unavailable }
 
 func RequestRemoval() error { return nil }
 
+func RecoverLeases(string) {}
+
 func OwnsInstallation() bool { return false }
 
 func EnsureStarted(context.Context, string) error { return unavailable }

@@ -92,7 +92,7 @@ func Card(data map[string]any) string {
 	if isOperatorCard(name, args) {
 		builder.WriteString("  RUN AS YOU\n")
 	} else {
-		builder.WriteString("  ALLOW THIS\n")
+		builder.WriteString("  PERMISSION NEEDED\n")
 	}
 	builder.WriteString(fmt.Sprintf("  %s", name))
 	if target := ToolTarget(name, map[string]any{"args": args}); target != "" {
@@ -108,7 +108,7 @@ func Card(data map[string]any) string {
 }
 
 // isOperatorCard distinguishes the two kinds. Folder access is the one that
-// crosses the folder boundary; everything else is "Allow this".
+// crosses the folder boundary; everything else is "Permission needed".
 func isOperatorCard(name string, args map[string]any) bool {
 	if strings.Contains(name, "operator") {
 		return true

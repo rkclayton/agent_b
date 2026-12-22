@@ -2,10 +2,13 @@ package tools
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"harness/internal/quietproc"
 	"harness/internal/session"
 )
 
@@ -15,6 +18,20 @@ func TestJail(t *testing.T) {
 		link := filepath.Join(root, "escape")
 		if err := os.Symlink(outside, link); err != nil {
 			t.Skipf("symlink unavailable: %v", err)
+		}
+		_, err := Resolve(root, filepath.Join("escape", "x.txt"))
+		if err == nil || !strings.Contains(err.Error(), "outside the folder") {
+			t.Fatalf("error %v", err)
+		}
+	})
+	t.Run("junction_escape_rejected", func(t *testing.T) { // needs no privilege, so it never skips on Windows
+		if runtime.GOOS != "windows" {
+			t.Skip("junctions are Windows only")
+		}
+		root, outside := t.TempDir(), t.TempDir()
+		link := filepath.Join(root, "escape")
+		if out, err := quietproc.Quiet(exec.Command("cmd", "/c", "mklink", "/J", link, outside)).CombinedOutput(); err != nil {
+			t.Fatalf("mklink: %v %s", err, out)
 		}
 		_, err := Resolve(root, filepath.Join("escape", "x.txt"))
 		if err == nil || !strings.Contains(err.Error(), "outside the folder") {

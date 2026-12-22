@@ -210,6 +210,33 @@ func (t accountOfferTransport) Receive(ctx context.Context) ([]byte, error) {
 
 func (t accountOfferTransport) Close(int, string) error { return nil }
 
+// Item 3bs: reading the account neither ends a pairing nor offers one.
+func TestReadingTheAccountChangesNoPairing3bs(t *testing.T) {
+	phone := broker.Identity{SigningSeed: bytes.Repeat([]byte{23}, 32), Agreement: bytes.Repeat([]byte{24}, 32)}
+	peer := accountDevice{Identity: accountIdentity{hex.EncodeToString(phone.KeyID()), base64.RawURLEncoding.EncodeToString(phone.SigningPublic()), base64.RawURLEncoding.EncodeToString(phone.AgreementPublic())}, Kind: "android", Approved: "now"}
+	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/account":
+			fmt.Fprint(w, `{"device_state":"approved"}`)
+		case "GET /v1/account/devices":
+			_ = json.NewEncoder(w).Encode(map[string]any{"devices": []accountDevice{peer}})
+		default:
+			t.Errorf("a read sent %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(500)
+		}
+	}))
+	defer fixture.Close()
+	gone := &broker.Pairing{PairingID: bytes.Repeat([]byte{7}, 16), DeviceKeyID: bytes.Repeat([]byte{8}, 16), AccountLinked: true}
+	for _, pairing := range []*broker.Pairing{nil, gone} {
+		client := &BrokerClient{identity: broker.Identity{SigningSeed: bytes.Repeat([]byte{21}, 32), Agreement: bytes.Repeat([]byte{22}, 32)}, pairing: pairing, account: accountClient{base: fixture.URL, session: accountSession{Token: "synthetic-read-session"}}}
+		recorder := httptest.NewRecorder()
+		(&Server{broker: client}).accountEndpoint(recorder, httptest.NewRequest(http.MethodGet, "/api/broker/account", nil))
+		if recorder.Code != 200 || client.pairing != pairing || client.cancel != nil {
+			t.Fatalf("read: status=%d pairing kept=%t offer started=%t", recorder.Code, client.pairing == pairing, client.cancel != nil)
+		}
+	}
+}
+
 func TestAccountOfferConnectsApprovedPhoneWithoutQR399(t *testing.T) {
 	pc := broker.Identity{SigningSeed: bytes.Repeat([]byte{1}, 32), Agreement: bytes.Repeat([]byte{2}, 32)}
 	phone := broker.Identity{SigningSeed: bytes.Repeat([]byte{3}, 32), Agreement: bytes.Repeat([]byte{4}, 32)}

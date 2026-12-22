@@ -29,7 +29,7 @@
 | When | What happens and where | Setting or where to see it |
 | --- | --- | --- |
 | Agent_b starts | It opens the active local profile, restores chats and unfinished records, checks for an unclean exit, and opens its loopback server. | Profiles and launch diagnostics. No restore interval setting. |
-| A registered Windows installation starts or closes with Contained enabled | The dedicated runner service starts or stops. Pipe operations wait for a bounded startup transition and authenticate the service process. | Settings → Permissions. |
+| A registered Windows installation starts or closes with Contained enabled | The dedicated runner service starts or stops. Folder entries and Git safe.directory entries that a crashed run left behind are taken away at start. An update that fails puts the earlier runner back. Pipe operations wait for a bounded startup transition and authenticate the service process. | Settings → Permissions. |
 | Windows signs in or you start Agent_b by hand | The Windows startup entry launches in the background. A native Close can leave a local marker that skips sign-in launch until a manual start or enabling Start when I sign in clears it. | About shows the Windows startup entry. It does not currently show the marker. |
 | A model health check runs | It refreshes availability and server capacity from the configured connection. Queued runs can start when slots open. | Runs at once and connection status. No health interval setting. |
 | A managed server starts, becomes idle or Agent_b closes | Agent_b checks readiness at its local server or configured host. It can stop a managed server it started and close its managed processes on shutdown. | Stop when idle and the connection's start and stop controls. |
@@ -170,7 +170,7 @@ timer web/js/setup.js 1
 timer web/js/shell.js 2
 timer web/js/ui-error-relay.js 1
 write cmd/harness/assets_linux.go 1
-write cmd/harness/browser_command.go 17
+write cmd/harness/browser_command.go 19
 write cmd/harness/chat_list_cache.go 3
 write cmd/harness/crash_record.go 4
 write cmd/harness/crash_stderr_windows.go 1
@@ -225,7 +225,8 @@ write internal/projection/persisted_cache.go 5
 write internal/projectorpins/pins.go 6
 write internal/projectorpins/sweep.go 1
 write internal/runner/control_windows.go 1
-write internal/runner/install_windows.go 6
+write internal/runner/install_windows.go 12
+write internal/runner/leases_windows.go 5
 write internal/session/registry.go 4
 write internal/session/repositories.go 3
 write internal/session/session.go 1

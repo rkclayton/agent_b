@@ -97,7 +97,9 @@ func (c *BrokerClient) startAccountPollingLocked() {
 			case <-clock.C:
 				a.Lock()
 				if ctx.Err() == nil && a.session.Token != "" {
-					_, _ = c.accountState(ctx, true)
+					if view, err := c.accountState(ctx); err == nil {
+						c.reconcileAccountPairing(ctx, &view, true)
+					}
 				}
 				a.Unlock()
 			}
@@ -260,7 +262,8 @@ func (s *Server) accountEndpoint(w http.ResponseWriter, r *http.Request) {
 	defer a.Unlock()
 	ctx := r.Context()
 	if r.Method == http.MethodGet {
-		view, err := c.accountState(ctx, true)
+		// A read never pairs or unpairs: the background sync does, within 15 s.
+		view, err := c.accountState(ctx)
 		if err != nil {
 			writeError(w, 502, accountError(err), "account")
 			return
@@ -341,11 +344,12 @@ func (s *Server) accountEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, accountError(err), "account")
 		return
 	}
-	view, err := c.accountState(ctx, true)
+	view, err := c.accountState(ctx)
 	if err != nil {
 		writeError(w, 502, accountError(err), "account")
 		return
 	}
+	c.reconcileAccountPairing(ctx, &view, true)
 	writeJSON(w, 200, view)
 }
 
@@ -383,10 +387,11 @@ func (c *BrokerClient) accountChange(ctx context.Context, action, device string,
 	case "decision":
 		return send(http.MethodPost, path+"/decision", map[string]bool{"approve": approve})
 	case "pair":
-		view, err := c.accountState(ctx, false)
+		view, err := c.accountState(ctx)
 		if err != nil {
 			return err
 		}
+		c.reconcileAccountPairing(ctx, &view, false)
 		for _, peer := range view.Devices {
 			if peer.Identity.ID == device && peer.Approved != "" && mobileAccountDevice(peer) {
 				return c.offerAccountPairing(ctx, peer)
@@ -401,7 +406,7 @@ func mobileAccountDevice(device accountDevice) bool {
 	return device.Kind == "ios" || device.Kind == "android"
 }
 
-func (c *BrokerClient) accountState(ctx context.Context, autoLink bool) (accountView, error) {
+func (c *BrokerClient) accountState(ctx context.Context) (accountView, error) {
 	a := &c.account
 	view := accountView{PC: hex.EncodeToString(c.identity.KeyID()), Challenge: a.challenge != "" && time.Now().Before(a.expires)}
 	c.mu.Lock()
@@ -426,6 +431,16 @@ func (c *BrokerClient) accountState(ctx context.Context, autoLink bool) (account
 		return view, err
 	}
 	view.Devices = roster.Devices
+	return view, nil
+}
+
+// reconcileAccountPairing ends a pairing whose phone left the account and, with
+// autoLink, offers one to an approved phone.
+func (c *BrokerClient) reconcileAccountPairing(ctx context.Context, view *accountView, autoLink bool) {
+	a := &c.account
+	if view.DeviceState != "approved" {
+		return
+	}
 	c.mu.Lock()
 	paired := c.pairing
 	c.mu.Unlock()
@@ -451,7 +466,6 @@ func (c *BrokerClient) accountState(ctx context.Context, autoLink bool) (account
 			}
 		}
 	}
-	return view, nil
 }
 
 func (c *BrokerClient) offerAccountPairing(ctx context.Context, peer accountDevice) error {

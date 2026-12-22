@@ -177,7 +177,7 @@ func TestApprovalPromptsUseTheTwoCards2iz(t *testing.T) {
 		t.Errorf("operator card:\n%s", operator)
 	}
 	ordinary := Card(map[string]any{"name": "write_file", "args": map[string]any{"path": "NOTES.md"}})
-	if !strings.Contains(ordinary, "ALLOW THIS") || strings.Contains(ordinary, "RUN AS YOU") {
+	if !strings.Contains(ordinary, "PERMISSION NEEDED") || strings.Contains(ordinary, "RUN AS YOU") {
 		t.Errorf("ordinary card:\n%s", ordinary)
 	}
 }

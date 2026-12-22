@@ -132,12 +132,16 @@ so PID reuse cannot redirect termination. Removal validates every recorded file 
 it, after process exit. The paired phone receives state and may request start or stop; no command or executable path is sent.
 Changing a chat’s permission mode, credential consent settings, language server commands or untrusted-content confirmation through HTTP requires the verified local client process to belong to the user who started Agent_b. Agent_b and its descendants are refused. The browser mutation token alone is insufficient.
 
-Contained runs use the Windows service identity `NT SERVICE\AgentB.Runner` or the managed service account configured by policy. The runner authenticates the requesting user on its local named pipe, and the desktop verifies the pipe's server process against the Service Control Manager. Folder access uses the service SID and the filesystem's ACLs. Contained calls never retry in the signed-in user's identity automatically. An explicit Run as you request needs approval and can be disabled by machine or user policy.
+Contained runs use the Windows service identity `NT SERVICE\AgentB.Runner` or the managed service account configured by policy. The runner authenticates the requesting user on its local named pipe, and the desktop verifies the pipe's server process against the Service Control Manager. Folder access uses the service SID and the filesystem's ACLs. Each temporary folder entry and Git `safe.directory` entry is recorded while it is in force, and the next start undoes those a crashed process left. Contained calls never retry in the signed-in user's identity automatically. An explicit Run as you request needs approval and can be disabled by machine or user policy.
 
 Built-in file tools deliberately let Windows ACLs authorize ordinary paths and do not pre-resolve every ancestor for reach decisions.
 This permits ACL-authorized targets beneath traversable but metadata-inaccessible parents and OS-authorized symlink paths.
 
 Commands in a Git worktree use the same workspace and approval rules as commands in other folders.
+
+The browser that `fetch_url` keeps has its own profile under the app data folder, with the website cookies its visits leave. It opens no
+debugging port: only the harness process holds the pipe that drives it, so no other local process or identity can use those sessions,
+and Edge ends when the pipe closes.
 
 Browser commands launch headless Edge with a fresh isolated profile under the operator's temp directory, never the operator's signed-in browser profile; therefore cookies, saved logins, extensions, and open tabs are not in reach. The local debugging endpoint binds loopback, the command state is user-only, and an idle watcher kills the browser and removes that isolated profile after ten minutes. Page content remains untrusted, and browser approval does not replace any later file or command approval.
 
@@ -304,7 +308,11 @@ The paired phone's expanded Settings and file access requires an explicit grant 
 
 The `capture:/` read-only tool scope exposes framed text from the active PC profile's inbox under the existing file-tool approval policy. Its resolved paths are confined to the text index, outside the inbox's originals and job routing records.
 
-Agent_b has no user login and ships with `listen` bound to loopback. Each launch generates separate browser-session and mutation capabilities.
+Agent_b ships with `listen` bound to loopback and has no login of its own: the local browser session below is what admits a page.
+An AgentB account is optional and separate. It links this PC and the person's phones through the broker, its session token stays in the
+harness and never reaches the page, and signing in or out of it changes nothing about who may use the local page. Reading the account
+changes no pairing; the background sync and the account's own actions do.
+Each launch generates separate browser-session and mutation capabilities.
 A verified operator browser receives an HttpOnly, SameSite=Strict session cookie and the mutation capability once in the page response;
 the native WebView2 host carries its bootstrap capability in the URL fragment, removes it before making the exchange request,
 and receives the same HttpOnly cookie. `/api/state` and `/api/events` require the cookie and no longer return the mutation capability.

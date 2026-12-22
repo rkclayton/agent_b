@@ -1313,7 +1313,7 @@ func (r *Runner) operatorOverride(ctx context.Context, s *session.Session, runID
 		outcome.Content, outcome.OK, outcome.UserContext = overrideContent, true, true
 		note := "outside-folder access succeeded; exact " + subject + " rerun once"
 		if outsideCard || strings.HasPrefix(outsideScope, "folder") {
-			scope := map[string]string{"approve": "just once", "once": "just once", "session": "for this chat", "folder": "folder trusted", "folder not kept": "just once; the folder was " + trustNote}[outsideScope]
+			scope := map[string]string{"approve": "just once", "once": "just once", "session": "for this chat", "folder": "always allowed", "folder not kept": "just once; the folder was " + trustNote}[outsideScope]
 			note = "outside-folder access allowed (" + scope + ")"
 		}
 		outcome.Metadata = withHarnessNote(outcome.Metadata, note)

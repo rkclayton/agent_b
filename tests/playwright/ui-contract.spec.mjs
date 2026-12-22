@@ -1754,8 +1754,8 @@ test("3bm skip permission lines remain visible during a run",async({browser},tes
   await f.context.close();
 });
 
-test("3c7 a Skip chat wears black sunglasses and nothing else marks it",async({browser})=>{
-  const folder="logs/evidence/rel-1.62.627";await mkdir(folder,{recursive:true});
+test("3cf a Skip chat wears mirrored aviators and nothing else marks it",async({browser})=>{
+  const folder="logs/evidence/rel-1.62.635";await mkdir(folder,{recursive:true});
   const ask=await thinkingFixture(browser);
   await ask.emit([fixtureThought],false,{permissions:"ask"});
   const asking=await ask.page.locator("#chat-log").evaluate(node=>getComputedStyle(node).boxShadow);
@@ -1769,7 +1769,8 @@ test("3c7 a Skip chat wears black sunglasses and nothing else marks it",async({b
   const robots=f.page.locator(".chat-work-summary .permission-skip, .chat-permission-choice .permission-skip");
   expect(await robots.count()).toBeGreaterThan(0);
   await expect(robots.first().locator(".agent-robot-lenses")).toBeVisible();
-  expect(await robots.first().locator(".agent-robot-eye-window").evaluate(node=>getComputedStyle(node).clipPath)).toMatch(/^url\(/);
+  await expect(robots.first().locator(".agent-robot-eyes")).toBeHidden();
+  expect(await robots.first().locator(".agent-robot-lenses").evaluate(node=>node.ownerDocument.querySelector(node.getAttribute("fill").slice(4,-1))?.children.length)).toBe(4);
   await f.page.screenshot({path:`${folder}/skip-chat-1280.png`});
   await f.page.locator(".chat-list-panel").screenshot({path:`${folder}/skip-chat-list.png`});
   await f.page.locator(".chat-permission-choice").screenshot({path:`${folder}/skip-bottom-bar.png`});

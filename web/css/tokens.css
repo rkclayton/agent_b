@@ -50,8 +50,9 @@ button:hover{background:rgba(232,238,244,.12)}button:active{background:rgba(232,
 .shell-app-robot .shell-idle-mark{display:none;color:color-mix(in srgb,var(--ink) 65%,var(--mute))}
 .shell-app-robot.idle svg > :not(.shell-idle-mark){display:none}
 .shell-app-robot.idle .shell-idle-mark{display:inline;transform:translate(-.25px,-.5px)}
-/* item 382: the mark is centred over New chat + (24px from the window's edge, the bar pads 4px); what follows keeps its place */
-.shell-left{margin-left:-2px}.shell-app-robot{margin-right:2px}
+/* item 3cf: the robot is centred between the window's edge and File, and level with the menu words; what follows keeps its place */
+.shell-left{margin-left:1px}.shell-app-robot{margin-right:-1px;position:relative;top:-1px}
+@media (max-width:420px){.shell-left{margin-left:-1px}.shell-app-robot{margin-right:1px}}
 .shell-app-robot{display:grid;place-items:center;align-self:center}
 .well-robot{--line:var(--mute)}
 .well-robot{width:48px;height:48px;color:var(--signal)}
@@ -156,5 +157,5 @@ button:hover{background:rgba(232,238,244,.12)}button:active{background:rgba(232,
 ::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--mute) 70%,transparent);}
 ::-webkit-scrollbar-button{display:none;}
 
-.agent-robot-shades{display:none;fill:none;stroke:var(--mute)}.permission-skip .agent-robot-shades{display:block}.agent-robot-lenses{fill:var(--raised-edge);stroke:none}.agent-robot-shades-bar{stroke:var(--raised-edge);stroke-width:.9;stroke-linecap:round}.agent-robot-shades-rim{stroke-width:.35}.agent-robot-shades-bridge{stroke-width:.4}.agent-robot-shades-glint{stroke:var(--ink);stroke-width:.35;stroke-linecap:round;opacity:.75}.permission-skip .agent-robot-eye-window{clip-path:var(--agent-robot-lens)}.permission-skip .agent-robot-eye{fill:color-mix(in srgb,var(--signal) 60%,var(--raised-edge))}.permission-skip .agent-robot-lamp{fill:var(--trace);animation:agent-robot-breathe 3s ease-in-out infinite alternate}.shell-app-robot.permission-skip.idle svg > :not(.shell-idle-mark){display:inline}.shell-app-robot.permission-skip.idle .shell-idle-mark{display:none}
-.agent-robot-corporate{display:none}.permission-contained .agent-robot-corporate{display:block;fill:var(--blue);stroke:var(--well);stroke-width:.5}.permission-contained .agent-robot-tie{transform-origin:10px 13px;animation:runner-tie 4s ease-in-out infinite alternate}.permission-contained .agent-robot-badge-light{fill:var(--ink);animation:agent-robot-breathe 3s ease-in-out infinite alternate}.permission-contained .agent-robot-lamp{fill:var(--blue)}.shell-app-robot.permission-contained.idle svg > :not(.shell-idle-mark){display:inline}.shell-app-robot.permission-contained.idle .shell-idle-mark{display:none}@keyframes runner-tie{from{transform:rotate(-4deg)}to{transform:rotate(4deg)}}
+.agent-robot-shades{display:none}.permission-skip .agent-robot-shades{display:block}.agent-robot-lenses{stroke:var(--ink);stroke-width:.45}.agent-robot-shades-bridge{fill:none;stroke:var(--ink);stroke-width:.6}.permission-skip .agent-robot-eyes{display:none}.permission-skip .agent-robot-lamp{fill:var(--trace);animation:agent-robot-breathe 3s ease-in-out infinite alternate}
+.agent-robot-corporate{display:none}.permission-contained .agent-robot-corporate{display:block;fill:var(--blue);stroke:var(--well);stroke-width:.5}.permission-contained .agent-robot-tie{transform-origin:10px 13px;animation:runner-tie 4s ease-in-out infinite alternate}.permission-contained .agent-robot-badge-light{fill:var(--ink);animation:agent-robot-breathe 3s ease-in-out infinite alternate}.permission-contained .agent-robot-lamp{fill:var(--blue)}@keyframes runner-tie{from{transform:rotate(-4deg)}to{transform:rotate(4deg)}}

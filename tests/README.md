@@ -45,6 +45,7 @@ path-specific failure exists, the gate remains `always`.
 
 | Gate | Entry point | Proves | Needs |
 | --- | --- | --- | --- |
+| Page layout in the regular web gate | `node tests/run-node-tests.mjs` (`tests/page-fixture.mjs`) | The real page over stubbed state in an installed headless Edge or Chrome, no build: the app-corner robot centred, level and the same in every chat mode (3cf) | Edge or Chrome; `AGENTB_WEB` points it at another web tree |
 | Playwright | `npm run test:ui` | Connection editor and UI browser flows | npm dependencies and Edge; disposable roots |
 | Chat acceptance and screenshots | `powershell -File tests/test-chat-acceptance.ps1` | Headless end-to-end chat and the 12 canonical surfaces | Edge; disposable install; no real model unless explicitly requested. **ONE RUN AT A TIME.** Two acceptance runs sharing a machine change how the compositor paints the window's caption control — rel-1.22.0 measured four pixels across five settings frames, entirely spurious, and re-declared a baseline from the wrong run because of it. Wait for one to finish before starting the next, and capture from the DEFAULT evidence directory (rel-1.22.0 refuted the claim that `-EvidenceDirectory` changes rendered paths, but the captures the gate compares should still come from one place) |
 | Screenshot comparison | `node tests/screenshot-gate.mjs BASELINE CANDIDATE` | Pixels are exact, declared-mask-only, or explained rounding | Two capture directories |

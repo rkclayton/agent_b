@@ -30,7 +30,7 @@ const openAt = async (size, panel = { width: 240, hidden: false }) => {
   await page.goto(`${harness.base}/chat`, { waitUntil: "domcontentloaded" });
   await page.evaluate((value) => localStorage.setItem("agentb.chat-list", JSON.stringify(value)), panel);
   await page.goto(`${harness.base}/chat`, { waitUntil: "domcontentloaded" });
-  await page.locator(".chat-list-row .chat-list-name").first().click().catch(() => {});
+  if (!panel.hidden) await page.locator(".chat-list-row .chat-list-name").first().click().catch(() => {});
   await sleep(600);
   return { page, close: () => context.close() };
 };
@@ -55,14 +55,14 @@ test("his placements stay where he put them: the robot head, the menu that leads
   }
 });
 
-// Item 382: the mark's ink -- what is drawn, not its box -- is centred in the title bar and over
-// New chat +, within 1 device pixel, at 100% and 150%, idle and running, list open or hidden.
-test("the mark in the upper left is centred in the bar and over New chat + (382 check 2)", async () => {
+// Items 382 and 3cf: the mark's ink -- what is drawn, not its box -- is centred between the window's
+// edge and File, 1px above the bar's middle, at 100% and 150%, idle and running, list open or hidden.
+test("the mark in the upper left is centred in its slot and level with the menu words (3cf)", async () => {
   for (const scale of [1, 1.5]) for (const hidden of [false, true]) for (const state of ["idle", "running"]) {
     const { page, close } = await openAt({ width: 1280, height: 860, scale }, { width: 240, hidden });
     await page.emulateMedia({ reducedMotion: "reduce" });
     if (state === "running") await page.locator(".shell-app-robot").evaluate((node) => node.classList.replace("idle", "running"));
-    const bar = await box(page, ".app-shell"), robot = await box(page, ".shell-app-robot"), plus = await box(page, ".chat-list-new");
+    const bar = await box(page, ".app-shell"), robot = await box(page, ".shell-app-robot"), file = await box(page, ".app-menu-trigger");
     const png = decodePNG(await page.screenshot({ clip: { x: 0, y: bar.top, width: robot.right + 8, height: bar.height } }));
     const at = (x, y) => png.data.subarray((y * png.width + x) * 4, (y * png.width + x) * 4 + 3);
     const [left, right] = [Math.floor(robot.left * scale) - 1, Math.ceil(robot.right * scale) + 1];
@@ -72,8 +72,8 @@ test("the mark in the upper left is centred in the bar and over New chat + (382 
       for (let x = left; x < right; x++) if (at(x, y).reduce((sum, value, index) => sum + Math.abs(value - ground[index]), 0) > 24) Object.assign(ink, { left: Math.min(ink.left, x), right: Math.max(ink.right, x + 1), top: Math.min(ink.top, y), bottom: Math.max(ink.bottom, y + 1) });
     }
     const where = `${scale * 100}%, list ${hidden ? "hidden" : "open"}, ${state}`;
-    assert.ok(Math.abs((ink.top + ink.bottom) / 2 - bar.height * scale / 2) <= 1, `${where}: the mark's ink ${JSON.stringify(ink)} is centred in the ${bar.height * scale}px bar`);
-    assert.ok(Math.abs((ink.left + ink.right) / 2 - (plus.left + plus.right) / 2 * scale) <= 1, `${where}: the mark's ink ${JSON.stringify(ink)} is centred over New chat + at ${(plus.left + plus.right) / 2 * scale}`);
+    assert.ok(Math.abs((ink.top + ink.bottom) / 2 - (bar.height / 2 - 1) * scale) <= 1, `${where}: the mark's ink ${JSON.stringify(ink)} is level with the menu words in the ${bar.height * scale}px bar`);
+    assert.ok(Math.abs((ink.left + ink.right) / 2 - file.left / 2 * scale) <= 1, `${where}: the mark's ink ${JSON.stringify(ink)} is centred before File at ${file.left / 2 * scale}`);
     await close();
   }
 });

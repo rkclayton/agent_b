@@ -1004,7 +1004,7 @@ function createShell(options = {}) {
     const pendingAgent = pendingSessionAgents.get(session?.id);
     if (pendingAgent && session?.agent_id === pendingAgent) pendingSessionAgents.delete(session.id);
     const robot = appRobotStatus(store.sessions, store.selection.session_id);
-    updateAgentRobot(appRobot, { state: robot.state, label: robot.label,skip:session?.permissions==="skip",contained:session?.permissions==="contained" });
+    updateAgentRobot(appRobot, { state: robot.state, label: robot.label });
     // the window's own title. The overlay could not be made
     // to activate - measured on Edge 153 under --app= and with no unattended
     // way to install the app - so the system strip stays, and the least it can

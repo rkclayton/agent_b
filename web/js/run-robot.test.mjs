@@ -37,7 +37,7 @@ test("the empty chat well uses the shared robot and the exact occasional stir 2v
 });
 
 test("compacting uses the exact press and crush pose and reduced motion hides its bar 2uv", () => {
-  assert.match(robot, /<svg[^>]*><path class="agent-robot-press" d="M4\.5 \.75h11"\/>/);
+  assert.match(robot, /<svg[^>]*><path class="agent-robot-press" d="M6\.25 \.75h7\.5"\/>/);
   for (const exact of [
     ".agent-robot-press{display:none;fill:none;stroke:var(--mute);stroke-width:1.5;stroke-linecap:round;transform-box:fill-box;transform-origin:center}",
     "@keyframes agent-robot-press{0%,12%{transform:translateY(0)}34%{transform:translateY(1.4px)}52%,62%{transform:translateY(9.2px)}78%{transform:translateY(-.6px)}100%{transform:translateY(0)}}",

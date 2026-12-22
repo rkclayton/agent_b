@@ -844,7 +844,7 @@ function createShell(options = {}) {
     const value = displayedName(session);
     renameState = { id: session.id, place: row.dataset.place || "recent", old: value, draft: value, start: 0, end: value.length, focused: true };
     const state = row.querySelector(".chat-list-state");
-    row.replaceChildren(state, renameEditor(session));
+    row.replaceChildren(...[state, renameEditor(session)].filter(Boolean));
     const input = row.querySelector(".agent-chat-rename-input");
     input?.focus();
     input?.setSelectionRange(0, value.length);

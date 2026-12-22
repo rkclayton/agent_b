@@ -16,6 +16,8 @@ const harness = await start({ exe: resolve(exe), appRoot: resolve('.'), data, re
 const slug = value => value.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 async function capture(page, name, route) {
   await page.waitForTimeout(150);
+  // the sections are opened by event, so the ring is left on the button that was selected first; the log path is this PC's
+  await page.evaluate(() => { if (document.activeElement?.closest('.settings-nav, .settings-section-picker')) document.activeElement.blur(); const log = document.querySelector('.pairing-log'); if (log) for (const node of log.childNodes) if (node.nodeType === 3 && node.data.includes(':\\')) node.data = ' · C:\\Agent_b\\logs\\pairing.log'; });
   const scrollers = await page.locator('body *').evaluateAll(nodes => nodes.filter(n => n.checkVisibility() && n.clientHeight > 0 && !n.matches('input,select,textarea,option') && /auto|scroll/.test(getComputedStyle(n).overflowY) && n.scrollHeight > n.clientHeight + 2).map(n => { n.scrollTop = 0; return { id: n.id, cls: n.className, max: n.scrollHeight - n.clientHeight, step: Math.max(100, n.clientHeight - 40) }; }));
   let part = 0;
   const save = async () => {
@@ -39,9 +41,10 @@ async function capture(page, name, route) {
 async function attempt(name, work) { try { await work(); } catch (error) { unreachable.push(`${name}: ${String(error.message).split('\n')[0]}`); } }
 async function section(page, id) { await page.evaluate(id => document.dispatchEvent(new CustomEvent('settings.open', { detail: { section: id } })), id); await page.locator('#settings-page').waitFor({ state: 'visible' }); }
 try {
-  for (const width of process.argv.includes('--settings-only') ? [1280, 304, 1920] : [1280, 304]) {
-    const page = await harness.context.newPage(); await page.setViewportSize({ width, height: width === 304 ? 254 : 860 }); page.setDefaultTimeout(4000);
-    if (process.argv.includes('--settings-only')) await page.route('**/api/credentials**', route => route.request().method() === 'GET'
+  for (const width of [1280, 304, 1920]) {
+    const page = await harness.context.newPage(); await page.setViewportSize({ width, height: width === 304 ? 254 : width === 1920 ? 1080 : 860 }); page.setDefaultTimeout(4000);
+    // the PC's own SSH hosts never enter a capture
+    await page.route('**/api/credentials**', route => route.request().method() === 'GET'
       ? route.fulfill({ json: { credentials: [], ssh_hosts: [{name:'fixture-host',address:'example.test',user:'fixture',port:22,key_file:'fixture-key'}] } }) : route.continue());
     await page.goto(`${harness.base}/chat`); await page.waitForTimeout(500);
     if (process.argv.includes('--settings-only')) {
@@ -102,25 +105,12 @@ try {
       }
     });
     if (await page.locator('#settings-page').isVisible()) await page.locator('#settings-page [data-action="close"]').click();
-    await attempt(`header ${width}`, async () => { await page.locator('.chat-list-menu-button').click(); await capture(page, 'header-menu', 'Open main menu'); await page.keyboard.press('Escape'); });
     await attempt(`row menu ${width}`, async () => { await page.locator('.chat-list-more').first().evaluate(node => node.click()); await capture(page, 'chat-row-menu', 'Stand-in chat > menu'); await page.keyboard.press('Escape'); });
     for (const action of ['Rename', 'Add to category…', 'Delete']) await attempt(`chat ${action} ${width}`, async () => {
       await page.locator('.chat-list-more').first().evaluate(node => node.click()); await page.locator('.chat-list-row-menu:visible').getByRole('button', { name: action, exact: true }).evaluate(node => node.click()); await capture(page, `chat-${action}`, `Chat menu > ${action}`); await page.keyboard.press('Escape');
     });
     await attempt(`Chats ${width}`, async () => { await page.getByText('View all', { exact: true }).click(); await capture(page, 'chats-window', 'Chat list > View all'); await page.locator('.chats-window-tabs button').last().click(); await capture(page, 'chats-archived', 'Chats > Archived'); await page.getByRole('button', { name: 'Close Chats', exact: true }).click(); });
-    for (const mode of ['tool-collapsed', 'tool-expanded', 'approval', 'failed', 'unreachable']) await attempt(`${mode} ${width}`, async () => {
-      await page.evaluate(async mode => {
-        const { store, reduce } = await import(performance.getEntriesByType('resource').map(entry => entry.name).find(name => name.endsWith('/js/bus.js'))); const id = store.active, old = store.sessions[id], runID = 'fixture-run';
-        const tool = { type: 'tool', key: 'fixture-tool', run_id: runID, name: 'read_file', args: { path: 'C:\\work\\acme\\readme.txt' }, result: { ok: true, ms: 20 }, content: 'Stand-in file contents' };
-        const approval = { type: 'approval', key: 'fixture-approval', run_id: runID, event: { type: 'approval.required', data: { call_id: 'fixture-call', name: 'shell.operator_override', boundary_escape: true, args: { command: 'Get-Content C:\\work\\acme\\readme.txt', outside_folder_card: true, outside_folders: ['C:\\work\\acme'] } } } };
-        const notice = { type: 'notice', key: 'fixture-notice', run_id: runID, event: { type: 'run.stopped', data: { reason: mode === 'unreachable' ? 'model_unreachable' : 'error', error: mode === 'unreachable' ? 'Stand-in model is unavailable' : 'Stand-in run failed' } } };
-        const chat = mode.startsWith('tool') ? [tool] : mode === 'approval' ? [approval] : [notice];
-        chat.unshift({ type: 'user', key: `fixture-request-${mode}`, text: 'Inspect the stand-in file.', run_id: runID });
-        reduce({ type: 'snapshot', data: { ...store, incremental: false, sessions: { ...store.sessions, [id]: { ...old, activity: { stage: 'execute', stage_state: 'enter', active_tool: 'read_file', completed_stages: [] }, history_start: 0, history_end: chat.length, history_total: chat.length, cursor: { generation: 'capture', offset: Date.now() }, chat, pending_approval: mode === 'approval' ? approval : null, run: { ...old.run, run_id: runID, status: mode.startsWith('tool') ? 'running' : mode === 'approval' ? 'paused' : 'idle', last_stop_reason: mode === 'unreachable' ? 'model_unreachable' : 'error' } } } } });
-      }, mode); await page.waitForTimeout(250);
-      if (mode === 'tool-expanded') for (let depth = 0; depth < 3; depth++) { for (const fold of await page.locator('#chat-log details').all()) await fold.evaluate(n => { n.open = true; }); for (const button of await page.locator('#chat-log [aria-expanded="false"]').all()) await button.evaluate(node => node.click()); }
-      await capture(page, `main-${mode}`, `Stand-in projected session: ${mode}`);
-    });
+    // a chat's own states — answer, work, cards, failures — are captured by capture-parity.mjs
     await attempt(`Setup ${width}`, async () => {
       await page.unroute('**/api/connections/*/probe');
       await page.goto(`${harness.base}/setup?from=settings`); await page.getByRole('button', { name: 'Connect', exact: true }).waitFor(); await capture(page, 'setup-choice', 'Connections > Open setup guide');

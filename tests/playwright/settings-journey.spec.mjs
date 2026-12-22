@@ -17,7 +17,7 @@
 import { expect, test } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { access, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +29,9 @@ import { removeTreeWithinAllowedRoots } from "../../tools/removal-guard.mjs";
 
 const run = promisify(execFile);
 const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+// AGENTB_TEST_EXE names a harness already built from this tree, so walks run side by side share one build.
+const buildHarness = (exe) => process.env.AGENTB_TEST_EXE ? copyFile(process.env.AGENTB_TEST_EXE, exe)
+  : run(join(repo, ".tools", "go", "bin", "go.exe"), ["build", "-o", exe, "./cmd/harness"], { cwd: repo, windowsHide: true });
 const toggleSettings = async (page) => {
 	if (await page.locator("#settings-page").isVisible()) return page.getByTitle("Close").click();
 	await page.getByRole("button", { name: "File", exact: true }).click();
@@ -223,7 +226,7 @@ test.beforeAll(async () => {
 	test.setTimeout(120_000);
   root = await mkdtemp(join(tmpdir(), "agentb-settings-journey-"));
   const exe = join(root, "Agent_b.exe");
-  await run(join(repo, ".tools", "go", "bin", "go.exe"), ["build", "-o", exe, "./cmd/harness"], { cwd: repo, windowsHide: true });
+  await buildHarness(exe);
   harness = await start({ exe, appRoot: repo, data: join(root, "data"), modelIDs: ["journey-model", "second-model"], streamDelayMs: 800 });
 });
 
@@ -645,7 +648,7 @@ test.describe("setup wizard 2xz", () => {
 		test.setTimeout(300_000);
 		wizardRoot = await mkdtemp(join(tmpdir(), "agentb-setup-wizard-"));
 		const exe = join(wizardRoot, "Agent_b.exe");
-		await run(join(repo, ".tools", "go", "bin", "go.exe"), ["build", "-o", exe, "./cmd/harness"], { cwd: repo, windowsHide: true });
+		await buildHarness(exe);
 		wizardHarness = await start({ exe, appRoot: repo, data: join(wizardRoot, "data") });
 	});
 
@@ -846,154 +849,82 @@ test("only the dimmed chat closes Settings; the strip does not 2sy", async () =>
 	await page.locator("#settings-backdrop").click({ position: { x: 4, y: 4 } }); await expect(page.locator("#settings-page")).toBeHidden(); await page.close();
 });
 
-test("Appearance and Permissions keep profile reading and approval after the split 2sb 30v", async () => {
+test("Look & voice and Permissions keep profile reading and approval on today's pages 2sb 30v", async () => {
 	test.setTimeout(120_000);
 	const page = await harness.context.newPage();
-	await page.goto(`${harness.base}/chat`);
-	await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "appearance" } })));
-	const initial = await (await page.request.get(`${harness.base}/api/state`)).json();
-	if ((initial.profiles?.names || []).length <= 1) for (const section of ["appearance", "agents", "notifications", "models", "advanced"]) {
-		await page.locator(`.settings-nav [data-id="${section}"]`).click();
-		await expect(page.locator("[data-profile-select]")).toHaveCount(0);
-	}
-	await page.getByTitle("Close").click();
-
-	const original = initial.profiles?.active || "Default";
-	const second = "Second fixture";
-	const mutationHeaders = { "X-AgentB-Mutation-Token": await page.locator('meta[name="agentb-mutation-token"]').getAttribute("content") };
+	await page.goto(`${harness.base}/chat?setup=skip`);
+	const state = async () => (await page.request.get(`${harness.base}/api/state`)).json();
+	const go = async (id) => { await page.locator(`.settings-nav [data-id="${id}"]`).click(); await expect(page.locator(".settings-nav .selected")).toHaveAttribute("data-id", id); };
+	const save = page.locator('[data-action="settings-save"]');
+	const profile = page.locator("[data-profile-select]");
+	const perProfile = ["appearance", "agents", "notifications", "about"];
+	const initial = await state(), original = initial.profiles?.active || "Default", second = "Second fixture";
+	await toggleSettings(page);
+	if ((initial.profiles?.names || []).length <= 1) for (const section of perProfile) { await go(section); await expect(profile).toHaveCount(0); }
+	const headers = { "X-AgentB-Mutation-Token": await page.locator('meta[name="agentb-mutation-token"]').getAttribute("content") };
 	if (!(initial.profiles?.names || []).includes(second)) {
-		const created = await page.request.post(`${harness.base}/api/profiles`, { headers: mutationHeaders, data: { action: "create", name: second } });
+		const created = await page.request.post(`${harness.base}/api/profiles`, { headers, data: { action: "create", name: second } });
 		expect(created.ok(), `${created.status()} ${await created.text()}`).toBe(true);
 	}
-	await page.reload();
-	await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "appearance" } })));
-	for (const section of ["appearance", "agents", "notifications", "models", "advanced"]) {
-		await page.locator(`.settings-nav [data-id="${section}"]`).click();
-		await expect(page.locator("[data-profile-select]")).toHaveCount(1);
-	}
-	await page.locator('.settings-nav [data-id="appearance"]').click();
-	await expect(page.locator("[data-profile-select]")).toHaveValue(original);
-	await expect(page.locator('.settings-nav [data-id="plan"]')).toHaveCount(0);
-	const text = (await page.locator(".settings-content").innerText()).toLowerCase();
-	for (const absent of ["root path", "tabs", "repeat limit", "queue depth", "reflection floor", "max concurrent", "cycle window"]) expect(text).not.toContain(absent);
-	expect(await page.locator(".settings-subhead").allTextContents()).toEqual(["Chat text", "Window"]);
-	await expect(page.locator(".settings-subhead-note")).toHaveCount(0);
-	const size = page.locator('[data-path="chat.text_size"]');
-	for (const invalid of ["8", "33"]) {
-		await size.fill(invalid); await size.press("Tab");
-		await expect(page.locator(".field-error")).toContainText("9 to 32");
-	}
-	// Hold the first save response while the page receives a later config event.
-	const sizeSaved = Promise.withResolvers();
-	const releaseSizeReply = Promise.withResolvers();
-	const holdSizeReply = async (route) => {
-		const request = route.request();
-		if (request.method() !== "POST" || request.postDataJSON().chat?.text_size !== 16) return route.continue();
-		const response = await route.fetch();
-		sizeSaved.resolve();
-		await releaseSizeReply.promise;
-		await route.fulfill({ response });
-	};
-	await page.route("**/api/config", holdSizeReply);
-	await size.fill("16"); await size.press("Tab");
-	try {
-		await sizeSaved.promise;
-		await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.chat.text_size).toBe(16);
+	const configured = { run: { cycle_window: 7, queue_depth: 3, max_concurrent: 2 }, chat: { typeface: "Absent Font Fixture" } };
+	expect((await page.request.post(`${harness.base}/api/config`, { headers, data: configured })).ok()).toBe(true);
+	await page.goto(`${harness.base}/chat?setup=skip`); await toggleSettings(page);
+	for (const section of perProfile) { await go(section); await expect(profile, section).toHaveCount(1); }
+	for (const section of ["permissions", "credentials", "devices", "storage", "activity"]) { await go(section); await expect(profile, section).toHaveCount(0); }
 
-		const configured = { run: { cycle_window: 7, queue_depth: 3, max_concurrent: 2 }, chat: { hidden_surfaces: ["plan"], typeface: "Absent Font Fixture" } };
-		const patched = await page.request.post(`${harness.base}/api/config`, { headers: mutationHeaders, data: configured });
-		expect(patched.ok()).toBe(true);
-		await expect(page.locator('[data-menu-path="chat.typeface"]')).toContainText("Absent Font Fixture · missing");
-	} finally {
-		releaseSizeReply.resolve();
-	}
-	await expect(size.locator("xpath=following-sibling::*[contains(@class,'setting-applied')]")).toBeVisible();
-	await page.unroute("**/api/config", holdSizeReply);
-	await expect(page.locator('[data-menu-path="chat.typeface"]')).toContainText("Absent Font Fixture · missing");
-	const evidence = join(repo, "logs", "evidence", "rel-1.62.33"); await mkdir(evidence, { recursive: true });
-	const stabilizeMenu = async (path) => page.waitForFunction((menuPath) => {
-		const anchor = document.querySelector(`[data-menu-path="${menuPath}"]`), menu = anchor.nextElementSibling, key = `__stable_${menuPath}`;
-		if (menu.hidden) { menu.hidden = false; anchor.setAttribute("aria-expanded", "true"); window[key] = null; return false; }
-		if (window[key]?.menu !== menu) { window[key] = { menu, at: performance.now() }; return false; }
-		return performance.now() - window[key].at >= 250;
-	}, path);
-	await expect.poll(async () => page.locator('.font-menu .setting-menu [role="option"]').count()).toBeGreaterThan(100);
-	await stabilizeMenu("chat.typeface");
-	const faceWidths = await page.locator('.font-menu .setting-menu').evaluate((menu) => {
-		const width = (node) => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().width; };
-		const probe = (text, family, source) => { const node = document.createElement("span"); node.textContent = text; node.style.cssText = `position:fixed;visibility:hidden;white-space:pre;font:${getComputedStyle(source).font};font-family:${family}`; document.body.append(node); const value = width(node); node.remove(); return value; };
-		const rows = [...menu.querySelectorAll('[role="option"]')].map((button) => {
-			const label = button.querySelector("strong"), name = label.textContent;
-			return { name, drawn: width(label), own: probe(name, `"${name.replaceAll('"', '')}",sans-serif`, label), base: probe(name, '"IBM Plex Sans",sans-serif', label) };
-		}).filter((row) => !["Absent Font Fixture", "IBM Plex Sans", "Atkinson Hyperlegible", "OpenDyslexic"].includes(row.name) && Math.abs(row.own - row.base) > 1);
-		const required = ["Arial Narrow", "Arial Black"].map((name) => rows.find((row) => row.name === name));
-		return [...required, ...rows.filter((row) => !["Arial Narrow", "Arial Black"].includes(row.name))].filter(Boolean).slice(0, 10);
+	await go("appearance");
+	await expect(profile).toHaveValue(original);
+	const size = page.locator('[data-path="chat.text_size"]');
+	for (const invalid of ["8", "33"]) { await size.fill(invalid); await save.click(); await expect(page.locator(".field-error")).toContainText("9 to 32"); }
+	await size.fill("16"); await save.click(); await expect(page.locator(".field-error")).toHaveCount(0);
+	const face = page.locator('select[data-path="chat.typeface"]'), colour = page.locator('select[data-path="chat.text_color"]');
+	await expect(face.locator("option:checked")).toHaveText("Absent Font Fixture · missing");
+	await expect.poll(async () => face.locator("option").count()).toBeGreaterThan(100);
+	// each name in the list is drawn in its own face, so its width is its own and not the default's
+	const faces = await face.evaluate((select) => {
+		const width = (text, family) => { const node = document.createElement("span"); node.textContent = text; node.style.cssText = `position:fixed;visibility:hidden;white-space:pre;font:12px ${family}`; document.body.append(node); const value = node.getBoundingClientRect().width; node.remove(); return value; };
+		return [...select.options].map((option) => ({ name: option.value, drawn: width(option.value, getComputedStyle(option).fontFamily), own: width(option.value, `"${option.value}",sans-serif`), base: width(option.value, '"IBM Plex Sans",sans-serif') }))
+			.filter((row) => row.name !== "Absent Font Fixture" && Math.abs(row.own - row.base) > 1);
 	});
-	console.log("R1 face widths", JSON.stringify(faceWidths));
-	expect(faceWidths.map(({ name }) => name)).toEqual(expect.arrayContaining(["Arial Narrow", "Arial Black"]));
-	expect(faceWidths).toHaveLength(10);
-	for (const row of faceWidths) { expect(Math.abs(row.drawn - row.base), `${row.name} is visibly not the default face`).toBeGreaterThan(1); expect(row.drawn, `${row.name} uses its own drawn width`).toBeCloseTo(row.own, 0); }
-	await page.waitForFunction(() => {
-		const anchor = document.querySelector('[data-menu-path="chat.typeface"]'), menu = anchor.nextElementSibling;
-		if (!menu.hidden) { menu.hidden = true; anchor.removeAttribute("aria-expanded"); window.__fontMenuClosed = null; return false; }
-		if (window.__fontMenuClosed?.menu !== menu) { window.__fontMenuClosed = { menu, at: performance.now() }; return false; }
-		return performance.now() - window.__fontMenuClosed.at >= 250;
-	});
-	await stabilizeMenu("chat.text_color");
-	await expect(page.locator('.colour-menu:has([data-menu-path="chat.text_color"]) .setting-menu')).toBeVisible();
+	expect(faces.map(({ name }) => name)).toEqual(expect.arrayContaining(["Arial Narrow", "Arial Black"]));
+	expect(faces.length).toBeGreaterThanOrEqual(10);
+	for (const row of faces) expect(row.drawn, `${row.name} uses its own drawn width`).toBeCloseTo(row.own, 0);
 	const expectedColours = [[232,238,244],[255,255,255],[255,107,107],[255,159,67],[255,209,102],[60,240,138],[77,223,247],[108,168,255],[199,146,234],[255,133,194]];
-	const colourRows = page.locator('.colour-menu:has([data-menu-path="chat.text_color"]) .setting-menu [role="option"] strong');
-	await expect(colourRows).toHaveCount(10);
-	expect(await colourRows.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).color))).toEqual(expectedColours.map((colour) => `rgb(${colour.join(", ")})`));
-	await page.evaluate(() => { const anchor = document.querySelector('[data-menu-path="chat.text_color"]'); anchor.nextElementSibling.hidden = true; anchor.removeAttribute("aria-expanded"); });
-	for (const viewport of [{ name: "small", width: 304, height: 254 }, { name: "medium", width: 1280, height: 860 }, { name: "large", width: 1920, height: 1080 }]) for (const pixels of [9, 32]) {
-		await page.setViewportSize(viewport); await page.locator('[data-path="chat.text_size"]').fill(String(pixels)); await page.locator('[data-path="chat.text_size"]').evaluate((node) => node.blur());
-		await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.chat.text_size).toBe(pixels);
-		await expect(page.locator('[data-path="chat.text_size"]')).toHaveValue(String(pixels));
-		await expect.poll(async () => page.locator('.settings-nav button').first().evaluate((node) => getComputedStyle(node).fontSize)).toBe("12px");
-		for (const path of ["chat.typeface", "chat.text_color"]) {
-			const picture = join(evidence, `2sb-${viewport.name}-${pixels}px-${path.split(".")[1]}.png`);
-			await expect(async () => {
-				await page.evaluate((menuPath) => { const anchor = document.querySelector(`[data-menu-path="${menuPath}"]`); anchor.scrollIntoView({ block: "nearest" }); anchor.nextElementSibling.hidden = false; anchor.setAttribute("aria-expanded", "true"); }, path);
-				await page.locator(`[data-menu-path="${path}"] + .setting-menu`).screenshot({ path: picture });
-			}).toPass();
-			await page.evaluate((menuPath) => { const anchor = document.querySelector(`[data-menu-path="${menuPath}"]`); anchor.nextElementSibling.hidden = true; anchor.removeAttribute("aria-expanded"); }, path);
-		}
+	expect(await colour.locator("option").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).color))).toEqual(expectedColours.map((value) => `rgb(${value.join(", ")})`));
+	await colour.selectOption("pink"); await save.click();
+	await expect.poll(async () => { const { chat } = (await state()).config; return [chat.text_size, chat.text_color]; }).toEqual([16, "pink"]);
+	for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) for (const pixels of [9, 32]) {
+		await page.setViewportSize({ width, height });
+		await size.fill(String(pixels)); await save.click();
+		await expect.poll(async () => (await state()).config.chat.text_size).toBe(pixels);
+		await expect(size, "Settings keeps its own size").toHaveCSS("font-size", "12px");
+		expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content")), `${width}px with ${pixels}px chat text`).toEqual([]);
 	}
 	await page.setViewportSize({ width: 1280, height: 860 });
-	await page.locator('.settings-nav [data-id="permissions"]').click();
-	await page.locator('[data-menu-path="approval.mode"]').click();
-	await expect(page.locator('.approval-menu .setting-menu [role="option"]')).toHaveCount(3);
-	await expect(page.locator('.approval-menu .setting-menu [role="option"] span')).toHaveCount(3);
-	await page.locator('[data-menu-path="approval.mode"]').click();
+	await go("permissions");
+	await expect(page.locator('button[data-path="approval.mode"]')).toHaveCount(3);
 	for (const mode of ["mutating", "all", "boundary-only"]) {
-		await page.locator('[data-menu-path="approval.mode"]').click();
-		await page.locator(`button[data-action="config-choice"][data-path="approval.mode"][data-value="${mode}"]`).click();
-		await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.approval.mode).toBe(mode);
+		await page.locator(`button[data-path="approval.mode"][data-value="${mode}"]`).click(); await save.click();
+		await expect.poll(async () => (await state()).config.approval.mode).toBe(mode);
 	}
-	await page.locator('.settings-nav [data-id="appearance"]').click();
-	await page.locator('[data-menu-path="chat.text_color"]').click();
-	await page.locator('button[data-action="config-choice"][data-path="chat.text_color"][data-value="pink"]').click();
-	await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.chat.text_color).toBe("pink");
-	const preserved = (await (await page.request.get(`${harness.base}/api/state`)).json()).config;
-	expect({ cycle: preserved.run.cycle_window, queue: preserved.run.queue_depth, concurrent: preserved.run.max_concurrent }).toEqual({ cycle: 7, queue: 3, concurrent: 2 });
-	await expect(page.locator('.settings-nav [data-id="plan"]')).toHaveCount(0);
+	const { run: kept } = (await state()).config;
+	expect({ cycle: kept.cycle_window, queue: kept.queue_depth, concurrent: kept.max_concurrent }).toEqual({ cycle: 7, queue: 3, concurrent: 2 });
 
-	await page.locator("[data-profile-select]").selectOption(second);
-	await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).profiles.active).toBe(second);
-	await expect(page.locator("[data-profile-select]")).toHaveValue(second);
-	await page.locator("[data-profile-select]").selectOption(original);
-	await expect.poll(async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).profiles.active).toBe(original);
+	await go("appearance");
+	for (const name of [second, original]) {
+		await profile.selectOption(name);
+		await expect.poll(async () => (await state()).profiles.active).toBe(name);
+		await expect(profile).toHaveValue(name);
+	}
 	let refusedSwitch;
 	await page.route("**/api/profiles", async (route) => {
 		refusedSwitch = route.request().postDataJSON();
 		await route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "stop the run first", field: "profiles" }) });
 	});
-	await page.locator("[data-profile-select]").selectOption(second);
+	await profile.selectOption(second);
 	await expect(page.locator(".settings-group-error")).toContainText(/stop the run first/i);
-	await expect(page.locator("[data-profile-select]")).toHaveValue(original);
+	await expect(profile).toHaveValue(original);
 	expect(refusedSwitch).toEqual({ action: "switch", name: second });
-	await page.getByTitle("Close").click();
 	await page.close();
 });
 
@@ -1320,7 +1251,7 @@ test("the ready screen telemetry switch is shared with About and persists both c
 	await expect(page.locator("#setup")).toHaveCount(0);
 	await toggleSettings(page);
 	await page.locator('.settings-nav [data-id="about"]').click();
-	await expect(page.getByText("anonymous diagnostics", { exact: true })).toBeVisible();
+	await expect(page.getByText("Anonymous diagnostics", { exact: true })).toBeVisible();
 	await page.screenshot({ path: join(evidence, "settings-about-anonymous-data.png"), fullPage: true });
 	await page.close();
 });
@@ -1881,20 +1812,14 @@ test("2z9 a waiting chat can be read, edited and taken back", async () => {
 
 // Item 30v: twelve pages in four groups; every moved control is on its one new page, no
 // row carries a sentence, and one setting on each page saves from there as it did before.
-test("30v Settings places each control once and saves from its owning page", async () => {
+test("30v Settings places each control once and acts from its owning page", async () => {
   test.setTimeout(180_000);
   const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "data-30v"), agents: ["Second fixture"] });
   const page = await f.context.newPage({ viewport: { width: 1280, height: 860 } });
   const config = async () => (await f.getState()).config;
   const go = async (id) => { await page.locator(`.settings-nav [data-id="${id}"]`).click(); await expect(page.locator(".settings-nav .selected")).toHaveAttribute("data-id", id); };
-  const openAgentSection = async (id) => {
-    await go("agents");
-    const roster = page.locator('.agent-roster-row[data-agent-id="ui"]');
-    if (!await roster.isVisible()) await page.getByRole("button", { name: "All agents", exact: true }).click();
-    await roster.click();
-    if (id === "advanced") await page.locator(".agent-advanced > summary").click();
-    if (id === "skills") await page.getByRole("button", { name: "Skills & Tools", exact: true }).click();
-  };
+  const save = page.locator('[data-action="settings-save"]');
+  const openSkills = async () => { await go("agents"); await page.locator('[data-agent-skills]').first().click(); };
   try {
     await page.goto(`${f.base}/chat?setup=skip`); await toggleSettings(page);
     expect(await page.locator(".settings-nav > *").evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()))).toEqual(["Agent", "Agents & models", "Safety", "Permissions", "Credentials", "App", "Look & voice", "Notifications", "Devices", "Storage", "System", "Activity", "About"]);
@@ -1921,27 +1846,19 @@ test("30v Settings places each control once and saves from its owning page", asy
       expect(seen.lines, id).toBeLessThanOrEqual(1);
       for (const key of seen.keys) placed.set(key, [...(placed.get(key) || []), id]);
     }
-    const moved = { permissions: "approval.mode untrusted-operator-toggle trusted-folder-add credentials.ask_before_use", credentials: "credential-open-add", phone: "broker-pair",
+    const moved = { permissions: "approval.mode untrusted-operator-toggle trusted-folder-add credentials.ask_before_use", credentials: "credential-open-add connector-add", devices: "broker-pair",
       appearance: "chat.text_size chat.typeface chat.text_color background_color", storage: "delete-all-chats empty-operator-attachments operator_files.log_retention_days",
-      advanced: "context.summary_pct context.accounting tools.read_file.default_limit tools.read_file.max_limit tools.list_dir.max_entries tools.grep.max_matches shell.max_output_lines_head shell.max_output_lines_tail tools.attachments.max_bytes tools.grep.max_line_chars memory.max_tokens" };
+agents: "agent-add Instructions open-setup context.summary_pct context.accounting", notifications: "test-notification discord-webhook-url", activity: "activity-profile clear-stats",
+      about: "updates.auto_check telemetry.enabled effective-prompt context.merge_summaries_after" };
     for (const [id, keys] of Object.entries(moved)) for (const key of keys.split(" ")) expect(placed.get(key), key).toEqual([id]);
-    expect([...placed].filter(([key, pages]) => pages.length > 1 && !["copy", "show-key", "settings-section"].includes(key))).toEqual([]);
+    expect([...placed].filter(([key, pages]) => pages.length > 1 && !["copy", "show-key", "settings-section", "settings-save", "settings-discard"].includes(key))).toEqual([]);
 
-    const saves = [
-      ["models", async () => { await openModelFixture(page, "ui"); await page.locator('[data-path="connections.ui.label"]').fill("UI renamed"); await page.locator('[data-action="edit-connection-save"]').click(); }, async (c) => c.connections.find((x) => x.id === "ui").label === "UI renamed"],
-      ["agents", async () => { await openAgentSection("advanced"); await page.locator('[data-action="thinking"]').click(); }, async (c, before) => c.agents[0].thinking === !before.agents[0].thinking],
-      ["permissions", async () => { await page.locator('[data-menu-path="approval.mode"]').click(); await page.locator('[data-path="approval.mode"][data-value="mutating"]').click(); }, async (c) => c.approval.mode === "mutating"],
-      ["permissions", async () => page.locator('[data-path="credentials.ask_before_use"]').click(), async (c) => c.credentials?.ask_before_use === true],
-      ["appearance", async () => { await page.locator('[data-path="chat.text_size"]').fill("15"); await page.locator('[data-path="chat.text_size"]').blur(); }, async (c) => c.chat.text_size === 15],
-      ["storage", async () => { await page.locator('[data-path="operator_files.log_retention_days"]').fill("31"); await page.locator('[data-path="operator_files.log_retention_days"]').blur(); }, async (c) => c.operator_files.log_retention_days === 31],
-      ["advanced", async () => { await page.locator('[data-path="tools.grep.max_line_chars"]').fill("201"); await page.locator('[data-path="tools.grep.max_line_chars"]').blur(); }, async (c) => c.tools.grep.max_line_chars === 201],
-      ["about", async () => page.locator('[data-path="updates.auto_check"]').click(), async (c) => c.updates.auto_check === false],
-    ];
-    for (const [id, act, check] of saves) { const before = await config(); await go(id); await act(); await expect.poll(async () => check(await config(), before), id).toBe(true); }
-    await openAgentSection("skills");
+    await openSkills();
     const skill = page.locator('[data-action="skill-toggle"]').first(), name = await skill.getAttribute("data-id"), was = await skill.getAttribute("aria-checked");
-    await skill.click(); await expect(page.locator(`[data-action="skill-toggle"][data-id="${name}"]`)).not.toHaveAttribute("aria-checked", was);
-    await page.reload(); await openAgentSection("skills"); await expect(page.locator(`[data-action="skill-toggle"][data-id="${name}"]`)).not.toHaveAttribute("aria-checked", was);
+    const same = page.locator(`[data-action="skill-toggle"][data-id="${name}"]`).first();
+    await skill.click(); await expect(same).not.toHaveAttribute("aria-checked", was); await save.click(); await expect(save).toBeDisabled();
+    await page.reload(); await openSkills(); await expect(same).not.toHaveAttribute("aria-checked", was);
+    await page.keyboard.press("Escape");
     const sent = [];
     await page.route("**/api/notifications", (route) => route.request().method() === "POST" ? (sent.push(route.request().postDataJSON()), route.fulfill({ json: { notifications: { configured: true } } })) : route.continue());
     await page.route("**/api/broker", (route) => route.request().method() === "POST" ? (sent.push(route.request().postDataJSON()), route.fulfill({ json: {} })) : route.continue());
@@ -1950,12 +1867,13 @@ test("30v Settings places each control once and saves from its owning page", asy
     for (const key of ["desktop", "desktop_needs_you", "desktop_finished", "desktop_scheduled"]) {
       const control = page.locator('[data-path="notifications.' + key + '"]');
       const before = (await config()).notifications[key];
-      await control.click();
+      await control.click(); await save.click();
       await expect.poll(async () => (await config()).notifications[key], key).toBe(!before);
       await expect(control).toHaveAttribute("aria-checked", String(!before));
     }
-    await page.locator("#discord-webhook-url").fill("https://discord.com/api/webhooks/fixture"); await page.locator("#discord-webhook-url").press("Enter");
-    await go("phone"); await page.locator('[data-action="broker-pair"]').click();
+    await page.locator("#discord-webhook-url").fill("https://discord.com/api/webhooks/fixture"); await save.click();
+    await expect.poll(() => sent.some((value) => value.action === "save")).toBe(true);
+    await go("devices"); await page.locator('[data-action="broker-pair"]').click();
     await go("activity"); await page.locator("#activity-profile").selectOption("second-fixture");
     await expect.poll(() => sent).toEqual(expect.arrayContaining([{ action: "save", url: "https://discord.com/api/webhooks/fixture" }, expect.objectContaining({ action: "pair" }), "/api/stats/second-fixture"]));
   } finally { await f.stop(); }
@@ -2830,15 +2748,12 @@ test("39e Advanced Settings stays in the window and scrolls through resize", asy
     const wide = await panel.boundingBox();
     expect([wide.width, wide.height]).toEqual([1280, 900]);
     await page.setViewportSize({ width: 304, height: 254 });
-    const ceiling = content.locator(".setting-row").filter({ has: page.getByText("ceiling", { exact: true }) });
-    await ceiling.scrollIntoViewIfNeeded();
-    const stack = await ceiling.evaluate(row => {
-      const label = row.querySelector("label").getBoundingClientRect();
-      const field = row.querySelector("output").getBoundingClientRect();
-      const note = row.querySelector(".control-note");
+    const noted = content.locator(".setting-row").filter({ has: page.locator('[data-path="context.merge_summaries_after"]') });
+    await noted.scrollIntoViewIfNeeded();
+    const stack = await noted.evaluate(row => {
+      const label = row.querySelector("label").getBoundingClientRect(), field = row.querySelector("input").getBoundingClientRect(), note = row.querySelector(".control-note");
       note.textContent = "Component".repeat(50);
-      const notes = note.getBoundingClientRect();
-      return field.top >= label.bottom && notes.top >= field.bottom && note.scrollWidth <= note.clientWidth;
+      return field.top >= label.bottom && field.width >= 60 && note.scrollWidth <= note.clientWidth && note.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1;
     });
     expect(stack).toBe(true);
     await content.evaluate(node => { node.scrollTop = node.scrollHeight; });

@@ -6,7 +6,7 @@ import { splitSource } from "../../tests/split-sources.mjs";
 const about = readFileSync(new URL("./settings-about.js", import.meta.url), "utf8");
 
 test("About shows one anonymous diagnostics toggle without the destination 32u", () => {
-  assert.match(about, /toggle\("telemetry\.enabled", "anonymous diagnostics"/);
+  assert.match(about, /toggle\("telemetry\.enabled", "Anonymous diagnostics"/);
   assert.doesNotMatch(about, /telemetry\??\.endpoint|class="control-note"/);
   assert.doesNotMatch(about, /class="settings-subhead-note"/);
   for (const gone of ["what was sent", "telemetry_sent", "settings-telemetry-batch", "settings-telemetry-list", "settings-telemetry-empty", "no receiver configured"]) {
@@ -33,11 +33,11 @@ test("About reads the persisted diagnostics preference in both states", async ()
     signInStart: {},
   };
   assert.match(renderAboutPage(context), /Export diagnostics/);
-  assert.deepEqual(toggles.find(([key]) => key === "telemetry.enabled"), ["telemetry.enabled", "anonymous diagnostics", true]);
+  assert.deepEqual(toggles.find(([key]) => key === "telemetry.enabled"), ["telemetry.enabled", "Anonymous diagnostics", true]);
   toggles.length = 0;
   context.store.config.telemetry = { enabled: false, endpoint: "https://collector.example.test:8443/intake" };
   assert.doesNotMatch(renderAboutPage(context), /collector\.example\.test/);
-  assert.deepEqual(toggles.find(([key]) => key === "telemetry.enabled"), ["telemetry.enabled", "anonymous diagnostics", false]);
+  assert.deepEqual(toggles.find(([key]) => key === "telemetry.enabled"), ["telemetry.enabled", "Anonymous diagnostics", false]);
 });
 
 test("the unused telemetry styles go with the rows", () => {

@@ -1558,7 +1558,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-list .chat-list-group-more { position:static;flex:none;width:24px;min-height:0;align-self:stretch;visibility:hidden;padding:0;color:var(--mute);background:transparent;text-align:center;letter-spacing:0; }
 .chat-list summary:is(:hover,:focus-visible,:focus-within) .chat-list-group-more,.chat-list-group-more[aria-expanded="true"] { visibility:visible; }
 .chat-list-group-name > .chat-list-group-more { order:3; }
-.chat-list-move-choices .chat-list-icon { display:inline-block;width:14px;height:14px;margin-inline-end:6px;vertical-align:-2px; }
+.chat-list-menu-action > .chat-list-icon { display:inline-block;width:14px;height:14px;margin-inline-end:6px;vertical-align:-2px; }
 .chat-list-category-editor { padding:2px 4px; }
 .chat-list-category-editor input { width:100%; }
 .chat-list-new-folder svg { fill:none;stroke:currentColor;stroke-width:1.7; }
@@ -1611,7 +1611,8 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .workspace-child-form { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); }
 .workspace-child-form .path { overflow-wrap: anywhere; }
 /* item 35a: the card that asks before a command runs, as the design page draws it */
-.approval-card.command-card { display: grid; gap: 8px; color: var(--ink); }
+.approval-card.command-card { display: grid; gap: 8px; padding: 12px 14px; color: var(--ink); }
+@media (max-width:560px) { .approval-card.command-card { padding: 8px 10px; } }
 .approval-card.command-card > .command-who { color: var(--mute); font: 500 calc(var(--ct) * 11 / 12)/var(--lead-tight) var(--mono); letter-spacing: .06em; text-transform: uppercase; }
 .command-card .command-say { font: 500 calc(var(--ct) * 4 / 3)/1.4 var(--chat-face, var(--sans)); overflow-wrap: anywhere; }
 .command-card .command-say.command-as-headline pre { margin: 0; color: var(--ink); font: 400 var(--ct)/var(--lead-tight) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -1669,13 +1670,16 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-folder-choices > .chat-thinking-choice > .chat-thinking-bars{display:inline-flex;gap:2px;align-items:flex-end;margin:0 5px 0 0;vertical-align:middle}.chat-thinking-bars i{display:block;width:3px;height:5px;background:color-mix(in srgb,var(--mute) 35%,transparent)}.chat-thinking-bars i:nth-child(2){height:8px}.chat-thinking-bars i:nth-child(3){height:11px}.chat-thinking-bars i.on{background:var(--signal)}
 .chat-folder-menu > span{display:block;padding:4px 4px 2px;color:var(--mute);font-size:calc(var(--ct) * 5 / 6);}
 .chat-folder-menu.chat-folder-actions{width:min(250px,calc(100vw - 16px))}.chat-folder-menu.chat-folder-actions button{color:var(--soft)}
+.chat-folder-choices > .chat-permission-choice b > .chat-permission-word{margin:0;color:inherit}
 @media(max-width:560px){
-.chat-folder-choices{grid-template-columns:repeat(6,minmax(0,1fr))}
-.chat-folder-choices > :is(.chat-folder-fixed,.chat-folder-draft){grid-column:1/4;grid-row:1;padding:0;font-size:calc(var(--ct) * 5 / 6);}.chat-folder-choices > :is(.chat-folder-fixed,.chat-folder-draft) span{margin-left:2px}.chat-folder-choices > :is(.chat-folder-fixed,.chat-folder-draft) > svg{margin-inline-end:2px;width:calc(var(--ct) * 5 / 6)}
-.chat-page .chat-folder-choices > .chat-permission-choice{grid-column:4/7;grid-row:1;font-size:calc(var(--ct) * 5 / 6);padding:0;white-space:normal;line-height:1.15}
+/* item 3bt: one row at the narrowest window; names give way with an ellipsis and
+   the words "Permissions" and "Thinking" are left to the icon and its label */
+.chat-folder-choices{grid-template-columns:minmax(4ch,auto) max-content minmax(0,1fr) auto auto minmax(8ch,auto);column-gap:6px;font-size:calc(var(--ct) * 5 / 6);}
+.chat-folder-choices > :is(.chat-folder-fixed,.chat-folder-draft){padding:0}.chat-folder-choices > :is(.chat-folder-fixed,.chat-folder-draft) span{margin-left:2px}
+.chat-page .chat-folder-choices > .chat-permission-choice{padding:0}.chat-folder-choices > .chat-permission-choice b > .chat-permission-word,.chat-folder-choices > .chat-thinking-choice > :not(.chat-thinking-bars){display:none}
 .chat-page .chat-folder-choices > .chat-permission-choice .chat-live-robot{width:12px;height:12px;margin-inline:0 2px}
-.chat-folder-choices #chat-mic{grid-column:1;grid-row:2;justify-self:end}
-.chat-page .chat-folder-choices > .chat-thinking-choice{grid-column:1;grid-row:2;justify-self:end;padding:0;min-width:0}.chat-page .chat-folder-choices #chat-mic{justify-self:start}.chat-page .chat-folder-choices > .chat-thinking-choice > .chat-thinking-bars{margin:0}.chat-folder-choices > .chat-thinking-choice > :not(.chat-thinking-bars){display:none}
-.chat-folder-choices #chat-agent-choice{grid-column:2/7;grid-row:2;justify-self:end}
+.chat-page .chat-folder-choices #chat-mic{width:16px}
+.chat-page .chat-folder-choices > .chat-thinking-choice{padding:0}.chat-page .chat-folder-choices > .chat-thinking-choice > .chat-thinking-bars{margin:0}
+.chat-folder-choices #chat-agent-choice{padding:0}
 }
 .chat-access-contained b{color:var(--blue)}.chat-permission-contained #chat-log{box-shadow:inset 0 2px 0 color-mix(in srgb,var(--blue) 35%,transparent)}.chat-permission-contained .chat-input-wrap{--raised-edge:color-mix(in srgb,var(--blue) 28%,transparent)}

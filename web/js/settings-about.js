@@ -8,7 +8,7 @@ function useSettingsContext(context) {
   ({ store, row, toggle, html, signInStart, pendingValue = (_key, value) => value, subhead = () => "" } = context);
 }
 function telemetry() {
-  return toggle("telemetry.enabled", "anonymous diagnostics", store.config.telemetry?.enabled !== false);
+  return toggle("telemetry.enabled", "Anonymous diagnostics", store.config.telemetry?.enabled !== false);
 }
 
 // item 36r: an update never restarts the app under a run in session.
@@ -25,10 +25,10 @@ function about() {
   const tag = build.tag ? (String(build.tag).startsWith("v") ? build.tag : `v${build.tag}`) : "version unknown";
   const commit = String(build.commit || "unknown").slice(0, 7);
   if (store.headless) {
-    return `${subhead("This install")}${row("version", `<code class="settings-build-text">${html(`${tag} · ${commit} · experimental Linux`)}</code>`)}
+    return `${subhead("This install")}${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit} · experimental Linux`)}</code>`)}
       ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer" data-release-history>GitHub Releases</a>')}
-      ${subhead("Updates")}${row("update", "Download a new Linux archive to update.")}
-      ${subhead("Diagnostics")}${row("anonymous diagnostics", "Unavailable on Linux until the intake supports it.")}
+      ${subhead("Updates")}${row("Update", "Download a new Linux archive to update.")}
+      ${subhead("Diagnostics")}${row("Anonymous diagnostics", "Unavailable on Linux until the intake supports it.")}
       ${row("", '<button type="button" data-action="export-diagnostics">Export diagnostics</button>')}`;
   }
   const signatureFiles = Array.isArray(store.signature?.files) ? store.signature.files : [];
@@ -100,14 +100,14 @@ function about() {
     : "";
   const checked = update.checked_at ? new Date(update.checked_at).toLocaleString() : "never";
   const started = store.server_started_at ? new Date(store.server_started_at).toLocaleString() : "unknown", signInEnabled = pendingValue("sign-in-start", !!signInStart?.enabled), signInError = signInStart?.error || "", signInSwitch = `<button type="button" role="switch" aria-checked="${signInEnabled}" aria-label="Start when I sign in" class="switch ${signInEnabled ? "on" : ""}" data-action="sign-in-start" ${signInStart?.busy || !signInStart?.loaded ? "disabled" : ""}></button>`;
-  return `${subhead("This install")}${row("version", `<code class="settings-build-text">${html(`${tag} · ${commit}${build.dirty ? " · dirty" : ""} · ${signatureWord}`)}</code>`)}
+  return `${subhead("This install")}${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit}${build.dirty ? " · dirty" : ""} · ${signatureWord}`)}</code>`)}
     ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer" data-release-history>GitHub Releases</a>')}
-    ${row("server", `<span class="settings-server-value">server started <time class="settings-server-started">${html(started)}</time>, ${html(tag)}</span>`)}
+    ${row("Server", `<span class="settings-server-value">server started <time class="settings-server-started">${html(started)}</time>, ${html(tag)}</span>`)}
     ${row("Start when I sign in", `${signInSwitch}${signInError ? `<span class="settings-update-note">${html(signInError)}</span>` : ""}`, signInError ? "invalid" : "")}
     ${subhead("Updates")}
-    ${toggle("updates.auto_check", "check for updates", store.config.updates?.auto_check !== false)}
-    ${row("checked", `<span>checked <time class="settings-update-checked">${html(checked)}</time></span><button type="button" data-action="check-update" ${update.checking ? "disabled" : ""}>${update.checking ? "Checking…" : "Check now"}</button>`, update.error ? "invalid" : "")}
-    ${row("update", `<span${waiting ? ` data-update-wait="1" data-update-line="${attrOf(status)}" data-update-processed="${Number(update.processed || 0)}" data-update-total="${Number(update.total || 0)}"` : ""}>${html(status)}</span>${outcomeLine && update.available && status !== outcomeLine ? `<span class="settings-update-note">${html(outcomeLine)}</span>` : ""}${noteMarkup}${installAction}`, (update.error || outcome?.ok === false || outcome?.running) ? "invalid" : "")}
+    ${toggle("updates.auto_check", "Check for updates", store.config.updates?.auto_check !== false)}
+    ${row("Checked", `<span>checked <time class="settings-update-checked">${html(checked)}</time></span><button type="button" data-action="check-update" ${update.checking ? "disabled" : ""}>${update.checking ? "Checking…" : "Check now"}</button>`, update.error ? "invalid" : "")}
+    ${row("Update", `<span${waiting ? ` data-update-wait="1" data-update-line="${attrOf(status)}" data-update-processed="${Number(update.processed || 0)}" data-update-total="${Number(update.total || 0)}"` : ""}>${html(status)}</span>${outcomeLine && update.available && status !== outcomeLine ? `<span class="settings-update-note">${html(outcomeLine)}</span>` : ""}${noteMarkup}${installAction}`, (update.error || outcome?.ok === false || outcome?.running) ? "invalid" : "")}
     ${subhead("Diagnostics")}${telemetry()}
     ${row("", `<button type="button" data-action="export-diagnostics">Export diagnostics</button>`)}`;
 }

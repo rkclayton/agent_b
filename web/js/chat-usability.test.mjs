@@ -357,8 +357,8 @@ const configGo = await readFile(new URL("../../internal/config/config.go", impor
 
 test("Chats offers the four reading controls including local speech", () => {
   assert.match(chatsPage, /type="number" min="9" max="32" step="1" data-path="chat\.text_size"/);
-  assert.match(chatsPage, /context\.menuSetting\("chat\.typeface", "typeface"/);
-  assert.match(chatsPage, /context\.menuSetting\("chat\.text_color", "text colour"/);
+  assert.match(chatsPage, /context\.menuSetting\("chat\.typeface", "Typeface"/);
+  assert.match(chatsPage, /context\.menuSetting\("chat\.text_color", "Text colour"/);
   assert.equal([...chatsPage.matchAll(/data-path="chat\.[a-z_]+"/g)].length, 1);
   assert.match(chatsPage, /context\.menuSetting\("chat\.read_aloud_voice", "Read-aloud voice"/);
   assert.equal([...chatsPage.matchAll(/context\.menuSetting\("chat\./g)].length, 3);

@@ -29,8 +29,8 @@ function sessions() {
     .join("");
   return `${items}
     <div class="settings-subhead">New session</div>
-    ${row("label", '<input id="new-session-label" value="new session">')}
-    ${row("connection", `<select id="new-session-connection">${options}</select>`)}
+    ${row("Label", '<input id="new-session-label" value="new session">')}
+    ${row("Connection", `<select id="new-session-connection">${options}</select>`)}
     <button type="button" class="text-action" data-action="new-session" ${options ? "" : "disabled"}>New session</button>
     ${issue("new-session") ? errorMarkup(issue("new-session"), "new-session") : ""}
     `;
@@ -48,7 +48,7 @@ function tools(active) {
     ? `<div class="settings-subhead">Current session</div>${active.tools.map((tool) => row(tool.name, `<span class="session-tool-control"><span class="number">${tool.calls || 0} calls</span><button class="switch ${tool.enabled ? "on" : ""}" type="button" data-action="session-tool-toggle" data-id="${attr(tool.name)}" data-enabled="${tool.enabled}" aria-label="Toggle ${attr(tool.name)}" title="Toggle ${attr(tool.name)}" aria-pressed="${tool.enabled}"></button></span>`)).join("")}`
     : '<p class="settings-note">No active session.</p>';
   const blockTokens = active?.budget?.categories?.tools;
-  const block = row("enabled tools block", `<span class="number">${blockTokens == null ? "not measured" : `${tokenCount(blockTokens)} tokens`}</span>`);
+  const block = row("Enabled tools block", `<span class="number">${blockTokens == null ? "not measured" : `${tokenCount(blockTokens)} tokens`}</span>`);
   return `${availability}<div class="settings-subhead">Configuration and request cost</div>${block}
     ${head("read_file")}
 	<div class="settings-subhead">Attachment ingest</div>
@@ -66,7 +66,7 @@ function memory(active) {
     .split(/\r?\n/)
     .slice(0, 200)
     .join("\n");
-  return `${toggle("memory.enabled", "enabled", store.config.memory?.enabled)}
+  return `${toggle("memory.enabled", "Enabled", store.config.memory?.enabled)}
     ${text("memory.dir", "directory", store.config.memory?.dir || "", "text")}
     ${copyRow("file", active?.memory_path || "")}
     <pre class="memory-content">${html(value || "No notes for this folder.")}</pre>`;

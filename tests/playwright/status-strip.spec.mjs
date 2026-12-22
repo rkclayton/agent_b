@@ -365,7 +365,7 @@ test("32u packaged patch notes follow a finished upgrade once", async ({ browser
     const settings = narrow.page.locator("#settings-page");
     await expect(settings.getByText(/Reference|What Agent_b does by itself|example.org/)).toHaveCount(0);
     await expect(settings.getByRole("link", { name: "Rules" })).toHaveCount(0);
-    const toggle = settings.getByLabel("anonymous diagnostics");
+    const toggle = settings.getByLabel("Anonymous diagnostics");
     await expect(toggle).toBeChecked();
     await toggle.click();
     await expect.poll(() => narrow.configWrites).toEqual([{ telemetry: { enabled: false } }]);

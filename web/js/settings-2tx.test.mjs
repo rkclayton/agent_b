@@ -25,7 +25,7 @@ test("About renders anonymous diagnostics as an ordinary labelled row 2tx", () =
     signInStart: { loaded: true },
   };
   const page = renderAboutPage(context);
-  assert.match(page, /<label>anonymous diagnostics<\/label>/);
+  assert.match(page, /<label>Anonymous diagnostics<\/label>/);
   assert.doesNotMatch(page, /Only diagnostic data is sent/);
   assert.doesNotMatch(page, /counts, durations and error classes/);
 });

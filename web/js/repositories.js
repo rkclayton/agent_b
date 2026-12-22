@@ -137,7 +137,11 @@ export function mountFolderChoices(composer, actions = {}) {
     const word=mode[0].toUpperCase()+mode.slice(1);
     const robot=createAgentRobot(document,{place:"chat"});
     updateAgentRobot(robot,{state:mode==="ask"?"idle":"running",skip:mode==="skip",contained:mode==="contained"});
-    permissions.replaceChildren(robot,element("b",(policy.locked?"🔒 ":"")+"Permissions · "+word));
+    const label=element("span","Permissions · "),name=element("b",word);
+    label.className="chat-permission-word";
+    name.prepend(policy.locked?"🔒 ":"",label);
+    permissions.replaceChildren(robot,name);
+    permissions.title||="Permissions · "+word;
     permissions.setAttribute("aria-label","Permissions · "+word);
   };
   const thinkingState = session => {

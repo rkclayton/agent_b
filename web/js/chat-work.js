@@ -325,9 +325,9 @@ export function noticeDisclosure(content, entry) {
   return view.root;
 }
 
-// item 3c8: a question closed with the x is decided "deny" and folds up like an answered one
+// items 3c8, 3cb: a question closed with the x ("deny") or Simplify folds up like an answered one
 export function answeredQuestion(entry) {
-  return (entry?.decision === "answered" || entry?.decision === "deny") && entry.event?.type === "approval.required" && entry.event.data?.kind === "question";
+  return ["answered", "deny", "simplify"].includes(entry?.decision) && entry.event?.type === "approval.required" && entry.event.data?.kind === "question";
 }
 export function modelAdviceCard(message, primary, action, resolved = () => {}, key = "") {
     if (key && suppressedAdvice.has(key)) return null;

@@ -250,9 +250,9 @@ export function noticeContent(session, entry, actionable) {
 		if (answeredQuestion(entry)) {
 			const row = createWorkDisclosure();
 			// item 351: the answer is journaled with the decision and shown after reopen
-			const skipped = entry.decision === "deny";
-			const asked = skipped ? [data.question || "", ...(data.choices || [])].join("\n") : entry.answer ? `${data.question || ""}\n${entry.answer}` : data.question || "";
-			updateWorkDisclosure(row, skipped ? "You skipped this question" : `You answered: ${entry.answer || "answered"}`, "", false, asked);
+			const closed = { deny: "You skipped this question", simplify: "You asked for a simpler version" }[entry.decision];
+			const asked = closed ? [data.question || "", ...(data.choices || [])].join("\n") : entry.answer ? `${data.question || ""}\n${entry.answer}` : data.question || "";
+			updateWorkDisclosure(row, closed || `You answered: ${entry.answer || "answered"}`, "", false, asked);
 			row.root.classList.add("chat-answered");
 			setText(row.detail, asked);
 			return row.root;

@@ -413,7 +413,10 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 			// item 3c8: the x closes the question unanswered and the agent goes on
 			const skip = document.createElement("button"); skip.type = "button"; skip.className = "approval-skip"; skip.textContent = "×"; skip.title = "Skip this question"; skip.setAttribute("aria-label", "Skip this question");
 			skip.onclick = () => options.decide(data.call_id, "deny");
-			actions.append(answer, send); content.append(skip, actions); return content;
+			// item 3cb: Simplify closes it too, and the agent asks again in plain words
+			const simplify = document.createElement("button"); simplify.type = "button"; simplify.className = "approval-simplify"; simplify.textContent = "Simplify";
+			simplify.onclick = () => options.decide(data.call_id, "simplify");
+			actions.append(answer, simplify, send); content.append(skip, actions); return content;
 		}
 
 	}

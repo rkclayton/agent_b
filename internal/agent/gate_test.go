@@ -624,6 +624,38 @@ func TestASkippedQuestionTellsTheAgentAndTheRunGoesOn3c8(t *testing.T) {
 	}
 }
 
+// item 3cb: Simplify closes a question and asks the agent for it again in plain words; no other card takes it.
+func TestSimplifyAsksTheAgentForAPlainerQuestion3cb(t *testing.T) {
+	bus := events.NewBus()
+	stream, stop := bus.Subscribe()
+	defer stop()
+	cfg := config.Defaults(t.TempDir())
+	runner := NewRunner(bus, toolpkg.New(toolpkg.NewAsk()), nil, nil, func() config.Config { return cfg })
+	s := &session.Session{ID: "simpler", Role: "b", ToolsEnabled: map[string]bool{"ask": true}, Run: session.RunState{Status: "running"}}
+	done := make(chan toolpkg.CallOutcome, 1)
+	go func() {
+		done <- runner.executeTool(context.Background(), s, "run", "ask-1", "ask", map[string]any{"question": "Pick one", "choices": []any{"First", "Second"}})
+	}()
+	<-stream
+	if err := runner.Gate().Decide(s.ID, "ask-1", "simplify"); err != nil {
+		t.Fatal(err)
+	}
+	if decided := <-stream; decided.Type != events.ApprovalDecided || decided.Data.(map[string]any)["decision"] != "simplify" {
+		t.Fatalf("decision event=%+v", decided)
+	}
+	if outcome := <-done; !outcome.OK || !strings.HasPrefix(outcome.Content, "The person asked you to restate this question more simply") || !strings.HasSuffix(outcome.Content, "then the same choices. Ask again.") {
+		t.Fatalf("outcome=%+v", outcome)
+	}
+	if status := s.Snapshot().Run.Status; status != "running" {
+		t.Fatalf("run status=%s", status)
+	}
+	gate := runner.Gate()
+	gate.waiting[approvalKey(s.ID, "command")] = &approvalWait{scopeKind: approvalShellScopes, decision: make(chan approvalSignal, 1)}
+	if err := gate.Decide(s.ID, "command", "simplify"); err == nil {
+		t.Fatal("a command card took Simplify")
+	}
+}
+
 func TestNewApprovalSupersedesExistingSessionDecision(t *testing.T) {
 	bus := events.NewBus()
 	eventCh, unsubscribe := bus.Subscribe()

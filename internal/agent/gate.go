@@ -569,6 +569,10 @@ func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, cal
 	if wait.scopeKind == approvalQuestion && signal.decision == "deny" {
 		return "The person closed the question without answering.", nil
 	}
+	// item 3cb: Simplify closes it unanswered too, and asks for the same question in plain words
+	if wait.scopeKind == approvalQuestion && signal.decision == "simplify" {
+		return "The person asked you to restate this question more simply, for someone who does not have the background: plain words, one sentence of context, no file names or codes unless needed, then the same choices. Ask again.", nil
+	}
 	return signal.decision, nil
 }
 
@@ -635,7 +639,7 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 	if wait.scopeKind == approvalPhoto {
 		return fmt.Errorf("the linked phone answers this photo request")
 	}
-	if wait.allowed != nil && !wait.allowed[decision] {
+	if wait.allowed != nil && !wait.allowed[decision] || decision == "simplify" && wait.scopeKind != approvalQuestion {
 		return fmt.Errorf("this card does not offer %s", decision)
 	}
 	if wait.scopeKind == approvalOperatorOnce && decision != "approve" && decision != "once" && decision != "session" && decision != "deny" {
@@ -841,7 +845,7 @@ func (g *Gate) RevokeStandingGrant(id string) error {
 
 func validApprovalDecision(decision string) bool {
 	switch decision {
-	case "approve", "once", "run", "session", "folder", "operator_mode", "deny", "continue", "stop":
+	case "approve", "once", "run", "session", "folder", "operator_mode", "deny", "simplify", "continue", "stop":
 		return true
 	default:
 		return false

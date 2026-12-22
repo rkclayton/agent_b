@@ -1040,6 +1040,44 @@ test("the x on a question skips it and it folds into the chat 3c8", async ({ bro
   }
 });
 
+test("Simplify folds a question and the agent asks it again in plain words 3cb", async ({ browser }) => {
+  test.setTimeout(90000);
+  const folder = "logs/evidence/rel-1.62.631"; await mkdir(folder, { recursive: true });
+  const ask = (id, question, choices) => ({ type: "notice", key: `ask-card-${id}`, run_id: "run", event: { type: "approval.required", data: { call_id: id, name: "ask", kind: "question", question, choices } } });
+  const card = ask("ask-1", "Should the reconciler upsert on the natural key or tombstone stale rows before the backfill?", ["Upsert", "Tombstone"]);
+  const plain = ask("ask-2", "Two lists are being joined and some old entries are out of date. Should I update the old entries, or mark them as deleted first?", ["Update them", "Mark them deleted"]);
+  const folded = { ...card, decision: "simplify" };
+  for (const width of [304, 1280, 1920]) {
+    const fixture = await thinkingFixture(browser, width);
+    const { page } = fixture;
+    try {
+      await fixture.emit([], false, { run: { status: "running", run_id: "run" }, pending_approval: card });
+      const simplify = page.getByRole("button", { name: "Simplify", exact: true });
+      await expect(simplify).toBeVisible();
+      // bottom left of the card, on Send's row and apart from the choices
+      const at = await simplify.evaluate((node) => { const box = node.getBoundingClientRect(), outer = node.closest(".approval-card").getBoundingClientRect(), [first] = node.parentElement.children, send = node.nextElementSibling.getBoundingClientRect(); return { left: box.left - outer.left, row: Math.abs(box.top - send.top), below: box.top - first.getBoundingClientRect().bottom, inside: send.right <= outer.right && box.bottom <= outer.bottom }; });
+      expect(at.left).toBeLessThan(24); expect(at.row).toBeLessThan(2); expect(at.below).toBeGreaterThan(0); expect(at.inside).toBe(true);
+      await page.screenshot({ path: `${folder}/question-${width}.png` });
+      const sent = [];
+      await page.route("**/api/approve", (route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ status: 200, contentType: "application/json", body: "{}" }); });
+      await simplify.click();
+      await expect.poll(() => sent).toEqual([{ session_id: "thought", call_id: "ask-1", decision: "simplify" }]);
+      await fixture.emit([folded], false, { run: { status: "running", run_id: "run" }, pending_approval: plain });
+      const row = page.locator(".chat-answered");
+      await expect(row.locator(".chat-work-phrase")).toHaveText("You asked for a simpler version");
+      await expect(page.getByText("Two lists are being joined")).toBeVisible();
+      await page.screenshot({ path: `${folder}/simpler-question-${width}.png` });
+      await fixture.emit([folded, { ...plain, decision: "answered", answer: "Update them" }], true, { run: { status: "idle" }, pending_approval: null });
+      await expect(page.locator(".chat-answered .chat-work-phrase")).toHaveText(["You asked for a simpler version", "You answered: Update them"]);
+      await row.first().locator("summary").click();
+      await expect(row.first().locator(".chat-work-detail")).toHaveText("Should the reconciler upsert on the natural key or tombstone stale rows before the backfill?\nUpsert\nTombstone");
+      await page.screenshot({ path: `${folder}/reopened-${width}.png` });
+    } finally {
+      await fixture.context.close();
+    }
+  }
+});
+
 test("finished work keeps same-target calls and thoughts in journal order 303", async ({ browser }, testInfo) => {
   test.setTimeout(90000);
   const fetch = (index) => ({ type: "tool", key: `fetch-${index}`, run_id: "run", name: "fetch_url", args: { url: `https://example.test/page-${index}` }, content: `Result ${index}`, result: { ok: true, ms: 1750 } });

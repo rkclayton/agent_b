@@ -140,16 +140,19 @@ test("a question card offers choices and a typed answer", () => {
 		decide: (...args) => decided.push(args),
 	});
 	const actions = card.children.at(-1);
-	assert.equal(actions.children.length, 5);
+	assert.equal(actions.children.length, 6);
 	actions.children[1].onclick();
-	const input = actions.children[3], send = actions.children[4];
+	const input = actions.children[3], simplify = actions.children[4], send = actions.children[5];
 	input.value = "typed answer";
 	send.onclick();
 	// item 3c8: the x before the actions closes the question unanswered
 	const skip = card.children.at(-2);
 	assert.equal(skip.attributes["aria-label"], "Skip this question");
 	skip.onclick();
-	assert.deepEqual(decided, [["ask-1", "", "Two"], ["ask-1", "", "typed answer"], ["ask-1", "deny"]]);
+	// item 3cb: Simplify stands apart from the choices and asks for a plainer question
+	assert.equal(simplify.textContent, "Simplify");
+	simplify.onclick();
+	assert.deepEqual(decided, [["ask-1", "", "Two"], ["ask-1", "", "typed answer"], ["ask-1", "deny"], ["ask-1", "simplify"]]);
 });
 
 // Item 34f: the command confirmation after outside content.

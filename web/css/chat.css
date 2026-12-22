@@ -260,6 +260,8 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 .approval-actions button.default { color: var(--ink); }
 .approval-card.question .approval-actions .approval-answer { flex:1 0 100%; min-width:0; field-sizing:content; height:auto; min-height:0; max-height:calc(8lh + 10px); padding:4px 6px; overflow-y:auto; resize:none; line-height:var(--lead-tight, 20px); background:var(--well); border:1px solid var(--bezel); color:var(--ink); font:inherit; white-space:pre-wrap; }
 .approval-card.question .approval-actions button:last-child { color:var(--trace); }
+.approval-card.question .approval-actions button.approval-simplify { margin-inline-end:auto !important; padding-inline:0; border-color:transparent !important; background:none; color:var(--mute); }
+.approval-card.question .approval-actions button.approval-simplify:hover { color:var(--ink); }
 .approval-decided {
   min-width: 0;
   height: 20px;

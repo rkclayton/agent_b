@@ -2553,8 +2553,8 @@
 .activity-detail dl div { display: flex; align-items: baseline; column-gap: 4px; }
 .activity-detail dt, #activity-unused, .activity-tools td:last-child { color: var(--mute); }
 .activity-detail dd { margin: 0; font: 12px var(--mono); }
-#activity-ends div { min-width: 90px; flex-direction: column-reverse; }
-#activity-ends dd { font-size: 16px; }
+:is(#activity-ends, #activity-learned) div { min-width: 90px; flex-direction: column-reverse; }
+:is(#activity-ends, #activity-learned) dd { font-size: 16px; }
 .activity-tools .alarm, #activity-ends .alarm { color: var(--alarm); }
 #activity-time-bar { display: flex; height: 8px; margin: 4px 0; overflow: hidden; }
 #activity-time-bar span, #activity-time-labels div::before { background: var(--signal); }
@@ -2569,6 +2569,14 @@
 .activity-tools td:nth-child(4) { padding-left: 4px; }
 .activity-tools td:nth-child(4) span { display: block; height: 4px; background: var(--signal); }
 #activity-unused { margin-top: 4px; overflow-wrap: anywhere; }
+#activity-learning { min-width: 0; }
+#activity-role { margin-bottom: 4px; color: var(--mute); font-size: 12px; overflow-wrap: anywhere; }
+#activity-role span { color: var(--ink); }
+#activity-footer[hidden] { display: none; }
+.activity-learning-list { width: auto; max-width: 100%; margin-top: 8px; }
+.activity-learning-list :is(th, td):is(:nth-child(n)) { width: auto; padding: 4px 16px 4px 0; text-align: left; }
+@media (max-width: 560px) { .activity-learning-list :is(th, td):is(:nth-child(n)) { padding-right: 8px; } }
+.activity-learning-list td:first-child { color: var(--mute); }
 #activity-unused span { margin-left: 4px; }
 .activity-footer { margin-top: 12px; justify-content: space-between; }
 .activity-clear { color: var(--ink); }

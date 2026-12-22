@@ -123,16 +123,19 @@ func (s *Server) ChangeAgentSkill(ctx context.Context, chat *session.Session, ac
 		s.mu.Unlock()
 		return "", "", errors.New("this chat's agent was deleted")
 	}
-	var result, path string
+	var result, path, learned string
 	var err error
 	switch action {
 	case "write":
 		var change string
 		change, err = skills.WriteOwned(root, name, text)
+		if learned = "skill changed"; change == "Created" {
+			learned = "skill added"
+		}
 		result, path = change+" skill "+name, filepath.Join(root, name, "SKILL.md")
 	case "delete":
 		err = skills.RemoveOwned(root, name)
-		result = "Deleted skill " + name
+		result, learned = "Deleted skill "+name, "skill removed"
 	default:
 		err = errors.New("expected write, delete, or propose_instructions")
 	}
@@ -140,6 +143,7 @@ func (s *Server) ChangeAgentSkill(ctx context.Context, chat *session.Session, ac
 	if err != nil {
 		return "", "", err
 	}
+	s.Learned(owner, learned, name, chat.ID)
 	s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": s.ConfigSnapshot().Masked()}))
 	return result, path, nil
 }
@@ -180,6 +184,7 @@ func (s *Server) proposeAgentInstructions(ctx context.Context, chat *session.Ses
 			s.bus.Publish(events.New(events.SessionUpdated, chat.ID, run, map[string]any{"session_id": chat.ID}).WithSessionPrompt(text))
 		}
 		s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked}))
+		s.Learned(shown.OwnerID, "instructions applied", "by you, from its proposal", chat.ID)
 		return "Applied agent instructions", nil
 	}
 	s.mu.Unlock()
@@ -409,6 +414,12 @@ func (s *Server) ownedSkillSettings(w http.ResponseWriter, request skillRequest)
 	if err != nil {
 		writeError(w, 400, err.Error(), "skills")
 		return
+	}
+	switch request.Action {
+	case "owned-delete":
+		s.Learned(agent.OwnerID, "skill removed", request.Name, "")
+	case "owned-share":
+		s.Learned(agent.OwnerID, "skill moved to shared", request.Name, "")
 	}
 	list, _ := skills.OwnedCatalog(root)
 	writeJSON(w, 200, map[string]any{"owned_skills": list})

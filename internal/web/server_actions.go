@@ -12,6 +12,8 @@ import (
 	"harness/internal/agent"
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/skills"
+	"harness/internal/stats"
 )
 
 type retryInput struct {
@@ -427,6 +429,48 @@ func (s *Server) switchTool(c caller, name string, body toolInput) reply {
 	return jsonReply(200, response)
 }
 
+// Learned writes one change in what an agent knows to its ledger (item 3am).
+func (s *Server) Learned(owner, kind, name, chat string) {
+	if s.statsState != nil {
+		s.statsState.Learn(owner, kind, name, chat)
+	}
+}
+
+// learnedNow is counted from the notes and skills on disk each time it is asked for.
+type learnedNow struct {
+	Notes       int `json:"notes"`
+	Skills      int `json:"skills"`
+	YoursNotes  int `json:"yours_notes"`
+	YoursSkills int `json:"yours_skills"`
+}
+
+func (s *Server) writeAgentStats(w http.ResponseWriter, a config.Agent) {
+	ledger := s.statsState.Snapshot(a.OwnerID)
+	ledger.AgentID = a.StableID()
+	var now learnedNow
+	if s.memoryState != nil {
+		var err error
+		if now.Notes, now.YoursNotes, err = s.memoryState.Learned(a.StableID()); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error(), "memory")
+			return
+		}
+	}
+	owned, _ := skills.OwnedCatalog(skills.OwnerRoot(s.agentSkillsBase(), a.OwnerID))
+	now.Skills = len(owned)
+	if !a.SkillsDisabled {
+		shared, _ := s.skillCatalog(a.StableID())
+		for _, skill := range shared {
+			if skill.Enabled {
+				now.YoursSkills++
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		stats.Ledger
+		Learned learnedNow `json:"learned"`
+	}{ledger, now})
+}
+
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/stats/"), "/"), "/")
 	if len(parts) == 0 || parts[0] == "" || s.statsState == nil {
@@ -440,9 +484,7 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet && len(parts) == 1 {
-		ledger := s.statsState.Snapshot(a.OwnerID)
-		ledger.AgentID = a.StableID()
-		writeJSON(w, http.StatusOK, ledger)
+		s.writeAgentStats(w, *a)
 		return
 	}
 	if r.Method == http.MethodPost && len(parts) == 2 && parts[1] == "clear" {
@@ -465,9 +507,7 @@ func (s *Server) stats(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.bus.Publish(events.New(events.StatsCleared, "", "", map[string]any{"agent_id": agentID}))
-		ledger := s.statsState.Snapshot(a.OwnerID)
-		ledger.AgentID = a.StableID()
-		writeJSON(w, http.StatusOK, ledger)
+		s.writeAgentStats(w, *a)
 		return
 	}
 	method(w)
@@ -530,6 +570,9 @@ func (s *Server) agentAction(w http.ResponseWriter, r *http.Request) {
 	if err := s.memoryState.Clear(workspace); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error(), "memory")
 		return
+	}
+	if a, ok := s.ConfigSnapshot().Agent(agentID); ok && agentEntries > 0 {
+		s.Learned(a.OwnerID, "cleared", "all its notes, by you in Settings", "")
 	}
 	s.registry.ClearAgentMemory(agentID)
 	s.registry.ClearWorkspaceMemory(workspace)

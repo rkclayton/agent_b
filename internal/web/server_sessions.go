@@ -369,11 +369,17 @@ func (s *Server) agentMemoryRemove(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "agent memory removal requires agent_id, note and confirmation", "memory")
 		return
 	}
+	// item 3am: a note an agent wrote is noted as removed in that agent's own list
+	folder := s.memoryViewFolder(body.AgentID, body.SessionID)
+	author, removedText := s.noteAuthor(body.AgentID, folder, body.Reference, body.Note)
 	if body.Reference != "" {
-		removed, err := s.memoryState.RemoveFact(body.AgentID, s.memoryViewFolder(body.AgentID, body.SessionID), body.Reference)
+		removed, err := s.memoryState.RemoveFact(body.AgentID, folder, body.Reference)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error(), "memory")
 			return
+		}
+		if removed {
+			s.Learned(author, "note removed", removedText, "")
 		}
 		writeJSON(w, 200, map[string]any{"removed": removed, "already_absent": !removed})
 		return
@@ -391,7 +397,23 @@ func (s *Server) agentMemoryRemove(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"removed": false, "already_absent": true})
 		return
 	}
+	s.Learned(author, "note removed", removedText, "")
 	writeJSON(w, 200, map[string]any{"removed": true})
+}
+
+// noteAuthor finds who wrote a note before it is removed; empty means the operator.
+func (s *Server) noteAuthor(agentID, folder, reference, line string) (author, text string) {
+	facts, err := s.memoryState.Facts(agentID, folder, false)
+	if err != nil {
+		return "", ""
+	}
+	line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- "))
+	for _, fact := range facts {
+		if reference != "" && fact.Reference == reference || reference == "" && strings.TrimPrefix(fact.Line, "- ") == line {
+			return fact.Author, fact.Text
+		}
+	}
+	return "", ""
 }
 
 func (s *Server) session(w http.ResponseWriter, r *http.Request) {

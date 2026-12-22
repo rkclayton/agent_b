@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"harness/internal/config"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -95,11 +97,25 @@ type RunRecord struct {
 	RepeatedCalls int64  `json:"repeated_calls"`
 }
 
+// LearningWindow bounds the list of learning changes kept in an agent's ledger.
+const LearningWindow = 50
+const learningNameRunes = 120
+
+// LearningChange is one thing an agent learned, changed or lost (item 3am). It is
+// written where the change happens; how much an agent knows now is never counted here.
+type LearningChange struct {
+	At   string `json:"at"`
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+	Chat string `json:"chat,omitempty"`
+}
+
 type Ledger struct {
 	Version     int                 `json:"version"`
 	AgentID     string              `json:"agent_id"`
 	Agent       Counters            `json:"agent"`
 	Connections map[string]Counters `json:"connections"`
+	Learning    []LearningChange    `json:"learning,omitempty"`
 }
 type run struct {
 	started    time.Time
@@ -420,9 +436,32 @@ func (m *Manager) Clear(id string) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	// item 3am: clearing the figures keeps what the agent learned
 	value := empty(id)
+	value.Learning = m.load(id).Learning
 	m.ledgers[id] = value
 	return m.save(value)
+}
+
+// Learn records one change in what an agent knows, keyed by its permanent owner id.
+func (m *Manager) Learn(owner, kind, name, chat string) {
+	if !config.ValidAgentOwnerID(owner) {
+		return
+	}
+	name = strings.Join(strings.Fields(name), " ")
+	if words := []rune(name); len(words) > learningNameRunes {
+		name = string(words[:learningNameRunes]) + "…"
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ledger := m.load(owner)
+	ledger.Learning = append(ledger.Learning, LearningChange{At: time.Now().UTC().Format(time.RFC3339), Kind: kind, Name: name, Chat: chat})
+	if extra := len(ledger.Learning) - LearningWindow; extra > 0 {
+		ledger.Learning = append([]LearningChange(nil), ledger.Learning[extra:]...)
+	}
+	if err := m.save(ledger); err != nil {
+		log.Printf("record what the agent learned: %v", err)
+	}
 }
 
 func (m *Manager) Delete(id string) error {

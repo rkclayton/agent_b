@@ -1,7 +1,10 @@
 package stats
 
 import (
+	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -227,4 +230,32 @@ func TestWorkSamplesStayBoundedAndExcludeWait323(t *testing.T) {
 		}
 	}
 	t.Logf("retained %d samples (%d bytes of integer data)", len(counters.RunWorkMS), len(counters.RunWorkMS)*8)
+}
+
+func TestLearningKeepsTheNewestFiftyThroughClearAndRestart3am(t *testing.T) {
+	root, owner := t.TempDir(), config.NewAgentOwnerID()
+	bus := events.NewBus()
+	manager := New(root, session.NewRegistry(bus, nil, nil, 0, nil), bus)
+	for index := 0; index < LearningWindow+10; index++ {
+		manager.Learn(owner, "note added", strings.Repeat("word ", 100)+strconv.Itoa(index), "chat")
+	}
+	if err := manager.Clear(owner); err != nil {
+		t.Fatal(err)
+	}
+	manager.Learn(owner, "cleared", "last", "")
+	manager.Close()
+	info, err := os.Stat(manager.path(owner))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("a ledger with a full learning list is %d bytes", info.Size())
+	again := New(root, session.NewRegistry(bus, nil, nil, 0, nil), bus)
+	defer again.Close()
+	learning := again.Snapshot(owner).Learning
+	if len(learning) != LearningWindow || learning[LearningWindow-1].Name != "last" || len([]rune(learning[0].Name)) != learningNameRunes+1 {
+		t.Fatalf("kept %d changes, last %+v", len(learning), learning[len(learning)-1])
+	}
+	if len(again.Snapshot(config.NewAgentOwnerID()).Learning) != 0 {
+		t.Fatal("another agent has the list")
+	}
 }

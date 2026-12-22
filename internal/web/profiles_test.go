@@ -21,6 +21,7 @@ import (
 	"harness/internal/quietproc"
 	"harness/internal/session"
 	"harness/internal/skills"
+	"harness/internal/stats"
 	"harness/internal/tools"
 )
 
@@ -117,6 +118,106 @@ func TestAgentOwnedSkillsAndInstructionApproval3aj(t *testing.T) {
 	}
 	if _, err := os.Stat(skillPath); !os.IsNotExist(err) {
 		t.Fatal("shared move left an owned copy", err)
+	}
+}
+
+// item 3am: one agent saves notes and writes a skill; its Activity counts and lists them and
+// the other agent's shows neither.
+func TestActivityShowsOnlyWhatEachAgentLearned3am(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	cfg.Agents = append(cfg.Agents, config.Agent{Name: "Reviewer", OwnerID: config.NewAgentOwnerID(), Toolset: config.FullToolset()})
+	path := filepath.Join(root, "harness.json")
+	if err := cfg.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	bus := events.NewBus()
+	server := newTestServer(t, &cfg, path, root, RuntimeRoots{Data: root, Profile: root}, bus)
+	memories := memory.New(root, server.ConfigSnapshot, nil)
+	server.SetWorkspaceState(nil, memories)
+	manager := stats.New(root, session.NewRegistry(bus, nil, nil, 0, nil), bus)
+	server.SetStats(manager)
+	if err := os.MkdirAll(filepath.Dir(memories.SharedPath()), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(memories.SharedPath(), []byte("- 2026-01-01 The person typed this.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	remember := tools.NewRemember(memories, bus)
+	remember.SetLearned(server.Learned)
+	chat := &session.Session{ID: "chat", AgentID: "agent_b", OwnerID: cfg.Agents[0].OwnerID, Workspace: root, Run: session.RunState{RunID: "run", Status: "running"}, AgentSkillsBase: server.agentSkillsBase()}
+	save := func(args map[string]any) {
+		t.Helper()
+		if _, err := remember.Call(t.Context(), chat, args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(map[string]any{"note": "Beans go in bed A", "destination": "memory", "subject": "Beans", "fact": "bed"})
+	save(map[string]any{"note": "Beans go in bed B", "destination": "memory", "subject": "Beans", "fact": "bed"})
+	save(map[string]any{"note": "Beans go in bed B", "destination": "memory", "subject": "Beans", "fact": "bed"})
+	save(map[string]any{"note": "Row one. Row two.", "destination": "record", "name": "Rows"})
+	const content = "---\nname: fixture-skill\ndescription: Check a fixture.\n---\nRead the fixture.\n"
+	for range 2 {
+		if _, _, err := server.ChangeAgentSkill(t.Context(), chat, "write", "fixture-skill", content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type answer struct {
+		Learned  learnedNow             `json:"learned"`
+		Learning []stats.LearningChange `json:"learning"`
+	}
+	read := func(agent string) (value answer) {
+		t.Helper()
+		response := httptest.NewRecorder()
+		server.stats(response, httptest.NewRequest(http.MethodGet, "/api/stats/"+agent, nil))
+		if err := json.Unmarshal(response.Body.Bytes(), &value); err != nil || response.Code != http.StatusOK {
+			t.Fatal(response.Code, response.Body, err)
+		}
+		return value
+	}
+	kinds := func(value answer) string {
+		var list []string
+		for _, change := range value.Learning {
+			list = append(list, change.Kind+"="+change.Name)
+		}
+		return strings.Join(list, "; ")
+	}
+	own := read("agent_b")
+	if own.Learned.Notes != 2 || own.Learned.Skills != 1 || own.Learned.YoursNotes != 1 {
+		t.Fatalf("counts on disk: %+v", own.Learned)
+	}
+	if got, want := kinds(own), "note added=Beans go in bed A; note changed=Beans go in bed B; note added=Rows; skill added=fixture-skill; skill changed=fixture-skill"; got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	if own.Learning[0].Chat != "chat" || own.Learning[0].At == "" {
+		t.Fatalf("a change lost its chat or time: %+v", own.Learning[0])
+	}
+	if other := read("reviewer"); other.Learned.Notes != 0 || other.Learned.Skills != 0 || len(other.Learning) != 0 || other.Learned.YoursNotes != 1 {
+		t.Fatalf("another agent's page shows it: %+v", other)
+	}
+	// The person removes the note from the OTHER agent's view of the shared notes: it is
+	// still written down for the agent that wrote it.
+	facts, err := memories.Facts("reviewer", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fact := range facts {
+		body, _ := json.Marshal(map[string]any{"agent_id": "reviewer", "reference": fact.Reference, "confirm": true})
+		response := httptest.NewRecorder()
+		server.agentMemoryRemove(response, httptest.NewRequest(http.MethodPost, "/api/agent-memory/remove", strings.NewReader(string(body))))
+		if response.Code != http.StatusOK {
+			t.Fatal(response.Body)
+		}
+	}
+	if err := manager.Clear(chat.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	own = read("agent_b")
+	if own.Learned.Notes != 1 || own.Learned.YoursNotes != 0 || !strings.HasSuffix(kinds(own), "; note removed=Beans go in bed B") || len(own.Learning) != 6 {
+		t.Fatalf("after removal and Clear stats: %+v", own)
+	}
+	if other := read("reviewer"); len(other.Learning) != 0 {
+		t.Fatalf("the removal went to the wrong agent: %+v", other.Learning)
 	}
 }
 

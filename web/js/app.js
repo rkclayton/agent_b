@@ -6,7 +6,7 @@ import { renderState } from "./state.js";
 import { renderTimeline } from "./timeline.js";
 import { createMessageDropController } from "./message-drop.js";
 import { createApprovalCard } from "./approval.js";
-import { activitySummary, agentKey, assignedConnection, compactionFigures, modelChoice, topAgents } from "./panel-lifetime.js";
+import { activitySummary, agentKey, assignedConnection, compactionFigures, learningView, modelChoice, topAgents } from "./panel-lifetime.js";
 import { renderStopState } from "./stop-state.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { liveActivityText } from "./chat-activity.js";
@@ -148,6 +148,7 @@ async function refreshLedger(render = true) {
   if (ledgerAgent !== askedFor || store.replay) {
     ledgerAgent = askedFor;
     activity = null;
+    learningLedger = null;
     activityError = "";
     ledgerAsked = false;
   }
@@ -157,6 +158,7 @@ async function refreshLedger(render = true) {
     const ledger = await api(`/api/stats/${encodeURIComponent(askedFor)}`, undefined, "GET");
     if (sequence !== ledgerRequest || askedFor !== selectedAgent) return;
     activity = activitySummary(ledger.agent, store.tools);
+    learningLedger = ledger;
     activityError = "";
     ledgerAsked = true;
     void refreshUsage();
@@ -523,6 +525,35 @@ function renderUsage() {
   }));
 }
 
+let learningLedger = null, drawnLearning;
+
+function renderLearning() {
+  const agent = (store.config.agents || []).find((candidate) => agentKey(candidate) === selectedAgent);
+  const view = learningLedger && learningView(learningLedger, agent, store.sessions);
+  document.getElementById("activity-learning").hidden = !view;
+  const role = document.getElementById("activity-role");
+  role.hidden = !view?.role;
+  role.lastElementChild.textContent = view?.role || "";
+  document.getElementById("activity-learned").replaceChildren(...(view?.figures || []).map(([label, count]) => {
+    const item = node("div"), term = node("dt"), value = node("dd");
+    term.textContent = label;
+    value.textContent = count;
+    item.append(term, value);
+    return item;
+  }));
+  const rows = document.getElementById("activity-learning-rows");
+  rows.closest("table").hidden = !view?.rows.length;
+  rows.replaceChildren(...(view?.rows || []).map((change) => {
+    const row = node("tr");
+    row.append(...["when", "change", "what", "chat"].map((field) => {
+      const cell = node("td", field === "change" && change.alarm ? "alarm" : "");
+      cell.textContent = change[field];
+      return cell;
+    }));
+    return row;
+  }));
+}
+
 const activityDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 function renderActivityDetails(current) {
@@ -573,9 +604,12 @@ function renderActivityDetails(current) {
 
 function renderLifetime() {
   renderUsage();
+  const learned = ledgerAgent === selectedAgent ? learningLedger : null;
+  if (drawnLearning !== learned) { drawnLearning = learned; renderLearning(); }
   const root = document.getElementById("panel-stats");
   const current = ledgerAgent === selectedAgent ? activity : null;
   root.hidden = !current;
+  document.getElementById("activity-footer").hidden = !current;
   document.getElementById("activity-empty").hidden = !store.loaded || !!current || !ledgerAsked || !!activityError;
   activityFeedback.textContent = activityError;
   if (drawnActivity !== current) {
@@ -615,6 +649,7 @@ async function clearStats() {
     if (agent === selectedAgent) {
       ledgerRequest++;
       activity = activitySummary(ledger.agent, store.tools);
+      learningLedger = ledger;
       ledgerAsked = true;
       activityError = "";
       activityConfirmation = "";

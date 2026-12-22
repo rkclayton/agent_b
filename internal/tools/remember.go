@@ -19,6 +19,8 @@ type Remember struct {
 	memory *memory.Manager
 	bus    *events.Bus
 	cfg    func() config.Config
+	// learned hears of each change to what an agent knows (item 3am)
+	learned func(owner, kind, name, chat string)
 }
 
 func NewRemember(manager *memory.Manager, bus *events.Bus) *Remember {
@@ -28,6 +30,15 @@ func NewRemember(manager *memory.Manager, bus *events.Bus) *Remember {
 // SetConfig gives the tool the layer budget. Without it the budget is the
 // package default, which is what a caller that does not configure gets.
 func (r *Remember) SetConfig(cfg func() config.Config) { r.cfg = cfg }
+
+// SetLearned names where a saved, changed or removed note is written down.
+func (r *Remember) SetLearned(learned func(owner, kind, name, chat string)) { r.learned = learned }
+
+func (r *Remember) learn(s *session.Session, owner, kind, name string) {
+	if r.learned != nil {
+		r.learned(owner, kind, name, s.ID)
+	}
+}
 
 func (*Remember) Name() string { return "remember" }
 func (*Remember) Description() string {
@@ -159,6 +170,11 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		if err != nil {
 			return "", err
 		}
+		if strings.HasPrefix(result, "stored ") {
+			r.learn(s, owner, "note added", name)
+		} else if !strings.HasPrefix(result, "already ") {
+			r.learn(s, owner, "note changed", name)
+		}
 		reason := ""
 		if multiSentence && destination != "record" {
 			reason = " (memory holds one sentence)"
@@ -177,6 +193,7 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		Subject:         strings.TrimSpace(stringValue(args["subject"], "")),
 		Fact:            strings.TrimSpace(stringValue(args["fact"], "")),
 		Reference:       reference,
+		Author:          owner,
 		Run:             s.Run.LastRunID,
 		Chat:            s.ID,
 		Turn:            s.Run.Turn,
@@ -206,6 +223,11 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		}
 		return r.withUsage(owner, "ok: already noted")
 	}
+	kind := "note added"
+	if reference != "" || changedSubject || strings.TrimSpace(write.Replaces) != "" {
+		kind = "note changed"
+	}
+	r.learn(s, owner, kind, firstWords(note, 8))
 	replaced := ""
 	if changedSubject {
 		replaced = " Replaced the memory line for its subject."
@@ -244,12 +266,17 @@ func (r *Remember) saveProjectVerification(s *session.Session, evidence string) 
 		return "", err
 	}
 	note := "Verified project prerequisite " + proof.Target + " in " + proof.Directory + " at " + proof.Verified + " using evidence " + proof.EvidenceReference()
-	_, _, err = r.memory.WriteNoteResult(layer, memory.Write{
-		Note: note, Scope: "repository", Subject: "Verified prerequisite", Fact: retryDigest(proof.Target, proof.Scope),
+	owner := s.OwnerIDCopy()
+	duplicate, _, err := r.memory.WriteNoteResult(layer, memory.Write{
+		Author: owner,
+		Note:   note, Scope: "repository", Subject: "Verified prerequisite", Fact: retryDigest(proof.Target, proof.Scope),
 		Run: s.Snapshot().Run.RunID, Chat: s.ID, Verification: &proof, Budget: r.budget(),
 	})
 	if err != nil {
 		return "", err
+	}
+	if !duplicate {
+		r.learn(s, owner, "note added", "Verified prerequisite "+proof.Target)
 	}
 	return "ok: saved " + note, nil
 }
@@ -314,6 +341,7 @@ func (r *Remember) remove(s *session.Session, owner, scope, reference string) (s
 	if err != nil {
 		return "", err
 	}
+	r.learn(s, owner, "note removed", firstWords(found.Text, 8))
 	return fmt.Sprintf("ok: removed the %s note: %s", scope, firstWords(found.Text, 8)), nil
 }
 

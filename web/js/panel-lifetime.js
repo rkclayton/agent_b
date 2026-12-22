@@ -91,6 +91,35 @@ export function activitySummary(counters = {}, tools = []) {
   };
 }
 
+const learnedMonth = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+
+function learnedAt(value, now) {
+  const at = new Date(value);
+  if (Number.isNaN(at.valueOf())) return "—";
+  const clock = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+  return `${at.toDateString() === now.toDateString() ? "today" : learnedMonth.format(at)} ${clock}`;
+}
+
+// item 3am: what the picked agent has learned. The counts come from its notes and skills
+// on disk; the list is the ledger's newest changes, latest first.
+export function learningView(ledger = {}, agent = {}, sessions = {}, now = new Date()) {
+  const counts = ledger.learned;
+  if (!counts) return null;
+  const changes = [...(ledger.learning || [])].reverse();
+  return {
+    role: String(agent?.prompt || "").split("\n").map((line) => line.trim()).find(Boolean) || "",
+    figures: [
+      ["notes it saved", whole.format(counts.notes || 0)], ["skills it wrote", whole.format(counts.skills || 0)],
+      ["yours: notes · skills on", `${whole.format(counts.yours_notes || 0)} · ${whole.format(counts.yours_skills || 0)}`],
+      ["last learned", changes.length ? learnedAt(changes[0].at, now) : "—"],
+    ],
+    rows: changes.map((change) => ({
+      when: learnedAt(change.at, now), change: change.kind, what: change.name, chat: sessions[change.chat]?.label || "—",
+      alarm: /^(cleared|note removed|skill removed)$/.test(change.kind),
+    })),
+  };
+}
+
 export function workingTime(wall) {
   return wall >= 3_600_000 ? `${(wall / 3_600_000).toFixed(1)} h` : duration(wall);
 }

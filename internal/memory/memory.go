@@ -661,6 +661,7 @@ type Write struct {
 	Fact            string
 	Reference       string
 	Verification    *Prerequisite
+	Author          string // the owner id of the agent writing it; empty for the operator
 	Run             string
 	Chat            string
 	Turn            int
@@ -716,7 +717,7 @@ func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 		if errors.Is(err, ErrMemoryFull) && write.Moved != nil && write.Reference == "" {
 			// A count-limited layer can already be full at a larger configured
 			// token allowance. Preserve the incoming fact as a record.
-			moved, saveErr := archiveMemoryLine(path+".records", encodeFact(formatNote(note, write), factRecord{Subject: write.Subject, Key: write.Fact}))
+			moved, saveErr := archiveMemoryLine(path+".records", encodeFact(formatNote(note, write), factRecord{Subject: write.Subject, Key: write.Fact, Author: write.Author}))
 			if saveErr != nil {
 				return false, 0, saveErr
 			}
@@ -788,7 +789,11 @@ func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 		kept = append(kept, lines[matched+1:]...)
 		lines = kept
 	}
-	lines = append(lines, formatNote(note, write))
+	line := formatNote(note, write)
+	if write.Author != "" {
+		line = encodeFact(line, factRecord{Author: write.Author})
+	}
+	lines = append(lines, line)
 	lines, moved, err := spillMemoryLines(path+".records", lines, write.Budget)
 	if err != nil {
 		return false, 0, err

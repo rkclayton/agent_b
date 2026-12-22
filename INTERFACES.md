@@ -486,6 +486,11 @@ reference also works. The record retains its working directory, verification tim
 receive one matching project note or revalidated prerequisite for its current execution context. `recall` can inspect stored prerequisites, and
 `remember` with an empty note and the returned reference removes one.
 
+A note record carries `author`, the owner ID of the agent that saved it; a note without one was written by the person (item 3am). `GET /api/stats/{agent}`
+adds `learned:{notes,skills,yours_notes,yours_skills}`, counted from the notes and skills on disk when it is read, and `learning:[{at,kind,name,chat?}]`, the
+newest 50 changes to that agent's own notes, skills and instructions, oldest first. `kind` is `note added`, `note changed`, `note removed`, `skill added`,
+`skill changed`, `skill removed`, `skill moved to shared`, `instructions applied` or `cleared`. Clear stats keeps `learning`. A change is listed only for the agent that wrote the item.
+
 `shell` and `process {action:"start"}` accept either `command` for shell syntax or `executable` with an optional `arguments` array for a literal
 native launch. Direct mode accepts an approved `working_directory` for that invocation and child-only `environment` overrides for `PATH`, `LANG`,
 `LC_ALL`, `LC_CTYPE` and `NO_COLOR`. Each supplied PATH entry must be an absolute permitted directory. A launch reports the effective working

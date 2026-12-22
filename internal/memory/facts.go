@@ -34,6 +34,9 @@ type Revision struct {
 }
 
 type factRecord struct {
+	// Author is the permanent owner id of the agent that wrote the note. A note
+	// without one is the operator's (item 3am).
+	Author       string        `json:"author,omitempty"`
 	ID           string        `json:"id"`
 	Subject      string        `json:"subject,omitempty"`
 	Key          string        `json:"key,omitempty"`
@@ -68,6 +71,7 @@ type Fact struct {
 	Key          string        `json:"key,omitempty"`
 	History      []Revision    `json:"history,omitempty"`
 	Verification *Prerequisite `json:"verification,omitempty"`
+	Author       string        `json:"-"`
 	Line         string        `json:"-"`
 }
 
@@ -158,7 +162,7 @@ func (m *Manager) Facts(agentID, workspace string, history bool) ([]Fact, error)
 			plain, fact := splitFact(line)
 			reference := memoryReference(layer.path, recordID(plain, fact))
 			ids[reference]++
-			entry := Fact{Note: parseNote(plain), Layer: layer.label, Line: plain, Subject: fact.Subject, Key: fact.Key, Reference: reference, Verification: fact.Verification}
+			entry := Fact{Note: parseNote(plain), Layer: layer.label, Line: plain, Subject: fact.Subject, Key: fact.Key, Reference: reference, Verification: fact.Verification, Author: fact.Author}
 			if history {
 				entry.History = fact.History
 			}
@@ -171,6 +175,37 @@ func (m *Manager) Facts(agentID, workspace string, history bool) ([]Fact, error)
 		}
 	}
 	return out, nil
+}
+
+// Learned counts, from the files themselves, the notes this agent saved and the notes
+// that came from the operator. Another agent's notes are in neither (item 3am).
+func (m *Manager) Learned(agentID string) (saved, yours int, err error) {
+	facts, err := m.Facts(agentID, "", false)
+	if err != nil {
+		return 0, 0, err
+	}
+	agent, ok := m.memoryAgent(agentID)
+	if !ok {
+		return 0, 0, ErrNoteNotFound
+	}
+	for _, fact := range facts {
+		switch fact.Author {
+		case agent.OwnerID:
+			saved++
+		case "":
+			yours++
+		}
+	}
+	records, err := os.ReadDir(m.recordsDir(agentID))
+	if err != nil && !os.IsNotExist(err) {
+		return 0, 0, err
+	}
+	for _, record := range records {
+		if !record.IsDir() && !strings.HasPrefix(record.Name(), ".") {
+			saved++
+		}
+	}
+	return saved, yours, nil
 }
 
 // ShareableFacts includes move actions only for stores in the selected view.
@@ -282,6 +317,9 @@ func saveFactInLines(path string, lines []string, write Write) ([]string, bool, 
 		lines = append(lines[:found], lines[found+1:]...)
 	}
 	record.Verification = write.Verification
+	if write.Author != "" {
+		record.Author = write.Author
+	}
 	return append(lines, encodeFact(formatNote(text, write), record)), false, nil
 }
 

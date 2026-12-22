@@ -65,6 +65,7 @@ func (a *harnessApp) wireTools() {
 	// guarded uTLS transport, so the older tools retain their relative order.
 	rememberTool := tools.NewRemember(a.memoryManager, a.bus)
 	rememberTool.SetConfig(a.web.ConfigSnapshot)
+	rememberTool.SetLearned(a.web.Learned)
 	recallTool := tools.NewRecall(a.memoryManager, func() tools.ChatHistoryReader { return a.writers })
 	recallTool.SetConfig(a.web.ConfigSnapshot)
 	recallTool.SetRegistry(a.registry)

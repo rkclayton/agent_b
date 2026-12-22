@@ -275,6 +275,18 @@ func (s *Sender) Flush() {
 	}
 	s.flushMu.Lock()
 	defer s.flushMu.Unlock()
+	s.takePending(s.deliver)
+}
+
+// Park puts what has not been sent on the disk queue as the app exits, so a run the exit ended is
+// still told after the next start (item 3cd). It never waits for the network.
+func (s *Sender) Park() {
+	if s != nil {
+		s.takePending(s.enqueue)
+	}
+}
+
+func (s *Sender) takePending(out func([]byte)) {
 	s.mu.Lock()
 	all := s.pending
 	s.pending = nil
@@ -291,8 +303,8 @@ func (s *Sender) Flush() {
 			older = append(older, event)
 		}
 	}
-	s.send(older)
-	s.send(recorded)
+	s.send(older, out)
+	s.send(recorded, out)
 }
 
 // RecorderTypes are the types docs/telemetry-trace.md specifies. Only the
@@ -316,7 +328,7 @@ var IsolatedTypes = func() map[string]bool {
 	return out
 }()
 
-func (s *Sender) send(pending []Event) {
+func (s *Sender) send(pending []Event, out func([]byte)) {
 	for len(pending) > 0 {
 		take := len(pending)
 		var body []byte
@@ -331,7 +343,7 @@ func (s *Sender) send(pending []Event) {
 			}
 			take /= 2
 		}
-		s.deliver(body)
+		out(body)
 		pending = pending[take:]
 	}
 }

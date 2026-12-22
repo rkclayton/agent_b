@@ -6,6 +6,7 @@ import { createThinkingRenderer } from "./reasoning.js";
 import { formatDuration } from "./duration.js";
 import { isRunning, openSessions } from "./chat-lifecycle.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
+import { chatShown } from "./page-health.js";
 import { mountFolderChoices } from "./repositories.js";
 import { installTranscriptCopy } from "./transcript-copy.js";
 import { changeBound, renderLog } from "./chat-transcript.js";
@@ -288,6 +289,7 @@ export function render() {
       void api("/api/page-health", { first_chat_paint_ms: Math.round(performance.now()) }).catch(() => {});
     }));
   }
+  chatShown(session, api);
   navigationSurfaceReady("chat", store);
 }
 

@@ -175,7 +175,7 @@ func (a *harnessApp) wireServices() {
 	a.web.SetOperatorFiles(a.operatorFiles)
 	a.web.ApplyTelemetry()
 	a.web.StartUpdater()
-	startupApp = a.web.App()
+	startupApp, parkTelemetry = a.web.App(), a.web.ParkTelemetry
 	crashes := pendingCrashReports(a.paths.Data)
 	previousCrashed = len(crashes) > 0
 	for _, report := range crashes {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -144,6 +145,11 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 					sender.Observe(event.Type, event.TS, map[string]any{"cause": data["cause"], "wait_ms": data["waited_ms"], "reused": data["reused_connection"], "idle_ms": *event.RetryIdleMS})
 				}
 			} else if !telemetry.RecorderTypes[event.Type] {
+				if event.Type == events.RunStopped {
+					reason, _ := data["reason"].(string)
+					data = maps.Clone(data)
+					data["end"] = telemetry.RunEnd(reason)
+				}
 				sender.Observe(event.Type, event.TS, data)
 			}
 			for _, record := range outcomes.observe(event, data, time.Now()) {
@@ -224,6 +230,15 @@ func (s *Server) TelemetryRunning() bool {
 	s.telemetry.mu.Lock()
 	defer s.telemetry.mu.Unlock()
 	return s.telemetry.state != nil
+}
+
+// ParkTelemetry keeps the unsent events for the next start; with the switch off there are none.
+func (s *Server) ParkTelemetry() {
+	s.telemetry.mu.Lock()
+	defer s.telemetry.mu.Unlock()
+	if s.telemetry.state != nil {
+		s.telemetry.state.sender.Park()
+	}
 }
 
 func (s *Server) QueueStartupTelemetry(eventType, at string, data map[string]any) bool {
@@ -369,17 +384,47 @@ func (s *Server) pageHealth(w http.ResponseWriter, r *http.Request) {
 		FreezeMS         int            `json:"freeze_ms"`
 		Pages            map[string]int `json:"settings_pages"`
 		FirstChatPaintMS *int           `json:"first_chat_paint_ms"`
+		ChatID           string         `json:"chat_id"`
+		ChatOpenMS       *int           `json:"chat_open_ms"`
+		ChatSwitchMS     *int           `json:"chat_switch_ms"`
 	}
 	if !decode(w, r, &body) {
 		return
 	}
 	if body.FirstChatPaintMS != nil && *body.FirstChatPaintMS >= 0 && *body.FirstChatPaintMS <= 600000 {
 		log.Printf("first chat paint: ms=%d", *body.FirstChatPaintMS)
+		if s.app != nil {
+			s.app.NoteUsable()
+		}
 	}
 	if s.app != nil {
+		if body.ChatSwitchMS != nil {
+			s.app.NoteSpeed("chat_switch_ms", *body.ChatSwitchMS)
+		}
+		if body.ChatOpenMS != nil {
+			if size, ok := s.chatJournalBytes(body.ChatID); ok {
+				s.app.NoteSpeed("chat_open_ms."+recorder.HistorySize(size), *body.ChatOpenMS)
+			}
+		}
 		s.app.NotePage(min(max(body.FreezeMS, 0), 600000), body.Pages)
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) chatJournalBytes(id string) (int64, bool) {
+	_, writers := s.projectionView()
+	if writers == nil {
+		return 0, false
+	}
+	cursor, found := writers.SessionCursor(id)
+	if !found {
+		return 0, false
+	}
+	info, err := os.Stat(cursor.Path)
+	if err != nil {
+		return 0, false
+	}
+	return info.Size(), true
 }
 
 // resourceProbe is, run once an hour by the recorder: the data

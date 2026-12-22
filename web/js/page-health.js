@@ -13,6 +13,23 @@ export function notePage(id) {
 	if (typeof id === "string" && /^[a-z]{1,24}$/.test(id)) pages[id] = (pages[id] || 0) + 1;
 }
 
+// item 3cd: how long a picked chat takes to show, from the click to the second frame after it is
+// drawn. A chat whose rows were already here is a switch; one whose rows had to come is an open.
+let picked = null;
+export function chatPicked(session, runtime = globalThis) {
+	picked = session?.history_total ? { id: session.id, at: runtime.performance.now(), held: !!session.chat?.length } : null;
+}
+export function chatShown(session, post, runtime = globalThis) {
+	if (!picked || session?.id !== picked.id || !session.chat?.length) return;
+	const { id, at, held } = picked;
+	picked = null;
+	runtime.requestAnimationFrame(() => runtime.requestAnimationFrame(() => {
+		if (runtime.document?.hidden) return;
+		const ms = Math.round(runtime.performance.now() - at);
+		void post("/api/page-health", { chat_id: id, [held ? "chat_switch_ms" : "chat_open_ms"]: ms }).catch(() => {});
+	}));
+}
+
 export function installPageHealth(context = {}, runtime = globalThis) {
 	if (installed) return;
 	installed = true;

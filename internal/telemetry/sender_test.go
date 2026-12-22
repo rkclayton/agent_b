@@ -484,3 +484,27 @@ func TestUnregisteredNamesStayOutOfTelemetry35m(t *testing.T) {
 		t.Fatal("error telemetry did not preserve its closed shape")
 	}
 }
+
+// item 3cd: what was not sent when the app exits waits on disk and leaves after the next start.
+func TestParkedEventsLeaveAfterTheNextStart3cd(t *testing.T) {
+	root, sent := t.TempDir(), 0
+	options := Options{InstallID: NewInstallID(), AgentVersion: "v1.0.0", DataRoot: root, Transport: func(context.Context, []byte) error { sent++; return nil }}
+	first := New(options)
+	first.Observe("run.stopped", "2026-12-21T00:00:00Z", map[string]any{"reason": "app_closed", "turns": 1})
+	first.Park()
+	if sent != 0 {
+		t.Fatal("parking used the network")
+	}
+	first.Flush()
+	if sent != 0 {
+		t.Fatal("a parked event was sent twice")
+	}
+	second := New(options)
+	defer second.Close()
+	second.drainQueue()
+	if sent != 1 {
+		t.Fatalf("%d batches after the next start", sent)
+	}
+	var none *Sender
+	none.Park()
+}

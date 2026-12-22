@@ -1,5 +1,6 @@
 import { requestFamily } from "./request-family.js";
 import { compareWithServer } from "./build-check.js";
+import { chatPicked } from "./page-health.js";
 import { navigationEventSourceConstructed, navigationEventSourceOpened, navigationSnapshotStarted, navigationStateFetchEnded, navigationStateFetchStarted } from "./navigation-telemetry.js";
 import { acquireBrowserSessionToken } from "./browser-session.js";
 import { speech } from "./response-actions.js";
@@ -321,6 +322,7 @@ export function setSelection(agentID, sessionID = "", { deferHistory = false } =
   // why no tab could point at anything that was not a chat. The session id is
   // still here and still means what it meant — it is what the CHAT KIND carries,
   // rather than what every tab must have.
+  if (nextSession !== store.selection.session_id) chatPicked(store.sessions[nextSession]);
   store.selection = { agent_id: nextAgent, session_id: nextSession, surface: { kind: "chat", key: nextSession } };
 	store.active = target && !store.sessions[target].closed ? target : "";
 	persistSelection();

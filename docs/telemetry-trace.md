@@ -377,6 +377,25 @@ transcript was read) or `cache` (already held); `status` is `ok`, `not_loaded`
 {"type":"chat.open","at":"2026-12-21T00:00:05Z","ms":256,"source":"journal","status":"ok","from":"phone"}
 ```
 
+### `app.speed` (proposed)
+
+Item 3cd. One per hour and one at exit, built by the PC and NOT SENT until the
+intake admits the type; until then the same record is one `app speed:` line in
+the local log. Milliseconds unless said. A wait that did not happen is absent.
+Each object is `{"p50","p95","max","count"}`, at most 512 waits of a kind an hour.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `start_ms` | int, optional | process start to the first chat painted; once per process, absent when the window was opened by hand after a background start |
+| `chat_open_ms` | object, optional | a chat picked whose rows had to be fetched, click to painted, by history on disk: `under_5mb`, `5_to_20mb`, `over_20mb` |
+| `chat_switch_ms` | object, optional | the same for a chat whose rows were already in the page |
+| `settings_open_ms` | object, optional | opening Settings, click to painted |
+| `memory_mb` | int | the app process's memory when the record is made, in MB, rounded up to a power of two |
+
+```json proposed-vector:app.speed
+{"type":"app.speed","at":"2026-12-21T00:00:05Z","start_ms":2350,"chat_open_ms":{"under_5mb":{"p50":180,"p95":420,"max":420,"count":6},"over_20mb":{"p50":1900,"p95":1900,"max":1900,"count":1}},"chat_switch_ms":{"p50":60,"p95":110,"max":140,"count":14},"settings_open_ms":{"p50":210,"p95":210,"max":210,"count":1},"memory_mb":512}
+```
+
 ### `model.refused`
 
 One per distinct refusal in the run, at most four: the HTTP `status`, the

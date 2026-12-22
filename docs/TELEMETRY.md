@@ -63,6 +63,10 @@ to the second.
 | `model_calls`, `tool_calls` | int | how many model calls the run made and how many tool results came back |
 | `model_class` | string | `local` or `remote`; never the model name, endpoint or connection id |
 
+`end` (item 3cd) is proposed and dropped until the intake admits it: one word for how the run ended,
+`finished`, `stopped_by_person`, `app_closed` (the app was quit, restarted or updated under it) or
+`failed`, whose cause is `reason`.
+
 The timing buckets appear as top-level integer millisecond fields in the batch. In the local journal the same measured fields are grouped under `time`. Optional model timings are omitted when unavailable.
 
 `skills_disabled` means a queued request required a skill that was switched off at run start. The selected agent, skill name and settings text stay out of the event.
@@ -149,7 +153,7 @@ classification is explicit rather than implied by absence. The classification
 test in `internal/telemetry` fails if the product emits a type this document has
 not named in either list.
 
-`chat.open` (item 3bq) is built by the PC for each chat a person opens and is proposed in [the trace schema](telemetry-trace.md); it is dropped until the intake admits it.
+`chat.open` (item 3bq) is built by the PC for each chat a person opens and is proposed in [the trace schema](telemetry-trace.md); it is dropped until the intake admits it. So is `app.speed` (item 3cd), one an hour.
 
 Dropped: `model.delta`, `model.progress`, `model.request`, `model.response`,
 `model.unreachable`, `model.reachable`, `model.busy`,
@@ -205,6 +209,8 @@ Any remaining string is cut to 200 characters.
 - A batch leaves every **5 minutes**, or as soon as **200 events** have
   accumulated, whichever comes first.
 - A batch is at most **64 KB**. A batch that would exceed it is split.
+- What has not left when the app exits is queued the same way and leaves after the
+  next start, so a run the exit ended is still reported.
 - When the endpoint is unreachable the batch is queued on disk under the data
   root. The backlog is bounded to **24 hours**; older batches are dropped oldest
   first, with a log line saying how many.

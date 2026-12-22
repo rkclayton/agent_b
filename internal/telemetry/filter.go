@@ -46,7 +46,20 @@ func sent(fields ...string) Classification { return Classification{Fields: field
 // Proposed fields are built and never sent: the intake refuses a field it has not admitted,
 // and with it the whole batch. When it admits one, the field leaves Proposed and joins its
 // type's sent list and vector.
-var Proposed = map[string][]string{"approval.wait": {"decided_by"}}
+var Proposed = map[string][]string{"approval.wait": {"decided_by"}, "run.stopped": {"end"}}
+
+// RunEnd is item 3cd's end class of one run. A failed run's cause is its reason.
+func RunEnd(reason string) string {
+	switch reason {
+	case "done", "reply_empty_reasoning_shown":
+		return "finished"
+	case "aborted_mid_model", "aborted_mid_tool", "aborted_mid_run":
+		return "stopped_by_person"
+	case "app_closed", "app_ended", "cron_shutdown":
+		return "app_closed"
+	}
+	return "failed"
+}
 
 // WithoutProposed is record less its type's proposed fields.
 func WithoutProposed(kind string, record map[string]any) map[string]any {
@@ -172,6 +185,8 @@ var allowList = map[string]Classification{
 	"projection.patch": dropped, "snapshot": dropped,
 	// item 3bq: proposed, built by the PC, sent once the intake admits it
 	"chat.open": dropped,
+	// item 3cd: the same
+	"app.speed": dropped,
 	// the recorder reads it; the name is the model's own word.
 	"tool.unoffered": dropped,
 }

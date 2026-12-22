@@ -2,6 +2,8 @@ package recorder
 
 import (
 	"context"
+	"encoding/json"
+	"log"
 	"math/bits"
 	"regexp"
 	"runtime"
@@ -68,6 +70,8 @@ type App struct {
 	installs   []map[string]any
 	installed  string
 	memoryPeak uint64
+	memoryNow  uint64
+	speed      map[string][]int // item 3cd, by app.speed field
 	lifecycle  []map[string]any
 }
 
@@ -91,7 +95,7 @@ func (a *App) reset() {
 	a.connects, a.reconnect, a.joinBytes = 0, nil, 0
 	a.joinParts, a.silenceS, a.queueFull, a.rateLimits = nil, 0, 0, map[string]int{}
 	a.counts, a.tools, a.attachment, a.settings, a.approvals = map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}
-	a.installs = nil
+	a.installs, a.speed = nil, map[string][]int{}
 	if a.asked == nil {
 		a.asked = map[string]string{}
 	}
@@ -146,6 +150,63 @@ func (a *App) NoteWindowShown() {
 		a.start["window_ms"] = a.now().Sub(a.started).Milliseconds()
 	}
 	a.mu.Unlock()
+}
+
+// NoteUsable is item 3cd's start: the first chat is painted. A window opened by hand long after a
+// background start is not a slow start and is left out.
+func (a *App) NoteUsable() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if _, seen := a.start["usable_ms"]; seen {
+		return
+	}
+	window, _ := a.start["window_ms"].(int64)
+	listen, _ := a.start["listen_ms"].(int64)
+	ms := a.now().Sub(a.started).Milliseconds()
+	a.start["usable_ms"] = ms
+	if window-listen <= 30_000 && ms <= 600_000 {
+		a.speed["start_ms"] = []int{int(ms)}
+	}
+}
+
+// NoteSpeed keeps one wait the person had, at most 512 of a kind in a period.
+func (a *App) NoteSpeed(field string, ms int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if ms >= 0 && ms <= 600_000 && len(a.speed[field]) < 512 {
+		a.speed[field] = append(a.speed[field], ms)
+	}
+}
+
+// HistorySize is item 3cd's fixed word for a chat's history on disk.
+func HistorySize(bytes int64) string {
+	switch {
+	case bytes < 5<<20:
+		return "under_5mb"
+	case bytes <= 20<<20:
+		return "5_to_20mb"
+	}
+	return "over_20mb"
+}
+
+// speedRecord is the period's app.speed; a wait that did not happen is absent.
+func (a *App) speedRecord() map[string]any {
+	out, open := map[string]any{"memory_mb": Bucket(int64(a.memoryNow >> 20))}, map[string]any{}
+	for field, values := range a.speed {
+		value := spread(values, true)
+		value["count"] = len(values)
+		if size, isOpen := strings.CutPrefix(field, "chat_open_ms."); isOpen {
+			open[size] = value
+		} else if field == "start_ms" {
+			out[field] = values[0]
+		} else {
+			out[field] = value
+		}
+	}
+	if len(open) > 0 {
+		out["chat_open_ms"] = open
+	}
+	return out
 }
 
 // NoteState is (b): one state answer's size and time.
@@ -262,6 +323,9 @@ func (a *App) Observe(event events.Event) {
 	case events.NavigationMeasured:
 		if ms, ok := data["end_to_end_ms"]; ok {
 			a.pageLoad = append(a.pageLoad, number(ms))
+			if text(data["to"]) == "settings" && len(a.speed["settings_open_ms"]) < 512 {
+				a.speed["settings_open_ms"] = append(a.speed["settings_open_ms"], number(ms))
+			}
 		}
 	case events.UIError:
 		key := jsError{name: text(data["name"]), file: text(data["file"]), line: number(data["line"]), family: text(data["family"]), status: number(data["status"])}
@@ -368,7 +432,7 @@ func (a *App) sampleMemory() {
 	var stats runtime.MemStats
 	runtime.ReadMemStats(&stats)
 	a.mu.Lock()
-	a.memoryPeak = max(a.memoryPeak, stats.Sys)
+	a.memoryPeak, a.memoryNow = max(a.memoryPeak, stats.Sys), stats.Sys
 	a.mu.Unlock()
 }
 
@@ -402,7 +466,9 @@ func (a *App) Flush() []emitted {
 		a.startSent = true
 		start := map[string]any{}
 		for key, value := range a.start {
-			start[key] = value
+			if key != "usable_ms" {
+				start[key] = value
+			}
 		}
 		out = append(out, emitted{events.AppStart, start})
 	}
@@ -414,6 +480,11 @@ func (a *App) Flush() []emitted {
 		page["page_load_ms"] = spread(a.pageLoad, false)
 	}
 	out = append(out, emitted{events.PageHealth, page})
+	speed := a.speedRecord()
+	if line, err := json.Marshal(speed); err == nil {
+		log.Printf("app speed: %s", line)
+	}
+	out = append(out, emitted{events.AppSpeed, speed})
 	if a.connects+len(a.drops)+len(a.refused)+len(a.pushes) > 0 || a.joinParts != nil || a.silenceS > 0 || a.queueFull > 0 || len(a.rateLimits) > 0 {
 		link := map[string]any{"connects": a.connects, "drops": a.drops, "refused": a.refused, "pushes": a.pushes, "join_bytes": Bucket(a.joinBytes)}
 		if a.joinParts != nil {

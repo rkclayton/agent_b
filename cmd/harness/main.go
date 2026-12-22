@@ -958,6 +958,7 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 			life.onExit = func(cause string, uptime int64) {
 				startupApp.NoteLifecycleExit(cause, uptime)
 				startupApp.SendNow()
+				parkTelemetry()
 			}
 		}
 		watchSessionEnd(applicationRoot, life.stopped, func() {
@@ -1213,6 +1214,7 @@ func openHostWindow(url, applicationRoot string) bool {
 // package level because the listen and window lines live outside main().
 var (
 	startupApp      *recorder.App
+	parkTelemetry   = func() {}
 	previousCrashed bool
 )
 

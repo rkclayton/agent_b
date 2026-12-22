@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"harness/internal/quietproc"
 )
 
 // TestMain lets this test binary stand in for Agent_b.exe behind the real launcher (item 2x1 (b)):
@@ -17,6 +19,20 @@ import (
 // that window would be closed; "held" keeps the window open past the launcher's wait; "none" dies
 // before it starts at all.
 func TestMain(m *testing.M) {
+	startsHelpers = false
+	// item 3ce: whatever a test starts, a browser included, ends with the test run, even a killed one
+	if self, err := os.FindProcess(os.Getpid()); err == nil {
+		if _, err := quietproc.BindLifetime(&exec.Cmd{Process: self}); err != nil {
+			fmt.Fprintln(os.Stderr, "bind the test run's processes:", err)
+		}
+	}
+	if os.Getenv("AGENTB_LEAVE_CHILD") != "" {
+		child := quietproc.Quiet(exec.Command("ping", "-n", "60", "127.0.0.1"))
+		if err := child.Start(); err == nil {
+			fmt.Print(child.Process.Pid)
+		}
+		os.Exit(0)
+	}
 	if mode := os.Getenv("AGENTB_LAUNCH_STAND_IN"); mode != "" {
 		for index, value := range os.Args {
 			if value == "-data-root" && index+1 < len(os.Args) && mode != "none" {

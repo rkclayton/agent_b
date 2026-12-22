@@ -5,7 +5,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"harness/internal/agent"
@@ -71,7 +70,7 @@ func (a *harnessApp) wireTools() {
 	recallTool.SetRegistry(a.registry)
 	fetchTool := tools.NewFetch(a.cfg.Tools.Fetch)
 	if hostplatform.Desktop {
-		if !strings.HasSuffix(strings.ToLower(os.Args[0]), ".test.exe") {
+		if startsHelpers {
 			if err := removeLegacyBrowserProfiles(a.paths.Data, filepath.Join(os.TempDir(), "agentb-browser")); err != nil {
 				log.Printf("browser migration: %v", err)
 			}

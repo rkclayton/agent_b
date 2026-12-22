@@ -21,7 +21,36 @@ import (
 	"unsafe"
 
 	"harness/internal/config"
+	"harness/internal/quietproc"
 )
+
+// item 3ce: a test binary copied under another name still leaves nothing running.
+func TestATestRunLeavesNoProcessBehind3ce(t *testing.T) {
+	if startsHelpers {
+		t.Fatal("a test run would start detached browser helpers")
+	}
+	body, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := filepath.Join(t.TempDir(), "harness.exe")
+	if err := os.WriteFile(renamed, body, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	run := quietproc.Quiet(exec.Command(renamed))
+	run.Env = append(os.Environ(), "AGENTB_LEAVE_CHILD=1")
+	output, err := run.Output()
+	pid, parseErr := strconv.Atoi(string(output))
+	if err != nil || parseErr != nil {
+		t.Fatalf("stand-in run: %v %q", err, output)
+	}
+	created := processCreated(pid)
+	for end := time.Now().Add(5 * time.Second); created != 0 && processRunning(pid, created); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("process %d outlived the test run that started it", pid)
+		}
+	}
+}
 
 func TestNativeListenerOwnershipAtFullBound2yx(t *testing.T) {
 	table := make([]byte, 1<<20)

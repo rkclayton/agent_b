@@ -144,6 +144,10 @@ func stopBrowser(statePath, profile string, state browserState, kept ...bool) {
 	}
 }
 
+// startsHelpers is false only in a test binary, set by its TestMain whatever the binary is
+// called: started with "browser watch …" it would run every test again (item 3ce).
+var startsHelpers = true
+
 func browserPaths(cwd string) (string, string) {
 	hash := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(cwd))))
 	root := filepath.Join(os.TempDir(), "agentb-browser", hex.EncodeToString(hash[:8]))
@@ -187,7 +191,7 @@ func startKeptBrowser(statePath, profile, cwd string) (browserState, *browserPip
 	if _, err := pipe.call(ctx, "", "Browser.getVersion", nil); err != nil {
 		return fail(fmt.Errorf("Edge did not answer on its debugging pipe: %w", err))
 	}
-	if !strings.HasSuffix(strings.ToLower(os.Args[0]), ".test.exe") {
+	if startsHelpers {
 		watchPID, err := startBrowserDetached(os.Args[0], []string{"browser", "watch-owned", statePath, strconv.Itoa(os.Getpid()), strconv.FormatInt(processCreated(os.Getpid()), 10)}, cwd)
 		if err != nil {
 			return fail(fmt.Errorf("browser owner watcher: %w", err))
@@ -237,7 +241,7 @@ func startBrowser(statePath, profile, cwd string) error {
 		_, err = browserPageURL(ctx, port)
 		cancel()
 		if err == nil {
-			if !strings.HasSuffix(strings.ToLower(os.Args[0]), ".test.exe") {
+			if startsHelpers {
 				_, _ = startBrowserDetached(os.Args[0], []string{"browser", "watch", statePath}, cwd)
 			}
 			return nil

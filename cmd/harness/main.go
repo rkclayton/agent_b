@@ -135,6 +135,7 @@ func main() {
 		a.restoreAtStartup()
 		a.web.StartCaptureWatch()
 		a.startCron()
+		a.nameRetainedChats()
 		publishPendingSigning(a.paths.Data, a.registry, a.bus)
 	}
 	if err := serve(a.cfg, a.web.Handler(), newLifetime(a.paths.Data, time.Now), a.paths.Application, a.web.BrowserBootstrapToken(), initialize); err != nil {

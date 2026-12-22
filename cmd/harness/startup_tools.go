@@ -144,6 +144,22 @@ func (a *harnessApp) wireTools() {
 	a.web.StartConnectionHealth(context.Background())
 }
 
+// nameRetainedChats gives the chats an earlier version failed to name one more try, once (item 3cc).
+func (a *harnessApp) nameRetainedChats() {
+	marker := filepath.Join(a.profileRoot, "chat-names-v1.done")
+	if _, err := os.Stat(marker); err == nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.cleanup(cancel)
+	go func() {
+		a.scheduler.NameRetained(ctx)
+		if ctx.Err() == nil {
+			_ = os.WriteFile(marker, []byte("retained chats named by item 3cc\n"), 0o600)
+		}
+	}()
+}
+
 func (a *harnessApp) startCron() {
 	cronContext, cancelCron := context.WithCancel(context.Background())
 	cronDone := make(chan struct{})

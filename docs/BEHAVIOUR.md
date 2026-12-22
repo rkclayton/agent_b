@@ -16,7 +16,7 @@
 | A run delegates or uses image generation | The selected helper connection gets the brief and its instructions, or the image connection gets the requested image prompt. | Agent profiles, tool settings and the image connection. |
 | A run reads many keyed targets of one service in one call | Each target is a GET to that service, at most four at once (eight if asked) within one deadline of up to five minutes. When the service answers 429, every pending read of it waits out the Retry-After or a backoff of up to 30 seconds; other services carry on. | The service's connector under Credentials; the chat's activity row. |
 | A picture is made with ComfyUI, or you press Test in Image routing | The picture description goes into the chosen workflow, which is sent to the ComfyUI server named in Image routing; the job is followed until its pictures are ready, up to 5 minutes, and a picture to change is uploaded first. Test sends one sample description. | Image routing under the image tool. |
-| A chat's first reply needs a title | The first user message and reply can go back to that chat's connection with a short title request. | A manual name takes precedence. No setting. |
+| A chat's first reply needs a title | The first user message and reply can go back to that chat's connection with a short title request. If that failed, the next message tries again; the first start of a version that can name them tries each such chat once. | A manual name takes precedence. No setting. |
 | The experimental quick check is on and a command would need the confirmation after outside content | Your own messages in that chat, the tool, the command and its working folder go to the chat's connection in one short request, at most 15 seconds, never retried. No tool result, attachment, web or service content, assistant text or memory is sent. | Permissions → Advanced → quick check; off by default. |
 | A paired device asks to draft a skill | That request's example texts go to the selected connection with an instruction to extract fields. | Requested by the paired device. No background drafting. |
 | A model call fails temporarily | The active run can retry its selected model. Chat reports the failure if the model does not answer. | Request limits. |
@@ -184,7 +184,7 @@ write cmd/harness/install_native_windows.go 5
 write cmd/harness/lifetime.go 7
 write cmd/harness/main.go 8
 write cmd/harness/startup_launch.go 1
-write cmd/harness/startup_tools.go 1
+write cmd/harness/startup_tools.go 2
 write internal/agent/delegate_write.go 9
 write internal/agent/gate.go 2
 write internal/agent/run_recovery.go 4

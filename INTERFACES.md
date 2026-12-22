@@ -340,9 +340,9 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   Closed sessions remain in projected state and in the desktop chat list; selecting one reopens it before showing it.
   New reset generations identify the exact complete-record boundary of their predecessor.
   Historical reset generations without this field remain honestly incomplete and do not receive invented lineage.
-- `chat.named` `{outcome:named|failed|skipped,reason,name,duration_ms?}` records model naming after an ordinary chat's first completed reply and after a later reply if naming failed. It uses that chat's connection and its existing model slot, the latest message and reply, a 96-token output limit, and a ten-second deadline. The local first-message name stays until a model name is saved. User names take precedence.
+- `chat.named` `{outcome:named|failed|skipped,reason,name,duration_ms?}` records model naming after an ordinary chat's first completed reply and after a later reply if naming failed. It uses that chat's connection and its existing model slot, the latest message and reply, a 1024-token output limit (a thinking model spends part of it before the name), and a ten-second deadline. At the first start with `chat-names-v1.done` absent from the profile, each open chat whose last naming failed is tried once, in turn, when its connection has a free slot. The local first-message name stays until a model name is saved. User names take precedence.
   The request uses that chat's connection, first user/reply pair, five-word instruction, and ten-second timeout;
-  a failure retains the mechanical name and is never retried. Worker sessions do not make it.
+  a failure retains the mechanical name until a later reply is tried. Worker sessions do not make it.
 - `server.probed` [3] `{connection_id,capabilities,findings}`; `config.changed` [3] `{config,notice?}` (masked;
   `notice` is emitted for a one-time config migration); `error` [3] `{where,message,lost_event_type?}`.
   `where:event_log` means the named event could not be persisted to JSONL and the error itself exists only in live state. `hook.ran` `{event,tool,exit,duration_ms,timed_out}` records execution metadata only; hook stdin and output never enter it.

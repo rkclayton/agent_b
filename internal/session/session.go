@@ -520,6 +520,7 @@ type ListEntry struct {
 	Status                              string
 	QueuedMessages                      int
 	Closed                              bool
+	TitleRetry                          bool // the model has not named it yet: its last try failed
 }
 
 func (s *Session) listEntry() ListEntry {
@@ -527,7 +528,7 @@ func (s *Session) listEntry() ListEntry {
 	defer s.mu.Unlock()
 	return ListEntry{
 		ID: s.ID, Label: s.Label, AgentID: s.AgentID, Workspace: s.Workspace, Role: s.Role, Scratch: s.Scratch, Created: s.CreatedAt,
-		Status: s.Run.Status, QueuedMessages: s.queuedMessages, Closed: s.Closed,
+		Status: s.Run.Status, QueuedMessages: s.queuedMessages, Closed: s.Closed, TitleRetry: s.TitleRetry,
 	}
 }
 

@@ -12,6 +12,10 @@ import (
 )
 
 const firstNameMaxWords = 6
+
+// chatNameTokens leaves room for a thinking model's thought before the name: with 96 the thought
+// used them all and the reply came back empty (item 3cc).
+const chatNameTokens = 1024
 const chatNameInstruction = "Name this chat in five words or fewer. Return plain text only."
 
 // firstMessageName derives the name a chat takes from its first operator
@@ -126,7 +130,7 @@ func (r *Runner) nameAfterReply(item *session.Session, runID, connectionID, user
 	response, err := llm.New(connection).Chat(ctx, llm.Request{Messages: []llm.Message{
 		{Role: llm.RoleSystem, Content: chatNameInstruction},
 		{Role: llm.RoleUser, Content: "Message:\n" + user + "\n\nReply:\n" + reply},
-	}, MaxTokens: 96})
+	}, MaxTokens: chatNameTokens})
 	if err != nil {
 		reason := "request_failed"
 		if ctx.Err() == context.DeadlineExceeded {

@@ -515,18 +515,7 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 		// title request so queuing still honors the saved concurrency.
 		s.naming[connection]++
 		s.namingChats[entry.s.ID] = true
-		go func() {
-			s.runner.nameAfterReply(entry.s, entry.runID, connection, titleUser, titleReply)
-			s.mu.Lock()
-			delete(s.namingChats, entry.s.ID)
-			s.naming[connection]--
-			if s.naming[connection] == 0 {
-				delete(s.naming, connection)
-			}
-			s.drainLocked()
-			s.repositionLocked()
-			s.mu.Unlock()
-		}()
+		go s.nameChat(entry.s, entry.runID, connection, titleUser, titleReply)
 	}
 	s.notifyAgentIdleLocked(entry.s.Snapshot().AgentID)
 	s.drainLocked()
@@ -534,6 +523,46 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 	s.mu.Unlock()
 	if answeredConnection != "" {
 		answered(answeredConnection)
+	}
+}
+
+// nameChat asks for the name and then gives back the connection slot its caller took.
+func (s *Scheduler) nameChat(item *session.Session, runID, connection, user, reply string) {
+	s.runner.nameAfterReply(item, runID, connection, user, reply)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.namingChats, item.ID)
+	if s.naming[connection]--; s.naming[connection] == 0 {
+		delete(s.naming, connection)
+	}
+	s.drainLocked()
+	s.repositionLocked()
+}
+
+// NameRetained names, one after another, the chats whose naming failed in an earlier run of the app.
+func (s *Scheduler) NameRetained(ctx context.Context) {
+	for _, entry := range s.registry.ListEntries() {
+		if ctx.Err() != nil {
+			return
+		}
+		if !entry.TitleRetry || entry.Closed {
+			continue
+		}
+		item, ok := s.registry.Get(entry.ID)
+		if !ok {
+			continue
+		}
+		user, reply := item.TitleExchange()
+		connection := firstTitleConnection(item.Snapshot(), "retained", "")
+		s.mu.Lock()
+		if connection == "" || reply == "" || s.active[item.ID] != nil || s.namingChats[item.ID] || !s.admitLocked(item) {
+			s.mu.Unlock()
+			continue
+		}
+		s.naming[connection]++
+		s.namingChats[item.ID] = true
+		s.mu.Unlock()
+		s.nameChat(item, "", connection, user, reply)
 	}
 }
 

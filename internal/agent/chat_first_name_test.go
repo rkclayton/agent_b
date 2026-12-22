@@ -104,7 +104,7 @@ func TestFirstCompletedReplyNamesItsChatOnce336(t *testing.T) {
 				if attempt > 1 {
 					wantMessage = "Open the next fixture."
 				}
-				if body.MaxTokens != 96 || len(body.Messages) != 2 ||
+				if body.MaxTokens != chatNameTokens || len(body.Messages) != 2 ||
 					body.Messages[0].Content != "Name this chat in five words or fewer. Return plain text only." ||
 					body.Messages[1].Content != "Message:\n"+wantMessage+"\n\nReply:\nFixture first answer." {
 					t.Errorf("unexpected naming request: %+v", body)
@@ -199,5 +199,46 @@ func TestFirstCompletedReplyNamesItsChatOnce336(t *testing.T) {
 				t.Fatalf("label=%q want=%q naming requests=%d want=%d", got, want, nameCalls.Load(), wantCalls)
 			}
 		})
+	}
+}
+
+// item 3cc: a thinking model that needs more than 96 tokens still names the chat, and a chat whose
+// naming failed before is named at the next start; a name he typed is not touched.
+func TestRetainedChatsAreNamedOnceWithRoomToThink3cc(t *testing.T) {
+	var calls atomic.Int32
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MaxTokens int `json:"max_tokens"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		calls.Add(1)
+		if body.MaxTokens < 200 {
+			fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"","reasoning_content":"a long thought"},"finish_reason":"length"}]}`)
+			return
+		}
+		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"Garden notes sorted","reasoning_content":"a long thought"},"finish_reason":"stop"}]}`)
+	}))
+	defer model.Close()
+	_, _, item, scheduler := schedulerFixture(t, model.URL)
+	scheduler.runner.SetSessionRenamer(scheduler.registry.RenameBy)
+	item.Label = "go"
+	item.Messages = []events.Message{{Role: llm.RoleUser, Content: "go"}, {Role: llm.RoleAssistant, Content: "Sorted."}}
+	scheduler.NameRetained(t.Context())
+	if item.Snapshot().Label != "go" || calls.Load() != 0 {
+		t.Fatal("a chat whose naming never failed was asked about")
+	}
+	item.SetTitleRetry(true)
+	scheduler.NameRetained(t.Context())
+	scheduler.NameRetained(t.Context())
+	if got := item.Snapshot().Label; got != "Garden notes sorted" || calls.Load() != 1 {
+		t.Fatalf("label=%q requests=%d", got, calls.Load())
+	}
+	item.SetTitleRetry(true)
+	if err := scheduler.registry.Rename(item.ID, "My title"); err != nil {
+		t.Fatal(err)
+	}
+	scheduler.NameRetained(t.Context())
+	if got := item.Snapshot().Label; got != "My title" || calls.Load() != 1 {
+		t.Fatalf("a typed name was replaced: %q after %d requests", got, calls.Load())
 	}
 }

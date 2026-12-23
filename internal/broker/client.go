@@ -178,6 +178,9 @@ type Client struct {
 	directOn   bool
 	directSTUN string
 	directNow  *directState
+	routes     routeTally // under mu
+	// establishing is when the handshake under way began; the read loop alone uses it
+	establishing time.Time
 	connection context.Context
 	directLoop bool     // tests: loopback candidates only
 	held       heldList // item 352: units of a waiting kind, until a direct route is pinned
@@ -789,6 +792,7 @@ type SessionFrame struct {
 
 // establish makes a new peer session with a fresh handshake id and ephemerals.
 func (c *Client) establish(ctx context.Context, transport Transport) error {
+	c.establishing = c.now()
 	handshakeID := make([]byte, 16)
 	if _, err := rand.Read(handshakeID); err != nil {
 		return err
@@ -1039,6 +1043,9 @@ func (c *Client) dropSession(reason, code string) {
 	if reason == "refused" && code != "" {
 		event["code"] = code
 	}
+	c.mu.Lock()
+	c.routes.into(event)
+	c.mu.Unlock()
 	c.observe("link.session", event)
 }
 
@@ -1137,6 +1144,11 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 			if !held.Connected {
 				c.recordEvent("PEER connected=false ignored: it came before this handshake's SESSION_READY")
 			}
+		}
+		if !lan {
+			c.mu.Lock()
+			c.routes.add(RouteRelay, c.now().Sub(c.establishing))
+			c.mu.Unlock()
 		}
 		if recovering {
 			return c.replayOnRelay(route, transport)

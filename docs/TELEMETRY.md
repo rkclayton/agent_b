@@ -103,6 +103,10 @@ that name. Unregistered model-supplied names have no representation in this reco
 {"type":"tool.result","at":"2026-10-04T21:00:02Z","name":"read_file","ok":false,"ms":5,"class":"not_found"}
 ```
 
+Which route a phone's session took (`lan`, `direct` or `relay`), how often and how long each took to
+complete, is the `routes` field of `link.session` in [the trace schema](telemetry-trace.md) (item 3ct):
+three fixed words with a count and a time, never an address. It is dropped until the intake admits it.
+
 ### `error`
 
 | Field | Type | Meaning |

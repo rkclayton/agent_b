@@ -278,6 +278,7 @@ func (c *Client) directOpened(ctx context.Context, transport Transport) error {
 	limit := state.route.peerMax()
 	c.mu.Lock()
 	c.directMax = limit
+	c.routes.add(RouteDirect, c.now().Sub(state.started))
 	c.mu.Unlock()
 	c.recordEvent(fmt.Sprintf("direct route pinned; the phone takes messages up to %d bytes", limit))
 	c.directDone(state, attempt.Pinned())

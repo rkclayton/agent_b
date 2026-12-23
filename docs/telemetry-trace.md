@@ -590,11 +590,21 @@ reported peer session. Each is an integer from 0 to 100,000.
 | peer_absent | PEER notices received with connected=false. |
 | peer_handshakes | Peer-session handshakes this end started or answered, including the one that set up the reported peer session. |
 
+`routes` (item 3ct, proposed) says how the session travelled: for each of the words `lan`, `direct` and
+`relay` that this end's session came to since its last record, `count` is how many times (1 to 100,000)
+and `ms` is how long the latest took to complete (1 to 600,000), left out when its start was not seen.
+The PC measures from the start of that route's setup, a device on the relay or the LAN from its own
+connect. A route that was not used has no entry. No address, network name or port is ever in it.
+
 These counters carry no ids, frame text, or payload bytes. The proposal
 becomes a release-preflight vector after the intake admits the counters.
 
 ```json proposed-vector:link.session
 {"type":"link.session","at":"2026-10-04T21:00:05Z","role":"agent","sent":3,"acked":1,"unacked":2,"received":1,"received_unacked":0,"ack_p50_ms":42,"ack_max_ms":42,"age_s":18,"close":"peer_closed","queued_or_offline":2,"peer_absent":1,"peer_handshakes":1}
+```
+
+```json proposed-vector:link.session
+{"type":"link.session","at":"2026-12-23T06:00:05Z","role":"device","sent":3,"acked":3,"unacked":0,"received":3,"received_unacked":0,"ack_p50_ms":12,"ack_max_ms":42,"age_s":180,"close":"network_change","routes":{"lan":{"count":1,"ms":24},"relay":{"count":1,"ms":160}}}
 ```
 
 ```json vector:link.session

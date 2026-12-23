@@ -482,6 +482,7 @@ func (c *Client) pinLAN(route *routeTransport) {
 	state := c.directNow
 	c.directMax = route.peerMax()
 	took := c.now().Sub(state.started)
+	c.routes.add(RouteLAN, took)
 	c.mu.Unlock()
 	close(state.decided)
 	c.recordEvent("lan route pinned in " + took.Round(time.Millisecond).String())

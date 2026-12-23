@@ -9,10 +9,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +32,17 @@ type lanPair struct {
 	ready    chan string
 	closed   chan error
 	pc       *eventLog
+	routes   chan string // "role route" for each count a link.session record states
+}
+
+// record keeps what a link.session record says of its routes.
+func (p *lanPair) record(kind string, fields map[string]any) {
+	routes, _ := fields["routes"].(map[string]map[string]int64)
+	for route, tally := range routes {
+		if kind == "link.session" && tally["count"] == 1 && tally["ms"] >= 1 && len(tally) == 2 {
+			p.routes <- fmt.Sprintf("%v %s", fields["role"], route)
+		}
+	}
 }
 
 // newLANPair is a PC listening on loopback, standing in for its LAN address, and its phone.
@@ -37,9 +50,10 @@ func newLANPair(t *testing.T, pcDial Dialer) *lanPair {
 	t.Helper()
 	agentID, deviceID, pairingID := newIdentity(t), newIdentity(t), make([]byte, 16)
 	_, _ = rand.Read(pairingID)
-	p := &lanPair{deviceID: deviceID, replies: make(chan string, 64), ready: make(chan string, 16), closed: make(chan error, 4), pc: &eventLog{}}
+	p := &lanPair{deviceID: deviceID, replies: make(chan string, 64), ready: make(chan string, 16), closed: make(chan error, 4), pc: &eventLog{}, routes: make(chan string, 64)}
 	p.agent = NewClient(agentID, Pairing{PairingID: pairingID, DeviceKeyID: deviceID.KeyID(), DeviceSigning: deviceID.SigningPublic(), DeviceAgreement: deviceID.AgreementPublic()}, pcDial, echo)
 	p.agent.OnSessionEvent(p.pc.add)
+	p.agent.OnTelemetry(p.record)
 	p.agent.EnableDirect("")
 	p.agent.directLoop = true
 	ctx, cancel := context.WithCancel(context.Background())
@@ -54,6 +68,7 @@ func newLANPair(t *testing.T, pcDial Dialer) *lanPair {
 	go p.agent.ServeLAN(ctx, listener)
 	go func() { _ = p.agent.Run(ctx) }()
 	p.device = NewDeviceClient(deviceID, Pairing{PairingID: pairingID, DeviceKeyID: agentID.KeyID(), DeviceSigning: agentID.SigningPublic(), DeviceAgreement: agentID.AgreementPublic()})
+	p.device.OnTelemetry(p.record)
 	p.device.EnableDirect("")
 	p.device.directLoop = true
 	p.device.OnClosed(func(err error) { p.closed <- err })
@@ -125,6 +140,24 @@ func TestThePhoneConnectsOnTheLANWithNoBroker3ct(t *testing.T) {
 	}
 	p.connect(t, unreachable)
 	p.say(t, "again")
+	p.wantRoutes(t, "agent lan", "device lan")
+}
+
+func (p *lanPair) wantRoutes(t *testing.T, want ...string) {
+	t.Helper()
+	seen := map[string]bool{}
+	for limit := time.After(5 * time.Second); ; {
+		missing := slices.DeleteFunc(slices.Clone(want), func(word string) bool { return seen[word] })
+		if len(missing) == 0 {
+			return
+		}
+		select {
+		case word := <-p.routes:
+			seen[word] = true
+		case <-limit:
+			t.Fatalf("no record states %q; stated %v", missing, seen)
+		}
+	}
 }
 
 // The broker is up: the LAN still carries the session, the broker comes in beneath it for
@@ -157,6 +190,7 @@ func TestTheLANCarriesTheSessionAndItsLossKeepsTheLink3ct(t *testing.T) {
 	p.connect(t, Dial(b.address))
 	waitRoute(t, p.agent, p.device, RouteLAN, 2*time.Second)
 	p.say(t, "on the lan")
+	p.wantRoutes(t, "agent relay", "agent direct", "device relay", "device direct")
 	link := p.device.link
 	for deadline := time.Now().Add(5 * time.Second); asRoute(link).absent(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -189,6 +223,7 @@ func TestTheLANCarriesTheSessionAndItsLossKeepsTheLink3ct(t *testing.T) {
 // Acceptance 2: another network. The kept LAN address is dead and nothing waits on it.
 func TestADeadLANAddressDoesNotDelayTheDirectRoute3ct(t *testing.T) {
 	b := newStandIn(t)
+	b.deadline = time.Minute // as above: the stand-in's own idle limit is 3 s
 	p := newLANPair(t, Dial(b.address))
 	silent, err := net.Listen("tcp", "127.0.0.1:0") // accepts and never speaks
 	if err != nil {
@@ -234,6 +269,7 @@ func TestTheRelayIsForAPaidPlan3ct(t *testing.T) {
 		t.Run(plan, func(t *testing.T) {
 			t.Parallel()
 			b := newStandIn(t)
+			b.deadline = time.Minute // as above: the stand-in's own idle limit is 3 s
 			p := newLANPair(t, Dial(b.address))
 			p.device.directAccept = 0
 			b.mu.Lock()

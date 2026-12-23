@@ -21,6 +21,7 @@ type deviceDirect struct {
 	decided chan struct{}
 	result  direct.Result
 	pinned  bool
+	started time.Time
 	lan     bool // item 3ct: the LAN connection, not a direct attempt
 }
 
@@ -150,7 +151,7 @@ func (d *DeviceClient) answerDirect(ctx context.Context, t Transport, offer dire
 		d.seenAttempts = map[string]bool{}
 	}
 	d.seenAttempts[offer.AttemptID] = true
-	state := &deviceDirect{route: route, decided: make(chan struct{})}
+	state := &deviceDirect{route: route, decided: make(chan struct{}), started: d.now()}
 	d.directNow = state
 	d.mu.Unlock()
 	sessionID, err := hex.DecodeString(session.SessionID())
@@ -249,6 +250,11 @@ func (d *DeviceClient) directPinned(t Transport) {
 	route.pin()
 	d.mu.Lock()
 	state.pinned = true
+	if state.lan {
+		d.routes.add(RouteLAN, d.connectTookLocked())
+	} else {
+		d.routes.add(RouteDirect, d.now().Sub(state.started))
+	}
 	d.mu.Unlock()
 	if state.lan {
 		d.directDone(state, direct.Result{})
@@ -256,6 +262,16 @@ func (d *DeviceClient) directPinned(t Transport) {
 		d.directDone(state, attempt.Pinned())
 	}
 	go d.flushHeld() // item 352: what waited for a direct route starts by itself
+}
+
+// connectTookLocked is the time since Connect was called, for the session that call led to.
+func (d *DeviceClient) connectTookLocked() time.Duration {
+	if d.connecting.IsZero() {
+		return 0
+	}
+	took := d.now().Sub(d.connecting)
+	d.connecting = time.Time{}
+	return took
 }
 
 func (d *DeviceClient) directDone(state *deviceDirect, result direct.Result) {

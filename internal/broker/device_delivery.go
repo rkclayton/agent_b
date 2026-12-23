@@ -188,7 +188,9 @@ func (d *DeviceClient) sessionRecordLocked(reason string) map[string]any {
 	if len(values) > 0 {
 		p50 = values[(len(values)-1)/2]
 	}
-	return map[string]any{"role": "device", "sent": s.sent, "acked": s.acked, "unacked": s.sent - s.acked, "received": s.received, "received_unacked": s.received - s.receivedAcked, "ack_p50_ms": p50, "ack_max_ms": s.ackMax, "age_s": max(int64(0), int64(d.now().Sub(s.started)/time.Second)), "close": reason}
+	record := map[string]any{"role": "device", "sent": s.sent, "acked": s.acked, "unacked": s.sent - s.acked, "received": s.received, "received_unacked": s.received - s.receivedAcked, "ack_p50_ms": p50, "ack_max_ms": s.ackMax, "age_s": max(int64(0), int64(d.now().Sub(s.started)/time.Second)), "close": reason}
+	d.routes.into(record)
+	return record
 }
 
 // reportConnectFailure preserves a TLS classification supplied by Dial.

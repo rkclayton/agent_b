@@ -86,6 +86,8 @@ type DeviceClient struct {
 	directOn     bool
 	directSTUN   string
 	directNow    *deviceDirect
+	routes       routeTally // under mu
+	connecting   time.Time  // under mu; zero once a session has stated its time
 	helloSent    bool
 	seenAttempts map[string]bool
 	routeChanged func(string)
@@ -319,6 +321,7 @@ func (d *DeviceClient) TombstonePC(ctx context.Context) error {
 func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([]byte), event func(string)) error {
 	d.mu.Lock()
 	pairID, canReceiveRemoval := d.agent.PairingID, d.onRemoved != nil
+	d.connecting = d.now()
 	d.mu.Unlock()
 	if len(pairID) != 16 && (len(pairID) != 0 || !canReceiveRemoval) {
 		return errors.New("broker: not paired")
@@ -715,6 +718,9 @@ func (d *DeviceClient) readySession(t Transport, route *routeTransport, ready Se
 		}
 	}
 	d.session, d.counter, d.rateHold = session, 1, false // SESSION_READY spent counter zero
+	if recovering || d.directNow == nil {
+		d.routes.add(RouteRelay, d.connectTookLocked())
+	}
 	d.mu.Unlock()
 	if record != nil {
 		d.observe("link.session", record)

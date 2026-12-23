@@ -573,7 +573,8 @@ func TestDeviceRecords2y7(t *testing.T) {
 		if r["role"] != "device" || r["sent"] != int64(1) || r["acked"] != int64(0) || r["unacked"] != int64(1) || r["received_unacked"] != int64(0) {
 			t.Fatalf("counts: %v", r)
 		}
-		if len(r) != 10 {
+		routes, _ := r["routes"].(map[string]map[string]int64) // item 3ct
+		if len(r) != 11 || len(routes) != 1 || routes["relay"]["count"] != 1 {
 			t.Fatalf("record fields: %v", r)
 		}
 	case <-time.After(5 * time.Second):

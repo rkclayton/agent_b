@@ -458,6 +458,22 @@ Once per process, in the first hour.
 | `first_answer_ms` | int, optional | to the first model answer; absent when none came in the hour |
 | `previous_exit` | string | how the last instance ended: `clean`, `crash` (a crash record was left), `unclean` (it ended without recording a reason) |
 
+Six more (item 3cs) are proposed and dropped until the intake admits them. Windows, Linux and
+macOS send the same fields; a value this PC could not read is `unknown`, or `other` for the OS.
+
+| Field | Words |
+|---|---|
+| `os_version` | the system and its version number: `windows 10.0.26200`, `ubuntu 24.04`, `macos 15.1`; a distribution outside the fixed list is `linux` |
+| `cores_band` | logical processors: `1-4`, `5-8`, `9-16`, `>16`, `unknown` |
+| `memory_band` | GB: `<8`, `8-16`, `16-32`, `32-64`, `>64`, `unknown`; an exact 16 is `16-32` |
+| `gpu_vendor` | `nvidia`, `amd`, `intel`, `apple`, `none`, `other` |
+| `vram_band` | GB: `<8`, `8-16`, `16-24`, `>24`, `unknown`; an Apple GPU shares the machine's memory and is `unknown` |
+| `account` | `signed_in` or `none`; never an id |
+
+```json proposed-vector:app.start
+{"type":"app.start","at":"2026-12-22T21:00:05Z","listen_ms":851,"window_ms":1420,"first_answer_ms":5230,"previous_exit":"clean","os_version":"windows 10.0.26200","cores_band":"9-16","memory_band":"32-64","gpu_vendor":"nvidia","vram_band":"16-24","account":"signed_in"}
+```
+
 ```json vector:app.start
 {"type":"app.start","at":"2026-10-04T21:00:05Z","listen_ms":851,"window_ms":1420,"first_answer_ms":5230,"previous_exit":"clean"}
 ```

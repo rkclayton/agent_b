@@ -185,6 +185,7 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 	server.app = recorder.NewApp(time.Now())
 	server.app.SetSink(server.queueRunTelemetry)
 	server.app.Resources = server.resourceProbe
+	server.app.Install = server.installSpecs
 	appContext, stopApp := context.WithCancel(context.Background())
 	server.autoCapacityContext = appContext
 	server.autoCapacityActive = make(map[[32]byte]bool)

@@ -17,6 +17,7 @@ import (
 	"harness/internal/cron"
 	"harness/internal/events"
 	"harness/internal/session"
+	"harness/internal/telemetry"
 	"harness/internal/tools"
 )
 
@@ -1005,8 +1006,14 @@ func (s *Scheduler) publishRunStoppedLocked(sessionID, runID, reason, detail str
 	// the model CLASS, never the model name, endpoint or connection id.
 	// "was this a local model or somebody's API" is the only distinction a
 	// diagnostic needs, and it is the only one that can leave.
-	if class := s.modelClassLocked(sessionID); class != "" {
-		data["model_class"] = class
+	if connection := s.runConnectionLocked(sessionID); connection != nil {
+		data["model_class"] = "remote"
+		if isLoopbackEndpoint(connection.BaseURL) {
+			data["model_class"] = "local"
+		}
+		// item 3cs: words from closed lists, never the name they were read from
+		data["model_family"], data["size_band"] = telemetry.ModelFamily(connection.Model), telemetry.ModelSizeBand(connection.Model)
+		data["context_band"], data["server_kind"] = telemetry.ContextBand(connection.Context.NCtx), telemetry.ServerKind(connection.Capabilities.Server, connection.Protocol)
 	}
 	// a reason outside the declared set is DETECTABLE rather than
 	// silent. This is at the EMISSION point, which is the one place that can know
@@ -1040,25 +1047,21 @@ func (s *Scheduler) publishRunStoppedLocked(sessionID, runID, reason, detail str
 	return true
 }
 
-func (s *Scheduler) modelClassLocked(sessionID string) string {
+func (s *Scheduler) runConnectionLocked(sessionID string) *config.Connection {
 	item, ok := s.registry.Get(sessionID)
 	if !ok {
-		return ""
+		return nil
 	}
 	connectionID := item.Snapshot().ConnectionID
 	if connectionID == "" {
-		return ""
+		return nil
 	}
 	for _, connection := range s.cfg().Connections {
-		if connection.ID != connectionID {
-			continue
+		if connection.ID == connectionID {
+			return &connection
 		}
-		if isLoopbackEndpoint(connection.BaseURL) {
-			return "local"
-		}
-		return "remote"
 	}
-	return ""
+	return nil
 }
 
 // isLoopbackEndpoint is the same question the fetch guard asks, asked once here

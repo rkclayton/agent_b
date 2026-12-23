@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +21,7 @@ import (
 	"harness/internal/buildinfo"
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/hostplatform"
 	"harness/internal/recorder"
 	"harness/internal/telemetry"
 	"harness/internal/updater"
@@ -451,6 +454,55 @@ func (s *Server) resourceProbe() map[string]any {
 		out["ram_bytes"] = ram
 	}
 	return out
+}
+
+// installSpecs says what kind of machine this is, in words from closed lists (item 3cs).
+// Windows is read by the capability script, the others by the platform layer.
+func (s *Server) installSpecs() map[string]any {
+	if !s.ConfigSnapshot().Telemetry.Enabled {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	specs := hostplatform.ReadSpecs(ctx)
+	if runtime.GOOS == "windows" {
+		specs = s.windowsSpecs(ctx)
+	}
+	out := map[string]any{"account": "none", "os_version": cmp.Or(specs.OS, "other"),
+		"cores_band": telemetry.CoresBand(runtime.NumCPU()), "memory_band": telemetry.MemoryBand(specs.Memory),
+		"gpu_vendor": telemetry.GPUVendor(specs.GPUVendor), "vram_band": telemetry.VRAMBand(specs.VRAM)}
+	if client, ok := s.brokerHost().(*BrokerClient); ok && client.signedIn() {
+		out["account"] = "signed_in"
+	}
+	return out
+}
+
+// windowsSpecs takes the card a model would run on: the one with the most memory of its own.
+func (s *Server) windowsSpecs(ctx context.Context) hostplatform.Specs {
+	specs := hostplatform.Specs{OS: osVersion(), Memory: totalRAM()}
+	if s.detectLocal == nil {
+		return specs
+	}
+	value, err := s.detectLocal(ctx)
+	if err != nil {
+		return specs
+	}
+	var report struct {
+		GPUs []struct {
+			Vendor string `json:"vendor"`
+			VRAM   int64  `json:"vram_bytes"`
+		} `json:"gpus"`
+	}
+	if data, err := json.Marshal(value); err != nil || json.Unmarshal(data, &report) != nil {
+		return specs
+	}
+	specs.GPUVendor = "none"
+	for _, gpu := range report.GPUs {
+		if specs.GPUVendor == "none" || gpu.VRAM > specs.VRAM {
+			specs.GPUVendor, specs.VRAM = gpu.Vendor, gpu.VRAM
+		}
+	}
+	return specs
 }
 
 // NewInstallID is issued when the switch goes off then on, so two runs of

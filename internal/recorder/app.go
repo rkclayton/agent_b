@@ -41,6 +41,9 @@ type App struct {
 	// Resources is the server's probe for folder sizes, chat count, RAM and
 	// OS build; it runs once an hour, off any request.
 	Resources func() map[string]any
+	// Install is the server's probe for what kind of machine this is, in words from
+	// closed lists (item 3cs); it runs once in a process, with the start record.
+	Install func() map[string]any
 
 	started    time.Time
 	start      map[string]any
@@ -456,6 +459,13 @@ func (a *App) Flush() []emitted {
 		resources = a.Resources()
 	}
 	a.mu.Lock()
+	first := !a.startSent
+	a.mu.Unlock()
+	install := map[string]any{}
+	if first && a.Install != nil {
+		install = a.Install()
+	}
+	a.mu.Lock()
 	defer a.mu.Unlock()
 	var out []emitted
 	for _, event := range a.lifecycle {
@@ -469,6 +479,9 @@ func (a *App) Flush() []emitted {
 			if key != "usable_ms" {
 				start[key] = value
 			}
+		}
+		for key, value := range install {
+			start[key] = value
 		}
 		out = append(out, emitted{events.AppStart, start})
 	}

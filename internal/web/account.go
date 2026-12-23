@@ -107,6 +107,12 @@ func (c *BrokerClient) learnPlan(ctx context.Context) bool {
 	return a.session.Token != ""
 }
 
+func (c *BrokerClient) signedIn() bool {
+	c.account.Lock()
+	defer c.account.Unlock()
+	return c.account.session.Token != ""
+}
+
 func (c *BrokerClient) startAccountPollingLocked() {
 	a := &c.account
 	if a.stopPolling != nil || a.session.Token == "" {

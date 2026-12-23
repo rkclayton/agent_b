@@ -25,9 +25,9 @@ const measure = async (steps) => {
 };
 const modes = ["ask", "skip", "contained"], statuses = ["idle", "running"];
 const steps = statuses.flatMap((status, round) => modes.map((mode, at) => [`${mode} ${status}`, chat("a", { permissions: mode === "ask" ? "" : mode, run: { status }, cursor: { generation: 1, offset: 2 + round * modes.length + at } })]));
-const open = (width) => measurePage({
+const open = (width, reducedMotion = "no-preference") => measurePage({
   state: { sessions: { a: chat("a") }, config: { agents: [{ name: "Agent_b", id: "agent_b", b: "one" }], connections: [] }, connections: [{ id: "one", model: "stand-in" }] },
-  selected: "a", width, measure, argument: steps,
+  selected: "a", width, reducedMotion, measure, argument: steps,
 }).then(({ value }) => value);
 const pages = Promise.all([open(1280), open(520)]);
 
@@ -53,4 +53,9 @@ test("the app-corner robot is the same drawing, moving the same way, in every ch
     assert.deepEqual(page[`${mode} ${status}`].moving, page[`ask ${status}`].moving, `${mode}, ${status}: what moves`);
   }
   assert.ok(page["ask running"].moving.length, "it moves while a chat runs");
+});
+
+test("the app-corner robot respects the reduced-motion preference", async () => {
+  const page = await open(1280, "reduce");
+  for (const [name, got] of Object.entries(page)) assert.deepEqual(got.moving, [], name);
 });

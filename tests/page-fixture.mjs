@@ -64,20 +64,61 @@ export async function servePage({ state = {}, tree = { folders: [], chats: [] },
 }
 
 // measurePage returns what `measure(argument)` resolves to in that page, in an installed browser.
-export async function measurePage({ width = 1280, height = 860, scale = 1, timeout = 15000, ...options }) {
+export async function measurePage({ width = 1280, height = 860, scale = 1, timeout = 15000, reducedMotion, ...options }) {
   const browser = browsers.find((file) => fs.existsSync(file));
   if (!browser) throw new Error("no Edge or Chrome is installed for the page fixture");
   const page = await servePage(options);
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "agentb-page-"));
-  const child = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--disable-component-update", ...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${profile}`, `--window-size=${width},${height}`, `--force-device-scale-factor=${scale}`, page.url], { windowsHide: true, stdio: "ignore" });
+  const child = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--disable-component-update", ...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${profile}`, `--window-size=${width},${height}`, `--force-device-scale-factor=${scale}`, ...(reducedMotion ? ["--remote-debugging-port=0", "about:blank"] : [page.url])], { windowsHide: true, stdio: "ignore" });
   const exited = new Promise((done) => child.once("exit", done));
   child.once("error", page.fail);
   const timer = setTimeout(() => page.fail(new Error(`the page gave no measurement in ${timeout} ms; it asked for ${page.asked.join(", ") || "nothing"}`)), timeout);
-  try { return await page.answer; }
+  let mediaSocket;
+  try {
+    if (reducedMotion) mediaSocket = await Promise.race([page.answer, emulateMotion(profile, page.url, reducedMotion, timeout)]);
+    return await page.answer;
+  }
   finally {
     clearTimeout(timer);
+    mediaSocket?.close?.();
     child.kill(); await exited;
     await page.close();
     for (let left = 20; left; left--) try { removeTreeWithinAllowedRoots(profile, [os.tmpdir()]); break; } catch (error) { if (left === 1) process.stderr.write(`page fixture profile kept: ${error.message}\n`); await new Promise((done) => setTimeout(done, 250)); }
   }
+}
+
+// Pin media preferences in tests that explicitly measure motion. The product
+// still responds to the user's real OS preference in an ordinary browser.
+async function emulateMotion(profile, address, value, timeout) {
+  const deadline = Date.now() + timeout;
+  let target;
+  while (!target && Date.now() < deadline) {
+    try {
+      const port = fs.readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n")[0];
+      const tabs = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      target = tabs.find(tab => tab.type === "page")?.webSocketDebuggerUrl;
+    } catch {}
+    if (!target) await new Promise(done => setTimeout(done, 30));
+  }
+  if (!target) throw new Error("browser debugging endpoint did not open");
+  const socket = new WebSocket(target);
+  try {
+    await new Promise((resolve, reject) => {
+      socket.addEventListener("open", resolve, { once: true });
+      socket.addEventListener("error", reject, { once: true });
+    });
+    const call = (id, method, params) => new Promise((resolve, reject) => {
+      const receive = event => {
+        const reply = JSON.parse(event.data);
+        if (reply.id !== id) return;
+        socket.removeEventListener("message", receive);
+        if (reply.error) reject(new Error(reply.error.message)); else resolve(reply.result);
+      };
+      socket.addEventListener("message", receive);
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    await call(1, "Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
+    await call(2, "Page.navigate", { url: address });
+    return socket;
+  } catch (error) { socket.close(); throw error; }
 }

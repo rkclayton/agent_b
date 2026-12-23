@@ -17,11 +17,12 @@ import (
 // to every other process on the PC, another identity's included. Edge ends when
 // the pipe closes.
 type browserPipe struct {
-	mu      sync.Mutex
-	input   *os.File
-	next    int
-	waiting map[int]chan pipeReply
-	closed  bool
+	mu             sync.Mutex
+	input          *os.File
+	next           int
+	waiting        map[int]chan pipeReply
+	closed         bool
+	startupFailure func() string
 }
 
 type pipeReply struct {

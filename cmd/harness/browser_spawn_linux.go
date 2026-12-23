@@ -6,7 +6,7 @@ import (
 )
 
 func startBrowserDetached(executable string, args []string, cwd string) (int, error) {
-	return hostplatform.StartBrowserProcess(executable, args, cwd, nil)
+	return hostplatform.StartBrowserProcess(executable, args, cwd, nil, nil)
 }
 func startBrowserPiped(executable, profile, cwd string) (int, *browserPipe, error) {
 	commands, input, err := os.Pipe()
@@ -21,12 +21,15 @@ func startBrowserPiped(executable, profile, cwd string) (int, *browserPipe, erro
 	}
 	defer replies.Close()
 	args := keptBrowserArgs("", profile)
-	pid, err := hostplatform.StartBrowserProcess(executable, args, cwd, []*os.File{commands, replies})
+	diagnostic := &hostplatform.BrowserStartupDiagnostic{}
+	pid, err := hostplatform.StartBrowserProcess(executable, args, cwd, []*os.File{commands, replies}, diagnostic)
 	if err != nil {
 		input.Close()
 		output.Close()
 		return 0, nil, err
 	}
-	return pid, newBrowserPipe(input, output), nil
+	pipe := newBrowserPipe(input, output)
+	pipe.startupFailure = diagnostic.Failure
+	return pid, pipe, nil
 }
 func killBrowserProcess(pid int) { hostplatform.KillCommandGroup(pid) }

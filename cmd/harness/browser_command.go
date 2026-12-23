@@ -189,6 +189,11 @@ func startKeptBrowser(statePath, profile, cwd string) (browserState, *browserPip
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if _, err := pipe.call(ctx, "", "Browser.getVersion", nil); err != nil {
+		if pipe.startupFailure != nil {
+			if reason := pipe.startupFailure(); reason != "" {
+				return fail(errors.New(reason))
+			}
+		}
 		return fail(fmt.Errorf("Browser did not answer on its debugging pipe: %w", err))
 	}
 	if startsHelpers {

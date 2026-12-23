@@ -10,7 +10,7 @@ sudo apt install ./agentb-desktop-amd64.deb
 
 Open Agent_b from the application menu. The native WebKitGTK window hosts the same local app and data; it needs a desktop display. Stop a separately running headless instance before opening the desktop with the same data directory. Desktop updates use a new package.
 
-Settings → About can start the desktop app at sign-in. Setup installs the pinned CPU llama.cpp runtime and model on amd64 and arm64. The desktop package includes the native SVG renderer; Settings → Look & voice offers the downloadable Kokoro voices. Linux offers Ask and Skip permissions. Contained mode requires a separate restricted runner identity and is unavailable in this release.
+Settings → About can start the desktop app at sign-in. Setup installs the pinned CPU llama.cpp runtime and model on amd64 and arm64. The desktop package includes the native SVG renderer; Settings → Look & voice offers the downloadable Kokoro voices. Linux offers Ask and Skip permissions. [Contained mode](contained-linux.md) is Windows-only because Linux would require a separately installed restricted identity and privileged folder-permission helper to preserve its access-revocation contract.
 
 ## Headless
 

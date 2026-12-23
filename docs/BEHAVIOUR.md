@@ -157,7 +157,7 @@ timer internal/tools/shell_execution.go 1
 timer internal/tools/shell_process.go 1
 timer internal/updater/manager.go 2
 timer internal/web/account.go 1
-timer internal/web/broker_host.go 3
+timer internal/web/broker_host.go 4
 timer internal/web/broker_session.go 1
 timer internal/web/kokoro.go 1
 timer internal/web/server_core.go 1

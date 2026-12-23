@@ -149,6 +149,11 @@ func (l *lifetime) stoppedCause(cause, detail string) {
 		if os.WriteFile(temporary, marker, 0o600) == nil {
 			_ = os.Rename(temporary, l.markerPath)
 		}
+		if cause == "crash" || cause == "killed" {
+			startupStopped(detail)
+		} else {
+			endStartupSteps()
+		}
 		if cause == "user" {
 			_ = os.WriteFile(filepath.Join(filepath.Dir(l.markerPath), "autostart-disabled"), []byte("user\n"), 0o600)
 		}

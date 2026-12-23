@@ -62,6 +62,7 @@ func (r *recentLines) String() string {
 func startupFatal(v ...any) {
 	reason := fmt.Sprint(v...)
 	log.Print(reason)
+	startupStopped(reason)
 	showStartupFailureOnce(reason)
 	os.Exit(1)
 }
@@ -72,7 +73,9 @@ func startupFatalf(format string, v ...any) { startupFatal(fmt.Sprintf(format, v
 func watchStartup() {
 	time.AfterFunc(startupFailureBound, func() {
 		if !startupTimer.listened() {
-			showStartupFailureOnce(fmt.Sprintf("Agent_b did not answer within %d seconds.", int(startupFailureBound.Seconds())))
+			reason := fmt.Sprintf("Agent_b did not answer within %d seconds.", int(startupFailureBound.Seconds()))
+			startupStopped("timed out: " + reason)
+			showStartupFailureOnce(reason)
 		}
 	})
 }
@@ -89,7 +92,12 @@ func showStartupFailureOnce(reason string) {
 	if dataRoot != "" {
 		appendLauncherMessage(dataRoot, "Agent_b startup error: "+reason)
 	}
-	showStartupFailure(startupFailureReport(reason, dataRoot, startupLogTail.String()))
+	step := currentStartupStep()
+	sentence, action := plainFailure(false, startupFailureClass(step, reason))
+	if step != "" {
+		reason += "\r\nIt stopped at: " + step
+	}
+	showStartupFailure(sentence+"\r\n"+action, startupFailureReport(reason, dataRoot, startupLogTail.String()))
 }
 
 // startupFailureReport is the failure window's text: the reason, then the last

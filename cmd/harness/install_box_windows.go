@@ -25,7 +25,12 @@ const (
 	messageBoxSetForeground = 0x00010000
 )
 
-func showInstallFailure(title, message string) { showInstallBox(title, message, messageBoxIconError) }
+// showInstallFailure keeps the reason and the log's place under the dialog's own Details.
+func showInstallFailure(instruction, action, detail string) {
+	if _, _, err := taskDialog("Agent_b", instruction, action, detail, false, nil); err != nil {
+		showInstallBox("Agent_b", instruction+"\n\n"+action+"\n\n"+detail, messageBoxIconError)
+	}
+}
 
 func showInstallBox(title, message string, icon uintptr) {
 	user32 := syscall.NewLazyDLL("user32.dll")
@@ -158,12 +163,12 @@ func confirmUninstall(data, workspace string, exercise func(uintptr)) (bool, boo
 	if workspace != "" {
 		folders += "\r\n" + workspace
 	}
-	button, checked, err := uninstallTaskDialog("Uninstall Agent_b?", "Agent_b will be removed from this PC. Your chats, memory and settings are kept unless you choose to delete them. Folders you picked for chats are never touched.", folders, true, exercise)
+	button, checked, err := taskDialog("Uninstall Agent_b", "Uninstall Agent_b?", "Agent_b will be removed from this PC. Your chats, memory and settings are kept unless you choose to delete them. Folders you picked for chats are never touched.", folders, true, exercise)
 	return button == taskUninstall, button == taskUninstall && checked, err
 }
 
 func uninstallNotice(instruction, content, detail string) {
-	if _, _, err := uninstallTaskDialog(instruction, content, detail, false, nil); err != nil {
+	if _, _, err := taskDialog("Uninstall Agent_b", instruction, content, detail, false, nil); err != nil {
 		showInstallBox("Uninstall Agent_b", strings.TrimSpace(instruction+"\n\n"+content+"\n\n"+detail), 0x40)
 	}
 }
@@ -210,7 +215,7 @@ func activateTaskControls() (func(), error) {
 	}, nil
 }
 
-func uninstallTaskDialog(instruction, content, detail string, confirm bool, exercise func(uintptr)) (int32, bool, error) {
+func taskDialog(title, instruction, content, detail string, confirm bool, exercise func(uintptr)) (int32, bool, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	deactivate, err := activateTaskControls()
@@ -280,7 +285,7 @@ func uninstallTaskDialog(instruction, content, detail string, confirm bool, exer
 	pointer(0)
 	dword(flags)
 	dword(common)
-	pointer(ptr("Uninstall Agent_b"))
+	pointer(ptr(title))
 	pointer(uintptr(icon))
 	pointer(ptr(instruction))
 	pointer(ptr(content))
@@ -303,7 +308,7 @@ func uninstallTaskDialog(instruction, content, detail string, confirm bool, exer
 	var button, checked int32
 	hr, _, _ := dialog.Call(uintptr(unsafe.Pointer(&config[0])), uintptr(unsafe.Pointer(&button)), 0, uintptr(unsafe.Pointer(&checked)))
 	if int32(hr) < 0 {
-		return 0, false, fmt.Errorf("uninstall dialog failed (0x%08x)", uint32(hr))
+		return 0, false, fmt.Errorf("task dialog failed (0x%08x)", uint32(hr))
 	}
 	return button, checked != 0, nil
 }

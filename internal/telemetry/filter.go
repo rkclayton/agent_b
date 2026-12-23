@@ -123,6 +123,7 @@ var allowList = map[string]Classification{
 	"settings.shape":   sent("connections", "telemetry", "os_version"),
 	// per hour, from the recorder only.
 	"app.start":           sent("listen_ms", "window_ms", "first_answer_ms", "previous_exit"),
+	"startup.stopped":     sent("phase", "step", "failure_class"),
 	"app.lifecycle":       sent("phase", "cause", "uptime_s", "previous_exit"),
 	"page.health":         sent("state_bytes", "state_ms", "page_load_ms", "longest_freeze_ms", "js_errors"),
 	"link.health":         sent("connects", "drops", "reconnect_ms", "refused", "pushes", "join_bytes", "join_parts", "silence_s", "queue_full", "rate_limited"),

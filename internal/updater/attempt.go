@@ -67,10 +67,11 @@ func savePending(root string, event map[string]any) {
 	}
 }
 
-func installClass(detail string) string {
+// FailureClass names the kind of failure in fixed words and carries none of the text.
+func FailureClass(detail string) string {
 	detail = strings.ToLower(detail)
 	for _, pair := range [][2]string{
-		{"access is denied", "access"}, {"permission denied", "access"}, {"used by another process", "locked"}, {"disk space", "disk_full"}, {"no space", "disk_full"}, {"timeout", "timeout"}, {"timed out", "timeout"}, {"within 300 seconds", "timeout"}, {"deadline exceeded", "timeout"}, {"signature", "signature"}, {"sha-256", "signature"}, {"certificate", "signature"}, {"port is already", "port_busy"}, {"address already in use", "port_busy"}, {"configuration error", "settings"}, {"not valid json", "settings"}, {"exit status", "process_exit"}, {"exited:", "process_exit"}, {"dial tcp", "network"}, {"no such host", "network"}, {"connection refused", "network"},
+		{"access is denied", "access"}, {"permission denied", "access"}, {"used by another process", "locked"}, {"disk space", "disk_full"}, {"no space", "disk_full"}, {"timeout", "timeout"}, {"timed out", "timeout"}, {"within 300 seconds", "timeout"}, {"deadline exceeded", "timeout"}, {"signature", "signature"}, {"sha-256", "signature"}, {"certificate", "signature"}, {"port is already", "port_busy"}, {"only one usage of each socket address", "port_busy"}, {"address already in use", "port_busy"}, {"configuration error", "settings"}, {"not valid json", "settings"}, {"exit status", "process_exit"}, {"exited:", "process_exit"}, {"dial tcp", "network"}, {"no such host", "network"}, {"connection refused", "network"},
 	} {
 		if strings.Contains(detail, pair[0]) {
 			return pair[1]
@@ -95,7 +96,7 @@ func RecordAttempt(root, action, phase, from, to, outcome, detail string, starte
 	failure := "none"
 	outcome = fixed(outcome, "ok cancelled", "failed")
 	if outcome == "failed" {
-		failure = installClass(detail)
+		failure = FailureClass(detail)
 	}
 	savePending(root, map[string]any{"type": "install.result", "action": fixed(action, "update uninstall", "install"), "stage": stage, "from": resultVersion(from), "to": resultVersion(to), "outcome": outcome, "failure_class": failure, "duration_ms": max(0, min(time.Since(started).Milliseconds(), 86400000))})
 }

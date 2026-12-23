@@ -38,6 +38,10 @@ type InstallMarker struct {
 	Source  string `json:"source"`
 	// PID is the installing process, for a human reading the file.
 	PID int `json:"pid"`
+	// Failure is why it stopped, in a fixed word; empty means the installer itself ended.
+	Failure string `json:"failure,omitempty"`
+	// Reported is set once the next launch has said so.
+	Reported bool `json:"reported,omitempty"`
 	// Quiet records that the install was the suite's, not the operator's.
 	Quiet bool `json:"quiet,omitempty"`
 }
@@ -56,7 +60,9 @@ func writeInstallMarker(dataRoot string, marker InstallMarker) error {
 	if err := os.MkdirAll(dataRoot, 0o700); err != nil {
 		return err
 	}
-	marker.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	if !marker.Reported {
+		marker.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	}
 	if marker.StartedAt == "" {
 		marker.StartedAt = marker.UpdatedAt
 	}

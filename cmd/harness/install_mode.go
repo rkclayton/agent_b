@@ -231,6 +231,11 @@ func runInstall(options installOptions, args []string) (result int) {
 					}
 				}
 			}
+			if result != 0 {
+				kept, _, _ := readInstallMarker(dataRoot)
+				kept.Phase, kept.Failure, kept.Reported, kept.Version = phase, updater.FailureClass(log.failure), false, buildinfo.Current().Tag
+				_ = writeInstallMarker(dataRoot, kept)
+			}
 			updater.RecordAttempt(dataRoot, action, phase, from, buildinfo.Current().Tag, outcome, log.failure, started)
 		}()
 	}
@@ -251,6 +256,9 @@ func runInstall(options installOptions, args []string) (result int) {
 	log.printf("install: application root %s", installerArgument(args, "ApplicationDirectory", defaultInstallRoot(options.allUsers)))
 
 	appendProgress(dataRoot, installProgress{Phase: "checking the candidate", Text: "Checking the candidate"})
+	if !whatIf {
+		_ = writeInstallMarker(dataRoot, InstallMarker{Phase: "checking the candidate", Version: buildinfo.Current().Tag, Quiet: options.quiet})
+	}
 	source := options.sourceDir
 	var removeSource func()
 	embeddedBundle := false
@@ -420,9 +428,10 @@ func runInstall(options installOptions, args []string) (result int) {
 	if waitErr != nil {
 		log.failure += " " + waitErr.Error()
 	}
-	failureText += " Transcript: " + log.location()
+	sentence, action := plainFailure(true, updater.FailureClass(log.failure))
+	failureText = sentence + " " + action + " " + failureText + " Transcript: " + log.location()
 	appendProgress(dataRoot, installProgress{Phase: lastPhase, Text: failureText, Done: true})
-	marker.Phase = lastPhase
+	marker.Phase, marker.Failure = lastPhase, updater.FailureClass(log.failure)
 	_ = writeInstallMarker(dataRoot, marker)
 	log.printf("install: the installer exited %d during %s", code, lastPhase)
 	if nativeInstall && waitErr != nil {
@@ -430,7 +439,7 @@ func runInstall(options installOptions, args []string) (result int) {
 	}
 	if !options.quiet || appStarted {
 		stopStatus()
-		showInstallFailure("Agent_b install failed", failureText)
+		log.showFailure(log.failure)
 	}
 	return code
 }

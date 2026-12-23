@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"harness/internal/updater"
 )
 
 // an install that fails says so.
@@ -91,9 +93,15 @@ func (l *installLog) fail(format string, args ...any) int {
 		if l.beforeFailure != nil {
 			l.beforeFailure()
 		}
-		showInstallFailure("Agent_b install failed", reason+"\n\nLog: "+l.location())
+		l.showFailure(reason)
 	}
 	return 1
+}
+
+// showFailure is one plain sentence and one action; the reason and the log are Details.
+func (l *installLog) showFailure(reason string) {
+	sentence, action := plainFailure(true, updater.FailureClass(reason))
+	showInstallFailure(sentence, action, reason+"\r\nLog: "+l.location())
 }
 
 func (l *installLog) location() string {

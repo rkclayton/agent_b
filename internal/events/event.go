@@ -160,6 +160,10 @@ const (
 	LinkHealth    = "link.health"
 	LinkSession   = "link.session"
 	LinkHandshake = "link.handshake"
+
+	// item 3cx: where the last start or install stopped
+	StartupStopped = "startup.stopped"
+
 	DirectAttempt = "direct.attempt" // item 34d: one per direct-route attempt
 	Install       = "install"
 	Resource      = "resource"

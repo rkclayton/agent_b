@@ -1129,6 +1129,7 @@ field the allow-list does not keep is dropped in `internal/telemetry` before it 
 | `resource` | `memory_peak_bytes`, `data_bytes`, `chats_bytes`, `chats`, `ram_bytes`, `arch`, `os_version` |
 | `feature.use` | `chats_created`, `messages_sent`, `tools`, `attachments`, `voice`, `settings_pages`, `approvals` |
 | `header.state` | `state`, `reason_code` |
+| `startup.stopped` | `phase`, `step`, `failure_class` |
 | `direct.attempt` | `stage`, `class`, `nat`, `cand_host`, `cand_srflx`, `family`, `net`, `ms`, `fell_back`, `client` |
 | `model.retry` | `cause`, `wait_ms`, `reused`, `idle_ms` |
 | `model_retry` | `cause`, `attempt`, `answered` |

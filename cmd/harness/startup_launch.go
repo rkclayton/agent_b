@@ -210,6 +210,12 @@ func (a *harnessApp) prepareLaunch() bool {
 	if startupFailure.window {
 		watchStartup()
 	}
+	if strings.TrimSpace(*a.flags.replayPaths) == "" {
+		if last, found := beginStartupSteps(a.paths.Data); found {
+			log.Printf("LAST START STOPPED: step=%s cause=%s", last.step, last.failure)
+			stoppedReports = append(stoppedReports, last)
+		}
+	}
 	// an install that did not finish says so, once, at the next
 	// launch — the user asked "should i re-run?" and nothing could answer
 	// him. The marker is only ever cleared by an install that completed.
@@ -217,6 +223,20 @@ func (a *harnessApp) prepareLaunch() bool {
 		log.Printf("install marker: %v", markerErr)
 	} else if found {
 		log.Printf("INTERRUPTED INSTALL: %s", describeInterruptedInstall(marker))
+		if !marker.Reported {
+			failure := marker.Failure
+			if failure == "" {
+				failure = "process_exit"
+			}
+			stoppedReports = append(stoppedReports, stoppedReport{"install", installStep(marker.Phase), failure, marker.UpdatedAt})
+			marker.Reported = true
+			if installStep(marker.Phase) == "start" {
+				// The files are in place and this launch started them.
+				_ = clearInstallMarker(a.paths.Data)
+			} else {
+				_ = writeInstallMarker(a.paths.Data, marker)
+			}
+		}
 	}
 	return true
 }

@@ -53,8 +53,9 @@ For a named source checkout, pass its name alone as `list_dir.repository`. Ask w
 ## When the app cannot start
 
 A launch from the Start menu has no console. If start-up fails, or the app has not answered within
-120 seconds, a window titled "Agent_b could not start" shows the reason, the last lines of
-`logs\launcher-errors.log` and the app's own last log lines, with one **Copy** button
+120 seconds, a window titled "Agent_b could not start" says what went wrong in one sentence and what
+to do, with **Try again**. **Details** opens the reason, the step it stopped at, the last lines of
+`logs\launcher-errors.log` and the app's own last log lines, with **Copy**
 (`cmd/harness/startup_failure.go`). It never appears when the start works. The window and its one
 line in `launcher-errors.log` are the only report; the launcher adds a line only for an app that never
 started.

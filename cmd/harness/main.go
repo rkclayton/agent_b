@@ -974,6 +974,7 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 		Addr: cfg.Listen, Handler: handler, ReadHeaderTimeout: 10 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return requestContext },
 	}
+	startupStep("listen")
 	listener, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
 		return err
@@ -1043,17 +1044,20 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 		go func() {
 			defer close(ready)
 			if hostWindowMode {
+				startupStep("window")
 				deadline := time.Now().Add(installedWindowTimeout)
 				for !visibleWindowOf(os.Getpid()) && time.Now().Before(deadline) && requestContext.Err() == nil {
 					time.Sleep(25 * time.Millisecond)
 				}
 				if visibleWindowOf(os.Getpid()) {
 					recordWindowFate("startup: window visible before retained chat restore")
+					startupStep("page")
 				}
 			}
 			initialize[0]()
 			startupTimer.report()
 			recordWindowFate("startup: chat list ready")
+			startupStep("ready")
 		}()
 		defer func() { <-ready }()
 	}

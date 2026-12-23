@@ -29,6 +29,7 @@ import (
 
 // openJournal opens the profile's event logs and the bus, and builds the web server and updater on them.
 func (a *harnessApp) openJournal() {
+	startupStep("data")
 	a.logDir = a.cfg.LogDir
 	if !filepath.IsAbs(a.logDir) {
 		a.logDir = filepath.Join(a.profileRoot, a.logDir)
@@ -195,6 +196,10 @@ func (a *harnessApp) wireServices() {
 			}
 		}
 	}
+	for _, last := range stoppedReports {
+		a.web.QueueStartupTelemetry(events.StartupStopped, last.at, map[string]any{"phase": last.phase, "step": last.step, "failure_class": last.failure})
+	}
+	stoppedReports = nil
 	operatorContext, cancelOperatorFiles := context.WithCancel(context.Background())
 	a.cleanup(cancelOperatorFiles)
 	go a.operatorFiles.RunRetention(operatorContext)

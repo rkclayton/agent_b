@@ -17,7 +17,7 @@ func TestVisibleWindowOfSeesOnlyAShownTopLevelWindow30k(t *testing.T) {
 	if visibleWindowOf(os.Getpid()) {
 		t.Fatal("a window was seen before any was made")
 	}
-	hidden := createStartupFailureWindow("fixture", false)
+	hidden := createStartupFailureWindow("fixture", "report", false)
 	if hidden == 0 {
 		t.Fatal("the fixture window was not made")
 	}

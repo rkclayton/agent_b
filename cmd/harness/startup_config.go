@@ -19,6 +19,7 @@ import (
 // loadConfig loads the configuration and the active profile, and fixes the workspace and runtime roots.
 func (a *harnessApp) loadConfig() {
 	a.phases.mark("config")
+	startupStep("config")
 	cfg, migrated, created, err := config.LoadWithRoots(a.paths.Config, filepath.Join(a.paths.Application, "harness.example.json"), a.paths.Data)
 	if err != nil {
 		startupFatal(err)

@@ -138,7 +138,7 @@ fatal stderr without absolute program counters stays local and is not sent.
 `budget.drift`, `compaction`, `approval.wait`, `model.refused`,
 `connection.state`, `update`, `settings.shape`, `header.state`, `chat.restore_failed`,
 `app.start`, `app.lifecycle`, `page.health`, `link.health`, `link.session`, `link.handshake`,
-`direct.attempt`, `install`, `resource`, `feature.use`, `model.retry`, `model_retry`, `run.not_sent` and
+`direct.attempt`, `startup.stopped`, `install`, `resource`, `feature.use`, `model.retry`, `model_retry`, `run.not_sent` and
 `credential.setup` (items 2pw, 2q6, 2q7, 2xl, 34d, 380) are
 specified in [`docs/telemetry-trace.md`](telemetry-trace.md), with their fields,
 their vectors and their allow-list. With the three above, these are every event
@@ -243,6 +243,20 @@ Turning it back on issues a **new** install id.
 
 Settings → About shows the destination host beside the toggle. Export
 diagnostics carries the count of receiver-refused batches, not their contents.
+
+## Where a start or an install stopped (item 3cx)
+
+`startup.stopped` is sent once, by the first start after one that did not end cleanly or after an install that failed.
+
+- `phase`: `install` or `startup`.
+- `step`, the last step that had begun. Install: `verify`, `stop_old`, `copy`, `register`, `start`, `other`. Startup: `config`, `data`, `listen`, `window`, `page`, `ready` (it stopped after it was up).
+- `failure_class`: `access`, `locked`, `disk_full`, `network`, `timeout`, `signature`, `port_busy`, `settings`, `process_exit`, `crash`, `other`.
+
+Each step is kept in `startup-step.json` in the data folder, one small file written over as the start goes on and removed by a clean exit. No message, path or version is sent.
+
+```json vector:startup.stopped
+{"type":"startup.stopped","at":"2026-12-23T00:02:00Z","phase":"startup","step":"listen","failure_class":"port_busy"}
+```
 
 ## Install and setup diagnostics (397, local until receiver admission)
 

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -16,7 +17,16 @@ import (
 	"harness/internal/modelinstall"
 )
 
-var pinnedLlamaRuntime = modelinstall.Runtime{
+var pinnedLlamaRuntime = llamaRuntimeFor(runtime.GOARCH)
+
+func llamaRuntimeFor(arch string) modelinstall.Runtime {
+	if arch == "arm64" {
+		return armLlamaRuntime
+	}
+	return x64LlamaRuntime
+}
+
+var x64LlamaRuntime = modelinstall.Runtime{
 	Version: "b10964",
 	Source:  "https://github.com/ggml-org/llama.cpp/releases/tag/b10964",
 	Backend: map[string][]modelinstall.Artifact{
@@ -25,6 +35,20 @@ var pinnedLlamaRuntime = modelinstall.Runtime{
 		"cuda": {
 			{Name: "llama-b10964-bin-win-cuda-12.4-x64.zip", Bytes: 254067651, SHA256: "264f20d7ee3860aecca9ec12418357a9f3e80349a2b186f66c63859ded1a9593", URL: "https://github.com/ggml-org/llama.cpp/releases/download/b10964/llama-b10964-bin-win-cuda-12.4-x64.zip"},
 			{Name: "cudart-llama-bin-win-cuda-12.4-x64.zip", Bytes: 391443627, SHA256: "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6", URL: "https://github.com/ggml-org/llama.cpp/releases/download/b10964/cudart-llama-bin-win-cuda-12.4-x64.zip"},
+		},
+	},
+}
+
+// item 3cr: the same upstream release built for Windows on ARM. It publishes no
+// Vulkan build for ARM, so that choice is not offered there.
+var armLlamaRuntime = modelinstall.Runtime{
+	Version: x64LlamaRuntime.Version,
+	Source:  x64LlamaRuntime.Source,
+	Backend: map[string][]modelinstall.Artifact{
+		"cpu": {{Name: "llama-b10964-bin-win-cpu-arm64.zip", Bytes: 11996956, SHA256: "4b6a004b076eea47c318bea35cf1db2ff2bf037738b04645646ae8d7c3159478", URL: "https://github.com/ggml-org/llama.cpp/releases/download/b10964/llama-b10964-bin-win-cpu-arm64.zip"}},
+		"cuda": {
+			{Name: "llama-b10964-bin-win-cuda-13.4-arm64.zip", Bytes: 142957423, SHA256: "93590d8c74fb2e729b06160b524ee06ebed2aed5619b8c8fbd52a431e453831c", URL: "https://github.com/ggml-org/llama.cpp/releases/download/b10964/llama-b10964-bin-win-cuda-13.4-arm64.zip"},
+			{Name: "cudart-llama-bin-win-cuda-13.4-arm64.zip", Bytes: 153262407, SHA256: "642dcde8805b3e3165ca710a5443b3b4044b27d96bd3ee3132473988c9bcb774", URL: "https://github.com/ggml-org/llama.cpp/releases/download/b10964/cudart-llama-bin-win-cuda-13.4-arm64.zip"},
 		},
 	},
 }

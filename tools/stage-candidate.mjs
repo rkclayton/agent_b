@@ -105,7 +105,9 @@ function stage(tag) {
 
 function build(tag, thumbprint) {
   if (!versionKey(tag)) throw new Error(`--build value must look like vX.Y.Z: ${tag}`);
-  const target = path.join(repoRoot, "candidates", tag); if (!fs.existsSync(target)) throw new Error(`staged source is missing: ${target}`);
+  // Item 3cr: the arm64 tree sits inside its release's candidate, so rotation takes both.
+  const arm64 = process.argv.includes("--arm64");
+  const target = path.join(repoRoot, "candidates", tag, ...(arm64 ? ["arm64"] : [])); if (!fs.existsSync(target)) throw new Error(`staged source is missing: ${target}`);
   requireProductIcon(target);
   const commit = spawnSync("git", ["-C", repoRoot, "rev-parse", `${tag}^{commit}`], { encoding: "utf8" });
   if (commit.status !== 0) throw new Error(`tag ${tag} does not resolve to a commit`);
@@ -114,7 +116,7 @@ function build(tag, thumbprint) {
   run(powershell, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(target, "tools", "build-candidate.ps1"),
     // Item 2lt: the thumbprint reaches the build so agentb.exe can be signed
     // before the install bundle captures it.
-    "-SourceDirectory", target, "-Commit", sha, "-Dirty", "false", "-ExpectedTag", tag,
+    "-SourceDirectory", target, "-Commit", sha, "-Dirty", "false", "-ExpectedTag", tag, ...(arm64 ? ["-Architecture", "arm64"] : []),
     ...(process.argv.includes("--artifact") ? ["-Artifact"] : thumbprint ? ["-SigningThumbprint", thumbprint] : [])], { env: windowsPowerShellEnvironment({ ...process.env, AGENTB_RELEASE_TAG_ROOT: repoRoot }) });
   // Item 2gl (v1.2.0/W2): the candidate carries a setup executable. It is a
   // COPY of the build that was just verified against the manifest — the same

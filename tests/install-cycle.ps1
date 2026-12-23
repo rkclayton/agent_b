@@ -1,7 +1,9 @@
 [CmdletBinding()]
 param(
     # A built candidate folder: Agent_b.exe and candidate-final.json from tools\build-candidate.ps1.
-    [string]$Candidate
+    [string]$Candidate,
+    # Item 3cr: hold one chat with the installed copy, answered by the stand-in model.
+    [switch]$HoldChat
 )
 
 # Item 2x0 (e): the path a person takes, on a clean machine, every step asserted:
@@ -200,6 +202,16 @@ try {
     Assert-Step 'fresh install over the kept data exits 0' ($fresh.Exit -eq 0) $fresh.Output
     $launch = Start-Installed
     Assert-Step 'fresh install over the kept data answers and the chat is there' (($launch.Exit -eq 0) -and (Test-Answers) -and (Test-Path -LiteralPath $chat)) $launch.Output
+    if ($HoldChat) {
+        foreach ($process in Get-Running) { Stop-Process -Id $process.ProcessId -Force }
+        $chatData = Join-Path $root 'chat\data'; $chatWorkspace = Join-Path $root 'chat\workspace'
+        $null = New-Item -ItemType Directory -Path $chatData, $chatWorkspace -Force
+        $ErrorActionPreference = 'Continue'
+        $said = & node (Join-Path $PSScriptRoot 'chat-acceptance.mjs') --app $application --data $chatData --workspace $chatWorkspace --evidence (Join-Path $root 'chat\evidence') --headless true --release-short true 2>&1 | Out-String
+        $chatExit = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+        Assert-Step 'the installed copy starts and answers one chat' ($chatExit -eq 0) $said
+    }
     $workspace = $entry.WorkspaceLocation
     $chosen = Join-Path $root 'chosen'
     $profileFolder = Join-Path $root 'profile\Agent_b'

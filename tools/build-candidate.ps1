@@ -22,7 +22,11 @@ param(
     [string]$SigningThumbprint,
     # Item 2x0: the hosted install job has no outside list; it scans by the general rules only
     # and its candidate is never released.
-    [switch]$GeneralPrivacyOnly
+    [switch]$GeneralPrivacyOnly,
+    # Item 3cr: the processor the candidate is for; this machine's own when unset.
+    # An arm64 tree is prepared first by tools\prepare-arm64.ps1.
+    [ValidateSet('', 'amd64', 'arm64')]
+    [string]$Architecture = ''
 )
 
 $privacyScope = if ($GeneralPrivacyOnly) { @('--general-only') } else { @() }
@@ -146,6 +150,16 @@ if ($Commit -notmatch '^[0-9a-f]{40}$') { throw "Commit must be a full 40-charac
 if ([string]::IsNullOrWhiteSpace($Dirty)) { throw 'Dirty must be true or false for a staged archive.' }
 
 $go = Find-Go $sourceRoot
+$hostArchitecture = (& $go env GOHOSTARCH).Trim()
+if ($LASTEXITCODE -ne 0) { throw 'go env GOHOSTARCH failed.' }
+if (-not $Architecture) { $Architecture = $hostArchitecture }
+if ($Architecture -notmatch '^(amd64|arm64)$') { throw "Unsupported Windows architecture: $Architecture." }
+# The loader must be for the same processor as the executable that loads it.
+$pinnedArchitecture = [string](Get-Content -Raw -LiteralPath (Join-Path $sourceRoot 'scripts\webview2-loader.json') | ConvertFrom-Json).architecture
+if ($pinnedArchitecture -ne @{ amd64 = 'x64'; arm64 = 'arm64' }[$Architecture]) {
+    throw "LOADER REFUSED: the pinned WebView2 loader is for $pinnedArchitecture and this build is for $Architecture; an arm64 tree is prepared by tools\prepare-arm64.ps1."
+}
+$crossBuild = $Architecture -ne $hostArchitecture
 if (Test-Path -LiteralPath $manifestPath) { Remove-Item -LiteralPath $manifestPath -Force }
 $identityMarker = "agentb-release-identity:$sourceTag`:$Commit"
 $ldflags = "-H=windowsgui -X harness/internal/buildinfo.Tag=$sourceTag -X harness/internal/buildinfo.Commit=$Commit -X harness/internal/buildinfo.Dirty=$Dirty -X harness/internal/buildinfo.ReleaseIdentity=$identityMarker"
@@ -159,8 +173,7 @@ function Build-WindowsBinaries {
     $resourceDirectory = $null
     $objects = @()
     try {
-        $arch = (& $go env GOARCH).Trim()
-        if ($LASTEXITCODE -ne 0 -or $arch -notmatch '^(386|amd64|arm64)$') { throw 'Unsupported Windows resource architecture.' }
+        $arch = $Architecture
         # item 3cw: the company the product names; the signer's own name is the certificate's to say
         $company = 'Cutlass LLC'
         $company | & node (Join-Path $sourceRoot 'tools\privacy-gate.mjs') @($privacyScope) --version-resource-company
@@ -187,11 +200,16 @@ function Build-WindowsBinaries {
             $objects += $path
         }
 
+        # Only the two product builds are cross-compiled; the tools above run here.
+        $previousArchitecture = $env:GOARCH
+        $env:GOARCH = $arch
+        try {
         & $go build -trimpath -ldflags $ldflags -o $binary ./cmd/harness
         if ($LASTEXITCODE -ne 0) { throw "go build of cmd/harness exited $LASTEXITCODE." }
         $cliLdflags = "-X harness/internal/buildinfo.Tag=$sourceTag -X harness/internal/buildinfo.Commit=$Commit -X harness/internal/buildinfo.Dirty=$Dirty -X harness/internal/buildinfo.ReleaseIdentity=$identityMarker"
         & $go build -trimpath -ldflags $cliLdflags -o $cliBinary ./cmd/agentb
         if ($LASTEXITCODE -ne 0) { throw "go build of cmd/agentb exited $LASTEXITCODE." }
+        } finally { $env:GOARCH = $previousArchitecture }
         foreach ($program in @($binary, $cliBinary)) {
             $info = (Get-Item -LiteralPath $program).VersionInfo
             if ($info.ProductName -ne 'Agent_b' -or $info.FileDescription -ne 'Agent_b' -or $info.FileVersion -ne $version -or $info.ProductVersion -ne $version -or [string]$info.CompanyName -ne $company) {
@@ -229,6 +247,8 @@ if ($UseExistingSignedBinary) {
     $pe = [BitConverter]::ToInt32($bytes, 0x3c)
     $subsystem = [BitConverter]::ToUInt16($bytes, $pe + 24 + 68)
     if ($subsystem -ne 2) { throw "Agent_b.exe PE subsystem is $subsystem, expected 2 (WINDOWS_GUI)." }
+    $machine = [BitConverter]::ToUInt16($bytes, $pe + 4)
+    if ($machine -ne @{ amd64 = 0x8664; arm64 = 0xAA64 }[$Architecture]) { throw ('Agent_b.exe is built for machine 0x{0:X4}, expected {1}.' -f $machine, $Architecture) }
     & node (Join-Path $sourceRoot 'tools\privacy-gate.mjs') @($privacyScope) --binary $binary $cliBinary
     if ($LASTEXITCODE -ne 0) { throw "Privacy scan of unsigned executable bytes exited $LASTEXITCODE." }
     # Item 2lt: agentb.exe is signed HERE, between its build and the bundle
@@ -293,9 +313,16 @@ if ($UseExistingSignedBinary) {
     }
 }
 
-$reported = (& $binary -version | Out-String) | ConvertFrom-Json
-if ($LASTEXITCODE -ne 0) { throw "Agent_b.exe -version exited $LASTEXITCODE." }
 $sha = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($crossBuild) {
+    # This PC cannot run it. The identity marker below is read from its bytes; the
+    # hosted ARM job builds the same commit, runs it and holds one chat.
+    $reported = [pscustomobject]@{ tag = $sourceTag; commit = $Commit; dirty = ($Dirty -eq 'true'); display = $Commit.Substring(0, 12) + $(if ($Dirty -eq 'true') { '+dirty' }); source = 'ldflags'; executable_sha256 = $sha }
+    Write-Host "CROSS BUILD: $Architecture on $hostArchitecture; -version was not run"
+} else {
+    $reported = (& $binary -version | Out-String) | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw "Agent_b.exe -version exited $LASTEXITCODE." }
+}
 $failures = @()
 if ($reported.tag -ne $sourceTag) { $failures += "tag $($reported.tag) (expected $sourceTag)" }
 if ($ExpectedTag -and $reported.tag -ne $ExpectedTag) { $failures += "tag $($reported.tag) (release is $ExpectedTag)" }
@@ -340,6 +367,7 @@ $manifest = [ordered]@{
     commit     = $reported.commit
     dirty      = [bool]$reported.dirty
     display    = $reported.display
+    architecture = $Architecture
     exe_sha256 = $sha
     exe_bytes  = (Get-Item -LiteralPath $binary).Length
     built_at   = (Get-Date).ToUniversalTime().ToString('o')

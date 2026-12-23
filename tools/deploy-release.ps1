@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$releaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'signed-upgrade-window', 'linux-archives', 'linux-desktop', 'publish', 'public-installer-answer')
+$releaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'build-sign-arm64', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'signed-upgrade-window', 'linux-archives', 'linux-desktop', 'publish', 'public-installer-answer')
 $releaseClock = [Diagnostics.Stopwatch]::StartNew()
 $releaseStepStarted = 0L
 function Complete-ReleaseStep([string]$Name) {
@@ -105,7 +105,19 @@ if ($signingExit -ne 0) { throw "DEPLOY REFUSED: release signing failed. Check t
 & $windowsPowerShell -NoLogo -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repository 'tools\verify-deploy-candidate.ps1') -Artifact -CandidateDirectory $candidate -ExpectedTag $Tag -ExpectedCommit $commit
 if ($LASTEXITCODE -ne 0) { throw "DEPLOY REFUSED: candidate verification exited $LASTEXITCODE." }
 Complete-ReleaseStep 'build-sign-release-key'
+
+# Item 3cr: Windows on ARM, from the same signed payload. This PC cannot run it;
+# its install and one chat are the hosted windows-arm job on this exact commit.
+& $windowsPowerShell -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File (Join-Path $repository 'tools\prepare-arm64.ps1') -Root (Join-Path $candidate 'arm64') -From $candidate
+if ($LASTEXITCODE -ne 0) { throw "DEPLOY REFUSED: the arm64 tree could not be prepared." }
+& node (Join-Path $repository 'tools\stage-candidate.mjs') --build $Tag --artifact --arm64
+if ($LASTEXITCODE -ne 0) { throw "DEPLOY REFUSED: arm64 candidate build exited $LASTEXITCODE." }
+& $windowsPowerShell -NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File $signingScript -Path (Join-Path $candidate 'arm64') -Artifact -ReportPath (Join-Path $candidate 'arm64\signing-report.json') -BinaryOnly
+if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: arm64 release signing failed. Check the Artifact Signing error above.' }
+Complete-ReleaseStep 'build-sign-arm64'
 }
+$armCandidate = Join-Path $candidate 'arm64'
+Assert-RetainedStagedCandidate -Candidate $armCandidate -ExpectedTag $Tag -ExpectedCommit $commit
 
 if ($CompactionProofOperatorSkip) {
     Write-Host "COMPACTION PROOF: $CompactionProofOperatorSkip"
@@ -134,17 +146,23 @@ if ($questionExit -ne 0 -or $questionLine -notmatch 'payload signature: AgentB r
     throw "DEPLOY REFUSED: staged installer is not accepted by its own pinned-key question: $questionLine"
 }
 Write-Host "INSTALLER ACCEPTANCE: $questionLine"
+$armQuestion = Invoke-AgentBInstallerQuestion -QuestionBinary $questionBinary -Installer (Join-Path $armCandidate 'Agent_b-setup.exe')
+if ($armQuestion.ExitCode -ne 0 -or $armQuestion.Output -notmatch 'payload signature: AgentB release key .* verified$') {
+    throw "DEPLOY REFUSED: staged arm64 installer is not accepted by the pinned-key question: $($armQuestion.Output)"
+}
+Write-Host "ARM64 INSTALLER ACCEPTANCE: $($armQuestion.Output)"
 Complete-ReleaseStep 'installer-key-question'
 
 Invoke-AgentBShortReleaseRun -CandidateDirectory $candidate -ExpectedCommit $commit | Write-Host
 Complete-ReleaseStep 'signed-build-short-run'
 
-$manifest = Get-Content -Raw -LiteralPath (Join-Path $candidate 'candidate-final.json') | ConvertFrom-Json
+function Write-ReleaseManifest([string]$Root, [string]$File, [string]$Path) {
+$manifest = Get-Content -Raw -LiteralPath (Join-Path $Root 'candidate-final.json') | ConvertFrom-Json
 $releaseManifest = [ordered]@{
     schema  = 1
     version = [string]$manifest.tag
     commit  = [string]$manifest.commit
-    file    = 'Agent_b-setup.exe'
+    file    = $File
     sha256  = [string]$manifest.setup_sha256
     bytes   = [long]$manifest.setup_bytes
     exe_identity = [ordered]@{
@@ -156,8 +174,14 @@ $releaseManifest = [ordered]@{
     }
     webview2_loader = $manifest.webview2_loader
 }
+[IO.File]::WriteAllText($Path, ($releaseManifest | ConvertTo-Json -Depth 8) + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+}
 $releaseManifestPath = Join-Path $candidate 'release.json'
-[IO.File]::WriteAllText($releaseManifestPath, ($releaseManifest | ConvertTo-Json -Depth 8) + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+Write-ReleaseManifest $candidate 'Agent_b-setup.exe' $releaseManifestPath
+$armSetupPath = Join-Path $armCandidate 'Agent_b-setup-arm64.exe'
+$armManifestPath = Join-Path $armCandidate 'release-arm64.json'
+Copy-Item -LiteralPath (Join-Path $armCandidate 'Agent_b-setup.exe') -Destination $armSetupPath -Force
+Write-ReleaseManifest $armCandidate 'Agent_b-setup-arm64.exe' $armManifestPath
 
 $originOutput = @(& git -C $repository remote get-url origin 2>&1)
 $originExit = $LASTEXITCODE
@@ -207,7 +231,7 @@ if ([version]$Tag.Substring(1) -ge [version]'1.87.0') {
 
 $createLine = "gh release create $Tag --repo $repositoryName --verify-tag --title `"Agent_b $Tag`" --notes-file `"$notesPath`""
 $linuxUpload = ($linuxAssets | ForEach-Object { "`"$_`"" }) -join ' '
-$uploadLine = "gh release upload $Tag `"$setupPath`" `"$releaseManifestPath`" $linuxUpload --repo $repositoryName --clobber"
+$uploadLine = "gh release upload $Tag `"$setupPath`" `"$releaseManifestPath`" `"$armSetupPath`" `"$armManifestPath`" $linuxUpload --repo $repositoryName --clobber"
 & git -C $repository push origin $Tag
 if ($LASTEXITCODE -ne 0) { throw "DEPLOY REFUSED: release tag push exited $LASTEXITCODE." }
 & $gh.Source release create $Tag --repo $repositoryName --verify-tag --title "Agent_b $Tag" --notes-file $notesPath
@@ -216,7 +240,7 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "PUBLISH CARD: $uploadLine"
     throw "DEPLOY REFUSED: GitHub Release creation exited $LASTEXITCODE; authenticate gh and run the two carded lines."
 }
-& $gh.Source release upload $Tag $setupPath $releaseManifestPath @linuxAssets --repo $repositoryName --clobber
+& $gh.Source release upload $Tag $setupPath $releaseManifestPath $armSetupPath $armManifestPath @linuxAssets --repo $repositoryName --clobber
 if ($LASTEXITCODE -ne 0) {
     Write-Host "PUBLISH CARD: $uploadLine"
     throw "DEPLOY REFUSED: GitHub Release asset upload exited $LASTEXITCODE; run the carded upload line."
@@ -235,6 +259,16 @@ try {
         throw "DEPLOY REFUSED: public installer is not accepted by its own pinned-key question: $publicLine"
     }
     Write-Host "PUBLIC INSTALLER ACCEPTANCE: $publicLine"
+    & $gh.Source release download $Tag --repo $repositoryName --pattern 'Agent_b-setup-arm64.exe' --dir $publicCheckRoot
+    if ($LASTEXITCODE -ne 0) { throw "DEPLOY REFUSED: public arm64 installer download exited $LASTEXITCODE." }
+    $publicArm = Join-Path $publicCheckRoot 'Agent_b-setup-arm64.exe'
+    $publicArmHash = (Get-FileHash -LiteralPath $publicArm -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($publicArmHash -cne [string](Get-Content -Raw -LiteralPath $armManifestPath | ConvertFrom-Json).sha256) { throw 'DEPLOY REFUSED: the public arm64 installer is not the signed one.' }
+    $publicArmQuestion = Invoke-AgentBInstallerQuestion -QuestionBinary $questionBinary -Installer $publicArm
+    if ($publicArmQuestion.ExitCode -ne 0 -or $publicArmQuestion.Output -notmatch 'payload signature: AgentB release key .* verified$') {
+        throw "DEPLOY REFUSED: public arm64 installer is not accepted by the pinned-key question: $($publicArmQuestion.Output)"
+    }
+    Write-Host "PUBLIC ARM64 INSTALLER ACCEPTANCE: $($publicArmQuestion.Output)"
     Complete-ReleaseStep 'public-installer-answer'
 } finally {
     if (Test-Path -LiteralPath $publicCheckRoot) {

@@ -247,7 +247,8 @@ engine itself is that runtime and is not redistributed here.
 The file is used unmodified and as-supplied, Authenticode-signed by Microsoft Corporation. Its
 SHA-256 and signature are pinned in `scripts/webview2-loader.json` and verified at build and at
 install. Redistribution follows the Microsoft Software License Terms for the Microsoft Edge WebView2
-SDK, which permit distributing the loader with an application that uses it.
+SDK, which permit distributing the loader with an application that uses it. The Windows on ARM build ships
+the same package's ARM64 file, pinned the same way in `native/arm64/webview2-loader.json`.
 
 Agent_b does not embed this DLL in its executable and never maps it into memory itself; it is loaded
 by Windows from the application directory. See `SECURITY.md` for why.

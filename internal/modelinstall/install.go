@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -146,10 +147,10 @@ func (m *Manager) Catalog(memoryBytes uint64, cuda, vulkan bool) map[string]any 
 		}
 	}
 	backends := []string{"cpu"}
-	if vulkan {
+	if vulkan && len(m.runtime.Backend["vulkan"]) > 0 {
 		backends = append(backends, "vulkan")
 	}
-	if cuda {
+	if cuda && len(m.runtime.Backend["cuda"]) > 0 {
 		backends = append(backends, "cuda")
 	}
 	return map[string]any{"runtime_version": m.runtime.Version, "runtime_source": m.runtime.Source, "models": models, "backends": backends}
@@ -407,8 +408,16 @@ func (m *Manager) Close() {
 	}
 }
 
-const dependencyURL = "https://aka.ms/vs/17/release/vc_redist.x64.exe"
-const dependencyFailedLine = "The Visual C++ runtime was not installed. Install it from https://aka.ms/vs/17/release/vc_redist.x64.exe, then press Retry."
+var dependencyFile = dependencyFileFor(runtime.GOARCH)
+var dependencyURL = "https://aka.ms/vs/17/release/" + dependencyFile
+var dependencyFailedLine = "The Visual C++ runtime was not installed. Install it from " + dependencyURL + ", then press Retry."
+
+func dependencyFileFor(arch string) string {
+	if arch == "arm64" {
+		return "vc_redist.arm64.exe"
+	}
+	return "vc_redist.x64.exe"
+}
 
 var dependencyLines = map[string]string{
 	"dependency_missing":  "The local model needs the Microsoft Visual C++ runtime, which is not on this PC.",
@@ -511,7 +520,7 @@ func (m *Manager) installDependency(ctx context.Context) (result string) {
 			result = "dependency_failed"
 		}
 	}()
-	path := filepath.Join(dir, "vc_redist.x64.exe")
+	path := filepath.Join(dir, dependencyFile)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dependencyURL, nil)
 	if err != nil {
 		return "dependency_failed"

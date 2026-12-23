@@ -99,6 +99,55 @@ jobs:
           if (-not (Test-Path -LiteralPath $done)) { throw 'the install cycle did not finish within 30 minutes' }
           $code = [int](Get-Content -LiteralPath $done -Raw).Trim()
           if ($code -ne 0) { throw "the install cycle exited $code" }
+  # Item 3cr: the native Windows on ARM build, on an ARM64 Windows machine: its loader
+  # opens the installed WebView2 runtime, and the installed copy holds one chat.
+  windows-arm:
+    needs: preflight
+    if: needs.preflight.outputs.reuse != 'true'
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - name: Prepare the ARM64 tree
+        shell: pwsh
+        run: |
+          if ((go env GOARCH) -ne 'arm64') { throw 'this job must build natively for ARM64' }
+          ./tools/prepare-arm64.ps1 -Root $PWD
+      - run: go test ./internal/updater ./internal/modelinstall ./internal/hostplatform
+      - run: go test ./cmd/harness -run WebView2 -v
+      # The runner's token is elevated and Agent_b refuses one, so the build (it runs
+      # the exe) and the cycle run under runas's Basic User token, as a person's would.
+      - name: Build, install, upgrade, chat, uninstall and reinstall as a standard user
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'install-cycle.log'
+          $done = Join-Path $env:RUNNER_TEMP 'install-cycle.exit'
+          $script = Join-Path $env:RUNNER_TEMP 'install-cycle.cmd'
+          @(
+            '@echo off',
+            "set `"PATH=$env:PATH`"",
+            'set PSModulePath=',
+            "cd /d `"$PWD`"",
+            "powershell.exe -NoLogo -NoProfile -NonInteractive -File tools\build-candidate.ps1 -GeneralPrivacyOnly > `"$log`" 2>&1",
+            "if errorlevel 1 (>`"$done`" echo 1 & exit /b 1)",
+            "powershell.exe -NoLogo -NoProfile -NonInteractive -File tests\install-cycle.ps1 -HoldChat >> `"$log`" 2>&1",
+            ">`"$done`" echo %ERRORLEVEL%"
+          ) | Set-Content -LiteralPath $script -Encoding ascii
+          runas.exe /trustlevel:0x20000 "cmd.exe /d /c `"$script`""
+          $deadline = (Get-Date).AddMinutes(30)
+          while (-not (Test-Path -LiteralPath $done) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
+          if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
+          if (-not (Test-Path -LiteralPath $done)) { throw 'the ARM install cycle did not finish within 30 minutes' }
+          $code = [int](Get-Content -LiteralPath $done -Raw).Trim()
+          if ($code -ne 0) { throw "the ARM install cycle exited $code" }
   ubuntu:
     needs: preflight
     if: needs.preflight.outputs.reuse != 'true'
@@ -224,7 +273,7 @@ jobs:
       - name: Race internal/web
         run: go test -race -timeout 30m ./internal/web -count=1
   release-verdict:
-    needs: [preflight, windows, ubuntu, install-cycle, race-packages, race-web]
+    needs: [preflight, windows, ubuntu, install-cycle, windows-arm, race-packages, race-web]
     if: always()
     runs-on: ubuntu-latest
     steps:

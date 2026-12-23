@@ -29,6 +29,9 @@ const LatestReleaseURL = "https://api.github.com/repos/rkclayton/agent_b/release
 const (
 	manifestName = "release.json"
 	setupName    = "Agent_b-setup.exe"
+	// item 3cr: the same two assets built for Windows on ARM
+	armManifestName = "release-arm64.json"
+	armSetupName    = "Agent_b-setup-arm64.exe"
 	maxMetadata  = 1 << 20
 )
 
@@ -95,6 +98,7 @@ type availableRelease struct {
 	Version     string
 	ManifestURL string
 	SetupURL    string
+	SetupFile   string
 }
 
 type Manager struct {
@@ -113,6 +117,7 @@ type Manager struct {
 	earlyFailure    <-chan string
 	changed         func(State)
 	now             func() time.Time
+	armMachine      func() bool
 	checkInterval   time.Duration
 	lastCheck       time.Time
 	cancel          context.CancelFunc
@@ -163,7 +168,7 @@ func New(options Options) *Manager {
 	if inspect == nil {
 		inspect = askInstaller
 	}
-	manager := &Manager{client: client, latestURL: latest, dataRoot: options.DataRoot, applicationRoot: options.ApplicationRoot, enabled: enabled, verify: verify, inspect: inspect, changed: options.Changed, now: time.Now, checkInterval: interval, earlyFailure: options.EarlyInstallFailure}
+	manager := &Manager{client: client, latestURL: latest, dataRoot: options.DataRoot, applicationRoot: options.ApplicationRoot, enabled: enabled, verify: verify, inspect: inspect, changed: options.Changed, now: time.Now, armMachine: armMachine, checkInterval: interval, earlyFailure: options.EarlyInstallFailure}
 	manager.launch = options.Launch
 	if manager.launch == nil {
 		application, data, workspace := options.ApplicationRoot, options.DataRoot, options.WorkspaceRoot
@@ -450,14 +455,7 @@ func (m *Manager) fetchRelease(ctx context.Context) (fetchedRelease, error) {
 		return fetchedRelease{}, fmt.Errorf("latest release has invalid version %q", remote.Tag)
 	}
 	result := fetchedRelease{availableRelease: availableRelease{Version: version}, Notes: firstLine(remote.Body)}
-	for _, asset := range remote.Assets {
-		switch asset.Name {
-		case manifestName:
-			result.ManifestURL = asset.URL
-		case setupName:
-			result.SetupURL = asset.URL
-		}
-	}
+	result.ManifestURL, result.SetupURL, result.SetupFile = chooseSetup(remote.Assets, m.armMachine())
 	if result.ManifestURL == "" || result.SetupURL == "" {
 		return fetchedRelease{}, errors.New("latest release is missing release.json or Agent_b-setup.exe")
 	}
@@ -630,6 +628,21 @@ func (m *Manager) setStep(step, line string, processed, total int64) {
 	m.publish(state)
 }
 
+// chooseSetup names the installer for this machine's own processor, not for the
+// build that is asking: an x64 copy running under emulation on an ARM PC moves to
+// the native build at its next update. A release without the ARM pair still
+// updates that PC, with the x64 installer it can also run.
+func chooseSetup(assets []releaseAsset, arm bool) (manifestURL, setupURL, file string) {
+	urls := map[string]string{}
+	for _, asset := range assets {
+		urls[asset.Name] = asset.URL
+	}
+	if arm && urls[armManifestName] != "" && urls[armSetupName] != "" {
+		return urls[armManifestName], urls[armSetupName], armSetupName
+	}
+	return urls[manifestName], urls[setupName], setupName
+}
+
 func (m *Manager) download(ctx context.Context, release availableRelease) (string, error) {
 	manifestBytes, err := m.getBounded(ctx, release.ManifestURL, maxMetadata, nil)
 	if err != nil {
@@ -639,7 +652,7 @@ func (m *Manager) download(ctx context.Context, release availableRelease) (strin
 	if err := json.Unmarshal(manifestBytes, &manifest); err != nil {
 		return "", fmt.Errorf("release.json: %w", err)
 	}
-	if normalizeVersion(manifest.Version) != release.Version || manifest.File != setupName || !hex64.MatchString(manifest.SHA256) || manifest.Bytes < 1 || !hex40.MatchString(manifest.Commit) {
+	if normalizeVersion(manifest.Version) != release.Version || manifest.File != release.SetupFile || !hex64.MatchString(manifest.SHA256) || manifest.Bytes < 1 || !hex40.MatchString(manifest.Commit) {
 		return "", errors.New("release.json identity is invalid")
 	}
 	if normalizeVersion(manifest.EXEIdentity.Tag) != release.Version || !strings.EqualFold(manifest.EXEIdentity.Commit, manifest.Commit) || manifest.EXEIdentity.Dirty {

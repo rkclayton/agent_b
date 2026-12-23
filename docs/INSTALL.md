@@ -72,7 +72,14 @@ Uninstall removes the program, shortcuts and registration. Check **Also delete a
 to remove the data and workspace shown. Folders picked for chats stay in place.
 Quiet uninstall keeps data unless you add `--purge-data`.
 
+## Windows on ARM
+
+A release has two installers: `Agent_b-setup.exe` for x64 and `Agent_b-setup-arm64.exe` for ARM64.
+Updates pick the one for the PC's own processor, so an x64 copy on an ARM PC becomes the ARM64
+build at its next update. The Kokoro voice pack is x64 only and is not offered by the ARM64 build.
+
 ## The gate
+
 
 Hosted CI's `install-cycle` job (`tests/install-cycle.ps1`) runs all of this on a clean runner in
 disposable folders: install and launch; an older configuration and the setup over the running copy;

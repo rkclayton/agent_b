@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 // Check one workflow attempt. Combining green jobs from different attempts or commits
 // can hide a missing suite.
 export const requiredJobs = [
-  "preflight", "windows", "ubuntu", "install-cycle",
+  "preflight", "windows", "ubuntu", "install-cycle", "windows-arm",
   "race-packages (ubuntu-latest)", "race-packages (windows-latest)",
   "race-web (ubuntu-latest)", "race-web (windows-latest)", "release-verdict",
 ];

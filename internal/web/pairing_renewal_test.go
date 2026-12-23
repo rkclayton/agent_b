@@ -43,7 +43,13 @@ func (s *stubBrokerTransport) Send(frame []byte) error {
 		if err != nil {
 			return err
 		}
+		s.mu.Lock()
+		if s.closed {
+			s.mu.Unlock()
+			return context.Canceled
+		}
 		s.incoming <- waiting
+		s.mu.Unlock()
 		// And then the code expires: the broker ends it.
 		go func() {
 			time.Sleep(60 * time.Millisecond)

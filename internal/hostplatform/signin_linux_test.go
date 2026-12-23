@@ -11,8 +11,8 @@ func TestLinuxSignInSwitch(t *testing.T) {
 	if enabled, err := SignInStartEnabled(); enabled || err != nil {
 		t.Fatalf("initial: %v, %v", enabled, err)
 	}
-	command := SignInCommand("/home/user name/config.json", "/home/user name/data%")
-	if !strings.Contains(command, `--data-root "/home/user name/data%%"`) {
+	command := SignInCommand("/tmp/fixture name/config.json", "/tmp/fixture name/data%")
+	if !strings.Contains(command, `--data-root "/tmp/fixture name/data%%"`) {
 		t.Fatal(command)
 	}
 	if err := SetSignInStart(true, command); err != nil {

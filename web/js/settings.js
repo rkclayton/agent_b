@@ -759,6 +759,7 @@ export function settingsPageContext(active) {
     brokerStatus: settingsState.brokerStatus, brokerMessage: settingsState.brokerMessage, brokerAlarm: settingsState.brokerAlarm, phoneAccess: settingsState.phoneAccess, phoneAccessOpen: settingsState.phoneAccessOpen, phoneAccessError: settingsState.phoneAccessError,
     credentialList: settingsState.credentialList, credentialQuery, credentialMessage: settingsState.credentialMessage, credentialAlarm: settingsState.credentialAlarm, credentialErrorField: settingsState.credentialErrorField, credentialDevice: settingsState.credentialDevice, credentialProvider: settingsState.credentialProvider, credentialKind: settingsState.credentialKind, credentialEditName: settingsState.credentialEditName, browserDataBytes: settingsState.browserDataBytes, storageUsage: settingsState.storageUsage, storageDeleteResult: settingsState.storageDeleteResult,
     connectionList,
+    modelSelected: settingsState.modelSelected, modelTab: settingsState.modelTab,
     notificationStatus: settingsState.notificationStatus, notificationBusy: settingsState.notificationBusy, notificationEditing: settingsState.notificationEditing, notificationMessage: settingsState.notificationMessage, notificationAlarm: settingsState.notificationAlarm, signInStart: settingsState.signInStart,
     row, subhead, field, text, number, numberControl, textarea, secret, toggle, choices, selectSetting, approvalChoices, menuSetting, pendingValue,
     fontFamilies: () => fontFamilies,

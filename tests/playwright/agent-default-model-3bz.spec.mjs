@@ -56,12 +56,14 @@ test("3bz an agent has a default model and is offered on others", async ({}, tes
     await page.getByRole("button", { name: "Confirm", exact: true }).click();
     await settle(value => agentNamed("Writer", value)?.model_assignment?.connection_id === "third");
     expect(agentNamed("Writer").models).toEqual(["third"]);
-    const agentsTable = page.locator("table.agent-model-table").first();
-    await expect(agentsTable.locator("thead th")).toContainText(["Agent", "Default model"]);
-    await expect(agentsTable.locator("thead")).not.toContainText("Effort");
+    const agents = page.locator(".agent-settings-card");
+    await expect(agents.first().getByLabel("Default model")).toBeVisible();
+    await expect(agents.first()).not.toContainText("Effort");
 
     // tick Writer onto the first model in its "In use by"; the defaults are starred and fixed
-    const modelRow = page.locator(`tr.model-table-row[data-id="${first}"]`);
+    await page.locator(`[data-action=model-select][data-id="${first}"]`).click();
+    await page.getByRole("tab", {name:"Connection",exact:true}).click();
+    const modelRow = page.locator(`.model-detail[data-id="${first}"]`);
     await modelRow.getByRole("button", { name: "In use by" }).click();
     const ticks = modelRow.locator(".setting-menu");
     await expect(ticks).toBeVisible();
@@ -69,7 +71,7 @@ test("3bz an agent has a default model and is offered on others", async ({}, tes
     await ticks.locator(`input[data-agent-id="${agentNamed("Writer").id}"]`).check();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await settle(value => JSON.stringify(agentNamed("Writer", value)?.models) === JSON.stringify(["third", first]));
-    await expect(page.locator(`tr.model-table-row[data-id="third"]`)).toContainText("Writer ★");
+    await expect(page.locator(`[data-action=model-select][data-id="third"]`)).toContainText("Writer ★");
     for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
       await page.setViewportSize({ width, height });
       await page.screenshot({ path: testInfo.outputPath(`3bz-settings-${width}.png`) });

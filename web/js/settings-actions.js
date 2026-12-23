@@ -286,15 +286,8 @@ export async function runAction(event, button, action, id) {
     return render();
   }
   if (action === "agent-table-memory") { settingsState.memoryAgent = settingsState.memoryAgent === id ? "" : id; return render(); }
-  if (action === "model-table-jump") {
-    const cell = [...sheet.querySelectorAll("[data-model-group]")].find(cell=>cell.dataset.modelGroup===id);
-    if(cell) {
-      const wrapper=cell.closest(".agent-model-table-wrap");
-      const frozen=cell.parentElement.firstElementChild.getBoundingClientRect().width;
-      wrapper.scrollLeft += cell.getBoundingClientRect().left-wrapper.getBoundingClientRect().left-frozen;
-    }
-    return;
-  }
+  if (action === "model-select") { settingsState.modelSelected = id; return render(); }
+  if (action === "model-tab") { settingsState.modelTab = id; return render(); }
   if (action === "agent-card-duplicate" || action === "agent-card-delete") return editAgent(action.endsWith("duplicate") ? "duplicate" : "delete", "", id);
   if (action === "agent-card-toggle" || action === "agent-card-choice") {
     stageAgentField(id, button.dataset.field, action === "agent-card-toggle" ? button.dataset.value === "true" : button.dataset.value);

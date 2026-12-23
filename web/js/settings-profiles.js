@@ -1,4 +1,5 @@
 import { agentKey, modelChoice } from "./panel-lifetime.js";
+import { patternGroup } from "./settings-pattern.js";
 
 let html, attr, store, errors;
 
@@ -22,17 +23,16 @@ export function renderProfilesPage(context) {
     const skills = Object.entries(Object.fromEntries([...(store.skills || []).map(skill=>[skill.name,skill]),...Object.entries(agent.skills || {})])).map(([name, skill]) => `<div>${html(name)} <button type="button" role="switch" aria-label="${attr(name)}" aria-checked="${context.pendingValue(`${id}:skill:${name}`,skill.enabled !== false)}" class="switch ${context.pendingValue(`${id}:skill:${name}`,skill.enabled !== false) ? "on" : ""}" data-action="skill-toggle" data-agent-id="${attr(id)}" data-id="${attr(name)}" data-value="${!context.pendingValue(`${id}:skill:${name}`,skill.enabled !== false)}"></button><button type="button" data-action="capture-pause" data-agent-id="${attr(id)}" data-id="${attr(name)}" data-value="${!context.pendingValue(`${id}:capture-pause:${name}`,!!skill.capture_paused)}">${context.pendingValue(`${id}:capture-pause:${name}`,!!skill.capture_paused)?"Resume learning":"Pause learning"}</button></div>`).join("");
     const skillCount = Object.entries(Object.fromEntries([...(store.skills || []).map(skill=>[skill.name,skill]),...Object.entries(agent.skills || {})])).filter(([name,skill])=>context.pendingValue(`${id}:skill:${name}`,skill.enabled!==false)).length;
     const skillMenu = `<button type="button" data-action="setting-menu-toggle" data-id="${attr(id)}-skills" data-agent-skills="${attr(id)}" data-agent-field="skills_disabled" data-agent-id="${attr(id)}" aria-label="Skills" aria-expanded="false">${value("skills_disabled",agent.skills_disabled)?"off":`on · ${skillCount}`} ▾</button><div class="setting-menu shell-menu agent-capability-menu" hidden><div>Disable skills ${toggle("skills_disabled","Disable skills",agent.skills_disabled)}</div>${skills}</div>`;
-    return `<tr data-agent-card="${attr(id)}"><td><input aria-label="Name" class="setting-input" ${data("name")} value="${attr(value("name",agent.name))}" ${disabled ? "disabled" : ""}></td>
-      <td>${defaultModel(agent, id, value, data)}</td>
-      <td>${toolMenu}</td><td>${skillMenu}</td>
-      <td>${toggle("private","Private",agent.private)}</td>
-      <td><span>${Array.isArray(cardData.facts)?cardData.facts.length:"…"} notes</span><button type="button" data-action="agent-table-memory" data-id="${attr(id)}">View</button></td>
-      <td><textarea aria-label="Instructions" rows="1" class="setting-input" ${data("prompt")} ${disabled?"disabled":""}>${html(builtIn?"Shipped opening instructions":value("prompt",agent.prompt || ""))}</textarea></td>
-      <td>${builtIn?"":`<button type="button" data-action="agent-card-delete" data-id="${attr(id)}" aria-label="Remove ${attr(agent.name)}">×</button>`}</td></tr>`;
+    const row = context.row;
+    const name = builtIn ? `<strong>${html(agent.name)}</strong>` : `<input aria-label="Name" class="setting-input" ${data("name")} value="${attr(value("name",agent.name))}" ${disabled ? "disabled" : ""}>`;
+    return `<section class="settings-pattern-card agent-settings-card" data-agent-card="${attr(id)}"><header class="agent-settings-header">${name}${builtIn?"":`<button type="button" data-action="agent-card-delete" data-id="${attr(id)}" aria-label="Remove ${attr(agent.name)}">Remove</button>`}</header>
+      ${row("Default model",defaultModel(agent,id,value,data))}${row("Tools",toolMenu)}${row("Skills",skillMenu)}${row("Private",toggle("private","Private",agent.private))}
+      ${row("Memory",`<span>${Array.isArray(cardData.facts)?cardData.facts.length:"…"} notes</span><button type="button" data-action="agent-table-memory" data-id="${attr(id)}">View</button>`)}
+      ${row("Instructions",builtIn ? `<span class="setting-value">Shipped opening instructions</span>` : `<textarea aria-label="Instructions" rows="2" class="setting-input" ${data("prompt")} ${disabled?"disabled":""}>${html(value("prompt",agent.prompt || ""))}</textarea>`)}</section>`;
   }).join("");
   const selected = context.memoryAgent;
   const cardData = context.agentData?.get(selected);
-  return `<header class="settings-table-title"><h3>Agents</h3><button type="button" data-action="agent-add">Add agent</button></header><div class="agent-model-table-wrap"><table class="agent-model-table"><thead><tr>${["Agent","Default model","Tools","Skills","Private","Memory","Instructions",""].map(label=>`<th>${label}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>${selected ? renderAgentMemory({...context,selectedAgent:selected,memoryFacts:cardData?.facts,shareableNotes:cardData?.notes || []}) : ""}`;
+  return patternGroup("Agents",rows, '<button type="button" data-action="agent-add">Add agent</button>')+ (selected ? renderAgentMemory({...context,selectedAgent:selected,memoryFacts:cardData?.facts,shareableNotes:cardData?.notes || []}) : "");
 }
 
 // item 3bz: every model is listed; picking one makes it the default of the agent

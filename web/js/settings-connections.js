@@ -1,4 +1,5 @@
 import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
+import { patternGroup } from "./settings-pattern.js";
 
 // drawn to the sheet's weight and metrics — 13px, currentColor, no
 // new colour and no new stroke width. Three of the four are icon-only, so every one
@@ -294,13 +295,21 @@ function usedBy(connectionID) {
 
 // item 3bz: a tick per agent offers it this model; the agents whose default it is are starred
 // and keep their tick until their default changes
-function inUseBy(connectionID, context) {
-  const rows = (store.config?.agents || []).map(agent => {
+function modelUsers(connectionID, context) {
+  return (store.config?.agents || []).map(agent => {
     const key = agentKey(agent);
     const preferred = context.pendingValue(`${key}:agent:default_model`, agent.model_assignment?.connection_id || "") === connectionID;
     return { agent, key, preferred, offered: preferred || context.pendingValue(`${key}:agent:models`, agent.models || []).includes(connectionID) };
   });
-  const summary = rows.filter(row => row.offered).map(row => `${html(row.agent.name)}${row.preferred ? " ★" : ""}`).join(" · ") || "nobody";
+}
+
+function modelUsersSummary(rows) {
+  return rows.filter(row => row.offered).map(row => `${html(row.agent.name)}${row.preferred ? " ★" : ""}`).join(" · ") || "nobody";
+}
+
+function inUseBy(connectionID, context) {
+  const rows = modelUsers(connectionID,context);
+  const summary = modelUsersSummary(rows);
   return `<button type="button" data-action="setting-menu-toggle" data-id="${attr(connectionID)}-users" aria-label="In use by" aria-expanded="false">${summary} ▾</button><div class="setting-menu shell-menu agent-capability-menu" hidden>${rows.map(row => `<label><input type="checkbox" data-agent-offer="${attr(connectionID)}" data-agent-id="${attr(row.key)}" ${row.offered ? "checked" : ""} ${row.preferred || store.replay ? "disabled" : ""}>${html(row.agent.name)}${row.preferred ? " ★ default" : ""}</label>`).join("")}</div>`;
 }
 
@@ -517,23 +526,27 @@ function modelRow(connection, context) {
 export function renderConnectionsPage(context) {
   useSettingsContext(context);
   if (!store.loaded && !context.connectionList().length) return "";
-  const groups = [
-    ["Connection", ["Address", "Key", "Protocol", "Status", "Runs at once", "Timeout (s)"]],
-    ["Thinking & input", ["Thinking", "Keep thinking", "Thinking budget", "Reads images", "File handling"]],
-    ["Context", ["Usable context", "Reply room", "Compact at", "Compact when done", "Answer limit (s)", "Count tokens"]],
-    ["Sampling", ["Temperature", "Top P", "Top K", "Min P", "Presence penalty", "Repeat penalty"]],
-    ["Extras", ["Model instructions", "Document extractor", "Start command", "Stop command", "Stop when idle", "Check"]]
-  ];
-  const rows = context.connectionList().map(saved => {
+  const connections = context.connectionList();
+  const chosen = connections.find(item => item.id === context.modelSelected) || connections[0];
+  const add = '<button type="button" data-action="open-setup">Add model</button>';
+  if (!chosen) return patternGroup("Models", '<p class="settings-pattern-empty">No models</p>', add);
+  const tabs = ["Connection", "Thinking & input", "Context", "Sampling", "Extras"];
+  const activeTab = tabs.includes(context.modelTab) ? context.modelTab : tabs[0];
+  const list = connections.map(connection => {
+    const status = connectionHealth(store, connection.id).word || "unknown";
+    const refusal = errors.get(`connections.${connection.id}`) || "";
+    return `<button type="button" class="model-list-item ${connection.id===chosen.id ? "selected" : ""}${refusal ? " refused" : ""}" data-action="model-select" data-id="${attr(connection.id)}" aria-pressed="${connection.id===chosen.id}"><strong>${html(modelChoice(connection).name || connection.model || connection.id)}</strong><small>${html(status)} · ${modelUsersSummary(modelUsers(connection.id,context))}</small></button>`;
+  }).join("");
+  const saved = chosen;
     const id = saved.id, p = `connections.${id}`;
     const selected = drafts.has(`${p}.model`) ? String(drafts.get(`${p}.model`)) : saved.model;
     const discovery = probeMessages.get(id);
     const modelSettings = (saved.models || []).find(model=>model.model===selected) || discovery?.modelDefaults?.[selected];
     const connection = modelSettings ? {...saved,...modelSettings,model:selected} : saved;
-    const cell = (html, group = "") => `<td ${group ? `data-model-group="${attr(group)}"`:""}>${html}</td>`;
-    const txt = (key, value) => context.text(`${p}.${key}`, "", value ?? "");
+    const txt = (label,key, value) => context.text(`${p}.${key}`, label, value ?? "");
     const num = (key,value,step="1",kind="number") => context.numberControl(`${p}.${key}`, value ?? "",step,false,kind);
-    const sel = (key,value,options) => context.selectSetting(`${p}.${key}`, "", options.map(option=>Array.isArray(option)?option:[option,option]), value);
+    const nr = (label,key,value,step="1",note="")=>row(label,num(key,value,step)+note);
+    const sel = (label,key,value,options) => context.selectSetting(`${p}.${key}`, label, options.map(option=>Array.isArray(option)?option:[option,option]), value);
     const sw = (key,value,label) => context.toggle(`${p}.${key}`,label,value);
     const reasoning = connection.reasoning || {}, ctx=connection.context || {}, caps=connection.capabilities || {};
     const status = connectionHealth(store,id).word || "unknown";
@@ -545,17 +558,17 @@ export function renderConnectionsPage(context) {
     const serverContext = Number(store.connection_health?.[id]?.window || caps.n_ctx || 0);
     const usable = Number(ctx.n_ctx || serverContext || 0);
     const reserve = usable ? Math.min(32768, Math.floor(usable/8)) : 0;
-    const modelPicker = (discovery?.models || []).length || discovery?.modelListError ? sel("model",connection.model,[...new Set([connection.model,...(discovery.models||[])])]) : txt("model",connection.model);
-    const samples = ["temperature","top_p","top_k","min_p","presence_penalty","repeat_penalty"].map((key,index)=>cell(["thinking","nonthinking"].map(mode=>`<div class="sampling-value">${num(`sampling.${mode}.${key}`,connection.sampling?.[mode]?.[key],key==="top_k"?"1":"0.01","sampling")}</div>`).join(""),index===0?"Sampling":""));
-    return `<tr class="model-table-row ${failure ? "refused" : ""}" data-id="${attr(id)}">${cell(`<div class="model-name-cell">${modelPicker}<button type="button" data-action="remove-connection" data-id="${attr(id)}" data-confirm="${attr(connection.model)}">Remove</button></div>`)}${cell(inUseBy(id, context))}
-      ${cell(txt("base_url",connection.base_url),"Connection")}${cell(context.secret(connection,id,id))}${cell(sel("protocol",connection.protocol,["chat-completions","openai-responses","anthropic-messages"]))}${cell(modelStatus+(connection.measurement?renderMeasurement(connection.measurement):"")+currentFindings.map(value=>`<small>${html(value)}</small>`).join(""))}${cell(num("max_concurrent",connection.max_concurrent || "")+`<small>${html(connection.max_concurrent ? "" : caps.parallel_capacity ? "server "+caps.parallel_capacity : "auto")}</small>`)}${cell(num("request_timeout_s",connection.request_timeout_s))}
-      ${cell(sw("reasoning.enabled",reasoning.enabled,"Thinking"),"Thinking & input")}${cell(sw("reasoning.preserve",reasoning.preserve,"Keep thinking"))}${cell(num("reasoning.max_tokens",reasoning.max_tokens || ""))}${cell(sw("reads_images",connection.reads_images,"Reads images"))}${cell(sel("attachment_handling",connection.attachment_handling || "auto",["auto","native","extract"]))}
-      ${cell(num("context.n_ctx",ctx.n_ctx || "")+`<small>${serverContext ? "server "+serverContext.toLocaleString():"auto"}</small>`,"Context")}${cell(html(reserve ? reserve.toLocaleString()+" auto" : "auto"))}${cell(num("context.compact_at_pct",ctx.compact_at_pct || "",".01"))}${cell(num("context.compact_when_done_pct",ctx.compact_when_done_pct ?? "",".01"))}${cell(num("context.answer_ceiling_seconds",ctx.answer_ceiling_seconds || ""))}${cell(sel("context.accounting",ctx.accounting || "",[["","Installation default"],"auto","exact","estimated"]))}
-      ${samples.join("")}${cell(txt("system_prompt_override",connection.system_prompt_override),"Extras")}${cell(txt("extract_url",connection.extract_url))}${cell(txt("start_command",connection.start_command))}${cell(txt("stop_command",connection.stop_command))}${cell(num("stop_when_idle_minutes",connection.stop_when_idle_minutes ?? 0))}${cell(sel("probe_mode",connection.probe_mode || "full",["full","minimal","off"]))}
-      ${cell(`<button type="button" data-action="probe" data-id="${attr(id)}">Test</button><button type="button" data-action="detect-connection-models" data-id="${attr(id)}">Detect</button><button type="button" data-action="measure-connection" data-id="${attr(id)}">Eval</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button>`)}</tr>`;
-  }).join("");
-  const headers = ["Model","In use by",...groups.flatMap(group=>group[1]),""];
-  return `<header class="settings-table-title"><h3>Models</h3><button type="button" data-action="open-setup">Add model</button></header><div class="model-jumps">Jump to: ${groups.map(([label])=>`<button type="button" data-action="model-table-jump" data-id="${attr(label)}">${html(label)}</button>`).join("")}</div><div class="agent-model-table-wrap"><table class="agent-model-table model-table"><thead><tr>${headers.map(label=>`<th>${html(label)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
+    const modelPicker = (discovery?.models || []).length || discovery?.modelListError ? sel("Model","model",connection.model,[...new Set([connection.model,...(discovery.models||[])])]) : txt("Model","model",connection.model);
+    const samples = [["Temperature","temperature"],["Top P","top_p"],["Top K","top_k"],["Min P","min_p"],["Presence penalty","presence_penalty"],["Repeat penalty","repeat_penalty"]].map(([label,key])=>`<div class="model-sampling-row"><label>${label}</label>${["thinking","nonthinking"].map(mode=>`<div>${num(`sampling.${mode}.${key}`,connection.sampling?.[mode]?.[key],key==="top_k"?"1":"0.01","sampling")}</div>`).join("")}</div>`).join("");
+    const panels = [
+      modelPicker+row("In use by",inUseBy(id,context))+txt("Address","base_url",connection.base_url)+context.secret(connection,id,id)+sel("Protocol","protocol",connection.protocol,["chat-completions","openai-responses","anthropic-messages"])+row("Status",modelStatus+(connection.measurement?renderMeasurement(connection.measurement):"")+currentFindings.map(value=>`<small>${html(value)}</small>`).join(""))+nr("Runs at once","max_concurrent",connection.max_concurrent || "","1",`<small>${html(connection.max_concurrent ? "" : caps.parallel_capacity ? "server "+caps.parallel_capacity : "auto")}</small>`)+nr("Timeout (s)","request_timeout_s",connection.request_timeout_s),
+      sw("reasoning.enabled",reasoning.enabled,"Thinking")+sw("reasoning.preserve",reasoning.preserve,"Keep thinking")+nr("Thinking budget","reasoning.max_tokens",reasoning.max_tokens || "")+sw("reads_images",connection.reads_images,"Reads images")+sel("File handling","attachment_handling",connection.attachment_handling || "auto",["auto","native","extract"]),
+      nr("Usable context","context.n_ctx",ctx.n_ctx || "","1",`<small>${serverContext ? "server "+serverContext.toLocaleString():"auto"}</small>`)+row("Reply room",html(reserve ? reserve.toLocaleString()+" auto" : "auto"))+nr("Compact at","context.compact_at_pct",ctx.compact_at_pct || "",".01")+nr("Compact when done","context.compact_when_done_pct",ctx.compact_when_done_pct ?? "",".01")+nr("Answer limit (s)","context.answer_ceiling_seconds",ctx.answer_ceiling_seconds || "")+sel("Count tokens","context.accounting",ctx.accounting || "",[["","Installation default"],"auto","exact","estimated"]),
+      `<div class="model-sampling-row model-sampling-head"><span></span><span>Thinking</span><span>Not thinking</span></div>${samples}`,
+      txt("Model instructions","system_prompt_override",connection.system_prompt_override)+txt("Document extractor","extract_url",connection.extract_url)+txt("Start command","start_command",connection.start_command)+txt("Stop command","stop_command",connection.stop_command)+nr("Stop when idle","stop_when_idle_minutes",connection.stop_when_idle_minutes ?? 0)+sel("Check","probe_mode",connection.probe_mode || "full",["full","minimal","off"])
+    ];
+    const actions = `<button type="button" data-action="probe" data-id="${attr(id)}">Test</button><button type="button" data-action="detect-connection-models" data-id="${attr(id)}">Detect</button><button type="button" data-action="measure-connection" data-id="${attr(id)}">Eval</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button><button type="button" data-action="remove-connection" data-id="${attr(id)}" data-confirm="${attr(connection.model)}">Remove</button>`;
+    return patternGroup("Models",`<div class="model-master-detail"><div class="model-list" aria-label="Models">${list}</div><div class="model-detail ${failure ? "refused" : ""}" data-id="${attr(id)}"><header class="model-detail-header"><strong>${html(modelChoice(connection).name || connection.model || id)}</strong><span>${html(status)}</span><div class="model-detail-actions">${actions}</div></header><div class="model-tabs" role="tablist">${tabs.map(label=>`<button type="button" role="tab" aria-selected="${label===activeTab}" class="${label===activeTab?"selected":""}" data-action="model-tab" data-id="${attr(label)}">${html(label)}</button>`).join("")}</div>${panels.map((panel,index)=>`<div role="tabpanel" aria-label="${attr(tabs[index])}" class="settings-pattern-card model-panel" ${tabs[index]===activeTab?"":"hidden"}>${panel}</div>`).join("")}</div></div>`,add);
 }
 
 // the Evaluation Harness screen renders the per-arm table and the
@@ -602,7 +615,7 @@ import { actionTable } from "./settings-action-table.js";
 
 export const connectionActions = actionTable([
   "run-first-setup", "install-local-model", "new-model-save", "new-model-test", "new-model-detect", "new-model-address", "new-model-cancel", "detect-connection-models", "check-model-window",
-  "connection-toggle", "model-table-jump", "show-key", "probe", "measure-connection",
+  "connection-toggle", "model-select", "model-tab", "show-key", "probe", "measure-connection",
   "recommended-connection", "duplicate-connection",
   "remove-connection",
   "model-start", "model-stop", "model-remove",

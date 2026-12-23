@@ -28,27 +28,29 @@ test("3c3 every model row has Remove beside its name", async ({}, testInfo) => {
       await page.setViewportSize({ width, height });
       await page.goto(`${f.base}/chat`);
       await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "agents" } })));
-      const rows = page.locator(".model-table tbody tr");
+      const rows = page.locator(".model-list-item");
       await expect(rows).toHaveCount(2);
       for (const row of await rows.all()) {
-        const remove = row.locator('[data-action="remove-connection"]');
+        await row.click();
+        const remove = page.locator('.model-detail [data-action="remove-connection"]');
         await remove.scrollIntoViewIfNeeded();
         await expect(remove).toHaveText("Remove");
         const box = await remove.boundingBox();
         expect(box.x >= 0 && box.x + box.width <= width).toBe(true);
       }
-      expect(await page.locator(".agent-model-table-wrap", { has: page.locator(".model-table") }).evaluate(node => node.scrollLeft)).toBe(0);
-      expect(await page.locator(".model-table").getByText("×", { exact: true }).count()).toBe(0);
-      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".model-table td:first-child"))).toEqual([]);
+      expect(await page.locator(".model-master-detail").evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+      expect(await page.locator(".model-master-detail").getByText("×", { exact: true }).count()).toBe(0);
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".model-list-item"))).toEqual([]);
       await page.screenshot({ path: testInfo.outputPath(`3c3-models-${width}.png`) });
     }
+    await page.locator('[data-action="model-select"][data-id="second"]').click();
     await page.locator('[data-action="remove-connection"][data-id="second"]').click();
     const popover = page.locator(".confirm-popover");
     await expect(popover).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("3c3-confirm-1920.png") });
     await popover.locator('[data-action="confirm-proceed"]').click();
     await expect.poll(async () => (await f.getState()).config.connections.some(item => item.id === "second"), { timeout: 15_000 }).toBe(false);
-    await expect(page.locator(".model-table tbody tr")).toHaveCount(1);
+    await expect(page.locator(".model-list-item")).toHaveCount(1);
   } finally {
     await f.stop();
   }

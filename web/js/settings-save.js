@@ -23,10 +23,10 @@ export function refreshSaveStatus() {
   const changed = new Set(dirtyPaths());
   const count = sheet.querySelector("[data-settings-change-count]");
   if (count) { const total = changed.size + pendingActions.size; count.textContent = total ? `${total} ${total === 1 ? "change" : "changes"}` : ""; }
-  for (const input of sheet.querySelectorAll(".agent-model-table input:not([type=password]),.agent-model-table textarea,.agent-model-table select")) {
+  for (const input of sheet.querySelectorAll(".agent-settings-card input:not([type=password]),.agent-settings-card textarea,.agent-settings-card select,.model-detail input:not([type=password]),.model-detail select")) {
     if(input.dataset.kind!=="secret") input.title=input.value;
   }
-  for (const cell of sheet.querySelectorAll(".agent-model-table td")) {
+  for (const cell of sheet.querySelectorAll(".agent-settings-card .setting-row,.model-detail .setting-row,.model-sampling-row")) {
     const fields = [...cell.querySelectorAll("[data-path],[data-agent-field]")];
     const skills=cell.querySelector("[data-agent-skills]");
     cell.classList.toggle("changed",fields.some(field=>changed.has(field.dataset.path) || pendingActions.has(`${field.dataset.agentId}:agent:${field.dataset.agentField}`)) || !!skills && [...pendingActions.keys()].some(key=>key.startsWith(`${skills.dataset.agentSkills}:skill:`) || key.startsWith(`${skills.dataset.agentSkills}:capture-pause:`)));
@@ -44,7 +44,7 @@ export function layOutSettings() {
     section.append(...details.childNodes); details.replaceWith(section);
   }
   for (const container of [group, ...group.querySelectorAll("section")]) {
-    if (container.matches(".settings-field-grid, .connection-editor, .server-card, .agent-capabilities")) continue;
+    if (container.matches(".settings-field-grid, .connection-editor, .server-card, .agent-capabilities, .settings-pattern-card")) continue;
     let grid;
     for (const child of [...container.children]) {
       if (!child.classList.contains("setting-row")) { grid = null; continue; }

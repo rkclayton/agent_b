@@ -1,6 +1,8 @@
-let store, connectionList, number, choices, row, subhead, html;
+import { patternGroup } from "./settings-pattern.js";
+
+let store, connectionList, number, choices, row, html;
 function useSettingsContext(context) {
-  ({ store, connectionList, number, choices, row, subhead, html } = context);
+  ({ store, connectionList, number, choices, row, html } = context);
 }
 
 function context(active) {
@@ -18,11 +20,11 @@ function context(active) {
   }
   const facts = store.serving_facts || {};
   const blocked = ["yes", "partial"].includes(facts.tokenize_blocks_on_slot);
-  return `${subhead("Defaults for every model")}<div class="settings-field-grid" data-context-defaults>${number("context.summary_pct", "Compact at (%)", automatic ? "" : summary, "any", false, automatic ? "90% · auto" : "", false, "automatic-summary")}
+  return patternGroup("Defaults for every model",`<div data-context-defaults class="settings-pattern-card">${number("context.summary_pct", "Compact at (%)", automatic ? "" : summary, "any", false, automatic ? "90% · auto" : "", false, "automatic-summary")}
     ${row("Usable context", `<span class="setting-readout"><output>${active?.budget?.ceiling?.toLocaleString() ?? "—"}</output><span class="control-note">${html(connection?.label || "no active model")}</span></span>`)}
     ${row("Reply room", `<span class="setting-readout"><output>${active?.budget?.reserve?.toLocaleString() ?? "—"}</output><span class="control-note">auto</span></span>`)}
     ${choices("context.accounting", "Count tokens", ["auto", "exact", "estimated"], choice)}</div>
-    <p class="settings-note">${html(actual)}${blocked ? ` · /tokenize measured ${html(facts.tokenize_busy_ms || "?")} ms busy and may occupy the generation slot` : ""}</p>`;
+    `, "", `${html(actual)}${blocked ? ` · /tokenize measured ${html(facts.tokenize_busy_ms || "?")} ms busy and may occupy the generation slot` : ""}`);
 }
 
 

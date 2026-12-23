@@ -26,6 +26,8 @@ export const settingsState = {
   storageUsage: null,
   storageDeleteResult: "",
   newModel: null,
+  modelSelected: "",
+  modelTab: "Connection",
   trustedFolderEditor: null,
   connectorEditor: null,
   connectorBusy: false,

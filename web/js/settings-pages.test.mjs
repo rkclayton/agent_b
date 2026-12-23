@@ -299,7 +299,11 @@ test("models do not offer automatic fallback 3au", () => {
   const page=renderConnectionsPage(context);
   assert.doesNotMatch(page,/data-(?:path|server-field)="[^"]*fallback/);
   assert.match(page,/value="alpha"/);
-  assert.match(page,/value="beta"/);
+  assert.match(page,/data-action="model-select" data-id="second"/);
+  context.modelSelected="second";
+  const second=renderConnectionsPage(context);
+  assert.match(second,/value="beta"/);
+  assert.doesNotMatch(second,/data-path="connections\.first\./);
 });
 
 // And the server refuses a masked value outright rather than silently dropping it.
@@ -399,7 +403,7 @@ test("a refused removal is shown on the row itself, collapsed or not", () => {
 	const page = renderConnectionsPage(context);
 	assert.match(page, /class="connection-refusal alarm"/, "the refusal is not on the row");
 	assert.match(page, /close that chat first/, "the row does not say what to do");
-	assert.match(page, /model-table-row [^"]*refused/, "the row is not marked as refused");
+	assert.match(page, /model-detail [^"]*refused/, "the selected model is not marked as refused");
 });
 
 test("a row with nothing refused carries no refusal line", () => {
@@ -508,14 +512,17 @@ test("a grouped server refusal is shown on its server row 2y4", () => {
   context.connectionList = () => [connection];
   context.errors.set(`servers.${connection.base_url}\u0000`, "fixture server refusal");
   const rendered = renderConnectionsPage(context);
-  assert.match(rendered, /model-table-row[^]*fixture server refusal/);
+  assert.match(rendered, /model-detail[^]*fixture server refusal/);
 });
 
-test("model table has the model controls and thinking switch 3au", () => {
+test("model tabs have the model controls and thinking switch 3d1", () => {
   const context = pageContext();
   context.connectionList=()=>[{id:"acme",model:"alpha",reasoning:{enabled:true},context:{n_ctx:32768}}];
   const rendered=renderConnectionsPage(context);
-  for(const label of ["Model","Address","Protocol","Thinking","Keep thinking","Thinking budget","Usable context","Compact at","Answer limit (s)","Temperature","Start command","Stop command","Check"]) assert.ok(rendered.includes(`<th>${label}</th>`),label);
+  for(const label of ["Model","Address","Protocol","Thinking","Keep thinking","Thinking budget","Usable context","Compact at","Answer limit (s)","Temperature","Start command","Stop command","Check"]) assert.ok(rendered.includes(`<label>${label}</label>`),label);
+  assert.match(rendered,/role="tab" aria-selected="true"[^>]*data-id="Connection"/);
+  context.modelTab="Sampling";
+  assert.match(renderConnectionsPage(context),/role="tab" aria-selected="true"[^>]*data-id="Sampling"/);
   assert.match(rendered,/connections\.acme\.reasoning\.enabled/);
   assert.doesNotMatch(rendered,/data-server-field="fallback"/);
 });

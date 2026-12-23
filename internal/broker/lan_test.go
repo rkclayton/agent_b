@@ -32,15 +32,14 @@ type lanPair struct {
 	ready    chan string
 	closed   chan error
 	pc       *eventLog
-	routes   chan string // "role route" for each count a link.session record states
+	routes   chan string // "role route" for each route.use
 }
 
-// record keeps what a link.session record says of its routes.
-func (p *lanPair) record(kind string, fields map[string]any) {
-	routes, _ := fields["routes"].(map[string]map[string]int64)
-	for route, tally := range routes {
-		if kind == "link.session" && tally["count"] == 1 && tally["ms"] >= 1 && len(tally) == 2 {
-			p.routes <- fmt.Sprintf("%v %s", fields["role"], route)
+// record keeps each route.use one end reports.
+func (p *lanPair) record(role string) func(string, map[string]any) {
+	return func(kind string, fields map[string]any) {
+		if ms, _ := fields["ms"].(int64); kind == "route.use" && fields["count"] == int64(1) && ms >= 1 && len(fields) == 3 {
+			p.routes <- fmt.Sprintf("%s %v", role, fields["route"])
 		}
 	}
 }
@@ -53,7 +52,7 @@ func newLANPair(t *testing.T, pcDial Dialer) *lanPair {
 	p := &lanPair{deviceID: deviceID, replies: make(chan string, 64), ready: make(chan string, 16), closed: make(chan error, 4), pc: &eventLog{}, routes: make(chan string, 64)}
 	p.agent = NewClient(agentID, Pairing{PairingID: pairingID, DeviceKeyID: deviceID.KeyID(), DeviceSigning: deviceID.SigningPublic(), DeviceAgreement: deviceID.AgreementPublic()}, pcDial, echo)
 	p.agent.OnSessionEvent(p.pc.add)
-	p.agent.OnTelemetry(p.record)
+	p.agent.OnTelemetry(p.record("agent"))
 	p.agent.EnableDirect("")
 	p.agent.directLoop = true
 	ctx, cancel := context.WithCancel(context.Background())
@@ -68,7 +67,7 @@ func newLANPair(t *testing.T, pcDial Dialer) *lanPair {
 	go p.agent.ServeLAN(ctx, listener)
 	go func() { _ = p.agent.Run(ctx) }()
 	p.device = NewDeviceClient(deviceID, Pairing{PairingID: pairingID, DeviceKeyID: agentID.KeyID(), DeviceSigning: agentID.SigningPublic(), DeviceAgreement: agentID.AgreementPublic()})
-	p.device.OnTelemetry(p.record)
+	p.device.OnTelemetry(p.record("device"))
 	p.device.EnableDirect("")
 	p.device.directLoop = true
 	p.device.OnClosed(func(err error) { p.closed <- err })

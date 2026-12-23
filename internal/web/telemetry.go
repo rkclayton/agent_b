@@ -468,7 +468,7 @@ func (s *Server) installSpecs() map[string]any {
 	if runtime.GOOS == "windows" {
 		specs = s.windowsSpecs(ctx)
 	}
-	out := map[string]any{"account": "none", "os_version": cmp.Or(specs.OS, "other"),
+	out := map[string]any{"account": "none", "arch": updater.MachineArch(), "os_version": cmp.Or(specs.OS, "other"),
 		"cores_band": telemetry.CoresBand(runtime.NumCPU()), "memory_band": telemetry.MemoryBand(specs.Memory),
 		"gpu_vendor": telemetry.GPUVendor(specs.GPUVendor), "vram_band": telemetry.VRAMBand(specs.VRAM)}
 	if client, ok := s.brokerHost().(*BrokerClient); ok && client.signedIn() {

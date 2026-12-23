@@ -1044,9 +1044,12 @@ func (c *Client) dropSession(reason, code string) {
 		event["code"] = code
 	}
 	c.mu.Lock()
-	c.routes.into(event)
+	uses := c.routes.take()
 	c.mu.Unlock()
 	c.observe("link.session", event)
+	for _, use := range uses {
+		c.observe("route.use", use)
+	}
 }
 
 func (c *Client) startConnected(ctx context.Context) context.CancelFunc {

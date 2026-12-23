@@ -117,10 +117,6 @@ that name. Unregistered model-supplied names have no representation in this reco
 {"type":"tool.result","at":"2026-10-04T21:00:02Z","name":"read_file","ok":false,"ms":5,"class":"not_found"}
 ```
 
-Which route a phone's session took (`lan`, `direct` or `relay`), how often and how long each took to
-complete, is the `routes` field of `link.session` in [the trace schema](telemetry-trace.md) (item 3ct):
-three fixed words with a count and a time, never an address. It is dropped until the intake admits it.
-
 ### `error`
 
 | Field | Type | Meaning |
@@ -152,7 +148,7 @@ fatal stderr without absolute program counters stays local and is not sent.
 `budget.drift`, `compaction`, `approval.wait`, `model.refused`,
 `connection.state`, `update`, `settings.shape`, `header.state`, `chat.restore_failed`,
 `app.start`, `app.lifecycle`, `page.health`, `link.health`, `link.session`, `link.handshake`,
-`direct.attempt`, `startup.stopped`, `install`, `resource`, `feature.use`, `model.retry`, `model_retry`, `run.not_sent` and
+`direct.attempt`, `startup.stopped`, `route.use`, `install`, `resource`, `feature.use`, `model.retry`, `model_retry`, `run.not_sent` and
 `credential.setup` (items 2pw, 2q6, 2q7, 2xl, 34d, 380) are
 specified in [`docs/telemetry-trace.md`](telemetry-trace.md), with their fields,
 their vectors and their allow-list. With the three above, these are every event
@@ -257,6 +253,20 @@ Turning it back on issues a **new** install id.
 
 Settings → About shows the destination host beside the toggle. Export
 diagnostics carries the count of receiver-refused batches, not their contents.
+
+## Which route a phone's session took (item 3ct)
+
+`route.use` goes with the record of an ended session: one event for each route used since the last one.
+
+- `route`: `lan`, `direct` or `relay`.
+- `count`: sessions that came to it, 1 to 10000.
+- `ms`: the median time from starting to connect until it carried the session, over the latest 64.
+
+No address, network name or port is ever in it.
+
+```json vector:route.use
+{"type":"route.use","at":"2026-12-23T00:00:00Z","route":"lan","count":3,"ms":420}
+```
 
 ## Where a start or an install stopped (item 3cx)
 

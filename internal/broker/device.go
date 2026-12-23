@@ -367,7 +367,7 @@ func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([
 		}
 		d.mu.Unlock()
 		if record != nil {
-			d.observe("link.session", record)
+			d.observeSession(record)
 		}
 		if ctx.Err() == nil {
 			if closed != nil {
@@ -723,7 +723,7 @@ func (d *DeviceClient) readySession(t Transport, route *routeTransport, ready Se
 	}
 	d.mu.Unlock()
 	if record != nil {
-		d.observe("link.session", record)
+		d.observeSession(record)
 	}
 	if recovering {
 		return d.replayOnRelay(route, t)

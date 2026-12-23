@@ -189,8 +189,18 @@ func (d *DeviceClient) sessionRecordLocked(reason string) map[string]any {
 		p50 = values[(len(values)-1)/2]
 	}
 	record := map[string]any{"role": "device", "sent": s.sent, "acked": s.acked, "unacked": s.sent - s.acked, "received": s.received, "received_unacked": s.received - s.receivedAcked, "ack_p50_ms": p50, "ack_max_ms": s.ackMax, "age_s": max(int64(0), int64(d.now().Sub(s.started)/time.Second)), "close": reason}
-	d.routes.into(record)
 	return record
+}
+
+// observeSession reports an ended session and the routes used since the last one.
+func (d *DeviceClient) observeSession(record map[string]any) {
+	d.mu.Lock()
+	uses := d.routes.take()
+	d.mu.Unlock()
+	d.observe("link.session", record)
+	for _, use := range uses {
+		d.observe("route.use", use)
+	}
 }
 
 // reportConnectFailure preserves a TLS classification supplied by Dial.

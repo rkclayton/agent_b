@@ -159,6 +159,7 @@ const (
 	PageHealth    = "page.health"
 	LinkHealth    = "link.health"
 	LinkSession   = "link.session"
+	RouteUse      = "route.use" // item 3ct
 	LinkHandshake = "link.handshake"
 
 	// item 3cx: where the last start or install stopped

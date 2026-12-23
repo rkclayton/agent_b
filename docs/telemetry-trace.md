@@ -458,7 +458,7 @@ Once per process, in the first hour.
 | `first_answer_ms` | int, optional | to the first model answer; absent when none came in the hour |
 | `previous_exit` | string | how the last instance ended: `clean`, `crash` (a crash record was left), `unclean` (it ended without recording a reason) |
 
-Six more (item 3cs) are proposed and dropped until the intake admits them. Windows, Linux and
+Seven more (items 3cs, 3cr) are proposed and dropped until the intake admits them. Windows, Linux and
 macOS send the same fields; a value this PC could not read is `unknown`, or `other` for the OS.
 
 | Field | Words |
@@ -468,10 +468,11 @@ macOS send the same fields; a value this PC could not read is `unknown`, or `oth
 | `memory_band` | GB: `<8`, `8-16`, `16-32`, `32-64`, `>64`, `unknown`; an exact 16 is `16-32` |
 | `gpu_vendor` | `nvidia`, `amd`, `intel`, `apple`, `none`, `other` |
 | `vram_band` | GB: `<8`, `8-16`, `16-24`, `>24`, `unknown`; an Apple GPU shares the machine's memory and is `unknown` |
+| `arch` | the processor of the machine, whichever build runs on it: `x64`, `arm64`, `other` |
 | `account` | `signed_in` or `none`; never an id |
 
 ```json proposed-vector:app.start
-{"type":"app.start","at":"2026-12-22T21:00:05Z","listen_ms":851,"window_ms":1420,"first_answer_ms":5230,"previous_exit":"clean","os_version":"windows 10.0.26200","cores_band":"9-16","memory_band":"32-64","gpu_vendor":"nvidia","vram_band":"16-24","account":"signed_in"}
+{"type":"app.start","at":"2026-12-22T21:00:05Z","listen_ms":851,"window_ms":1420,"first_answer_ms":5230,"previous_exit":"clean","os_version":"windows 10.0.26200","cores_band":"9-16","memory_band":"32-64","gpu_vendor":"nvidia","vram_band":"16-24","arch":"x64","account":"signed_in"}
 ```
 
 ```json vector:app.start
@@ -606,21 +607,11 @@ reported peer session. Each is an integer from 0 to 100,000.
 | peer_absent | PEER notices received with connected=false. |
 | peer_handshakes | Peer-session handshakes this end started or answered, including the one that set up the reported peer session. |
 
-`routes` (item 3ct, proposed) says how the session travelled: for each of the words `lan`, `direct` and
-`relay` that this end's session came to since its last record, `count` is how many times (1 to 100,000)
-and `ms` is how long the latest took to complete (1 to 600,000), left out when its start was not seen.
-The PC measures from the start of that route's setup, a device on the relay or the LAN from its own
-connect. A route that was not used has no entry. No address, network name or port is ever in it.
-
 These counters carry no ids, frame text, or payload bytes. The proposal
 becomes a release-preflight vector after the intake admits the counters.
 
 ```json proposed-vector:link.session
 {"type":"link.session","at":"2026-10-04T21:00:05Z","role":"agent","sent":3,"acked":1,"unacked":2,"received":1,"received_unacked":0,"ack_p50_ms":42,"ack_max_ms":42,"age_s":18,"close":"peer_closed","queued_or_offline":2,"peer_absent":1,"peer_handshakes":1}
-```
-
-```json proposed-vector:link.session
-{"type":"link.session","at":"2026-12-23T06:00:05Z","role":"device","sent":3,"acked":3,"unacked":0,"received":3,"received_unacked":0,"ack_p50_ms":12,"ack_max_ms":42,"age_s":180,"close":"network_change","routes":{"lan":{"count":1,"ms":24},"relay":{"count":1,"ms":160}}}
 ```
 
 ```json vector:link.session
@@ -1145,6 +1136,7 @@ field the allow-list does not keep is dropped in `internal/telemetry` before it 
 | `resource` | `memory_peak_bytes`, `data_bytes`, `chats_bytes`, `chats`, `ram_bytes`, `arch`, `os_version` |
 | `feature.use` | `chats_created`, `messages_sent`, `tools`, `attachments`, `voice`, `settings_pages`, `approvals` |
 | `header.state` | `state`, `reason_code` |
+| `route.use` | `route`, `count`, `ms` |
 | `startup.stopped` | `phase`, `step`, `failure_class` |
 | `direct.attempt` | `stage`, `class`, `nat`, `cand_host`, `cand_srflx`, `family`, `net`, `ms`, `fell_back`, `client` |
 | `model.retry` | `cause`, `wait_ms`, `reused`, `idle_ms` |

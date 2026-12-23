@@ -26,7 +26,7 @@ func TestInstallSpecsAreBandsAndStayHere3cs(t *testing.T) {
 	server.cfg.Telemetry.Enabled = true
 	server.mu.Unlock()
 	got := server.installSpecs()
-	if len(got) != 6 || got["account"] != "none" || got["cores_band"] == "unknown" {
+	if len(got) != 7 || got["arch"] == "" || got["account"] != "none" || got["cores_band"] == "unknown" {
 		t.Fatalf("install specs: %v", got)
 	}
 	if runtime.GOOS == "windows" && (got["gpu_vendor"] != "nvidia" || got["vram_band"] != "16-24" || got["memory_band"] == "unknown") {

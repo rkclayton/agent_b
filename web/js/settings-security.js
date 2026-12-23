@@ -80,7 +80,7 @@ function shell(page, context) {
 	${errors.get("registered_folders") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("registered_folders"))}</p>` : ""}
 	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}
 	`, `<button type="button" data-action="trusted-folder-add" ${context.trustedFolderEditor != null ? "disabled" : ""}>Add folder</button>`) + standingGrantRows(),
-  phone: () => brokerRows() + pocketRows(context) + phoneAccessRows(context),
+  phone: () => brokerRows(context),
 	credentials: () => credentialRows(context.credentialQuery || "") + connectors(context),
 	advanced: () => `${subhead("Experimental")}
 	${row("Quick check", `<button type="button" role="switch" aria-checked="${quickCheck}" aria-label="Quick check before confirmations" aria-describedby="quick-check-tip" class="switch ${quickCheck ? "on" : ""}" data-action="config-toggle" data-path="shell.quick_check_untrusted" data-value="${!quickCheck}"><span></span></button><span class="setting-tip" tabindex="0" role="note" id="quick-check-tip" aria-label="${attr(quickCheckTip)}" data-tip="${attr(quickCheckTip)}">ⓘ</span>`)}
@@ -196,7 +196,7 @@ function credentialForm() {
 //
 // The broker carries ciphertext and cannot read any of it. The fingerprint is the whole
 // of the user's part in that: if the two screens differ, the pairing is not his.
-function brokerRows() {
+function brokerRows(context) {
 	// the address is built into the build and is not in this page — no
 	// field, no label, no read-out. The section is the pairing, the paired device and
 	// Revoke; "off" is now a build without a broker, which the status says for itself.
@@ -204,11 +204,11 @@ function brokerRows() {
 	const offer = status.offer || {};
 	const state = {
 		"not paired": "Not paired",
-		"broker unreachable": "PAIRED — BROKER UNREACHABLE",
-		"holding": "PAIRED — HOLDING, PHONE NOT CONNECTED",
-		"connecting": "PAIRED — CONNECTING",
-		"phone connected": "PAIRED — PHONE CONNECTED",
-		"paused": "PAIRED — PAUSED",
+		"broker unreachable": "Paired · broker unreachable",
+		"holding": "Paired · phone not connected",
+		"connecting": "Paired · connecting",
+		"phone connected": "Phone connected",
+		"paused": "Paired · paused",
 	}[status.state === "phone connected" && status.route_settling ? "connecting" : status.state] || String(status.state || "Not paired");
 	const lamp = status.state === "phone connected" && !status.route_settling ? "live" : status.state === "broker unreachable" || status.state === "paused" ? "alarm" : "";
 	// items 352, 3ct: the linked phone's route as this PC pinned it, nothing else
@@ -223,9 +223,9 @@ function brokerRows() {
 	const paired = status.paired_device
 		? `${html(status.paired_device)}<button type="button" data-action="broker-revoke" data-confirm="the paired phone">Unpair</button>`
 		: "none paired";
-	return `${subhead("Paired phone")}
+	return patternGroup("Paired phone",`
 	${row("Connection", `<span class="account-status"><span class="lamp ${lamp}"></span>${html(state)}${route ? ` · ${html(route)}` : ""}${status.broker_build ? ` · build ${html(status.broker_build)}` : ""}${connectionEvidence ? `<small>${connectionEvidence}</small>` : ""}</span>`)}
-	${row("Pairing", offer.code
+	${offer.code ? row("Pairing",
 		// THE QR IS THE PAIRING DISPLAY. "this code is waaay too long its
 		// insane" — the code is unchanged, because its length is its margin and three
 		// repositories agree on it; what changed is that he never types it. The code
@@ -233,14 +233,12 @@ function brokerRows() {
 		// the square stays until the phone pairs or he presses Cancel, and
 		// a code the broker expires is replaced under it without a blank moment. Cancel
 		// is this row's own button, reading differently while a pairing is under way.
-		? `<span class="pairing-offer"><span>AgentB for <a href="https://play.google.com/apps/testing/app.agentb.android" target="_blank" rel="noopener noreferrer">Android</a> or iPhone</span>${status.replaces ? "<span>Free plan: pairing a new phone replaces the paired one.</span>" : ""}${offer.qr ? `<img class="pairing-qr" src="${attr(offer.qr)}" width="220" height="220" alt="Pairing QR code">` : ""}<span class="account-status mono pairing-code">${html(offer.code)}</span><button type="button" data-action="broker-cancel">Cancel</button></span>`
-		: `<span class="account-status">${status.paired_device ? "paired" : "not paired"}</span><button type="button" data-action="broker-pair">Pair a phone</button>`,
-		offer.code ? "" : "pair-start")}
+		`<span class="pairing-offer"><span>AgentB for <a href="https://play.google.com/apps/testing/app.agentb.android" target="_blank" rel="noopener noreferrer">Android</a> or iPhone</span>${status.replaces ? "<span>Free plan: pairing a new phone replaces the paired one.</span>" : ""}${offer.qr ? `<img class="pairing-qr" src="${attr(offer.qr)}" width="220" height="220" alt="Pairing QR code">` : ""}<span class="account-status mono pairing-code">${html(offer.code)}</span><button type="button" data-action="broker-cancel">Cancel</button></span>`) : ""}
 	${offer.fingerprint ? row("Fingerprint", `<span class="account-status mono">${html(offer.fingerprint)}</span><button type="button" data-action="broker-confirm">They match</button>`) : ""}
 	${row("Device", `<span class="account-status">${paired}</span>`)}
 	${status.lan ? row("Local network", `<span class="account-status">${status.lan === "on" ? "On" : "Blocked by Windows"}</span>${status.lan === "blocked" ? '<button type="button" data-action="broker-lan-allow">Allow</button>' : ""}`) : ""}
 	${status.log_path ? `<details class="account-status pairing-log"><summary>Pairing log</summary><a href="${attr(pairingLogHref)}">Open pairing log</a> · ${html(status.log_path)}</details>` : ""}
-	${feedback(brokerMessage, brokerAlarm)}`;
+	${pocketRows(context)}${phoneAccessRows(context)}${feedback(brokerMessage, brokerAlarm)}`, offer.code ? "" : '<button type="button" data-action="broker-pair">Pair a phone</button>');
 }
 
 function pocketRows(context) {
@@ -250,13 +248,12 @@ function pocketRows(context) {
     const on = context.pendingValue(`pocket:${part}`, !!status.pocket[part]);
     return row(label, `<button type="button" role="switch" aria-label="${label}" aria-checked="${on}" class="switch ${on ? "on" : ""}" data-action="pocket-switch" data-id="${part}"></button>`);
   }).join("");
-  return rows ? patternGroup("Pocket", rows) : "";
+  return rows;
 }
 
-function phoneAccessRows({ phoneAccessOpen, phoneAccess, phoneAccessError, actionDrafts }) {
+function phoneAccessRows({ phoneAccess, phoneAccessError, actionDrafts }) {
   if (!brokerStatus.paired_device) return "";
-  const button = `<button type="button" data-action="phone-access-open" aria-expanded="${!!phoneAccessOpen}">Phone access</button>`;
-  if (!phoneAccessOpen) return button;
+  const button = row("Phone access", '<button type="button" data-action="phone-access-open">Refresh</button>');
   const error = feedback(phoneAccessError, true);
   if (!phoneAccess?.paired) return button + error;
   const approved = new Set(phoneAccess.approved || []);
@@ -266,7 +263,7 @@ function phoneAccessRows({ phoneAccessOpen, phoneAccess, phoneAccessError, actio
   const selected = actionDrafts?.get("phone-access-setting");
   const write = actionDrafts?.get("phone-access-mode") === "write";
   const options = settings.map((item) => `<option value="${attr(item.id)}"${item.id === selected ? " selected" : ""}>${html(item.label)}</option>`).join("");
-  return button + `<div class="phone-access-settings">
+  return button + `<div class="phone-access-settings settings-pattern-card">
     ${row("Access for one hour", `<select id="phone-access-mode" aria-label="Phone access mode"><option value="read">Read</option><option value="write"${write ? " selected" : ""}>Read and write</option></select>`)}
     ${row("Setting", `<span class="settings-actions"><select id="phone-access-setting" aria-label="Phone setting">${options}</select><button type="button" data-action="phone-grant-setting">Grant</button></span>`)}
     ${settings.filter((item) => approved.has(item.id)).map((item) => grantRow(item.label, item, "setting")).join("")}

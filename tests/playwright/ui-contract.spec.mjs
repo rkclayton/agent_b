@@ -221,7 +221,7 @@ test("the phone's route and the local network permission are shown 3ct", async (
   try {
     const { page } = fixture;
     await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "phone" } })));
-    await expect(page.getByText("PAIRED — PHONE CONNECTED · lan")).toBeVisible();
+    await expect(page.getByText("Phone connected · lan")).toBeVisible();
     await expect(page.getByText("Blocked by Windows")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("phone-blocked.png") });
     await page.getByRole("button", { name: "Allow", exact: true }).click();
@@ -254,8 +254,8 @@ test("paired phone scope is granted and revoked only in PC Settings 36b", async 
   try {
     const { page } = fixture;
     await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "phone" } })));
-    await page.getByRole("button", { name: "Phone access", exact: true }).click();
     const scope = page.locator(".phone-access-settings");
+    await expect(scope).toBeVisible();
     await scope.getByRole("combobox", { name: "Phone access mode" }).selectOption("write");
     await scope.getByRole("button", { name: "Grant", exact: true }).click();
     await expect(scope.getByText("Read and write", { exact: true }).last()).toBeVisible();

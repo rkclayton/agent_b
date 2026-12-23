@@ -19,7 +19,6 @@ export const settingsState = {
   pageSaving: false,
   brokerStatus: {},
   phoneAccess: null,
-  phoneAccessOpen: false,
   phoneAccessError: "",
   credentialList: [],
   browserDataBytes: null,

@@ -1211,7 +1211,7 @@ test("Phone shows all four wire states and follows presence without a reload", a
 	await toggleSettings(page);
 	await page.locator('.settings-nav [data-id="devices"]').click();
 
-	const cases = [[{ state: "not paired" }, "NOT PAIRED", "not-paired.png"], [{ state: "broker unreachable", paired_device: "phone", next_attempt_at: "2026-09-29T22:30:00Z", ended_reason: "network: dial refused" }, "PAIRED — BROKER UNREACHABLE", "broker-unreachable.png"], [{ state: "holding", paired_device: "phone" }, "PAIRED — HOLDING, PHONE NOT CONNECTED", "holding.png"], [{ state: "phone connected", paired_device: "phone", last_message_at: "2026-09-29T22:31:00Z" }, "PAIRED — PHONE CONNECTED", "phone-connected.png"]];
+	const cases = [[{ state: "not paired" }, "Not paired", "not-paired.png"], [{ state: "broker unreachable", paired_device: "phone", next_attempt_at: "2026-09-29T22:30:00Z", ended_reason: "network: dial refused" }, "Paired · broker unreachable", "broker-unreachable.png"], [{ state: "holding", paired_device: "phone" }, "Paired · phone not connected", "holding.png"], [{ state: "phone connected", paired_device: "phone", last_message_at: "2026-09-29T22:31:00Z" }, "Phone connected", "phone-connected.png"]];
 	for (const [next, label, file] of cases) {
 		status = next;
 		const renderedState = page.locator(".account-status").filter({ hasText: label }).first();

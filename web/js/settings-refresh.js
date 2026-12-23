@@ -101,6 +101,14 @@ export async function watchCredentialSignIn(name) {
 export async function refreshBrokerStatus() {
 	try { settingsState.brokerStatus = await api("/api/broker/status", undefined, "GET"); }
 	catch { settingsState.brokerStatus = { state: "unknown" }; }
+	if (settingsState.activeSection === "devices") await refreshPhoneAccess();
+}
+
+export async function refreshPhoneAccess() {
+	settingsState.phoneAccessError = "";
+	if (!settingsState.brokerStatus.paired_device) { settingsState.phoneAccess = null; return; }
+	try { settingsState.phoneAccess = await api("/api/phone-access", undefined, "GET"); }
+	catch (error) { settingsState.phoneAccess = null; settingsState.phoneAccessError = error.message; }
 }
 
 export async function refreshSignInStart() {

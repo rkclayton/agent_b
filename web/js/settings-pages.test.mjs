@@ -191,14 +191,16 @@ test("About exposes only build identity and exact clock values to screenshot mas
   assert.match(page, /checked <time class="settings-update-checked">never<\/time>/);
 });
 
-test("Phone shows Paired phone and keeps paired access collapsed until opened 2pl 36b", () => {
+test("Devices shows Paired phone and the paired access controls as rows 3d6", () => {
 	const context = pageContext();
 	context.brokerStatus = { state: "holding", paired_device: "Phone" };
 	const security = securityPages(context);
-	assert.equal([...security.matchAll(/settings-subhead[^>]*>Paired phone</g)].length, 1);
+	assert.equal([...security.matchAll(/<h3>Paired phone</g)].length, 1);
 	assert.match(renderSecurityPage("phone", null, context), /data-action="broker-revoke"/);
-	assert.match(security, /data-action="phone-access-open" aria-expanded="false"/);
+	assert.match(security, /data-action="phone-access-open">Refresh/);
 	assert.doesNotMatch(security, /phone-access-settings|away from home|phone-enrol|phone-revoke|phone-push-toggle/i);
+	context.phoneAccess = {paired:true,approved:[],settings:[{id:"chat.text_size",label:"Text size"}],folders:[],routes:[]};
+	assert.match(renderSecurityPage("phone",null,context), /phone-access-settings[^]*data-action="phone-grant-setting"/);
 	context.brokerStatus = {state: "not paired"};
 	assert.doesNotMatch(renderSecurityPage("phone", null, context), /data-action="phone-access-open"/);
 	for (const action of ["broker-pair", "broker-revoke"]) assert.match(security, new RegExp(`data-action="${action}"`));
@@ -583,13 +585,13 @@ test("the paired phone's connection shows its route as direct or relay 352", () 
     context.brokerStatus = { paired_device: "Phone", ...status };
     return renderSecurityPage("phone", null, context);
   };
-  assert.match(rows({ state: "phone connected", route: "direct" }), /PHONE CONNECTED · direct/);
-  assert.match(rows({ state: "phone connected", route: "relay" }), /PHONE CONNECTED · relay/);
+  assert.match(rows({ state: "phone connected", route: "direct" }), /Phone connected · direct/);
+  assert.match(rows({ state: "phone connected", route: "relay" }), /Phone connected · relay/);
   assert.doesNotMatch(rows({ state: "holding", route: "relay" }), /· relay/);
   // operator 2026-12-23: while the route is being found it says connecting and names no route
   const settling = rows({ state: "phone connected", route: "relay", route_settling: true });
-  assert.match(settling, /PAIRED — CONNECTING/);
-  assert.doesNotMatch(settling, /relay|PHONE CONNECTED/);
+  assert.match(settling, /Paired · connecting/);
+  assert.doesNotMatch(settling, /relay|Phone connected/);
   assert.doesNotMatch(rows({ state: "phone connected", route: "<b>" }), /· &lt;b&gt;|· <b>/);
   assert.equal((rows({ state: "phone connected", route: "direct" }).match(/class="setting-row/g) ?? []).length, (rows({ state: "phone connected" }).match(/class="setting-row/g) ?? []).length);
 });

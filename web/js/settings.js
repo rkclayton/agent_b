@@ -551,7 +551,7 @@ export function render(force = false) {
     notifications: () => renderNotificationsPage(settingsPageContext(active)),
     devices: () => {
       const context = settingsPageContext(active);
-      return renderSecurityPage("phone", active, context) + subhead("Account") + renderAccountPage(context);
+      return renderSecurityPage("phone", active, context) + renderAccountPage(context);
     },
     storage: () => renderWorkspacePage(settingsPageContext(active)),
     about: () => {
@@ -759,7 +759,7 @@ export function settingsPageContext(active) {
   return {
     active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor: settingsState.trustedFolderEditor, connectorEditor: settingsState.connectorEditor, connectorBusy: settingsState.connectorBusy, workspaceState: settingsState.workspaceState, registeredFolders: currentPermissions ? settingsState.registeredFolders : [], operatorFileState: settingsState.operatorFileState, standingGrants: (currentPermissions && settingsState.rememberedApprovals) || store.standing_grants || [], grantKindFilter: settingsState.grantKindFilter, actionDrafts, skillPreview: settingsState.skillPreview, shareableNotes: settingsState.shareableNotes, languageSetup: settingsState.languageSetup,
     memoryFacts: settingsState.memorySelectionKey === agentMemorySelection().key ? settingsState.memoryFacts : null,
-    brokerStatus: settingsState.brokerStatus, brokerMessage: settingsState.brokerMessage, brokerAlarm: settingsState.brokerAlarm, phoneAccess: settingsState.phoneAccess, phoneAccessOpen: settingsState.phoneAccessOpen, phoneAccessError: settingsState.phoneAccessError,
+    brokerStatus: settingsState.brokerStatus, brokerMessage: settingsState.brokerMessage, brokerAlarm: settingsState.brokerAlarm, phoneAccess: settingsState.phoneAccess, phoneAccessError: settingsState.phoneAccessError,
     credentialList: settingsState.credentialList, credentialQuery, credentialMessage: settingsState.credentialMessage, credentialAlarm: settingsState.credentialAlarm, credentialErrorField: settingsState.credentialErrorField, credentialDevice: settingsState.credentialDevice, credentialProvider: settingsState.credentialProvider, credentialKind: settingsState.credentialKind, credentialEditName: settingsState.credentialEditName, browserDataBytes: settingsState.browserDataBytes, storageUsage: settingsState.storageUsage, storageDeleteResult: settingsState.storageDeleteResult,
     connectionList,
     modelSelected: settingsState.modelSelected, modelTab: settingsState.modelTab,

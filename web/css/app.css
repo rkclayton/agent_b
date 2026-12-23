@@ -3101,6 +3101,9 @@
 .settings-pattern-page .settings-pattern-actions [data-action="settings-save"] { background: color-mix(in srgb, var(--signal) 14%, transparent); color: var(--signal); border-color: color-mix(in srgb, var(--signal) 45%, transparent); }
 .settings-pattern-actions button:disabled { opacity: .45; }
 .settings-pattern-group { margin-top: 24px; min-width: 0; }
+.settings-pattern-account-actions { margin-top: 24px; justify-content: flex-end; flex-wrap: wrap; }
+.settings-pattern-account-actions .alarm { color: var(--alarm); border-color: color-mix(in srgb,var(--alarm) 50%,transparent); }
+.settings-pattern-card .phone-access-settings { border: 0; margin: 0; }
 .setting-colour-swatch { width: 14px; height: 14px; border: 1px solid var(--hairline); border-radius: 2px; flex: none; }
 .setting-colour-control { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .setting-colour-control select { min-width: 0; }

@@ -10,7 +10,7 @@ import { agentData, attr, errors, render, sectionAliases, sectionLabels, section
 import { confirmSettingsDeparture, html, pageChanged } from "./settings-save.js";
 import { errorMarkup } from "./settings-fields.js";
 import { cancelConfirmation } from "./settings-actions.js";
-import { refreshStorage } from "./settings-refresh.js";
+import { refreshStorage, refreshBrokerStatus } from "./settings-refresh.js";
 import { imageSkillsVisible, imageTimingVisible, refreshAbout, refreshImageReadiness, refreshImageTiming } from "./settings-images.js";
 import { settingsState } from "./settings-state.js";
 
@@ -106,7 +106,7 @@ export function group(name, content, section = "") {
   const line = sectionLines[section] ? `<p class="settings-page-line">${sectionLines[section]}</p>` : "";
   if (section === "activity") return `<section class="settings-group settings-pattern-page"><header class="settings-pattern-header"><div><h2>${name}</h2></div><div data-activity-picker></div></header>${content}</section>`;
   if (section === "credentials") return `<section class="settings-group settings-pattern-page"><header class="settings-pattern-header"><div><h2>${name}</h2>${line}</div></header>${groupErrors}${content}</section>`;
-  if (["permissions","appearance","notifications"].includes(section) || section === "agents" && !settingsState.newAgent && !settingsState.newModel) return `<section class="settings-group settings-pattern-page">${patternHeader(name, line, !pageChanged() || settingsState.settingsSaving || settingsState.pageSaving)}${scoped}${groupErrors}${content}</section>`;
+  if (["permissions","appearance","notifications","devices"].includes(section) || section === "agents" && !settingsState.newAgent && !settingsState.newModel) return `<section class="settings-group settings-pattern-page">${patternHeader(name, line, !pageChanged() || settingsState.settingsSaving || settingsState.pageSaving)}${scoped}${groupErrors}${content}</section>`;
   const actions = "";
   return `<section class="settings-group${section === "about" ? " about-page" : ""}"><header class="settings-section-heading"><h2>${name}</h2>${actions}${section==="agents" && !settingsState.newModel && !settingsState.newAgent ? `<button type="button" data-action="settings-discard" ${pageChanged()?"":"disabled"}>Discard</button>`:""}${section==="agents" && (settingsState.newModel || settingsState.newAgent) ? "" : `<button type="button" data-action="settings-save" ${!pageChanged() || settingsState.settingsSaving || settingsState.pageSaving ? "disabled" : ""}>Save</button>`}</header>${line}${scoped}${groupErrors}${content}</section>`;
 }
@@ -169,7 +169,7 @@ export async function showSettingsDestination(action, id, agentID) {
   if (settingsState.activeSection === "permissions") void refreshPermissionLists();
   if (agentMemoryVisible()) void refreshAgentMemory();
   if (settingsState.activeSection === "about") { refreshAbout(); showAgentNetwork(); }
-  if (settingsState.activeSection === "devices") void refreshAccount(renderActiveAccount);
+  if (settingsState.activeSection === "devices") { void refreshAccount(renderActiveAccount); void refreshBrokerStatus().then(renderActiveAccount); }
   if (imageSkillsVisible()) void refreshImageReadiness();
   if (imageTimingVisible()) void refreshImageTiming();
   notePage(settingsState.activeSection);

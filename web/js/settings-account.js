@@ -1,6 +1,7 @@
 import { api, store } from "./bus.js";
 import { requestConfirmation } from "./menu-behavior.js";
 import { actionTable } from "./settings-action-table.js";
+import { patternGroup, patternListRow } from "./settings-pattern.js";
 
 let account = {};
 let error = "";
@@ -87,25 +88,25 @@ export async function runAccountAction(action, button, sheet, onChange) {
   try { await changeAccount(body); } finally { button.disabled = false; }
 }
 
-export function renderAccountPage({html,attr,row,subhead}) {
+export function renderAccountPage({html,attr,row}) {
   const problem = error ? `<p class="field-error" role="status">${html(error)}</p>` : "";
-  const button = (action,label,id = "") => `<button type="button" data-action="account-${action}" data-id="${attr(id)}">${label}</button>`;
+  const button = (action,label,id = "") => `<button type="button" data-action="account-${action}" data-id="${attr(id)}" ${action === "delete" ? 'class="alarm"' : ""}>${label}</button>`;
   if (!account.device_state) {
     const email = row("Email", `<span class="account-controls"><input id="account-email" type="email" class="setting-input" aria-label="Email" autocomplete="email">${button("sign-in","Send code")}</span>`);
     const code = row("Code", `<span class="account-controls"><input id="account-code" class="setting-input" aria-label="Code" inputmode="numeric" maxlength="6" autocomplete="one-time-code">${button("verify","Sign in")}${button("cancel-code","Back")}</span>`);
-    return `${account.challenge ? code : email}${problem}`;
+    return patternGroup("Account",`${account.challenge ? code : email}${problem}`);
   }
-  if (account.device_state !== "approved") return `${row("Status","Waiting for approval on an existing device")}${button("sign-out","Sign out")}${problem}`;
+  if (account.device_state !== "approved") return patternGroup("Account",row("Status","Waiting for approval on an existing device")+button("sign-out","Sign out")+problem);
   const relay = account.relay || {};
   const count = value => new Intl.NumberFormat().format(Number(value || 0));
   const usage = row("Relay this month", `${count(relay.month_bytes)} bytes`);
   const allowance = relay.day_limit ? row("Today", `${count(relay.day_bytes)} / ${count(relay.day_limit)} bytes`) : "";
   const devices = (account.devices || []).map(device => {
     const id = device.identity?.key_id || "";
-    const details = `${html(device.name)} · ${html(device.kind)}${device.last_seen ? ` · ${html(new Date(device.last_seen).toLocaleString())}` : ""}`;
-    if (!device.approved_at) return row("Pending", `<span class="account-controls"><span>${details}</span>${button("allow","Allow",id)}${button("deny","Deny",id)}</span>`);
+    const details = `${html(device.kind)}${device.last_seen ? ` · ${html(new Date(device.last_seen).toLocaleString())}` : ""}`;
+    if (!device.approved_at) return patternListRow(html(device.name),`${details} · Pending`,button("allow","Allow",id)+button("deny","Deny",id));
     const pair = !account.paired && ["ios","android"].includes(device.kind) ? button("pair","Connect",id) : "";
-    return row(id === account.pc ? "This PC" : "Device", `<span class="account-controls"><span>${details}</span>${pair}${id === account.pc ? "" : button("remove","Remove",id)}</span>`);
+    return patternListRow(html(device.name),`${details}${id === account.pc ? " · This PC" : ""}`,pair+(id === account.pc ? "" : button("remove","Remove",id)));
   }).join("");
-  return `${row("Email",html(account.email || ""))}${usage}${allowance}${subhead("Devices")}${devices}<div class="account-actions">${button("sign-out","Sign out")}${button("delete","Delete account")}</div>${problem}`;
+  return patternGroup("Account",row("Email",html(account.email || ""))+usage+allowance+problem)+patternGroup("Devices on this account",devices || '<p class="settings-pattern-empty">No devices</p>')+`<div class="account-actions settings-pattern-account-actions">${button("sign-out","Sign out")}${button("delete","Delete account")}</div>`;
 }

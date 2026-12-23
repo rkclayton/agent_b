@@ -700,16 +700,11 @@ export async function runAction(event, button, action, id) {
 		}
 		await refreshBrokerStatus();
 		if (verb === "pair" || verb === "confirm") watchBrokerPairing();
-		if (verb === "revoke") { settingsState.phoneAccess = null; settingsState.phoneAccessOpen = false; }
+		if (verb === "revoke") settingsState.phoneAccess = null;
 		return render();
 	}
   if (action === "phone-access-open") {
-    settingsState.phoneAccessOpen = !settingsState.phoneAccessOpen;
-    settingsState.phoneAccessError = "";
-    if (settingsState.phoneAccessOpen) {
-      try { settingsState.phoneAccess = await api("/api/phone-access", undefined, "GET"); }
-      catch (error) { settingsState.phoneAccess = null; settingsState.phoneAccessError = error.message; }
-    }
+    await refreshBrokerStatus();
     return render();
   }
   if (["phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder", "phone-add-route", "phone-remove-route"].includes(action)) {

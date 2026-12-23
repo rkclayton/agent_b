@@ -75,7 +75,7 @@ predictable” and should “get rid of the guard rails and things that are out 
 script-host, system-binary, signing and certificate-store rules now run like any other command inside the folder.
 Outside paths still raise the boundary approval, and the operator's deny list still refuses exact configured entries.
 Multi-line PowerShell continues to use `run_script` over standard input.
-The release publisher's signing checks and Settings › Security remain separate operator-owned workflows; removing tool-layer refusals does not change them.
+Agent_b's files are signed by the publisher when a release is made. The app signs nothing, makes no certificate and adds none to a Windows trust store.
 
 Developer acceptance uses a separate `CN=Agent_b Disposable Test Signing` identity, never the production identity.
 `tools/new-test-signing-certificate.ps1` is an explicit operator-run bootstrap with `-WhatIf` support: it creates a one-year,

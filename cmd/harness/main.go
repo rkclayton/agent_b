@@ -146,7 +146,6 @@ func runApplication() {
 		a.web.StartCaptureWatch()
 		a.startCron()
 		a.nameRetainedChats()
-		publishPendingSigning(a.paths.Data, a.registry, a.bus)
 	}
 	if err := serve(a.cfg, a.web.Handler(), newLifetime(a.paths.Data, time.Now), a.paths.Application, a.web.BrowserBootstrapToken(), initialize); err != nil {
 		startupFatal(err)
@@ -822,30 +821,6 @@ func newestRunUserMessage(timeline []events.Event) string {
 		}
 	}
 	return ""
-}
-
-func publishPendingSigning(dataRoot string, registry *session.Registry, bus *events.Bus) {
-	path := filepath.Join(dataRoot, "signing-applied.pending.json")
-	data, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return
-	}
-	if err != nil {
-		log.Printf("read pending signing event: %v", err)
-		return
-	}
-	var detail map[string]any
-	if err := json.Unmarshal(data, &detail); err != nil {
-		log.Printf("decode pending signing event: %v", err)
-		return
-	}
-	bus.Publish(events.New(events.SigningApplied, "", "", detail))
-	for _, item := range registry.List() {
-		bus.Publish(events.New(events.SigningApplied, item.ID, "", detail))
-	}
-	if err := os.Remove(path); err != nil {
-		log.Printf("remove pending signing event: %v", err)
-	}
 }
 
 type startupPaths struct {

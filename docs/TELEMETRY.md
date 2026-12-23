@@ -133,7 +133,7 @@ An operational error without a more specific classification uses `internal`. The
 
 Profile ID reservation uses the fixed `where` labels `id_record_read`, `id_record_prepare`, `id_record_write` and `id_record_replace`. Its `class` is one of `invalid_args`, `denied` or `internal`. The event contains no identifiers or file details.
 
-Startup signature verification uses `where: signature_verify` and `class: timeout` or `internal` when the verifier fails. It sends no file names, signing identities or error messages.
+Startup signature verification uses `where: signature_verify` and `class: internal` when the verifier fails. It sends no file names, signing identities or error messages.
 
 A crash tree contains one executable (`uuid` is the first 16 bytes of its SHA-256,
 `name` is only its file name), at most 16 threads and 50 numeric frames per thread,
@@ -185,7 +185,7 @@ Dropped: `model.delta`, `model.progress`, `model.request`, `model.response`,
 `project.instructions_loaded`, `connection.probed`, `connection.health`, `connection.discovering`, `probe.request`,
 `config.changed`, `shell.identity`, `shell.credential`, `shell.grant`,
 `shell.grant_lapsed`, `service.identity_unavailable`, `file.grant`,
-`file.grant_lapsed`, `signing.applied`, `operator.context`, `ui.error`,
+`file.grant_lapsed`, `operator.context`, `ui.error`,
 `subscriber.dropped`, `log.retention`, `hook.ran`, `item.done`, `item.stuck`, `plan.done`,
 `c.job`, `stats.cleared`, `files.delivered`, `images.generated`, `navigation.started`,
 `navigation.measured`, `navigation.suppressed`, `navigation.document_started`,

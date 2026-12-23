@@ -14,7 +14,7 @@ param(
 # updated to follow the signed bytes. It creates or trusts no certificate and
 # never elevates.
 $ErrorActionPreference = 'Stop'
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\signing-key-policy.ps1')
+. (Join-Path $PSScriptRoot 'signing-key-policy.ps1')
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\windows-tools.ps1')
 $root = [IO.Path]::GetFullPath($SourceDirectory)
 $binary = Join-Path $root 'Agent_b.exe'

@@ -9,7 +9,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\removal-guard.ps1')
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\signing-key-policy.ps1')
+. (Join-Path $PSScriptRoot 'signing-key-policy.ps1')
 $root = [IO.Path]::GetFullPath($CandidateDirectory)
 $manifestPath = Join-Path $root 'candidate-final.json'
 $binary = Join-Path $root 'Agent_b.exe'

@@ -53,7 +53,6 @@ var scopes = map[string]Scope{
 	"services":       ScopeMachine,
 	"hooks":          ScopeMachine, // operator commands are machine authority
 	"shell":          ScopeMachine, // machine command and folder settings
-	"signing":        ScopeMachine,
 	"updates":        ScopeMachine, // which build this computer runs
 	"telemetry":      ScopeMachine, // the install id identifies an install
 	"operator_files": ScopeMachine, // log retention is the install's

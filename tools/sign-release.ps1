@@ -21,18 +21,16 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\signing-key-policy.ps1')
+. (Join-Path $PSScriptRoot 'signing-key-policy.ps1')
 if ($Thumbprint -and $PfxPath) { throw 'supply either Thumbprint or PfxPath, not both' }
 
 # Sixteen releases reported "No provider was specified for the store or object"
-# for every signable file while Settings signed the same certificate happily.
+# for every signable file.
 # The certificate is in LocalMachine\My; its key container is machine-scoped, so
 # a non-elevated release context cannot open it, and Set-AuthenticodeSignature
-# surfaces that as a provider error rather than an access one. Settings works
-# because manage-signing.ps1 self-elevates before it signs.
+# surfaces that as a provider error rather than an access one.
 #
-# This step resolves the certificate exactly as the product does, then proves
-# the key is usable before touching a single file. When it is not, it says which
+# This step resolves the certificate, then proves the key is usable before touching a single file. When it is not, it says which
 # store and identity it tried instead of repeating the provider error, and it
 # changes no hashes.
 

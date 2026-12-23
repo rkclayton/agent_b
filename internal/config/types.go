@@ -39,7 +39,6 @@ type Config struct {
 	// identity, the pairing, the device — is state, not configuration.
 	Broker       Broker       `json:"broker,omitempty"`
 	AgentNetwork AgentNetwork `json:"agent_network"`
-	Signing      Signing      `json:"signing"`
 	LoadNotices  []string     `json:"-"`
 }
 

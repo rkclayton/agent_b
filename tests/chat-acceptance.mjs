@@ -479,8 +479,7 @@ const json = async (url, options = {}) => {
   if (target.pathname === "/api/state") value.mutation_token = acceptanceMutationToken;
   return value;
 };
-// Item 2er: the application's own start (including the signing-state
-// inspection it runs before listening) took more than 15 s on a saturated host;
+// Item 2er: the application's own start took more than 15 s on a saturated host;
 // the wait is for the server answering, with a deadline that load cannot reach.
 const waitHTTP = async (url, timeout = 90000) => {
   const deadline = Date.now() + timeout;

@@ -421,9 +421,6 @@ func (c Config) validateShellAndOutput() error {
 	if _, err := c.ResolvedExchangeFolder(); err != nil {
 		return err
 	}
-	if c.Signing.TimestampURL != "" && !strings.HasPrefix(strings.ToLower(c.Signing.TimestampURL), "http://") && !strings.HasPrefix(strings.ToLower(c.Signing.TimestampURL), "https://") {
-		return fmt.Errorf("signing.timestamp_url: must be an HTTP(S) URL")
-	}
 	return nil
 }
 

@@ -1,18 +1,15 @@
 package main
 
 import (
-	"context"
 	"log"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/hostplatform"
 	"harness/internal/profiles"
 	"harness/internal/projection"
-	"harness/internal/signing"
 	webserver "harness/internal/web"
 )
 
@@ -107,12 +104,7 @@ func (a *harnessApp) serveReplay() bool {
 	web := webserver.New(a.cfg, a.paths.Config, filepath.Join(a.paths.Application, "web"), a.roots, events.NewBus())
 	web.SetProfiles(a.profileManager)
 	web.SetReplay(replay)
-	web.SetSigningManager(signing.New(filepath.Join(a.paths.Application, "scripts", "manage-signing.ps1")))
-	signingContext, cancelSigning := context.WithTimeout(context.Background(), 15*time.Second)
-	if err := web.RefreshSigningState(signingContext); err != nil {
-		log.Printf("inspect installed signatures: %v", err)
-	}
-	cancelSigning()
+	web.CheckSignature()
 	if err := serve(a.cfg, web.Handler(), nil, "", web.BrowserBootstrapToken()); err != nil {
 		startupFatal(err)
 	}

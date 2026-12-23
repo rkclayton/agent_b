@@ -60,7 +60,9 @@ test("About awaits signature verification and keeps a failed update reason visib
   } };
   const context = { store, row: (label, control) => `${label}${control}`, toggle: () => "", html: String };
   assert.match(renderAboutPage(context), /signature unverified/);
-  store.signature = { files: [{ status: "Valid", timestamped: true }] };
+  store.signature = { status: "HashMismatch" };
+  assert.match(renderAboutPage(context), / · unsigned<\/code>/);
+  store.signature = { status: "Valid" };
   const html = renderAboutPage(context);
   assert.match(html, / · signed<\/code>/);
   assert.match(html, /update to v1\.5\.0 failed at install: Verification refused the change\./);

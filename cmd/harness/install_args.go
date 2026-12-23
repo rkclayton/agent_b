@@ -49,7 +49,7 @@ var setupArguments = map[string]bool{
 	"SourceDirectory": true, "ApplicationDirectory": true, "DataDirectory": true,
 	"WorkspaceDirectory": true, "StartMenuDirectory": true, "SendToDirectory": true,
 	"UninstallRegistryPath": true, "OperatorSid": true, "OperatorLocalAppData": true,
-	"SeedConfiguration": true, "SigningThumbprint": true, "RegistrationSearchRoots": true,
+	"SeedConfiguration": true, "RegistrationSearchRoots": true,
 	"AlternateBinaryRoots": true, "LegacyApplicationDirectory": true, "EmbeddedBundle": false,
 	"TestMode": false, "NativeTestMode": false, "RootValidationOnly": false, "ForcePostStopVerificationFailure": false,
 	"TranscriptPath": true, "ProgressFile": true, "WhatIf": false,

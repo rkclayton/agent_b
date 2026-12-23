@@ -384,8 +384,3 @@ type TrustedFolder struct {
 	MappedPath   string `json:"mapped_path,omitempty"`
 	MappedTarget string `json:"mapped_target,omitempty"`
 }
-
-type Signing struct {
-	Thumbprint   string `json:"thumbprint"`
-	TimestampURL string `json:"timestamp_url"`
-}

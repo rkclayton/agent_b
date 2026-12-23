@@ -26,7 +26,7 @@ function pageContext() {
     store: {
       active: "", sessions: {}, connections: [], build: { tag: "v0.49.0", commit: "abcdef0" },
       config: { workspace: "C:\\workspace", context: { soft_pct: 0.75, summary_pct: 0.85, accounting: "auto" }, chat: {}, run: {}, approval: {}, deliver: {}, memory: {}, tools: {}, shell: {}, signing: {} },
-      shell_credential: {}, shell_identity: {}, serving_facts: {}, signature: { files: [{ status: "Valid", timestamped: true }] },
+      shell_credential: {}, shell_identity: {}, serving_facts: {}, signature: { status: "Valid" },
     },
     expanded, checkingWindows: new Set(), windowErrors: new Map(), armed: new Set(), drafts: new Map(), errors: new Map(), probeMessages: new Map(), typedModels: new Set(), advancedConnections: new Set(),
     workspaceState: [], operatorFileState: { attachment_files: 0, attachment_bytes: 0, instruction_found: [] },

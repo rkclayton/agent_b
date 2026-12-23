@@ -2,7 +2,7 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\signing-key-policy.ps1')
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\signing-key-policy.ps1')
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\removal-guard.ps1')
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ('agentb-key-policy-' + [guid]::NewGuid().ToString('N'))

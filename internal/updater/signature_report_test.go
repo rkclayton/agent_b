@@ -53,14 +53,14 @@ func TestEveryOuterStatusIsReportedAndOnlyHashMismatchIsRefused2ox(t *testing.T)
 	}
 	for _, evidence := range []authenticodeEvidence{
 		{Status: "Valid", Subject: "CN=Organisation", Signer: true, Timestamped: true},
-		{Status: "UnknownError", Subject: "CN=Agent_b Operator Code Signing", Signer: true, Timestamped: true},
+		{Status: "UnknownError", Subject: "CN=Example Publisher", Signer: true, Timestamped: true},
 	} {
 		if err := acceptAuthenticode(evidence); err != nil {
 			t.Fatalf("%s outer signature was gated: %v", evidence.Status, err)
 		}
 	}
-	err = acceptAuthenticode(authenticodeEvidence{Status: "HashMismatch", Subject: "CN=Agent_b Operator Code Signing", Signer: true})
-	if err == nil || !strings.Contains(err.Error(), "outer: HashMismatch CN=Agent_b Operator Code Signing") {
+	err = acceptAuthenticode(authenticodeEvidence{Status: "HashMismatch", Subject: "CN=Example Publisher", Signer: true})
+	if err == nil || !strings.Contains(err.Error(), "outer: HashMismatch CN=Example Publisher") {
 		t.Fatalf("cryptographically broken outer signature was not refused with its log line: %v", err)
 	}
 }

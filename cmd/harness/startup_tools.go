@@ -5,7 +5,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"time"
 
 	"harness/internal/agent"
 	"harness/internal/config"
@@ -16,7 +15,6 @@ import (
 	googleidentity "harness/internal/google"
 	"harness/internal/hostplatform"
 	"harness/internal/session"
-	"harness/internal/signing"
 	"harness/internal/tools"
 	webserver "harness/internal/web"
 )
@@ -46,19 +44,7 @@ func (a *harnessApp) wireTools() {
 	coordinator.SetDiagnostics(diagnostics)
 	a.cleanup(func() { diagnostics.Close() })
 	if hostplatform.Desktop {
-		a.web.SetSigningManager(signing.New(filepath.Join(a.paths.Application, "scripts", "manage-signing.ps1")))
-		// inspecting the installed signatures runs PowerShell and used to
-		// hold the port closed for seconds — on a fresh root with no chats at all
-		// it was most of the 8.1 s before listen. It is not needed to serve a
-		// request: Settings reads the state when it is ready, the same treatment
-		// the probes get. Nothing waits on it, and a failure is still said.
-		go func() {
-			signingContext, cancelSigning := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancelSigning()
-			if err := a.web.RefreshSigningState(signingContext); err != nil {
-				log.Printf("inspect installed signatures: %v", err)
-			}
-		}()
+		a.web.CheckSignature()
 	}
 	// web_search follows fetch_url. It shares that tool's
 	// guarded uTLS transport, so the older tools retain their relative order.

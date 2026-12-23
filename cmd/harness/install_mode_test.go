@@ -199,9 +199,9 @@ func TestOuterSignatureIsReportedAndOnlyHashMismatchIsRefused2ox(t *testing.T) {
 		refused               bool
 	}{
 		{"Valid", "CN=Organisation", "outer: Valid CN=Organisation", false},
-		{"UnknownError", "CN=Agent_b Operator Code Signing", "outer: UnknownError CN=Agent_b Operator Code Signing", false},
+		{"UnknownError", "CN=Example Publisher", "outer: UnknownError CN=Example Publisher", false},
 		{"NotSigned", "", "outer: NotSigned none", false},
-		{"HashMismatch", "CN=Agent_b Operator Code Signing", "outer: HashMismatch CN=Agent_b Operator Code Signing", true},
+		{"HashMismatch", "CN=Example Publisher", "outer: HashMismatch CN=Example Publisher", true},
 	} {
 		line, err := outerSignatureDecision(test.status, test.subject)
 		if line != test.line || (err != nil) != test.refused {

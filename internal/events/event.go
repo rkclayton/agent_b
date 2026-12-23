@@ -69,7 +69,6 @@ const (
 	ShellGrantLapsed           = "shell.grant_lapsed"
 	FileGrant                  = "file.grant"
 	FileGrantLapsed            = "file.grant_lapsed"
-	SigningApplied             = "signing.applied"
 	LegacyOperatorEvent        = "operator.context"
 	Error                      = "error"
 	UIError                    = "ui.error"

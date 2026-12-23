@@ -92,7 +92,7 @@ Privacy fixtures use only these stand-ins: user `someone` (or `someone-else`), m
 | Visualization frame | `node tests/visualization-frame-acceptance.mjs <Agent_b.exe> [evidence-dir]` | The design examples for item 38k draw in sealed frames; a bad element is one line named in the tool result; the agent's script draws, animates and handles a click while fetch, request, socket, image, parent, storage, cookie and navigation are refused; a script that never stops leaves the chat answering; nothing loads until a link is clicked; the agent's styles apply; three sizes; reopened the same | Tree build, headless Edge, stand-in model |
 | Real-template accounting | `node tests/accounting-real-template-acceptance.mjs ...` | Exact template/token accounting against a live model | Explicit model endpoint and network |
 
-Kept source-text convention tests include `internal/signing/script_contract_windows_test.go`,
+Kept source-text convention tests include `internal/updater/script_contract_windows_test.go`,
 `cmd/harness/launcher_test.go`, `internal/buildinfo/release_consistency_test.go`, browser UI string
 contracts under `web/js/*.test.mjs`, `tests/disposable-port.test.mjs`, and
 `tests/ci-workflow.test.mjs`. They pin runtime filenames, the stable tool/product vocabulary,

@@ -255,7 +255,7 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 		"broker":                   brokerState,
 		"connection_health":        s.checks.Snapshot(),
 		"model_states":             s.modelStates(),
-		"signature":                s.signingState(),
+		"signature":                s.signatureState(),
 		"serving_facts":            servingFacts(filepath.Join(s.roots.Application, "SERVING.md")),
 		"flow":                     map[string]any{"stages": events.Stages, "edges": [][2]string{{"assemble", "call_model"}, {"call_model", "parse"}, {"parse", "dispatch"}, {"dispatch", "execute"}, {"execute", "append"}, {"append", "assemble"}}},
 		"tools": toolInventory(map[string]string{
@@ -439,14 +439,14 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	c := callerOf(r)
 	if !c.paired && r.URL.Query().Get("about") == "1" {
-		if ready := s.protection.signingReady; ready != nil {
+		if ready := s.signature.ready; ready != nil {
 			select {
 			case <-ready:
 			case <-r.Context().Done():
 				return
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"signature": s.signingState(), "update": s.currentUpdateState()})
+		writeJSON(w, http.StatusOK, map[string]any{"signature": s.signatureState(), "update": s.currentUpdateState()})
 		return
 	}
 	out := s.stateReply(c, r.URL.Query().Get("session"))

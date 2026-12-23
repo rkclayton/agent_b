@@ -1140,7 +1140,7 @@ func chatNotice(value string) bool {
 	switch value {
 	case events.RunReplaced, events.CredentialNeeded, events.CommandChecked, events.ImagesGenerated:
 		return true
-	case events.RunStopping, events.RunStopped, events.RunAborted, events.RunQueued, events.MessageQueued, events.ModelRetry, events.Compaction, events.WorkspaceConflict, events.ApprovalRequired, events.MemoryCleared, events.ProjectInstructions, events.LegacyOperatorEvent, events.SigningApplied, events.FilesDelivered, events.ShellGrant, events.ShellGrantLapsed, events.FileGrant, events.FileGrantLapsed, events.ServiceIdentityUnavailable:
+	case events.RunStopping, events.RunStopped, events.RunAborted, events.RunQueued, events.MessageQueued, events.ModelRetry, events.Compaction, events.WorkspaceConflict, events.ApprovalRequired, events.MemoryCleared, events.ProjectInstructions, events.LegacyOperatorEvent, events.FilesDelivered, events.ShellGrant, events.ShellGrantLapsed, events.FileGrant, events.FileGrantLapsed, events.ServiceIdentityUnavailable:
 		return true
 	}
 	return false

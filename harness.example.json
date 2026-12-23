@@ -59,9 +59,5 @@
     "max_output_lines_tail": 40,
     "deny": ["rm -rf /", "format ", "diskpart", "shutdown", "Remove-Item -Recurse -Force C:\\"],
     "trusted_folders": []
-  },
-  "signing": {
-    "thumbprint": "",
-    "timestamp_url": "http://timestamp.digicert.com"
   }
 }

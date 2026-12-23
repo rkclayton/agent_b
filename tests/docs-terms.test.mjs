@@ -363,7 +363,6 @@ test("no spawn site in the tooling can take the operator's screen", async () => 
 
 test("every console child started by the product is no-window 2pp", async () => {
   const checks = [
-    ["internal/signing/manager_windows.go", /exec\.CommandContext[\s\S]{0,300}quietproc\.Quiet\(command\)/],
     ["internal/detection/detection.go", /exec\.CommandContext[\s\S]{0,300}quietproc\.Quiet\(command\)/],
     ["internal/web/speech.go", /quietproc\.Quiet\(exec\.CommandContext[\s\S]*quietproc\.Quiet\(command\)/],
     ["internal/tools/call_service_auth.go", /exec\.CommandContext[\s\S]{0,300}quietproc\.Quiet\(command\)/],

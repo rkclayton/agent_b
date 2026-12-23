@@ -21,7 +21,6 @@ func TestAgentbLinksTheEngineAndNotTheApp2iz(t *testing.T) {
 	excluded := []string{
 		"harness/internal/web",
 		"harness/internal/updater",
-		"harness/internal/signing",
 		"harness/internal/notifications",
 	}
 	// internal/delivery is item 2iz (d)'s sixth exclusion and it does NOT hold.

@@ -31,9 +31,8 @@ function about() {
       ${subhead("Diagnostics")}${telemetry()}
       ${row("", '<button type="button" data-action="export-diagnostics">Export diagnostics</button>')}`;
   }
-  const signatureFiles = Array.isArray(store.signature?.files) ? store.signature.files : [];
-  const signatureWord = !signatureFiles.length ? "signature unverified"
-    : signatureFiles.every((file) => file.status === "Valid" && file.timestamped) ? "signed" : "unsigned";
+  const signatureStatus = store.signature?.status;
+  const signatureWord = !signatureStatus ? "signature unverified" : signatureStatus === "Valid" ? "signed" : "unsigned";
   const update = store.update || {};
  // AN ERROR IS SHOWN WHETHER OR NOT AN UPDATE IS STILL OFFERED.
   //

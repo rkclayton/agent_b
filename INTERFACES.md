@@ -228,8 +228,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   script source is never rewritten. The tool uses the current user network access;
   network reads belong in `web_search` or `fetch_url`. The agent-written-file provenance rule is limited to Windows script hosts (`powershell`/`pwsh`, `cmd`,
   `wscript`, `cscript`, `mshta` and their host-executable suffixes); Python, Node, Go, .NET, and other interpreters are not blocked by that rule.
-  Execution-policy bypass remains forbidden. `Set-AuthenticodeSignature`, `signtool`,
-  and certificate-store mutations via `certutil` are reserved for Settings under either identity.
+  Execution-policy bypass remains forbidden.
   A nonzero exit is an error containing `exit=<code>` and nonempty combined output.
   Simple file discovery/read commands return a structured unsuccessful routing refusal naming the first-class replacement tool, and the command is not executed.
   With the service split enabled, an out-of-workspace discovery path instead reports the operator-decision boundary and supplies no replacement call.
@@ -365,8 +364,6 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   `navigation.document_completed` records `{request_id,navigation_id,path,handler_exited_at,bytes_written,connection_identity}` when it returns.
   `connection_identity` is Go's observed remote TCP address. Direct document requests without a browser ID receive a server request ID and an empty
   `navigation_id`. Both events are instrumentation-only and projection-neutral.
-- `signing.applied` records `{thumbprint,signer,timestamp_url,timestamp,files,applied_at}` globally and in every live session after the signed restart consumes
-  its one-time handoff record.
 - Notification-eligible `approval.required` and `run.stopped` events carry `data.human:{happened,harness_action,question?,actions?}`.
 - When model usage is available, `run.stopped` also carries `usage:{sent,cached,written,cache_unknown}`, the sums from model replies and dispatched compaction summaries. `cached` sums reported cache hits only and `cache_unknown` counts calls with no reported cache figure. The chat uses `sent - cached + written` and identifies missing cache figures in the hover. The grey line under a finished turn ends with `written` in K ("640 tokens", "8.5K tokens", "200K tokens", "1.2M tokens"), its hover "wrote · read (from cache)"; a run with no usage shows no token part. The usage object is omitted from telemetry.
 - When a stop interrupts a model or tool call, the measured active portion of its last stage contributes to the respective time bucket. The tally deducts any overlap with recorded approval waits and any duration already counted for that stage.
@@ -536,7 +533,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
 - Browser-initiated document GETs that carry a bounded `navigation_id` are recorded by the page handler at start and completion without changing the rendered
   response. Chat/Console flips issue no document GET and are evidenced by their `full_document:false` navigation records.
 - There is no signing HTTP endpoint. Publisher signing and expiry checks run only in the offline release scripts.
-  `/api/state.signature` is read-only inspection data for About's `signed`/`unsigned` word.
+  `/api/state.signature` is `{status}`, Windows' decision on the running executable, for About's `signed`/`unsigned` word; it is empty until the check has answered.
 - `GET /api/notifications` returns only `{configured,host?}`. Operator-verified `POST /api/notifications` accepts `save|clear|test`;
   `save` consumes a Discord webhook URL into the named platform credential store, `clear` removes it, and `test` emits the fixed Settings test message.
   Responses and events never return the URL. Lifecycle delivery performs one POST and one retry after 30 seconds, refuses redirects,

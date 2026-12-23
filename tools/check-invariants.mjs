@@ -95,7 +95,7 @@ const definitions = (candidate) => [
   [go, ["test", "-v", "./internal/agent", "-run", "TestUnattendedRefusesEveryCardKindAndRecordsIt|TestScheduledRunAlwaysRefusesCards2qs"]],
   [node, ["--test", path.join(root, "web/js/shell-contract.test.mjs")]],
   [node, ["--test", "--test-name-pattern=no spawn site", path.join(root, "tests/docs-terms.test.mjs")]],
-  [go, ["test", "-v", "./cmd/harness", "./internal/signing", "-run", "TestStartupElevationGuard|TestEverySigningPathChecksUIPolicyBeforePrivateKeyUse"]],
+  [go, ["test", "-v", "./cmd/harness", "./internal/updater", "-run", "TestStartupElevationGuard|TestEverySigningPathChecksUIPolicyBeforePrivateKeyUse"]],
   [go, ["test", "-v", "./internal/telemetry", "-run", "TestTheCountsAreNotQueuedWhenTelemetryIsOff2lx|TestCrashTreeHasAClosedContentFreeShape2p7"]],
   ["powershell.exe", ["-NonInteractive", "-NoProfile", "-WindowStyle", "Hidden", "-Command", `$ErrorActionPreference='Stop'; & '${go}' test -v ./internal/telemetry ./internal/projection ./internal/events ./internal/broker ./internal/attachment ./internal/web -run 'TestBatchesAreBounded2jg|TestEveryPatchArrivesWhileAClientPollsDuringARun|TestWorkbookIngestIsBoundedAgainstMergesAndSparseCells|TestLiveProjectionPerEventCostDoesNotGrowWithStoredEvents2pd|TestLogRetentionBoundsCountAndAgeAndKeepsNewestKind2pd|TestHandledRequestDeduplicationIsBounded2pd|TestAttachmentStorageSearchDoesNotGrowWithStoredAttachments2pt'; if ($LASTEXITCODE) { exit $LASTEXITCODE }; & '${node}' --test --test-name-pattern='projection patch cost stays constant' web/js/bus.test.mjs; exit $LASTEXITCODE`]],
   [node, [path.join(root, "tools", "privacy-gate.mjs")]],

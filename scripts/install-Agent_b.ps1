@@ -14,7 +14,6 @@ param(
     # the configuration ON FIRST INSTALL ONLY, so a redeploy over a running
     # machine changes nothing the user has set.
     [string]$SeedConfiguration,
-    [string]$SigningThumbprint,
     # Test-only registry roots used by the singleton-registration scenarios.
     [string[]]$RegistrationSearchRoots,
     # Test-only alternate roots used by the copy-classification scenarios.
@@ -38,7 +37,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'signing-key-policy.ps1')
 . (Join-Path $PSScriptRoot 'install-root-policy.ps1')
 $displayVersion = '1.88.0'
 
@@ -99,22 +97,6 @@ function Test-IsAdministrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
     return $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-}
-
-function Add-CurrentUserCertificate {
-    param(
-        [Security.Cryptography.X509Certificates.X509Certificate2]$Certificate,
-        [Security.Cryptography.X509Certificates.StoreName]$StoreName
-    )
-    $public = [Security.Cryptography.X509Certificates.X509Certificate2]::new($Certificate.RawData)
-    $store = [Security.Cryptography.X509Certificates.X509Store]::new($StoreName, [Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)
-    try {
-        $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
-        $store.Add($public)
-    } finally {
-        $store.Close()
-        $public.Dispose()
-    }
 }
 
 function Quote-ProcessArgument {
@@ -906,11 +888,6 @@ if (-not $config.deliver) {
 if ([string]::IsNullOrWhiteSpace([string]$config.deliver.mode)) { $config.deliver.mode = 'both'; $writeConfig = $true }
 if ([string]::IsNullOrWhiteSpace([string]$config.deliver.exchange_folder)) { $config.deliver.exchange_folder = '%USERPROFILE%\Agent_b'; $writeConfig = $true }
 $exchangeRoot = Get-FullPath ([string]$config.deliver.exchange_folder)
-if ($SigningThumbprint) {
-	if (-not $config.signing) { $config | Add-Member -NotePropertyName signing -NotePropertyValue ([pscustomobject]@{ thumbprint = ''; timestamp_url = 'http://timestamp.digicert.com' }) }
-	$config.signing.thumbprint = ($SigningThumbprint -replace '[^0-9A-Fa-f]', '').ToUpperInvariant()
-	$writeConfig = $true
-}
 if ($writeConfig) {
 	[IO.File]::WriteAllText($configPath, ($config | ConvertTo-Json -Depth 100) + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
 }

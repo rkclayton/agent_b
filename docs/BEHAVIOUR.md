@@ -194,7 +194,7 @@ write cmd/harness/install_mode.go 10
 write cmd/harness/install_native.go 20
 write cmd/harness/install_native_windows.go 5
 write cmd/harness/lifetime.go 7
-write cmd/harness/main.go 8
+write cmd/harness/main.go 7
 write cmd/harness/startup_launch.go 1
 write cmd/harness/startup_stopped.go 3
 write cmd/harness/startup_tools.go 2

@@ -7,7 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\signing-key-policy.ps1')
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\signing-key-policy.ps1')
 
 $count = 0
 foreach ($store in @('Cert:\CurrentUser\My', 'Cert:\LocalMachine\My')) {

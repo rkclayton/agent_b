@@ -1,12 +1,9 @@
 # Item 2gc (v1.1.1/W1): resolve Windows' own utilities by their absolute path,
 # never by bare name.
 #
-# WALK-3 found the cost of a bare name: `manage-signing.ps1` ran
-# `& whoami.exe /groups`, and a harness started from a shell whose PATH reaches
-# Git's `usr/bin` first got the POSIX `whoami`, which rejects `/groups`. The
-# signing status then answered HTTP 500 instead of a status the operator can
-# read. A name on PATH is whatever the PATH says it is; System32 is where these
-# utilities actually live.
+# A shell whose PATH reaches Git's `usr/bin` first gives the POSIX `whoami`, which
+# rejects `/groups`. A name on PATH is whatever the PATH says it is; System32 is
+# where these utilities actually live.
 #
 # Developer toolchains (git, node, go) are a different matter and stay
 # PATH-resolved on purpose: the operator chooses which one is on the path.

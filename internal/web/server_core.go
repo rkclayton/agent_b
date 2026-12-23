@@ -38,7 +38,6 @@ import (
 	"harness/internal/projection"
 	"harness/internal/recorder"
 	"harness/internal/session"
-	"harness/internal/signing"
 	"harness/internal/skills"
 	"harness/internal/stats"
 	"harness/internal/tools"
@@ -80,7 +79,7 @@ type Server struct {
 	notificationStore *credential.Store
 	updater           *updater.Manager
 	setupFirstChat    atomic.Bool
-	protection        hostProtectionState
+	signature         signatureCheck
 	mutationToken     string
 	// submissions already answered, so a phone's retry does not start a
 	// second run.
@@ -299,7 +298,6 @@ func (s *Server) SetNotifications(manager notificationManager, store *credential
 func (s *Server) SetUpdater(manager *updater.Manager)                  { s.updater = manager }
 func (s *Server) SetNativeDesktop()                                    { s.nativeDesktop = true }
 func (s *Server) SetHeadless()                                         { s.headless = true }
-func (s *Server) SetSigningManager(manager signing.Manager)            { s.setSigningManager(manager) }
 func (s *Server) SetHostWindowAction(action func(string, string) bool) { s.hostWindowAction = action }
 func (s *Server) SetRuntime(scheduler *agent.Scheduler, runner *agent.Runner, prompt *agent.PromptRenderer) {
 	s.scheduler = scheduler

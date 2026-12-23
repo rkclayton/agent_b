@@ -183,7 +183,7 @@ if ($CleanArchiveIdentityMismatchSelfTest) {
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\removal-guard.ps1')
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\windows-tools.ps1')
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\agentb-stop.ps1')
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\signing-key-policy.ps1')
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\signing-key-policy.ps1')
 . (Join-Path $PSScriptRoot 'browser-session.ps1')
 . (Join-Path $PSScriptRoot 'suite-production-guard.ps1')
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\deploy-candidate-state.ps1')

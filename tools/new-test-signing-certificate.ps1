@@ -6,7 +6,7 @@ param()
 # certificate in this user's Root and TrustedPublisher stores. Production uses
 # the separate administrator-gated LocalMachine identity.
 $ErrorActionPreference = 'Stop'
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\signing-key-policy.ps1')
+. (Join-Path $PSScriptRoot 'signing-key-policy.ps1')
 $subject = 'CN=Agent_b Disposable Test Signing'
 $existing = @(Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Where-Object {
     $_.Subject -eq $subject -and $_.HasPrivateKey -and $_.NotAfter -gt [DateTime]::Now

@@ -7,11 +7,9 @@ scripts/install-root-policy.ps1
 scripts/launch-Agent_b.ps1
 scripts/launch-hidden.vbs
 scripts/launch-installed.cmd
-scripts/manage-signing.ps1
 scripts/pwa-policy.ps1
 scripts/removal-guard.ps1
 scripts/send-to-Agent_b.ps1
-scripts/signing-key-policy.ps1
 scripts/speech-helper.ps1
 scripts/speech-probe.ps1
 scripts/uninstall-Agent_b.ps1

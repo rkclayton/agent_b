@@ -104,7 +104,6 @@ export const WELCOME_LINES = [
   "This could have been a shell script.",
   "Timeouts: the polite failure.",
   "Let's write it down this time.",
-  "The certificate is self-signed and proud.",
   "What's in /tmp stays in /tmp.",
   "Today's forecast: scattered exceptions.",
 ];

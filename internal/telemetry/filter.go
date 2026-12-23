@@ -168,7 +168,7 @@ var allowList = map[string]Classification{
 	"connection.discovering": dropped,
 	"shell.identity":         dropped, "shell.credential": dropped, "shell.grant": dropped,
 	"shell.grant_lapsed": dropped, "service.identity_unavailable": dropped,
-	"file.grant": dropped, "file.grant_lapsed": dropped, "signing.applied": dropped,
+	"file.grant": dropped, "file.grant_lapsed": dropped,
 	"operator.context": dropped, "ui.error": dropped, "subscriber.dropped": dropped,
 	"log.retention": dropped, "hook.ran": dropped,
 	"item.done": dropped, "item.stuck": dropped, "plan.done": dropped, "c.job": dropped,

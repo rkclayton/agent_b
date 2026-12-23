@@ -117,8 +117,8 @@ looks the same after a restart as it did live.
 - `internal/mcp` — Model Context Protocol servers for `call_service`.
 - `internal/modelinstall`, `internal/detection` — installing a local model and
   detecting the hardware.
-- `internal/updater`, `internal/signing`, `internal/buildinfo` — updates,
-  code signing and the build's version.
+- `internal/updater`, `internal/buildinfo` — updates, the check of a file's
+  publisher signature and the build's version.
 - `productdocs` (the repository root) — the user documents the app ships.
 
 ## The five mechanisms

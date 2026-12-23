@@ -144,7 +144,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Pocket clipboard | A paired phone can read or set the clipboard when the local switch for that pairing is on. A private clipboard is not shared. | `clipboard_off`, `clipboard_busy`, `private` | Settings → Devices → Clipboard | you 2026-12-23 “i want most of what you say”, item 3d9 |
 | Pocket Look | A paired phone can request one current screenshot on a direct route when the local switch for that pairing is on. | `look_off`, `direct_route_required`, `screen_locked`, `no_screen` | Settings → Devices → Look | you 2026-12-23 “i want most of what you say”, item 3d9 |
 | Phone network reading | The agent asks the paired phone for its network reading. The person chooses Send or Don't send; two minutes ends the request. | The phone network request expired. | the agent's configured toolset | you 2026-12-23 “a network option could pull whatever network info we can glean”, item 3d9 |
-| Confirm on phone | A policy approval sent from the paired phone requires its confirmation flag when the local switch is on. Denials stay available. | `confirmation_required` | Settings → Permissions | item 3d9, you 2026-12-23 “i want most of what you say” |
+| Confirm on phone | A policy approval sent from the paired phone requires its confirmation flag when the local switch is on. Denials stay available. | `confirmation_required` | Settings → Permissions | you 2026-12-23 “i want most of what you say”, item 3d9 |
 | Paired file size | An inline download exceeds 4 MiB or an inline upload exceeds the lower of 4 MiB and the desktop attachment limit. | 413 | attachment settings and broker framing | not asked for; found 2026-12-17 |
 
 ## 3 A RESULT IS CHANGED
@@ -187,7 +187,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 
 ## RELEASE SIGNING
 
-Read-aloud uses a local system or browser voice by default. On Windows x64 and Linux amd64/arm64 you can download and select Kokoro in Settings → Look & voice. Its files must match their pinned size and hash before use. Selecting Kokoro starts the local engine in advance without reading any text. Removing the pack returns read-aloud to the platform default. You requested this on 2026-12-16 (39a) and requested platform parity on 2026-12-23 (L6); see item 39l for the speech flow.
+Read-aloud uses a local Windows voice by default. You can download and select Kokoro in Settings → Look & voice. Its files must match their pinned size and hash before use. Selecting Kokoro starts the local engine in advance without reading any text. Removing the pack returns read-aloud to the Windows default. You requested this on 2026-12-16 (39a); see item 39l for the speech flow.
 
 The project owner authorized Artifact Signing on 2026-12-15 (38z). Deployment requires the pinned Azure sign-in, the release profile and a valid timestamp for every shipped executable and script, including catalog coverage for the batch launcher. A missing signature or timestamp refuses deployment and identifies the file. The installer verifies the embedded CLI by durable profile EKU. Expired subscriptions prevent new signing. Previously timestamped releases remain valid unless revoked.
 
@@ -202,7 +202,7 @@ Existing program outcomes have a structural inventory. A new deliberate refusal 
 
 <!-- inventory
 cmd/agentb 67 4b360826d3da59e185bfe1fad26afb2612e839aaf863c0a00b4e5aa7a2fc04c4
-cmd/harness 1736 3cae36846ac16081aba555d2c481e171a33a028768ff2d647f40992dffdcaf66
+cmd/harness 1736 8ba8a111d6bc58317f2b14ccf8d318e9b7a563a5c40dc5fba1ee515b2e72eb5e
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
@@ -215,7 +215,7 @@ internal/capturing 352 87f38c6ada7f9a8f6e47aa6ae597ed49fcc4687bf3d69a7f259621338
 internal/chats 211 3aea01e9c2a84d1be7f831f6e3cd2ff4584a295dec5019a48ba3e82f6f26771c
 internal/chatstore 332 dc240d06e81447724e098d9b0bcd916dd609be185142eebcc1b7d0c9ccd57c32
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
-internal/config 526 645aec8cf52d196be6119c35e163939596469aeb4e563dc525b0bc1e8738a96c
+internal/config 527 9eb55b68d6f0a5adb7e49bb23fc200b442f7fdd16d5f4de3b9f977cab58999d0
 internal/connections 84 982e5080c6427f1de988fa8bd3c231e348a1d190419f72502dcf3bd055307d6b
 internal/context 100 630c467c5b73748f6683de731158a2fe506c91696a7c10de1069de13932710ad
 internal/credential 382 56f4dc861248f3e2d42663c8ee2d5f5d063d46ec8faa18f1951c59f80c000e6c
@@ -224,14 +224,14 @@ internal/delivery 55 f89a66b1c416b3db429b988e238201c481183d637ddf5dd27b988035f7c
 internal/detection 7 5a5f07e86e6c2c519a95689453ddde5bcd636b3529d009667328cad96ab69b16
 internal/direct 217 f5ef21626109ab2a83fae0d4732550c03c03d15c0ce3c9920d4cc4c8b9c20939
 internal/entra 65 40d9cc9e322cf13fc30a313035102b9100bc970f1f4da46832399729608e922b
-internal/events 464 f274f7068afab02e209d957d42112cb128468501cc0999142a1890714f7ec06a
+internal/events 471 cb1c44f829941755da6b150b89f93c1e1a69f53bd98f4eb55be92fbb977ff267
 internal/frame 217 d949b801b8069467f0e1008bcbec812ed529b36f59ee90bba3ed21d0bb3876a0
 internal/google 76 89183382ec5aff817f541d98c54e2656fb87493d1723fd6e032e0cf1fc9f92af
-internal/hostplatform 175 5be005df912796b917258a342182bf8ee4de1e84a2dd3b9264faeb607531ea20
+internal/hostplatform 183 241eef400a2c58af79eaedb64b29506706c19d7538c7b7d3fcca348857102d5d
 internal/llm 348 42e2326f2d94f4c15b7e4f2ca66bf03988617db048744d9e719c36da8135333f
 internal/mcp 54 a522edeaf928e9f40a849c2e46f7cbb1f4121604ab42ab97523ace42bd3a1e00
 internal/memory 582 6f1bd94efd28694a391005db273bf74d90e739321182047633097d06d7079351
-internal/modelinstall 578 ebd11790a469614ae688d619a8d33cddee98aa4005ed22da99242465b1ba8d1f
+internal/modelinstall 577 004d172d4b7c768d50d9dd80fa10808c8360025a11d6c579c4584dd68af400b8
 internal/notifications 105 4bbc075e5d03c24f4f02b22750baf642090405b19802abd02519f3e94998a284
 internal/ocr 101 99fe6e125fc5bd866ddd80611514fdffe579246f67f6ba302aef6bae4870b7de
 internal/operatorfiles 89 7abfd7dbe07ef102ace2268c8e444941ebe16418181543df72a84e1e80dfadcd
@@ -244,7 +244,7 @@ internal/projectorpins 147 2bcb3de2c55df558ec4c2fb752681b66f96f269db19d0c01d00ef
 internal/quietproc 11 c2346112392b5bec3dcaec831af3b8a2d19ceb3a41b3760dbbbedb6a7483de6f
 internal/recorder 121 e2914cbb3dd0c58c368d969a902ed723752a3eb110f91b714df756412061d899
 internal/runner 528 139f4ca6d7fe7434bdaa629cb8a5ad709c53a94c63f6a46b8cb5334ab5b581a0
-internal/session 671 b16fe2ac41462714d55cdfe3fe8ee7f27c78a1afdef82706f854efd17895fb12
+internal/session 672 f0d87c4a7bc3219690ac04fbf397e56430525714a32326608bce19e6c2cc210f
 internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe1062678b6
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 139 32f4d21143ca22f57c77ee622d08544d7ee79ac9baa27759ec4c103054eb283b

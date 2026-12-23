@@ -114,6 +114,7 @@ timer cmd/harness/startup_failure.go 1
 timer internal/agent/agent_mail.go 1
 timer internal/agent/capacity.go 1
 timer internal/agent/delegate_delivery.go 1
+timer internal/agent/network.go 1
 timer internal/agent/photo.go 1
 timer internal/agent/run.go 1
 timer internal/agent/run_phases.go 1
@@ -270,6 +271,8 @@ write internal/web/folder_windows.go 2
 write internal/web/kokoro.go 8
 write internal/web/measure.go 2
 write internal/web/phone_photo.go 1
+write internal/web/pocket_switches.go 1
+write internal/web/pocket_tasks.go 5
 write internal/web/server_actions.go 1
 write internal/web/server_connections.go 2
 write internal/web/server_core.go 1

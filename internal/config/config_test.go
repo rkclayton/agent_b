@@ -958,7 +958,7 @@ func TestAttachmentConfigIsAdditiveCurrentSchema(t *testing.T) {
 func TestFullToolsetContractKeepsExistingOrderThenAskPhoto(t *testing.T) {
 	want := "read_file,list_dir,write_file,edit_file,search,shell,remember,recall,fetch_url,web_search,run_script,call_service,delegate,cronjob,image,todo,ask,process,code,visualization,ask_photo,agent_skill,ask_network"
 	got := FullToolset()
-	if len(got) != 22 || strings.Join(got, ",") != want {
+	if len(got) != 23 || strings.Join(got, ",") != want {
 		t.Fatalf("full toolset=%v", got)
 	}
 }

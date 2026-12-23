@@ -17,7 +17,7 @@ func (AskNetwork) Description() string {
 	return "Ask the connected phone for its current network reading with the person's approval."
 }
 func (AskNetwork) Schema() map[string]any {
-	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"question"}, "properties": map[string]any{"question": map[string]any{"type": "string", "maxLength": 200}}}
+	return map[string]any{"type": "object", "additionalProperties": false, "required": []string{"question"}, "properties": map[string]any{"question": map[string]any{"type": "string", "maxLength": 200, "description": "One short question explaining why the phone's current network reading is needed."}}}
 }
 func (AskNetwork) Question(args map[string]any) (string, []string, error) {
 	question, _ := args["question"].(string)

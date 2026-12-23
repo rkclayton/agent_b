@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -23,16 +24,24 @@ const (
 
 var ticketRefusals = []string{"free_plan_limit", "ticket_expired", "tombstoned", "clock_skew", "rate_limited", "unavailable"}
 
-// PairTickets is the ticket service a pairing asks: Base is its "https://host", and Key its
-// public signing key, ServerTicketKey when empty. The zero value has no service and refuses
-// every pairing, so a test can never reach the real one by leaving it out.
-type PairTickets struct{ Base, Key string }
+// TicketService is the service that signs pairing tickets and plan tokens: Base is its
+// "https://host", and Key its public signing key, ServerTicketKey when empty. The zero value
+// has no service and refuses every pairing, so a test can never reach the real one by
+// leaving it out.
+type TicketService struct{ Base, Key string }
+
+// PairTickets is TicketService's first name (v1.88.1).
+type PairTickets = TicketService
+
+func (s TicketService) key() string {
+	return cmp.Or(s.Key, ServerTicketKey)
+}
 
 // ReplacedPairing names a pairing that a new one took the place of on the Free plan. A
 // ticket names the far end's key and a broker notice the pairing; one of them may be empty.
 type ReplacedPairing struct{ PairingID, PeerKeyID string }
 
-func (s PairTickets) check(ctx context.Context, identity Identity, role string, peer []byte) ([]ReplacedPairing, error) {
+func (s TicketService) check(ctx context.Context, identity Identity, role string, peer []byte) ([]ReplacedPairing, error) {
 	refuse := func(code, detail string) ([]ReplacedPairing, error) {
 		return nil, &Problem{Code: code, Detail: detail, Fatal: true}
 	}
@@ -51,14 +60,11 @@ func (s PairTickets) check(ctx context.Context, identity Identity, role string, 
 	case err != nil:
 		return refuse(TicketMissing, "the pairing service gave no ticket")
 	}
-	key, agent, device := s.Key, identity.KeyID(), peer
-	if key == "" {
-		key = ServerTicketKey
-	}
+	agent, device := identity.KeyID(), peer
 	if role == "device" {
 		agent, device = device, agent
 	}
-	payload, err := readPairTicket(ticket, agent, device, key, time.Now())
+	payload, err := readPairTicket(ticket, agent, device, s.key(), time.Now())
 	if err != nil {
 		return refuse(TicketInvalid, err.Error())
 	}
@@ -73,12 +79,17 @@ func (s PairTickets) check(ctx context.Context, identity Identity, role string, 
 	return replaces, nil
 }
 
-// SetPairTickets gives the ticket service ConfirmPair asks. Without it no pairing is made.
-func (d *DeviceClient) SetPairTickets(tickets PairTickets) {
+// SetTicketService gives the service ConfirmPair asks, and the key ConfirmPair's ticket and
+// SetPlanToken's token are checked with; call it before either. Without it no pairing is
+// made, and plan tokens are checked with ServerTicketKey.
+func (d *DeviceClient) SetTicketService(service TicketService) {
 	d.mu.Lock()
-	d.tickets = tickets
+	d.tickets = service
 	d.mu.Unlock()
 }
+
+// SetPairTickets is SetTicketService's first name (v1.88.1).
+func (d *DeviceClient) SetPairTickets(service PairTickets) { d.SetTicketService(service) }
 
 // OnReplaced is told of each pairing a new one took the place of: by ConfirmPair, for this
 // phone's own that its new pairing ended, and on a link whose PC was paired to another

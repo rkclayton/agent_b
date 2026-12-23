@@ -19,7 +19,6 @@ type deviceLAN struct {
 	push      *pushRegisterPayload // sent when the broker comes under a LAN route
 	dial      Dialer
 	plan      PlanToken
-	serverKey string // tests
 }
 
 // SetLAN gives the PC's last known LAN addresses ("host:port") for this pairing, and learned
@@ -37,11 +36,7 @@ func (d *DeviceClient) SetLAN(addresses []string, learned func([]string)) {
 func (d *DeviceClient) SetPlanToken(token string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	key := d.lan.serverKey
-	if key == "" {
-		key = ServerTicketKey
-	}
-	plan, err := ReadPlanToken(token, d.identity.KeyID(), key)
+	plan, err := ReadPlanToken(token, d.identity.KeyID(), d.tickets.key())
 	if err == nil {
 		d.lan.plan = plan
 	}

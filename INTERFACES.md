@@ -786,10 +786,10 @@ so the page neither shows nor edits it. The status carries `route` (`lan`, `dire
 `internal/broker` has two clients of the one wire: `Client`, the agent role this app runs, and `DeviceClient`, the device role a phone's core
 uses (`BeginPair` then `ConfirmPair`, or `Pair` for both; `Connect`, `Send`, `Counters`, `Close`), with the payload types and `KeyIDFor` exported so no other repository copies them.
 Another repository imports them only as `harness/pkg/brokerclient`, which re-exports those and nothing else.
-A phone pairs only with the server's ticket (item 3da): `SetPairTickets(PairTickets{Base, Key})` names the ticket service, and `ConfirmPair` asks it after PAIR_PEER,
+A phone pairs only with the server's ticket (item 3da): `SetTicketService(TicketService{Base, Key})` names the ticket service, whose key also checks `SetPlanToken`'s token (the server's own key when empty), and `ConfirmPair` asks it after PAIR_PEER,
 waits up to ten minutes for the PC to ask too, checks the ticket for this pair and only then sends PAIR_CONFIRM. With no service set, or no good ticket, the pairing ends with
 `Problem.Code` `ticket_missing` or `ticket_invalid`, or the server's own word (`free_plan_limit`, `ticket_expired`, `tombstoned`, `clock_skew`, `rate_limited`, `unavailable`), and nothing is kept.
-`brokerclient.BeginPairing`, the agent's half for a phone that answers an account invitation, takes the same `PairTickets` and does the same. `OnReplaced` names each pairing that
+`brokerclient.BeginPairing`, the agent's half for a phone that answers an account invitation, takes the same `TicketService` and does the same. `OnReplaced` names each pairing that
 a new one took the place of: by the PC's key ID from the ticket, by the pairing ID from the broker's notice; `FetchPlan` lists those a phone was not connected to hear of. `Connect`'s `received` runs on
 its own goroutine behind a queue of 256, so it may call `Send`; a message that finds the queue full is not acknowledged and ends the link.
 `Connect` asks for presence and its `event` says `peer connected` / `peer gone`.

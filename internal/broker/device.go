@@ -74,7 +74,7 @@ type DeviceClient struct {
 	order     uint64
 	counts    Counters
 	pairing   *devicePairing // between BeginPair and ConfirmPair
-	tickets   PairTickets    // item 3da (pair_ticket.go)
+	tickets   TicketService  // item 3da (pair_ticket.go)
 	replaced  func(ReplacedPairing)
 	client    string
 	telemetry func(string, map[string]any)

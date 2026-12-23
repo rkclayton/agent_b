@@ -121,6 +121,7 @@ var (
 // Item 3da: the ticket service DeviceClient.SetPairTickets and BeginPairing ask, the pairing
 // DeviceClient.OnReplaced names, and the two reasons that are this client's own.
 type (
+	TicketService   = broker.TicketService
 	PairTickets     = broker.PairTickets
 	ReplacedPairing = broker.ReplacedPairing
 	PlanAnswer      = broker.PlanAnswer

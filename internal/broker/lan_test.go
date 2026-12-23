@@ -254,7 +254,7 @@ func testToken(t *testing.T, key ed25519.PrivateKey, domain string, payload map[
 func (p *lanPair) plan(t *testing.T, plan string, expires time.Time) {
 	t.Helper()
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
-	p.device.lan.serverKey = base64.RawURLEncoding.EncodeToString(key.Public().(ed25519.PublicKey))
+	p.device.SetTicketService(TicketService{Key: base64.RawURLEncoding.EncodeToString(key.Public().(ed25519.PublicKey))})
 	token := testToken(t, key, "agentb/plan-token/v1", map[string]any{"key_id": hexID(p.deviceID.KeyID()), "plan": plan,
 		"issued_at": expires.Add(-7 * 24 * time.Hour).UTC().Format(time.RFC3339), "expires_at": expires.UTC().Format(time.RFC3339)})
 	if err := p.device.SetPlanToken(token); err != nil {

@@ -290,3 +290,28 @@ func TestAReplacedNoticeNamesItsPairing3da(t *testing.T) {
 		t.Fatal("the link stayed up")
 	}
 }
+
+// Item 3da: one service setting checks tickets and plan tokens; the server's own key is
+// what is used when it names none.
+func TestThePlanTokenIsCheckedWithTheServicesKey3da(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	phone, kid := newIdentity(t), sha256.Sum256(public)
+	raw, _ := json.Marshal(map[string]any{"v": 1, "kid": hex.EncodeToString(kid[:4]), "key_id": hexID(phone.KeyID()), "plan": "free",
+		"issued_at": time.Now().UTC(), "expires_at": time.Now().UTC().Add(time.Hour)})
+	mark := ed25519.Sign(private, append([]byte("agentb/plan-token/v1\x00"), raw...))
+	token := base64.RawURLEncoding.EncodeToString(raw) + "." + base64.RawURLEncoding.EncodeToString(mark)
+	device := NewDeviceClient(phone, Pairing{})
+	if device.SetPlanToken(token) == nil {
+		t.Fatal("the server's own key accepted a stand-in's token")
+	}
+	device.SetTicketService(TicketService{Key: base64.RawURLEncoding.EncodeToString(public)})
+	if err := device.SetPlanToken(token); err != nil {
+		t.Fatal(err)
+	}
+	if plan, known := device.planToken(); !known || plan.Plan != "free" {
+		t.Fatalf("plan %+v", plan)
+	}
+}

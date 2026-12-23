@@ -47,6 +47,11 @@ type signedPayload struct {
 	KeyID   string `json:"key_id"`
 	Agent   string `json:"agent_key_id"`
 	Device  string `json:"device_key_id"`
+	// the asker's own pairings this ticket's pairing takes the place of on the Free plan
+	Replaces []struct {
+		Agent  string `json:"agent_key_id"`
+		Device string `json:"device_key_id"`
+	} `json:"replaces"`
 	PlanToken
 }
 
@@ -85,28 +90,46 @@ func ReadPlanToken(token string, keyID []byte, serverKey string) (PlanToken, err
 
 // CheckPairTicket says whether the ticket allows this PC and this phone to pair now.
 func CheckPairTicket(ticket string, agentKeyID, deviceKeyID []byte, serverKey string, now time.Time) error {
+	_, err := readPairTicket(ticket, agentKeyID, deviceKeyID, serverKey, now)
+	return err
+}
+
+func readPairTicket(ticket string, agentKeyID, deviceKeyID []byte, serverKey string, now time.Time) (signedPayload, error) {
 	payload, err := openSigned("agentb/pair-ticket/v1", ticket, ticketKey(serverKey))
 	if err != nil {
-		return err
+		return payload, err
 	}
 	if payload.Agent != hexID(agentKeyID) || payload.Device != hexID(deviceKeyID) {
-		return errors.New("the pairing ticket is for another pair")
+		return payload, errors.New("the pairing ticket is for another pair")
 	}
 	if now.Before(payload.IssuedAt.Add(-ticketClockSlack)) || payload.Expired(now) {
-		return errors.New("the pairing ticket has expired")
+		return payload, errors.New("the pairing ticket has expired")
 	}
-	return nil
+	return payload, nil
+}
+
+// PlanAnswer is what the server says of this device's plan. Released lists the key IDs of
+// the far ends whose pairing with it has ended, and Replaced those of them that a new
+// pairing took the place of: a device that was not told on its link learns it here.
+type PlanAnswer struct {
+	Token    string   `json:"token"`
+	Released []string `json:"released"`
+	Replaced []string `json:"replaced"`
 }
 
 // FetchPlanToken asks the server for this device's plan token; base is https://host.
 func FetchPlanToken(ctx context.Context, base string, identity Identity) (string, error) {
-	var answer struct {
-		Token string `json:"token"`
-	}
+	answer, err := FetchPlan(ctx, base, identity)
+	return answer.Token, err
+}
+
+// FetchPlan is FetchPlanToken with the pairings that ended.
+func FetchPlan(ctx context.Context, base string, identity Identity) (PlanAnswer, error) {
+	var answer PlanAnswer
 	issued := time.Now().UTC().Format("2006-01-02T15:04:05Z")
 	_, err := askTicketServer(ctx, base+"/v1/pairing/plan", identity, map[string]any{"issued_at": issued},
 		&answer, "agentb/plan-token-request/v1", hexID(identity.KeyID()), issued)
-	return answer.Token, err
+	return answer, err
 }
 
 // AskPairTicket asks once for the ticket of a pair, as "agent" (the PC) or "device" (the

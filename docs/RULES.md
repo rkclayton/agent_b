@@ -43,7 +43,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | --- | --- | --- | --- | --- |
 | Local server ownership | Stop targets a server the app did not launch and no stop command is saved. | Save a stop command for a server started outside this app | Settings → Models → server card → Stop command | planner, item 2yb |
 | Pairings paused | This PC's or phone's plan token from the server has expired: it was offline longer than the token lasts. Every pairing on that device pauses, on every plan, until it is online once. | Offline too long — connect once to refresh | renewed daily while online | you 2026-12-22 “even a direct LAN pairing should still require an active token, even as a no account user”; item 3ct |
-| Pairing not approved | A new pairing has no signed ticket from the server for this PC and this phone. | The pairing was not approved by the server; try again / Free holds one phone | always | you 2026-12-22 “we already established the token system”; item 3ct |
+| Pairing not approved | A new pairing has no signed ticket from the server for this PC and this phone. A phone checks its own before it confirms and waits at most ten minutes for the PC to ask. | The pairing was not approved by the server; try again / Free holds one phone | always | you 2026-12-22 “we already established the token system”; item 3ct |
 | Relay needs Pro | A phone on a Free plan finds the PC neither on the local network nor by a direct route. | The PC can't be reached from this network, and the relay needs Pro | your plan | you 2026-12-22 “RELAY is only for pro”; item 3ct |
 | Skills off | A run requests an installed skill definition with Skills switched off for this agent. | Turn on Skills in Agents → Skills & Tools and try again. | Agents → Skills & Tools | planner, item 37f |
 | **Your approval** |  |  |  |  |
@@ -203,7 +203,7 @@ cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
 internal/agent 1870 a025d07a14aa66c45de27e2d7cf4788b3c14a91ffeb8933a5473ede80e54e065
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
-internal/broker 1299 00ebb75303b4b26782e5e23c1b796efb9d65c27b721d831801828f3288c1dab9
+internal/broker 1322 2f8ca2ec816782616e1fdfbc011fbdf9f98af4591238b0f77d2663103046da38
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/capturing 352 87f38c6ada7f9a8f6e47aa6ae597ed49fcc4687bf3d69a7f2596213384034ce8

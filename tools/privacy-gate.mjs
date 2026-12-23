@@ -127,10 +127,13 @@ export function annotationMessage(tagObject) {
   return boundary < 0 ? "" : text.slice(boundary + 2);
 }
 
-function worktreeEntries() {
-  return git("ls-files", "-z").split("\0").filter(Boolean).flatMap((name) => {
-    try { return [{ name, text: fs.readFileSync(path.join(repo, name), "utf8") }]; } catch { return []; }
-  });
+// worktreeEntries holds one file at a time.
+export function* worktreeEntries() {
+  for (const name of git("ls-files", "-z").split("\0").filter(Boolean)) {
+    let text;
+    try { text = fs.readFileSync(path.join(repo, name), "utf8"); } catch { continue; }
+    yield { name, text };
+  }
 }
 
 // treeEntries reads every file of a commit through one git process. A process per

@@ -74,6 +74,8 @@ type DeviceClient struct {
 	order     uint64
 	counts    Counters
 	pairing   *devicePairing // between BeginPair and ConfirmPair
+	tickets   PairTickets    // item 3da (pair_ticket.go)
+	replaced  func(ReplacedPairing)
 	client    string
 	telemetry func(string, map[string]any)
 	closed    func(error)
@@ -212,8 +214,10 @@ func (d *DeviceClient) BeginPair(ctx context.Context, dial Dialer, code string, 
 	return Fingerprint(signing, agreement, id.SigningPublic(), id.AgreementPublic()), nil
 }
 
-// ConfirmPair sends PAIR_CONFIRM once the person has said the fingerprints match, and
-// keeps the pairing when the broker completes it.
+// ConfirmPair, once the person has said the fingerprints match, waits for the server's
+// ticket for this pair, checks it, and only then sends PAIR_CONFIRM (item 3da). It keeps
+// the pairing when the broker completes it. Without a good ticket the pairing ends with a
+// *Problem whose Code is one of the Ticket reasons, and nothing is kept.
 func (d *DeviceClient) ConfirmPair(ctx context.Context) error {
 	d.mu.Lock()
 	p := d.pairing
@@ -223,19 +227,43 @@ func (d *DeviceClient) ConfirmPair(ctx context.Context) error {
 	}
 	defer d.endPairing()
 	id, a := d.identity, p.agent
+	// The link is read during the wait too: a PC that leaves ends it at once.
+	waiting, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	var complete pairCompletePayload
+	answered := make(chan error, 1)
+	go func() {
+		err := deviceRead(ctx, p.link, FramePairComplete, &complete)
+		if err != nil {
+			stop(err)
+		}
+		answered <- err
+	}()
+	d.mu.Lock()
+	tickets := d.tickets
+	d.mu.Unlock()
+	replaces, err := tickets.check(waiting, id, "device", a.DeviceKeyID)
+	if cause := context.Cause(waiting); cause != nil {
+		return cause
+	}
+	if err != nil {
+		return err
+	}
 	transcript := TranscriptHash(a.PairingID, a.DeviceSigning, a.DeviceAgreement, id.SigningPublic(), id.AgreementPublic())
 	signature := ed25519.Sign(ed25519.NewKeyFromSeed(id.SigningSeed), transcript)
 	if err := deviceSend(p.link, FramePairConfirm, pairConfirmPayload{PairingID: p.peerID, TranscriptHash: hexID(transcript), Signature: base64.RawURLEncoding.EncodeToString(signature)}); err != nil {
 		return err
 	}
-	var complete pairCompletePayload
-	if err := deviceRead(ctx, p.link, FramePairComplete, &complete); err != nil {
+	if err := <-answered; err != nil {
 		return err
 	}
 	d.mu.Lock()
 	d.agent = a
 	d.lastSeen = ""
 	d.mu.Unlock()
+	for _, old := range replaces {
+		d.tellReplaced(old)
+	}
 	return nil
 }
 
@@ -646,6 +674,23 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 			var revoked revokePayload
 			if err := DecodeInto(frame.Payload, &revoked); err != nil {
 				return err
+			}
+			own := revoked.PairingID == hexID(p.PairingID)
+			if ended == PairingReplaced {
+				old := ReplacedPairing{PairingID: revoked.PairingID}
+				if own {
+					old.PeerKeyID = hexID(p.DeviceKeyID)
+					d.mu.Lock()
+					if bytes.Equal(d.agent.PairingID, p.PairingID) {
+						d.agent = Pairing{}
+					}
+					d.mu.Unlock()
+				}
+				d.tellReplaced(old)
+			}
+			if !own {
+				ended = "pairing revoked"
+				continue // the phone's other PC (item 3cq)
 			}
 			return &Problem{Code: "revoked", Detail: ended, Fatal: true}
 		case FrameError:

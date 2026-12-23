@@ -90,7 +90,7 @@ var (
 	PushKinds       = broker.PushKinds
 	NewClient       = broker.NewClient
 	Dial            = broker.Dial
-	BeginPairing    = broker.BeginPairing
+	BeginPairing    = broker.BeginTicketedPairing // the agent's half, with a ticket (item 3da)
 	NewPairingCode  = broker.NewPairingCode
 	PairingLink     = broker.PairingLink
 	ReadPairingLink = broker.ReadPairingLink
@@ -110,11 +110,26 @@ var (
 // as they are. DeviceClient.SetLAN and SetPlanToken take what these return.
 var (
 	FetchPlanToken   = broker.FetchPlanToken
+	FetchPlan        = broker.FetchPlan
 	ReadPlanToken    = broker.ReadPlanToken
 	FetchPairTicket  = broker.FetchPairTicket
 	CheckPairTicket  = broker.CheckPairTicket
 	ErrPlanExpired   = broker.ErrPlanExpired
 	ErrRelayNeedsPro = broker.ErrRelayNeedsPro
+)
+
+// Item 3da: the ticket service DeviceClient.SetPairTickets and BeginPairing ask, the pairing
+// DeviceClient.OnReplaced names, and the two reasons that are this client's own.
+type (
+	PairTickets     = broker.PairTickets
+	ReplacedPairing = broker.ReplacedPairing
+	PlanAnswer      = broker.PlanAnswer
+)
+
+const (
+	TicketMissing   = broker.TicketMissing
+	TicketInvalid   = broker.TicketInvalid
+	PairingReplaced = broker.PairingReplaced
 )
 
 // ServerTicketKey is the server's public key for both.

@@ -13,7 +13,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { loadTerms as loadPrivacyTerms, resolveOutsideList, scanTextEntries } from "./privacy-gate.mjs";
+import { loadTerms as loadPrivacyTerms, resolveOutsideList, scanTextEntries, worktreeEntries } from "./privacy-gate.mjs";
 
 const repo = path.resolve(import.meta.dirname, "..");
 
@@ -35,14 +35,6 @@ export function scan(entries, terms) {
     if (hits.length) findings.push({ name, count: hits.length, lines: [...new Set(hits.map((hit) => hit.line))], listLines: [...new Set(hits.map((hit) => hit.listLine))] });
   }
   return findings;
-}
-
-const git = (...args) => execFileSync("git", ["-C", repo, ...args], { maxBuffer: 1 << 28 }).toString();
-
-function trackedEntries() {
-  return git("ls-files", "-z").split("\0").filter(Boolean).flatMap((name) => {
-    try { return [{ name, text: fs.readFileSync(path.join(repo, name), "utf8") }]; } catch { return []; }
-  });
 }
 
 // The same names, notes and file names `gh release view` gives, a hundred releases a call.
@@ -86,9 +78,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.met
   let list;
   try { list = resolveOutsideList(); }
   catch { console.error("CLIENT TERMS: the outside deny-list is required on this PC"); process.exit(2); }
-  const entries = [...trackedEntries(), ...args.filter((arg) => !arg.startsWith("--")).map((name) => publicationEntry(name)), ...(args.includes("--releases") ? releaseEntries() : [])];
-  const findings = scanTextEntries(entries, loadPrivacyTerms(list));
+  let scanned = 0;
+  const entries = function* () {
+    for (const source of [worktreeEntries(), args.filter((arg) => !arg.startsWith("--")).map((name) => publicationEntry(name)), args.includes("--releases") ? releaseEntries() : []]) {
+      for (const entry of source) { scanned++; yield entry; }
+    }
+  };
+  const findings = scanTextEntries(entries(), loadPrivacyTerms(list));
   for (const finding of findings) console.error(`CLIENT TERMS: ${finding.name}:${finding.line} rule=${finding.rule}${finding.listLine ? ` list-line=${finding.listLine}` : ""}`);
-  console.log(`CLIENT TERMS: ${entries.length} file(s) and page(s) scanned, ${findings.length} finding(s)`);
+  console.log(`CLIENT TERMS: ${scanned} file(s) and page(s) scanned, ${findings.length} finding(s)`);
   process.exit(findings.length ? 1 : 0);
 }

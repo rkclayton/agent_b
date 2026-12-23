@@ -268,6 +268,18 @@ No address, network name or port is ever in it.
 {"type":"route.use","at":"2026-12-23T00:00:00Z","route":"lan","count":3,"ms":420}
 ```
 
+## Dictation on a phone (item 3da)
+
+`dictation.use` is sent by the phone apps, never by this PC: one event when a dictation ends.
+
+- `outcome`: `sent`, `cancelled`, `refused_permission` or `failed`.
+
+Nothing that was said, its length or its language is in it.
+
+```json
+{"type":"dictation.use","at":"2026-12-23T00:00:00Z","outcome":"sent"}
+```
+
 ## Where a start or an install stopped (item 3cx)
 
 `startup.stopped` is sent once, by the first start after one that did not end cleanly or after an install that failed.

@@ -433,6 +433,7 @@ func TestThreeThousandUnitsSurviveACutLink2wq(t *testing.T) {
 func TestTheDeviceClientPairsInTwoSteps2wq(t *testing.T) {
 	pairWith := func(t *testing.T, scanned func(agent Identity) []byte) (*DeviceClient, Identity, Identity, chan PairingOffer, chan Pairing, string, error) {
 		b := newStandIn(t)
+		tickets := newStandInTickets(t)
 		agentID, deviceID := newIdentity(t), newIdentity(t)
 		code, _, err := NewPairingCode()
 		if err != nil {
@@ -453,7 +454,11 @@ func TestTheDeviceClientPairsInTwoSteps2wq(t *testing.T) {
 				}
 				return Decode(raw)
 			}
-			if pairing, err := BeginPairing(link, agentID, code, receive, func(offer PairingOffer) bool { offers <- offer; return true }); err == nil {
+			if pairing, err := BeginPairing(link, agentID, code, receive, func(offer PairingOffer) bool {
+				offers <- offer
+				_, _ = AskPairTicket(ctx, tickets.Base, agentID, "agent", offer.DeviceKeyID)
+				return true
+			}); err == nil {
 				paired <- pairing
 			}
 		}()
@@ -463,6 +468,7 @@ func TestTheDeviceClientPairsInTwoSteps2wq(t *testing.T) {
 			}
 		}
 		device := NewDeviceClient(deviceID, Pairing{})
+		device.SetPairTickets(tickets.PairTickets) // item 3da
 		if err := device.SetClient("android/1.2.3"); err != nil {
 			t.Fatal(err)
 		}

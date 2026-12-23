@@ -232,6 +232,48 @@ test("the phone's route and the local network permission are shown 3ct", async (
   } finally { await fixture.context.close(); }
 });
 
+test("the pairing card asks once, waits for the phone and says why a try ended 3dg", async ({ browser }, testInfo) => {
+  test.setTimeout(120_000);
+  const sent = [], qr = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Crect width='220' height='220' fill='white'/%3E%3C/svg%3E";
+  const fresh = { code: "ABCD-EFGH-JKMN", qr, complete: false }, shown = { ...fresh, fingerprint: "11111 22222 33333 44444", pairing_id: "000102030405060708090a0b0c0d0e0f" };
+  let status = { state: "not paired" };
+  const fixture = await thinkingFixture(browser, 1280, (path, request) => {
+    if (path === "/api/broker/status") return status;
+    if (path === "/api/broker") {
+      const body = request.postDataJSON(); sent.push(body);
+      status = body.action === "pair" ? { state: "not paired", offer: shown } : { ...status, offer: { ...shown, confirmed: true } };
+      return body.action === "confirm" ? { ok: true, confirmed: true } : shown;
+    }
+    return {};
+  });
+  try {
+    const { page } = fixture;
+    const shot = async (name) => { for (const width of [304, 1280]) { await page.setViewportSize({ width, height: 860 }); await page.screenshot({ path: testInfo.outputPath(`${name}-${width}.png`) }); } };
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "phone" } })));
+    await page.getByRole("button", { name: "Pair a phone", exact: true }).click();
+    const match = page.getByRole("button", { name: "They match", exact: true });
+    await expect(match).toBeVisible();
+    await shot("fingerprints");
+    await match.click();
+    await expect(page.getByText("Waiting for the phone", { exact: true })).toBeVisible();
+    await expect(match).toHaveCount(0);
+    expect(sent).toEqual([{ action: "pair" }, { action: "confirm", pairing_id: shown.pairing_id }]);
+    await shot("waiting");
+    for (const [name, words] of [["phone-left", "The phone did not finish pairing. Scan the new code."], ["expired", "The code expired. Scan the new one."],
+      ["connection", "The connection ended before the phone was paired. Try again."], ["refused", "The phone could not be paired. Try again."]]) {
+      status = { state: "not paired", last_error: "raw words for the record", pairing_ended: words, offer: fresh };
+      await expect(page.getByText(words, { exact: true })).toBeVisible({ timeout: 5000 });
+      await expect(page.getByText("11111 22222 33333 44444")).toHaveCount(0);
+      await expect(page.getByText("raw words for the record")).toHaveCount(0);
+      await shot(name);
+    }
+    status = { state: "holding", paired_device: "phone", pairing_ended: "Free holds one phone and one PC. Remove the other pairing, or get Pro." };
+    await expect(page.getByText(status.pairing_ended, { exact: true })).toBeVisible({ timeout: 5000 });
+    await expect(page.getByRole("button", { name: "Pair a phone", exact: true })).toBeVisible();
+    await shot("plan-limit");
+  } finally { await fixture.context.close(); }
+});
+
 test("paired phone scope is granted and revoked only in PC Settings 36b", async ({ browser }, testInfo) => {
   const settings = [{ id: "chat.text_size", label: "Text size", kind: "number", writable: false }];
   const approved = [], folders = [], routes = [], actions = [];

@@ -101,6 +101,7 @@ export async function watchCredentialSignIn(name) {
 export async function refreshBrokerStatus() {
 	try { settingsState.brokerStatus = await api("/api/broker/status", undefined, "GET"); }
 	catch { settingsState.brokerStatus = { state: "unknown" }; }
+	if (settingsState.open && settingsState.brokerStatus.offer) watchBrokerPairing();
 	if (settingsState.activeSection === "devices") await refreshPhoneAccess();
 }
 

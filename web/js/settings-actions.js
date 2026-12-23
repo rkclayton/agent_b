@@ -688,9 +688,9 @@ export async function runAction(event, button, action, id) {
 		settingsState.brokerAlarm = false;
 		render();
 		try {
-			await api("/api/broker", { action: verb });
+			await api("/api/broker", { action: verb, ...(verb === "confirm" ? { pairing_id: id } : {}) });
 			settingsState.brokerMessage = verb === "pair" ? "scan the square with the phone, then compare the fingerprint"
-				: verb === "confirm" ? "paired"
+				: verb === "confirm" ? ""
 				: verb === "cancel" ? "pairing cancelled"
 				: verb === "lan-allow" ? "the phone can connect on the local network"
 				: "the pairing is revoked";

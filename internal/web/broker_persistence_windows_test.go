@@ -307,8 +307,8 @@ func TestSuccessfulPairingWritesItsFrameSequenceAndOutcome2op(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if err := client.ConfirmPairing(); err != nil {
-		t.Fatal(err)
+	if offer, _ := client.PairingOffer(); !client.ConfirmPairing(offer.PairingID) {
+		t.Fatal("the shown offer was not confirmed")
 	}
 	for client.Status().PairedDevice == "" && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)

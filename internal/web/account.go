@@ -637,8 +637,7 @@ func (c *BrokerClient) joinAccountPhone(code, peer []byte, offerID, token string
 		return broker.Decode(raw)
 	}
 	pairing, err := broker.BeginPairingForDevice(transport, c.identity, code, peer, receive, func(offer broker.PairingOffer) bool {
-		c.askTicket(offer.DeviceKeyID)
-		return true
+		return c.askTicket(offer.DeviceKeyID) == nil
 	})
 	if err != nil {
 		return

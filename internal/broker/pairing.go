@@ -153,6 +153,9 @@ type PairingOffer struct {
 	Fingerprint string `json:"fingerprint,omitempty"`
 	PairingID   string `json:"pairing_id,omitempty"`
 	DeviceKeyID []byte `json:"-"`
+	// Confirmed is true once the person has said the fingerprints match: this end waits
+	// for the phone's and asks nothing more (item 3dg).
+	Confirmed bool `json:"confirmed,omitempty"`
 	Complete    bool   `json:"complete"`
 }
 

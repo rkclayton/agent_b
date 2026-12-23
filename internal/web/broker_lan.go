@@ -133,15 +133,22 @@ func (c *BrokerClient) AllowLAN() error {
 // askTicket tells the server of the new pair before PAIR_CONFIRM, so that on the Free plan
 // it replaces the old pairing (item 3cy). It never holds the pairing up: a phone that asks
 // for no ticket still pairs, and acceptPairing decides.
-func (c *BrokerClient) askTicket(peer []byte) {
+//
+// The one refusal that ends it is a full plan, which acceptPairing would refuse as well.
+func (c *BrokerClient) askTicket(peer []byte) error {
 	if c.lan.ticketURL == "" {
-		return
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if _, err := broker.AskPairTicket(ctx, c.lan.ticketURL, c.identity, "agent", peer); err != nil {
 		c.recordPairing("pairing ticket not asked before the confirm: " + refusalText(err))
+		var problem *broker.Problem
+		if errors.As(err, &problem) && problem.Code == "free_plan_limit" {
+			return err
+		}
 	}
+	return nil
 }
 
 // replacesPhone says that this PC's plan holds one phone and it has one.
@@ -222,7 +229,7 @@ func (c *BrokerClient) acceptPairing(pairing broker.Pairing) error {
 	}
 	var problem *broker.Problem
 	if errors.As(err, &problem) && problem.Code == "free_plan_limit" {
-		return errors.New("Free holds one phone: remove the other pairing, or get Pro")
+		return errors.New(endedPlanLimit)
 	}
 	return errors.New("the pairing was not approved by the server; try again")
 }

@@ -83,8 +83,8 @@ func TestANewPhoneReplacesTheOldOnFree3cy(t *testing.T) {
 	if early != 0 {
 		t.Fatalf("before anyone confirmed: %v", order)
 	}
-	if err := client.ConfirmPairing(); err != nil {
-		t.Fatal(err)
+	if offer, _ := client.PairingOffer(); !client.ConfirmPairing(offer.PairingID) {
+		t.Fatal("the shown offer was not confirmed")
 	}
 	paired := func() []byte { client.mu.Lock(); defer client.mu.Unlock(); return client.pairing.PairingID }
 	wait("the new phone was not kept", func() bool { return bytes.Equal(paired(), newID) })

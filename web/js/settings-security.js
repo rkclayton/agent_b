@@ -214,7 +214,7 @@ function brokerRows(context) {
 	// items 352, 3ct: the linked phone's route as this PC pinned it, nothing else
 	const route = status.state === "phone connected" && !status.route_settling && ["lan", "direct", "relay"].includes(status.route) ? status.route : "";
 	const connectionEvidence = [
-		status.relay_allowance ? html(status.relay_allowance) : status.last_error ? html(status.last_error) : "",
+		status.relay_allowance ? html(status.relay_allowance) : offer.code || status.pairing_ended ? "" : status.last_error ? html(status.last_error) : "",
 		status.next_attempt_at ? `next try ${html(status.next_attempt_at)}` : "",
 		status.last_message_at ? `last phone message ${html(status.last_message_at)}` : "",
 		status.ended_reason ? `ended: ${html(status.ended_reason)}` : "",
@@ -234,7 +234,8 @@ function brokerRows(context) {
 		// a code the broker expires is replaced under it without a blank moment. Cancel
 		// is this row's own button, reading differently while a pairing is under way.
 		`<span class="pairing-offer"><span>AgentB for <a href="https://play.google.com/apps/testing/app.agentb.android" target="_blank" rel="noopener noreferrer">Android</a> or iPhone</span>${status.replaces ? "<span>Free plan: pairing a new phone replaces the paired one.</span>" : ""}${offer.qr ? `<img class="pairing-qr" src="${attr(offer.qr)}" width="220" height="220" alt="Pairing QR code">` : ""}<span class="account-status mono pairing-code">${html(offer.code)}</span><button type="button" data-action="broker-cancel">Cancel</button></span>`) : ""}
-	${offer.fingerprint ? row("Fingerprint", `<span class="account-status mono">${html(offer.fingerprint)}</span><button type="button" data-action="broker-confirm">They match</button>`) : ""}
+	${status.pairing_ended ? row("Last try", `<span class="account-status">${html(status.pairing_ended)}</span>`) : ""}
+	${offer.fingerprint ? row("Fingerprint", `<span class="account-status mono">${html(offer.fingerprint)}</span>${offer.confirmed ? '<span class="account-status">Waiting for the phone</span>' : `<button type="button" data-action="broker-confirm" data-id="${attr(offer.pairing_id)}">They match</button>`}`) : ""}
 	${row("Device", `<span class="account-status">${paired}</span>`)}
 	${status.lan ? row("Local network", `<span class="account-status">${status.lan === "on" ? "On" : "Blocked by Windows"}</span>${status.lan === "blocked" ? '<button type="button" data-action="broker-lan-allow">Allow</button>' : ""}`) : ""}
 	${status.log_path ? `<details class="account-status pairing-log"><summary>Pairing log</summary><a href="${attr(pairingLogHref)}">Open pairing log</a> · ${html(status.log_path)}</details>` : ""}

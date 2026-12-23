@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -65,8 +66,9 @@ type BrokerClient struct {
 	mu             sync.Mutex
 	offer          *broker.PairingOffer
 	pairing        *broker.Pairing
-	confirm        chan bool
-	frames         chan broker.Frame
+	step           *pairingStep  // the fingerprints on the card, until he answers them
+	ended          string        // why the last pairing ended, for the card
+	phoneWait      time.Duration // how long a confirmed pairing waits for the phone
 	status         broker.Status
 	device         string
 	lastRefusal    string
@@ -499,7 +501,7 @@ func (c *BrokerClient) BeginPairing() (broker.PairingOffer, error) {
 		}
 	}
 	cancel := make(chan struct{})
-	c.cancel = cancel
+	c.cancel, c.ended = cancel, ""
 	c.mu.Unlock()
 
 	offer, err := c.beginOnce(cancel)
@@ -526,23 +528,27 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 	if err != nil {
 		return broker.PairingOffer{}, err
 	}
-	frames := make(chan broker.Frame, 16)
-	confirm := make(chan bool, 1)
 	started := time.Now()
 	c.mu.Lock()
 	// REPLACED IN PLACE: the new offer is written over the old one, so there is never a
 	// moment when the page would find nothing to draw.
 	c.offer = &broker.PairingOffer{Code: code}
-	c.confirm = confirm
-	c.frames = frames
+	c.step = nil
 	published := *c.offer
 	c.mu.Unlock()
 
 	go func() {
-		raw := make(chan []byte, 16)
+		// over closes when the broker ends the attempt, so that nobody is asked to compare
+		// fingerprints for it; finished stops the watch below.
+		raw, over, finished := make(chan []byte, 16), make(chan struct{}), make(chan struct{})
 		go func() {
+			ended := false
 			for {
 				message, receiveErr := transport.Receive(context.Background())
+				if frame, err := broker.Decode(message); !ended && (receiveErr != nil || err == nil && frame.Type == broker.FrameError) {
+					ended = true
+					close(over)
+				}
 				if receiveErr != nil {
 					close(raw)
 					return
@@ -550,10 +556,28 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 				raw <- message
 			}
 		}()
+		confirmed, phoneLeft := make(chan struct{}), make(chan struct{})
+		go func() {
+			var limit <-chan time.Time
+			for answered := confirmed; ; {
+				select {
+				case <-finished:
+					return
+				case <-answered:
+					answered, limit = nil, time.After(cmp.Or(c.phoneWait, phoneFinishLimit))
+					continue
+				case <-limit:
+					close(phoneLeft)
+				case <-cancel:
+				}
+				_ = transport.Close(1000, "pairing ended")
+				return
+			}
+		}()
 		receive := func() (broker.Frame, error) {
 			message, ok := <-raw
 			if !ok {
-				return broker.Frame{}, errors.New("the pairing connection ended")
+				return broker.Frame{}, errPairingEnded
 			}
 			frame, decodeErr := broker.Decode(message)
 			if decodeErr == nil {
@@ -571,26 +595,69 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 			}
 			return frame, decodeErr
 		}
+		var shown broker.PairingOffer
+		var refused error
 		pairing, pairErr := broker.BeginPairing(pairingTraceTransport{Transport: transport, record: c.recordPairing}, c.identity, code, receive, func(offer broker.PairingOffer) bool {
+			if shown.PairingID != "" {
+				return false // one code, one phone
+			}
+			shown = offer
+			step := &pairingStep{pairingID: offer.PairingID, pressed: make(chan struct{})}
 			c.mu.Lock()
-			c.offer = &offer
+			select {
+			case <-cancel:
+				c.mu.Unlock()
+				return false
+			default:
+			}
+			c.offer, c.step, c.ended = &offer, step, ""
 			c.mu.Unlock()
 			select {
-			case answer := <-confirm:
-				if answer {
-					c.askTicket(offer.DeviceKeyID)
+			case <-step.pressed:
+				refused = c.askTicket(offer.DeviceKeyID)
+				close(confirmed)
+				return refused == nil
+			case <-over:
+				for refused == nil {
+					var last broker.Frame
+					if last, refused = receive(); refused == nil && last.Type == broker.FrameError {
+						problem := &broker.Problem{Code: "refused"}
+						_ = json.Unmarshal(last.Payload, problem)
+						refused = problem
+					}
 				}
-				return answer
+				return false
 			case <-cancel:
 				return false
 			}
 		})
+		close(finished)
 		_ = transport.Close(1000, "pairing ended")
+		if refused != nil {
+			pairErr = refused
+		}
+		select {
+		case <-phoneLeft:
+			if pairErr != nil {
+				pairErr = errPhoneLeft
+			}
+		default:
+		}
+		// The fingerprints of an attempt that is over are not shown while the next begins.
+		if pairErr != nil && shown.PairingID != "" {
+			c.mu.Lock()
+			if c.offer != nil && c.offer.PairingID == shown.PairingID {
+				c.offer, c.step = &broker.PairingOffer{Code: code}, nil
+			}
+			c.mu.Unlock()
+		}
 		if pairErr == nil {
 			if refused := c.acceptPairing(pairing); refused != nil {
 				c.mu.Lock()
-				c.offer, c.cancel = nil, nil
-				c.status = broker.Status{State: "not paired", LastError: refused.Error()}
+				c.offer, c.cancel, c.ended = nil, nil, refused.Error()
+				if c.pairing == nil {
+					c.status = broker.Status{State: "not paired", LastError: refused.Error()}
+				}
 				c.mu.Unlock()
 				c.recordPairing("outcome refused: " + refused.Error())
 				return
@@ -600,8 +667,16 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 		if pairErr == nil {
 			// one step under the lock: the old pairing's end must not clear the new one's file
 			c.mu.Lock()
+			if c.cancel != cancel { // his Cancel came first
+				c.mu.Unlock()
+				c.recordPairing("outcome cancelled")
+				cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
+				defer done()
+				_ = c.removePhone(cleanup, pairing)
+				return
+			}
 			if storeErr := c.savePairing(pairing); storeErr != nil {
-				c.offer = nil
+				c.offer, c.ended = nil, endedOther
 				c.cancel = nil
 				c.status = broker.Status{State: "not paired", LastError: storeErr.Error()}
 				c.mu.Unlock()
@@ -619,9 +694,18 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 			return
 		}
 		outcome := refusalText(pairErr)
-		c.recordPairing("outcome " + outcome)
+		word, text := pairingEnd(pairErr, shown)
+		c.recordPairing("outcome " + outcome + " reason=" + word)
 		c.mu.Lock()
-		c.status = broker.Status{State: "not paired", LastError: outcome}
+		if c.cancel == cancel {
+			// A phone that is still paired keeps its own state.
+			if c.pairing == nil {
+				c.status = broker.Status{State: "not paired", LastError: outcome}
+			}
+			if text != "" {
+				c.ended = text
+			}
+		}
 		c.mu.Unlock()
 		select {
 		case <-cancel:
@@ -642,9 +726,14 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 		if _, retryErr := c.beginOnce(cancel); retryErr != nil {
 			c.recordPairing("outcome " + refusalText(retryErr))
 			c.mu.Lock()
-			c.offer = nil
-			c.cancel = nil
-			c.status = broker.Status{State: "not paired", LastError: refusalText(retryErr)}
+			if c.cancel == cancel {
+				c.offer = nil
+				c.cancel = nil
+				c.ended = endedConnection
+				if c.pairing == nil {
+					c.status = broker.Status{State: "not paired", LastError: refusalText(retryErr)}
+				}
+			}
 			c.mu.Unlock()
 		}
 	}()
@@ -666,7 +755,7 @@ func (c *BrokerClient) CancelPairing() error {
 	default:
 		close(cancel)
 	}
-	c.offer = nil
+	c.offer, c.step, c.ended = nil, nil, ""
 	c.cancel = nil
 	c.accountJoin = nil
 	if c.pairing == nil {
@@ -676,19 +765,71 @@ func (c *BrokerClient) CancelPairing() error {
 	return nil
 }
 
-// ConfirmPairing carries the operator's judgement that the two fingerprints match.
-func (c *BrokerClient) ConfirmPairing() error {
+// ConfirmPairing carries the operator's judgement that the two fingerprints match, for the
+// offer whose fingerprints his page shows and once. At any other time it does nothing and
+// keeps nothing: a stored press would confirm a phone he never compared (item 3dg).
+func (c *BrokerClient) ConfirmPairing(pairingID string) bool {
 	c.mu.Lock()
-	confirm := c.confirm
-	c.mu.Unlock()
-	if confirm == nil {
-		return errors.New("no pairing is waiting to be confirmed")
+	defer c.mu.Unlock()
+	if c.step == nil || c.offer == nil || pairingID == "" || c.step.pairingID != pairingID {
+		return false
 	}
-	select {
-	case confirm <- true:
-		return nil
+	close(c.step.pressed)
+	c.step = nil
+	offer := *c.offer
+	offer.Confirmed = true
+	c.offer = &offer
+	return true
+}
+
+func (c *BrokerClient) pairingEnded() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ended
+}
+
+// pairingStep is the one moment a Confirm is accepted: fingerprints shown, unanswered.
+type pairingStep struct {
+	pairingID string
+	pressed   chan struct{}
+}
+
+// phoneFinishLimit is how long a pairing he confirmed waits for the phone. The broker says
+// nothing when a phone leaves, so without it the card waited out the code's ten minutes.
+const phoneFinishLimit = time.Minute
+
+var (
+	errPhoneLeft    = errors.New("the phone did not finish the pairing")
+	errPairingEnded = errors.New("the pairing connection ended")
+)
+
+// What the card says of a pairing that ended.
+const (
+	endedPlanLimit  = "Free holds one phone and one PC. Remove the other pairing, or get Pro."
+	endedPhoneLeft  = "The phone did not finish pairing. Scan the new code."
+	endedExpired    = "The code expired. Scan the new one."
+	endedConnection = "The connection ended before the phone was paired. Try again."
+	endedOther      = "The phone could not be paired. Try again."
+)
+
+// pairingEnd is the fixed word for the record and the sentence for the card. A code that
+// expires before a phone used it is replaced quietly, as before, and has no sentence.
+func pairingEnd(err error, shown broker.PairingOffer) (string, string) {
+	var problem *broker.Problem
+	expires, _ := time.Parse(time.RFC3339, shown.ExpiresAt)
+	switch {
+	case errors.As(err, &problem) && problem.Code == "free_plan_limit":
+		return "plan_limit", endedPlanLimit
+	case errors.As(err, &problem):
+		return "refused", endedOther
+	case errors.Is(err, errPhoneLeft):
+		return "phone_left", endedPhoneLeft
+	case shown.PairingID == "":
+		return "code_ended", ""
+	case !expires.IsZero() && !time.Now().Before(expires):
+		return "expired", endedExpired
 	default:
-		return errors.New("the pairing is not at the fingerprint step")
+		return "connection_ended", endedConnection
 	}
 }
 

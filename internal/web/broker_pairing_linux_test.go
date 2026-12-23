@@ -70,8 +70,8 @@ func TestLinuxPairingQRAndKeySurviveRestart361(t *testing.T) {
 	if err != nil || code != view.Offer.Code || !bytes.Equal(public, client.IdentityKey()) {
 		t.Fatal("QR did not contain the active pairing link")
 	}
-	if err := client.ConfirmPairing(); err != nil {
-		t.Fatal(err)
+	if offer, _ := client.PairingOffer(); !client.ConfirmPairing(offer.PairingID) {
+		t.Fatal("the shown offer was not confirmed")
 	}
 	for client.Status().PairedDevice == "" && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)

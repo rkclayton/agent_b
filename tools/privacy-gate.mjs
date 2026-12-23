@@ -133,9 +133,23 @@ function worktreeEntries() {
   });
 }
 
-function treeEntries(ref) {
-  return git("ls-tree", "-r", "--name-only", "-z", ref).split("\0").filter(Boolean).flatMap((name) => {
-    try { return [{ name, text: execFileSync("git", ["-C", repo, "show", `${ref}:${name}`], { encoding: "utf8", maxBuffer: 1 << 28 }) }]; } catch { return []; }
+// treeEntries reads every file of a commit through one git process. A process per
+// file made a push or a release wait many minutes. A file that cannot be read
+// stops the scan; it is never left out of it.
+export function treeEntries(ref, root = repo) {
+  const run = (args, options) => execFileSync("git", ["-C", root, ...args], { maxBuffer: 2 ** 31 - 1, stdio: ["pipe", "pipe", "pipe"], ...options });
+  const files = run(["ls-tree", "-r", "-z", ref]).toString("utf8").split("\0").filter(Boolean).flatMap((row) => {
+    const tab = row.indexOf("\t"), [, type, id] = row.slice(0, tab).split(" ");
+    return type === "blob" ? [{ name: row.slice(tab + 1), id }] : [];
+  });
+  if (!files.length) return [];
+  const output = run(["cat-file", "--batch"], { input: files.map(({ id }) => `${id}\n`).join("") });
+  let at = 0;
+  return files.map(({ name, id }) => {
+    const end = output.indexOf(10, at), [found, type, size] = output.subarray(at, end).toString("latin1").split(" ");
+    if (found !== id || type !== "blob" || !/^\d+$/.test(size)) throw new Error(`PRIVACY REFUSED: ${name} could not be read from ${ref}`);
+    const start = end + 1; at = start + Number(size) + 1;
+    return { name, text: output.toString("utf8", start, start + Number(size)) };
   });
 }
 

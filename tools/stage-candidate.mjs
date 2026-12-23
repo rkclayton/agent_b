@@ -11,7 +11,7 @@
 //   node tools/stage-candidate.mjs --scratch v0.69.0          (create, print)
 //   node tools/stage-candidate.mjs --purge-scratch v0.69.0    (remove it)
 import { spawnSync } from "node:child_process";
-import { loadTerms, reportFindings, resolveOutsideList, scanBinary, scanTextEntries } from "./privacy-gate.mjs";
+import { loadTerms, reportFindings, resolveOutsideList, scanBinary, scanTextEntries, treeEntries } from "./privacy-gate.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -78,9 +78,7 @@ function stage(tag) {
   if (commit.status !== 0) throw new Error(`tag ${tag} does not resolve to a commit`);
   const sha = commit.stdout.trim();
   const terms = loadTerms(resolveOutsideList());
-  const names = spawnSync("git", ["-C", repoRoot, "ls-tree", "-r", "--name-only", "-z", tag], { encoding: "utf8" }).stdout.split("\0").filter(Boolean);
-  const entries = names.flatMap((name) => { const shown = spawnSync("git", ["-C", repoRoot, "show", `${tag}:${name}`], { encoding: "utf8", maxBuffer: 1 << 28 }); return shown.status === 0 ? [{ name, text: shown.stdout }] : []; });
-  const findings = scanTextEntries(entries, terms);
+  const findings = scanTextEntries(treeEntries(tag, repoRoot), terms);
   if (findings.length) { reportFindings(findings); throw new Error("privacy gate refused the staged tree"); }
   const candidates = path.join(repoRoot, "candidates");
   const target = path.join(candidates, tag);

@@ -165,6 +165,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Command output | Capture reaches 1 MiB, or output exceeds the configured head and tail line allowance. | `output bytes omitted at the 1 MiB capture bound`, `lines omitted` | shell → output line limits; fixed capture bound | not asked for; found 2026-11-29 |
 | Listing and search output | A directory listing, glob, grep or symbol list exceeds its entry allowance. | `more entries]`, `[truncated: %d of %d paths shown]`, `matches shown]` | the respective tool’s limits | not asked for; found 2026-11-29 |
 | Edit diagnostic | An edit diagnostic is longer than 2,048 characters. | `[… cut …]` | edit_file | not asked for; found 2026-11-29 |
+| Hidden service headers | A service call typed a header whose name is a credential's: Authorization, Proxy-Authorization, Cookie, or a name with key, token, secret, password, session or signature in it. The saved call leaves the header out and says so; every other header is kept as typed. A reply hides those values and what a stored credential supplied, and nothing else. | `headers_not_shown` | call_service | planner, item 3dc |
 | Hook output | An after_tool hook returns more than 2,000 characters. | `[hook output; cut to 2,000 characters]` | hooks | not asked for; found 2026-11-29 |
 | Credential lookup metadata bound | A credential lookup cannot fit another metadata entry within its bounds. Only metadata is returned. The limit is 4,096 bytes. | The response sets more when further entries exist. | Stored credential lookup | not asked for; found 2026-12-17 |
 | **The web** |  |  |  |  |
@@ -201,9 +202,9 @@ cmd/harness 1736 3cae36846ac16081aba555d2c481e171a33a028768ff2d647f40992dffdcaf6
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1870 a025d07a14aa66c45de27e2d7cf4788b3c14a91ffeb8933a5473ede80e54e065
+internal/agent 1870 b2c2d69d81330057e5994d8d135c918801acc31f2522647561e52a0ee57013f7
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
-internal/broker 1323 789eaa388c4d067766ce92da20be041df1250f338e467f8e8d651b73d7339137
+internal/broker 1321 3efd6beaa555b4bc45c0c3cd27bd6dd955ff28d0958cc2ae1419f187355476e7
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/capturing 352 87f38c6ada7f9a8f6e47aa6ae597ed49fcc4687bf3d69a7f2596213384034ce8
@@ -244,8 +245,8 @@ internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe10626
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 139 32f4d21143ca22f57c77ee622d08544d7ee79ac9baa27759ec4c103054eb283b
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 3972 92f693737f5f770beaf36fdea63f84bd2120bf5b2c5c29d3d80d9ec291c24851
+internal/tools 3974 3293cfce6b99a485f90345f881ac1ce2281c9dff07bc87ac99c486106de840a1
 internal/updater 284 dfe0734e3dffe3253594ee93e300fa19f975b60d6a1a508249dff0a1ff4ca1ee
-internal/web 3763 44e6b91034e6c71096266fd58078e60ddf0532dd744c0b1c19f367195807204f
+internal/web 3765 b3dadbd1d4427ff4edc3dc1e7cac6d8250ea763ad58c509e0ee5b3e440e921c5
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

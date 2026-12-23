@@ -72,6 +72,7 @@ func (s *Server) brokerStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	response.Status = host.Status()
 	if client, ok := host.(*BrokerClient); ok {
+		response.Status = client.shownRoute(response.Status)
 		response.RelayAllowance = client.relayAllowance()
 		response.LAN = client.lanStatus()
 		response.Replaces = client.replacesPhone()

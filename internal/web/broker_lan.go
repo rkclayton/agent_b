@@ -146,6 +146,17 @@ func (c *BrokerClient) replacesPhone() bool {
 	return c.pairing != nil && c.lan.plan.Plan == "free"
 }
 
+// shownRoute is the status as Settings shows it: the relay is named only on the Pro plan,
+// and only once it is the route that stays (operator, 2026-12-23).
+func (c *BrokerClient) shownRoute(status broker.Status) broker.Status {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if status.Route == broker.RouteRelay && c.lan.plan.Plan != "paid" {
+		status.Route = ""
+	}
+	return status
+}
+
 // pairingReplaced forgets a pairing that a newer one took the place of.
 func (c *BrokerClient) pairingReplaced(old broker.Pairing) {
 	c.mu.Lock()

@@ -52,20 +52,24 @@ func (s *directState) word() string {
 	return RouteDirect
 }
 
-// routeShownLocked is the word Settings shows for the linked phone: empty while this
-// transport session's route is being selected, else "direct" or "relay" (§ 7.1).
+// routeShownLocked is the word Settings shows for the linked phone: "lan", "direct" or
+// "relay" once this transport session's route is settled, else empty (§ 7.1). A session
+// on the relay whose phone has not said direct.hello yet is still connecting; one that
+// never says it is on the relay for good when the setup time is over. A phone shown on
+// the relay stays so while a later attempt runs.
 func (c *Client) routeShownLocked() string {
+	word := RouteRelay
 	if state := c.directNow; state != nil {
-		select {
-		case <-state.decided:
-		default:
-			return ""
-		}
 		if state.route != nil && state.route.Pinned() {
-			return state.word()
+			word = state.word()
+		} else if !state.fellBack() {
+			word = c.shownRoute
 		}
+	} else if c.directOn && c.now().Sub(c.connectedAt) < direct.SetupBudget+handshakeLimit {
+		word = c.shownRoute
 	}
-	return RouteRelay
+	c.shownRoute = word
+	return word
 }
 
 // DeliverWhenDirect is Deliver for a unit that may wait (item 352). On a direct route it
@@ -409,7 +413,7 @@ func (c *Client) replayPending(transport Transport) error {
 func (c *Client) endDirect() {
 	c.mu.Lock()
 	state := c.directNow
-	c.directNow = nil
+	c.directNow, c.shownRoute, c.connectedAt = nil, "", c.now()
 	var attempt *direct.Attempt
 	if state != nil {
 		attempt = state.attempt

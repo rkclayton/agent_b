@@ -424,6 +424,11 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 			}
 		}
 	}
+	for name, values := range headers {
+		if CredentialHeader(name) { // one the model typed itself
+			secrets = append(secrets, values...)
+		}
+	}
 	pad := 0
 	for _, secret := range secrets {
 		pad = max(pad, len(secret)-1)

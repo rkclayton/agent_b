@@ -280,6 +280,19 @@ Nothing that was said, its length or its language is in it.
 {"type":"dictation.use","at":"2026-12-23T00:00:00Z","outcome":"sent"}
 ```
 
+## Pocket on a phone (item 3d9)
+
+`pocket.use` is sent by the phone apps, never by this PC: one event when a use of a Pocket part ends.
+
+- `part`: `clipboard`, `tasks`, `places`, `look`, `network` or `confirm`.
+- `outcome`: `done`, `refused`, `declined`, `expired` or `failed`.
+
+Nothing that was read, shown or confirmed is in it.
+
+```json
+{"type":"pocket.use","at":"2026-12-23T00:00:00Z","part":"clipboard","outcome":"done"}
+```
+
 ## Where a start or an install stopped (item 3cx)
 
 `startup.stopped` is sent once, by the first start after one that did not end cleanly or after an install that failed.

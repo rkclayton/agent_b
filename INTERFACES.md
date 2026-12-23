@@ -261,6 +261,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   PowerShell file writers keep their encoding and append semantics. For a new file in Windows PowerShell 5.1, set the writer's `-Encoding UTF8` when Unicode text needs that encoding.
 - `call_service {service,method,path?,query?,body?,headers?,offset?,limit?}` or, for a connector that has imported an OpenAPI document,
   `call_service {service,operation,params?}` accepts either a registered service name or an absolute HTTP(S) URL.
+  A saved call keeps every header as typed, except one whose name is a credential's: it is left out and `headers_not_shown` names it (item 3dc). A reply hides that value and what a stored credential supplied, and nothing else.
   A separate `call_service {credential_lookup}` accepts a system name or an empty string or `*` to list saved metadata in the main desktop chat. It returns name, use, scheme and authorized destinations (up to eight entries for a named lookup), within a 4 KiB metadata budget. `more` indicates additional metadata.
   An unregistered absolute URL uses a 60-second timeout and a 64 KiB response window cap. An HTTPS URL can use a saved credential matched to its origin after the applicable approval. An optional relative path is joined below that URL on the same origin and preserves both queries. An absolute path argument or an escape from the base path is refused. A registered name uses its configured method,
   timeout and window cap; its path may be relative to `base_url` or an absolute URL on the same host. An empty path or `/` requests the registered base URL itself.
@@ -782,7 +783,7 @@ The listing requires the page session and mutation token. There is no stored SSH
 Both require the operator page's session cookie and mutation token, and both refuse a phone-authenticated request. Services default to an empty object.
 `broker.url` defaults to the address built into the build and is not a setting: it is absent from `/api/broker/status` and from Settings,
 so the page neither shows nor edits it. The status carries `route` (`lan`, `direct` or `relay`) while the phone is connected and `lan` (`on`, or `blocked` when Windows Firewall has no rule for the app);
-`POST /api/broker {action:"lan-allow"}` asks Windows once for permission to add that rule. State `paused` means this PC's plan token has expired. A `broker.url` written into the file still wins, for tests and for anyone running their own broker.
+`POST /api/broker {action:"lan-allow"}` asks Windows once for permission to add that rule. State `paused` means this PC's plan token has expired. `/api/broker/status` gives `route` (`lan`, `direct` or, on the Pro plan only, `relay`) once a connected phone's route has settled, and `route_settling:true` until then. A `broker.url` written into the file still wins, for tests and for anyone running their own broker.
 `internal/broker` has two clients of the one wire: `Client`, the agent role this app runs, and `DeviceClient`, the device role a phone's core
 uses (`BeginPair` then `ConfirmPair`, or `Pair` for both; `Connect`, `Send`, `Counters`, `Close`), with the payload types and `KeyIDFor` exported so no other repository copies them.
 Another repository imports them only as `harness/pkg/brokerclient`, which re-exports those and nothing else.

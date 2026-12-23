@@ -2,13 +2,20 @@ package agent
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/tools"
 )
 
 const redactedToolValue = "[redacted]"
+
+// hiddenHeadersKey is where a saved call says that a credential's header was typed. The
+// header itself is left out: a stand-in in the value's place was read as the value and
+// sent (item 3dc).
+const hiddenHeadersKey = "headers_not_shown"
 
 func sanitizedToolArguments(name string, args map[string]any) map[string]any {
 	if name == "shell" || name == "process" {
@@ -30,14 +37,26 @@ func sanitizedToolArguments(name string, args map[string]any) map[string]any {
 		return args
 	}
 	copy := cloneToolValue(args).(map[string]any)
-	if headers, ok := copy["headers"].(map[string]any); ok {
+	if raw, present := copy["headers"]; present {
+		headers, readable := serviceHeaderValues(raw)
+		var hidden []string
 		for key := range headers {
-			if sensitiveServiceHeader(key) {
-				headers[key] = redactedToolValue
+			if tools.CredentialHeader(key) {
+				hidden = append(hidden, key)
+				delete(headers, key)
 			}
 		}
-	} else if _, present := copy["headers"]; present {
-		copy["headers"] = redactedToolValue
+		slices.Sort(hidden)
+		switch {
+		case !readable:
+			delete(copy, "headers")
+			copy[hiddenHeadersKey] = "The headers were not a JSON object and are not shown."
+		case len(hidden) > 0:
+			copy["headers"] = headers
+			copy[hiddenHeadersKey] = strings.Join(hidden, ", ") + " was typed in this call, and its value is not shown here. To send it again, put the real value in headers."
+		default:
+			copy["headers"] = raw
+		}
 	}
 	if connector, ok := copy["connector"].(map[string]any); ok {
 		if entry, ok := connector["entry"].(map[string]any); ok {
@@ -49,6 +68,16 @@ func sanitizedToolArguments(name string, args map[string]any) map[string]any {
 		copy["connector"] = redactedToolValue
 	}
 	return copy
+}
+
+// serviceHeaderValues reads headers as call_service does: an object, or a string holding one.
+func serviceHeaderValues(raw any) (map[string]any, bool) {
+	if text, quoted := raw.(string); quoted {
+		var values map[string]any
+		return values, json.Unmarshal([]byte(text), &values) == nil && values != nil
+	}
+	values, ok := raw.(map[string]any)
+	return values, ok
 }
 
 func sanitizedToolCalls(calls []events.ToolCall) []events.ToolCall {
@@ -102,14 +131,17 @@ func redactToolCallHeaders(raw string, calls []events.ToolCall) string {
 		if err != nil {
 			return ""
 		}
-		headers, _ := args["headers"].(map[string]any)
-		if _, present := args["headers"]; present && headers == nil {
-			return ""
+		var headers map[string]any
+		if value, present := args["headers"]; present {
+			var readable bool
+			if headers, readable = serviceHeaderValues(value); !readable {
+				return ""
+			}
 		}
 		for key := range headers {
 			// A model can escape any character in the raw response. Keep only
 			// the canonical, redacted tool arguments for sensitive headers.
-			if sensitiveServiceHeader(key) {
+			if tools.CredentialHeader(key) {
 				return ""
 			}
 		}
@@ -124,15 +156,6 @@ func redactToolCallHeaders(raw string, calls []events.ToolCall) string {
 		}
 	}
 	return raw
-}
-
-func sensitiveServiceHeader(name string) bool {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "accept", "content-type", "if-match", "if-none-match", "idempotency-key":
-		return false
-	default:
-		return true
-	}
 }
 
 func durableModelDeltaText(kind, value string) string {

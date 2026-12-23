@@ -119,6 +119,9 @@ type Status struct {
 	// the route this PC pinned (docs/direct-transport-v1.md § 7.1; item 352). Empty while
 	// the route is being selected or no phone is connected.
 	Route string `json:"route,omitempty"`
+	// Settling is true while a connected phone's route is still being selected: the LAN and
+	// a direct route are tried while the relay carries the hello, and no route is named.
+	Settling bool `json:"route_settling,omitempty"`
 }
 
 // Client holds the one session.
@@ -178,6 +181,9 @@ type Client struct {
 	directOn   bool
 	directSTUN string
 	directNow  *directState
+	// connectedAt and shownRoute say whether a phone's route has settled (routeShownLocked)
+	connectedAt time.Time
+	shownRoute  string
 	routes     routeTally // under mu
 	// establishing is when the handshake under way began; the read loop alone uses it
 	establishing time.Time
@@ -455,6 +461,7 @@ func (c *Client) Status() Status {
 	status := c.status
 	if status.State == "phone connected" {
 		status.Route = c.routeShownLocked()
+		status.Settling = status.Route == ""
 	}
 	return status
 }
@@ -462,6 +469,11 @@ func (c *Client) Status() Status {
 func (c *Client) setState(state string, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if state != "phone connected" {
+		c.shownRoute = ""
+	} else if c.status.State != state {
+		c.connectedAt = c.now()
+	}
 	c.status.State = state
 	if err != nil {
 		c.status.LastError = err.Error()

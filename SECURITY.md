@@ -181,7 +181,8 @@ it downloads directly without PowerShell. `call_service` is deliberately separat
 it may call an unregistered absolute HTTP(S) URL. An HTTPS URL can use a credential listed for its exact origin. A registered service can name its configured identity explicitly.
 A registered credential is acquired and attached only when the request host matches the service's registered host;
 foreign request or redirect hosts are refused with a mismatch line. An `exec:` credential argv runs directly as the non-elevated operator with no shell.
-Bearer values remain in process memory, model-supplied authorization values are redacted from durable/UI projections,
+Bearer values remain in process memory. A header the model typed is left out of the saved call, the history, events and cards when its name is a
+credential's (item 3dc: Authorization, Proxy-Authorization, Cookie, and names with key, token, secret, password, session or signature); every other header is kept as typed,
 and any reflected token is scrubbed from returned content. Registration grants credential authority for one host; it is no longer a network reach allow-list.
 
 **Windows user-scope DPAPI protects a stored secret at rest and from other users of this machine. Linux stores secrets in account-only files (0600) in a private data directory (0700), without encryption at rest.

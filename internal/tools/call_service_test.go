@@ -385,6 +385,28 @@ func TestCallServiceStaticBearerPrefixAndReflectedCredentialRedaction(t *testing
 	}
 }
 
+// Item 3dc: a reply keeps an ordinary header's value; a stored credential and a typed key stay hidden.
+func TestAReplyHidesOnlyCredentials3dc(t *testing.T) {
+	t.Setenv("AGENTB_TEST_SERVICE_TOKEN", "stored-3dc")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Etag", r.Header.Get("If-Match"))
+		_, _ = fmt.Fprintf(w, "tag=%s code=%s auth=%s key=%s", r.Header.Get("If-Match"), r.Header.Get("X-Confirmation"), r.Header.Get("Authorization"), r.Header.Get("X-Api-Key"))
+	}))
+	defer server.Close()
+	service := testService(server.URL, "static_bearer:AGENTB_TEST_SERVICE_TOKEN")
+	service.AllowedHeaders = []string{"X-Confirmation", "X-Api-Key"}
+	tool := NewCallService(map[string]config.Service{"svc": service})
+	detail := tool.CallDetailed(context.Background(), &session.Session{}, map[string]any{"service": "svc", "method": "GET", "path": "check", "headers": map[string]any{"If-Match": "v7", "X-Confirmation": "abc123", "X-Api-Key": "typed-3dc"}})
+	if detail.Err != nil || !strings.Contains(detail.Content, "tag=v7 code=abc123") || strings.Contains(detail.Content, "stored-3dc") || strings.Contains(detail.Content, "typed-3dc") {
+		t.Fatalf("detail=%+v", detail)
+	}
+	for name, hidden := range map[string]bool{"Authorization": true, "Proxy-Authorization": true, "Cookie": true, "X-Api-Key": true, "X-CSRF-Token": true, "Client-Secret": true, "X-Password": true, "X-Session-Id": true, "X-Signature": true, "If-Match": false, "Accept": false, "Idempotency-Key": false, "X-Retirement-Confirmation": false, "X-Request-Id": false} {
+		if CredentialHeader(name) != hidden {
+			t.Errorf("%s hidden=%t", name, !hidden)
+		}
+	}
+}
+
 func TestCallServiceExecCredentialSuccessBearerAndCacheExpiry(t *testing.T) {
 	counter := filepath.Join(t.TempDir(), "count.txt")
 	expires := "2099-01-01T00:10:00Z"

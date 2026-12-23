@@ -48,10 +48,10 @@ func TestCallServiceHeadersRedactedFromDurableEventsAndHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(data), secret) || !strings.Contains(string(data), redactedToolValue) {
+	if strings.Contains(string(data), secret) || !strings.Contains(string(data), hiddenHeadersKey) {
 		t.Fatalf("durable redaction failed: %s", data)
 	}
-	if strings.Contains(durableCalls[0].Arguments, secret) || !strings.Contains(durableCalls[0].Arguments, redactedToolValue) {
+	if strings.Contains(durableCalls[0].Arguments, secret) || !strings.Contains(durableCalls[0].Arguments, hiddenHeadersKey) {
 		t.Fatalf("history arguments=%s", durableCalls[0].Arguments)
 	}
 }
@@ -62,14 +62,14 @@ func TestCallServiceRedactionDoesNotMutateExecutionArguments(t *testing.T) {
 	if args["headers"].(map[string]any)["Accept"] != "application/secret" {
 		t.Fatalf("execution arguments mutated: %#v", args)
 	}
-	if redacted["headers"].(map[string]any)["Accept"] != "application/secret" || redacted["headers"].(map[string]any)["Authorization"] != redactedToolValue || redacted["body"].(map[string]any)["kept"] != "yes" {
+	if redacted["headers"].(map[string]any)["Accept"] != "application/secret" || redacted["headers"].(map[string]any)["Authorization"] != nil || redacted[hiddenHeadersKey] == nil || redacted["body"].(map[string]any)["kept"] != "yes" {
 		t.Fatalf("redacted arguments=%#v", redacted)
 	}
 }
 
 func TestStringHeldServiceHeadersAreRedacted3ay(t *testing.T) {
 	registry := tools.New(tools.NewCallService(nil))
-	raw := `{"headers":"{\"X-Retirement-Confirmation\":\"fixture-private-value\"}"}`
+	raw := `{"headers":"{\"X-Api-Key\":\"fixture-private-value\"}"}`
 	args, err := registry.DecodeModelArgs("call_service", raw)
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestStringHeldServiceHeadersAreRedacted3ay(t *testing.T) {
 	encoded, _ := json.Marshal(args)
 	calls := []events.ToolCall{{Name: "call_service", Arguments: string(encoded)}}
 	if strings.Contains(sanitizedToolCalls(calls)[0].Arguments, "fixture-private-value") || strings.Contains(redactToolCallHeaders(raw, calls), "fixture-private-value") {
-		t.Fatal("sensitive custom header leaked")
+		t.Fatal("a credential's header leaked")
 	}
 }
 

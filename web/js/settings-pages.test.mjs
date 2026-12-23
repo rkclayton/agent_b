@@ -553,6 +553,10 @@ test("the paired phone's connection shows its route as direct or relay 352", () 
   assert.match(rows({ state: "phone connected", route: "direct" }), /PHONE CONNECTED · direct/);
   assert.match(rows({ state: "phone connected", route: "relay" }), /PHONE CONNECTED · relay/);
   assert.doesNotMatch(rows({ state: "holding", route: "relay" }), /· relay/);
+  // operator 2026-12-23: while the route is being found it says connecting and names no route
+  const settling = rows({ state: "phone connected", route: "relay", route_settling: true });
+  assert.match(settling, /PAIRED — CONNECTING/);
+  assert.doesNotMatch(settling, /relay|PHONE CONNECTED/);
   assert.doesNotMatch(rows({ state: "phone connected", route: "<b>" }), /· &lt;b&gt;|· <b>/);
   assert.equal((rows({ state: "phone connected", route: "direct" }).match(/class="setting-row/g) ?? []).length, (rows({ state: "phone connected" }).match(/class="setting-row/g) ?? []).length);
 });

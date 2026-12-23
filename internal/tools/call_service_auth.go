@@ -345,6 +345,19 @@ func coverCutSecrets(window string, around []byte, at int, secrets []string) str
 	return out.String()
 }
 
+// CredentialHeader says whether a header's name is a credential's (item 3dc). Only such a
+// header, and what a stored credential supplied, is hidden from a chat; every other header
+// is kept as the model typed it. An idempotency key is a retry's label, not a secret.
+func CredentialHeader(name string) bool {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "idempotency-key" {
+		return false
+	}
+	return slices.ContainsFunc([]string{"authorization", "cookie", "key", "token", "secret", "password", "session", "signature"}, func(word string) bool {
+		return strings.Contains(name, word)
+	})
+}
+
 func serviceSecretValues(authorization, token string) []string {
 	values := []string{authorization, token}
 	if encoded, ok := strings.CutPrefix(authorization, "Basic "); ok {

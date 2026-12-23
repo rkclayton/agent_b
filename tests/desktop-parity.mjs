@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { start } from './ui-harness.mjs';
+import { removeTreeWithinAllowedRoots } from '../tools/removal-guard.mjs';
 
 const [exe, directory] = process.argv.slice(2);
 assert.ok(exe && directory, 'usage: node tests/desktop-parity.mjs EXE DIRECTORY');
@@ -54,5 +55,5 @@ try {
   await writeFile(join(output, 'inventory.json'), JSON.stringify({ platform: process.platform, commit: process.env.GITHUB_SHA || '', sections: inventory }, null, 2));
 } finally {
   await harness.stop();
-  await rm(fixture, { recursive: true, force: true });
+  removeTreeWithinAllowedRoots(fixture, [tmpdir()], "desktop parity cleanup");
 }

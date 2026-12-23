@@ -113,6 +113,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      # Ubuntu 24.04 blocks the unprivileged namespaces Chromium's own sandbox needs. The first
+      # start reads the browser from a cold disk, so it is done here and not inside a page test.
+      - name: Let the installed browser use its sandbox and start it once
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          timeout 90 google-chrome --headless=new --disable-gpu --user-data-dir="$RUNNER_TEMP/first-start" --dump-dom about:blank
       - run: node tests/run-node-tests.mjs
       - run: go vet ./...
       - run: node tools/privacy-gate.mjs --general-only

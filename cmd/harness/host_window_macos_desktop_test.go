@@ -26,6 +26,8 @@ func TestMacDesktopPackagedApp(t *testing.T) {
 	dir := t.TempDir()
 	cfg := config.Defaults(filepath.Join(dir, "work"))
 	cfg.Listen = "127.0.0.1:0"
+	cfg.Connections[0].Model = "fixture-model"
+	cfg.Connections[0].ProbeMode = "off"
 	cfg.Telemetry.Enabled = false
 	if err := cfg.Save(filepath.Join(dir, "harness.json")); err != nil {
 		t.Fatal(err)
@@ -95,7 +97,12 @@ func TestMacDesktopPackagedApp(t *testing.T) {
 	}
 	for ctx.Err() == nil {
 		tree, _ := os.ReadFile(stderr.Name())
-		if bytes.Contains(tree, []byte("WKWebView window visible")) {
+		if bytes.Contains(tree, []byte("WKWebView window visible")) && bytes.Contains(tree, []byte("WKWebView shared app page loaded")) {
+			if capture := os.Getenv("AGENTB_MAC_DESKTOP_CAPTURE"); capture != "" {
+				if err := exec.CommandContext(ctx, "screencapture", "-x", capture).Run(); err != nil {
+					t.Logf("native capture unavailable: %v", err)
+				}
+			}
 			return
 		}
 		time.Sleep(100 * time.Millisecond)

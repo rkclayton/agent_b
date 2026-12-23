@@ -35,3 +35,6 @@ func RunMain(run func()) {
 
 //export agentbWindowShown
 func agentbWindowShown() { log.Print("WKWebView window visible") }
+
+//export agentbWindowPageLoaded
+func agentbWindowPageLoaded() { log.Print("WKWebView shared app page loaded") }

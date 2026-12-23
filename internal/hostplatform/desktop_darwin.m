@@ -7,6 +7,7 @@
 
 extern void agentbWindowCloseRequested(void);
 extern void agentbWindowShown(void);
+extern void agentbWindowPageLoaded(void);
 static NSWindow *window;
 static WKWebView *view;
 static dispatch_semaphore_t closed;
@@ -38,6 +39,11 @@ static AgentBApplicationDelegate *applicationDelegate;
     view = nil;
     delegate = nil;
     dispatch_semaphore_signal(closed);
+}
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    [webView evaluateJavaScript:@"Boolean(document.querySelector('#settings-page'))" completionHandler:^(id result, NSError *error) {
+        if (!error && [result respondsToSelector:@selector(boolValue)] && [result boolValue]) agentbWindowPageLoaded();
+    }];
 }
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
     NSURL *url = action.request.URL;

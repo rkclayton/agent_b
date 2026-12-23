@@ -25,10 +25,11 @@ jobs:
           extracted/Agent_b.app/Contents/MacOS/agentb --version
       - name: Packaged native window
         run: |
-          AGENTB_MAC_DESKTOP_TEST_BIN="$RUNNER_TEMP/macos-desktop/extracted/Agent_b.app/Contents/MacOS/agentb" go test -tags macdesktop ./cmd/harness -run '^TestMacDesktopPackagedApp$' -count=1
+          AGENTB_MAC_DESKTOP_CAPTURE="$RUNNER_TEMP/macos-desktop/native-window.png" AGENTB_MAC_DESKTOP_TEST_BIN="$RUNNER_TEMP/macos-desktop/extracted/Agent_b.app/Contents/MacOS/agentb" go test -tags macdesktop ./cmd/harness -run '^TestMacDesktopPackagedApp$' -count=1
       - uses: actions/upload-artifact@v4
         with:
           name: macos-desktop-unsigned
           path: |
             ${{ runner.temp }}/macos-desktop/agentb-macos-desktop-arm64-unsigned.zip
             ${{ runner.temp }}/macos-desktop/agentb-macos-desktop-SHA256SUMS
+            ${{ runner.temp }}/macos-desktop/native-window.png

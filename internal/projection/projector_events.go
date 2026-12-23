@@ -531,6 +531,8 @@ func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Sn
 			key = "agent-deleted:"
 		case "agent_network":
 			key = "agent-network:"
+		case "switched":
+			key = "switched:"
 		}
 		next.Chat = next.appendChat(ChatEntry{Type: "notice", Key: key + strconv.FormatInt(record.Event.Seq, 10), Text: notice})
 	}

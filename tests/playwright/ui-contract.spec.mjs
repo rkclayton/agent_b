@@ -2465,6 +2465,49 @@ test("a restored long chat keeps its words and scroll position 2t3", async ({ br
   await context.close();
 });
 
+test("a model or agent change is a rule across the transcript 3cv", async ({ browser }) => {
+  const id = "chat-switched-3cv", rows = [["switched:1", "Model · qwen3-coder → gpt-oss-120b"], ["switched:2", "Agent · Coder → Research"]];
+  const chat = [{ type: "user", key: "message:1", text: "Inspect the fixture." },
+    { type: "tool", key: "tool:one", name: "read_file", args: { path: "C:\\synthetic\\one.txt" }, result: { ok: true, ms: 1 }, content: "one" },
+    { type: "agent", key: "turn:r1:1", text: "The fixture is in order.", done: true },
+    { type: "notice", key: rows[0][0], text: rows[0][1] }, { type: "user", key: "message:2", text: "Look once more." },
+    { type: "agent", key: "turn:r2:1", text: "Nothing changed.", done: true }, { type: "notice", key: rows[1][0], text: rows[1][1] },
+    { type: "notice", key: "event:9", text: "An ordinary notice." }];
+  const session = { schema_version: 1, cursor: { generation: `${id}.jsonl`, offset: 9 }, complete: true, id, label: "Model change",
+    agent_id: "agent_b", role: "b", created_at: "2026-10-09T00:00:00Z", run: { status: "idle" }, tools: [], messages: [], budget: {},
+    activity: { completed_stages: [] }, timeline: [], chat, history_start: 0, history_end: 8, history_total: 8, runnable: true, closed: false };
+  const snapshot = { sessions: { [id]: session }, connections: [], config: { agents: [{ name: "agent_b", b: "fixture" }], connections: [] },
+    flow: { stages: [], edges: [] }, tools: [], plans: [], profiles: { active: "", names: [] }, build: {} };
+  for (const [width, height] of [[1920, 1040], [390, 844]]) {
+    const context = await browser.newContext({ viewport: { width, height } });
+    await context.addInitScript(({ snapshot, id }) => {
+      sessionStorage.setItem("agentb.selection", JSON.stringify({ agent_id: "agent_b", session_id: id, surface: { kind: "chat", key: id } }));
+      globalThis.EventSource = class { constructor() { this.l = {}; setTimeout(() => this.l.snapshot?.({ data: JSON.stringify({ type: "snapshot", data: snapshot }) })); }
+        addEventListener(type, listener) { this.l[type] = listener; } close() {} };
+    }, { snapshot, id });
+    const page = await context.newPage();
+    await page.route("**/*", async (route) => { const url = new URL(route.request().url());
+      if (url.pathname === "/chat") return route.fulfill({ contentType: "text/html", body: indexHTML });
+      if (url.pathname.startsWith("/api/")) return route.fulfill({ contentType: "application/json", body: "{}" });
+      return route.fulfill({ path: webRoot + url.pathname.replace(/^\/static\//, "") }); });
+    await page.goto(`http://switched-3cv.test/chat?setup=skip&session=${id}`, { waitUntil: "domcontentloaded" });
+    for (const [key, text] of rows) {
+      const line = page.locator(`[data-entry-key="${key}"] .chat-switched`);
+      await expect(line).toHaveText(text); await expect(line).toBeVisible();
+      const got = await line.evaluate((node) => { const column = node.closest(".chat-notice-row"), style = getComputedStyle(node), box = node.getBoundingClientRect();
+        const range = document.createRange(); range.selectNodeContents(node); const words = range.getBoundingClientRect();
+        return { wide: box.width / column.clientWidth, left: words.left - box.left, right: box.right - words.right,
+          upper: style.textTransform, color: style.color, cut: node.scrollWidth > node.clientWidth + 1, rule: getComputedStyle(node, "::before").height }; });
+      console.log("3cv", width, key, JSON.stringify(got));
+      expect(got.upper).toBe("uppercase"); expect(got.color).toBe("rgb(232, 238, 244)"); expect(got.rule).toBe("1px"); expect(got.cut).toBe(false);
+      expect(Math.abs(got.left - got.right)).toBeLessThanOrEqual(2); expect(got.left).toBeGreaterThan(8); expect(got.wide).toBeGreaterThan(0.95);
+    }
+    await expect(page.locator('[data-entry-key="event:9"] .chat-switched')).toHaveCount(0);
+    await page.screenshot({ path: `test-results/3cv-${width}.png` });
+    await context.close();
+  }
+});
+
 test("fresh context leaves every transcript entry visible and says how much and why", async ({ browser }) => {
   const id = "chat-fresh";
   const snapshot = {

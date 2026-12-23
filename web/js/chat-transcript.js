@@ -265,7 +265,7 @@ function groupResponses(entries, activeID) {
     // A server-authored notice may carry only its words. At a response boundary
     // it is a transcript notice in its own right; between response steps it
     // stays with those steps and uses the same renderer there.
-    if (entry.type === "notice" && !entry.event && /^(task-nudge|agent-network):/.test(entry.key || "")) {
+    if (entry.type === "notice" && !entry.event && /^(task-nudge|agent-network|switched):/.test(entry.key || "")) {
       grouped.push(entry);
       response = null;
       boundary = entry.key;

@@ -36,7 +36,7 @@ func agentNoticeFixture(t *testing.T) agentConnectionFixture {
 func agentNoticeTranscript(chat []projection.ChatEntry) []string {
 	var lines []string
 	for _, entry := range chat {
-		if entry.Type == "user" || entry.Type == "notice" && (strings.HasPrefix(entry.Text, "Chat started with ") || strings.HasPrefix(entry.Text, "Agent changed from ")) {
+		if entry.Type == "user" || entry.Type == "notice" && (strings.HasPrefix(entry.Text, "Chat started with ") || strings.HasPrefix(entry.Text, "Agent changed from ") || strings.HasPrefix(entry.Text, "Agent · ")) {
 			lines = append(lines, entry.Text)
 		}
 	}
@@ -109,6 +109,9 @@ func TestOriginalAgentStaysQuietAndLaterChangeReplays35t(t *testing.T) {
 	if err := f.registry.SetAgent(chat.ID, "research"); err != nil {
 		t.Fatal(err)
 	}
+	if view, _, _ := f.server.openProjectedChat(chat.ID); !strings.HasPrefix(view.Chat[len(view.Chat)-1].Key, "switched:") {
+		t.Fatalf("the change is not marked for its own row: %+v", view.Chat[len(view.Chat)-1])
+	}
 	// An old journal's notice has the same event shape and remains visible on replay.
 	f.server.bus.Publish(events.New(events.SessionUpdated, chat.ID, "", map[string]any{"notice": "Agent changed from Research to Review."}))
 	reopened := projection.NewStore()
@@ -116,7 +119,7 @@ func TestOriginalAgentStaysQuietAndLaterChangeReplays35t(t *testing.T) {
 		t.Fatal(err)
 	}
 	view, _ := reopened.CurrentChat(chat.ID, true)
-	want := []string{"First fixture message.", "Agent changed from Coder to Research.", "Agent changed from Research to Review."}
+	want := []string{"First fixture message.", "Agent · Coder → Research", "Agent changed from Research to Review."}
 	if lines := agentNoticeTranscript(view.Chat); !slices.Equal(lines, want) {
 		t.Fatalf("replayed changes %q, want %q", lines, want)
 	}

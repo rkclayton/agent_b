@@ -1168,6 +1168,8 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-work-row[hidden] { display: none; }
 .chat-work-phrase, .chat-notice-text, .chat-plain-notice { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .chat-plain-notice:is(.chat-task-nudge, .chat-agent-deleted) { color: var(--mute); white-space: normal; overflow-wrap: anywhere; }
+.chat-plain-notice.chat-switched { display:flex; align-items:center; gap:var(--s2); color:var(--ink); font:var(--ct)/var(--work-leading) var(--mono); text-align:center; text-transform:uppercase; white-space:normal; overflow-wrap:anywhere; }
+.chat-page .chat-plain-notice.chat-switched::before, .chat-page .chat-plain-notice.chat-switched::after { content:""; visibility:visible; margin:0; flex:1 1 var(--s2); height:1px; background:var(--mute); }
 .chat-agent-skill { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--ct); white-space: normal; overflow-wrap: anywhere; }
 .tool-tick.chat-work-row > span { white-space: nowrap; overflow-wrap: normal; }
 .tool-tick.chat-work-row { min-height: var(--work-leading); }

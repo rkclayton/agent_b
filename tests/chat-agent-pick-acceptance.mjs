@@ -87,7 +87,7 @@ test("a started chat still says the agent changed 38e", async () => {
   assert.ok((await post(`/api/sessions/${id}`, { agent_id: "research" })).status < 300);
   let shown = [];
   for (const deadline = Date.now() + 5000; Date.now() < deadline && !shown.length; await sleep(50)) shown = notices((await session(id)).chat);
-  assert.deepEqual(shown, ["Agent changed from UI to Research."]);
+  assert.deepEqual(shown, ["Agent · UI → Research"]);
   const moved = await post(`/api/sessions/${id}/folder`, { path: folder });
   const { agent } = await firstRun(id, "second message after the change");
   table.push(`(c) started idle chat | journal: session.updated with notice | chat: "${shown[0]}" | folder: ${moved.status}${moved.body.next_path ? " next_path" : ""} | runs with: ${agent}, original folder | error: none`);

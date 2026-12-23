@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1228,10 +1229,30 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string, selectAg
 	if initialChoice {
 		data["initial_agent_pending"] = true
 	} else if agentChanged {
-		data["notice"] = "Agent changed from " + snapshot.AgentName + " to " + agent.Name + "."
+		data["notice"], data["notice_kind"] = "Agent · "+snapshot.AgentName+" → "+agent.Name, "switched"
+	} else if notice := r.modelSwitch(snapshot, connection); notice != "" {
+		data["notice"], data["notice_kind"] = notice, "switched"
 	}
 	r.bus.Publish(events.New(events.SessionUpdated, id, "", data).WithSessionPrompt(agent.Prompt))
 	return nil
+}
+
+// modelSwitch is the line a started chat shows when its model changes (item 3cv).
+func (r *Registry) modelSwitch(before Snapshot, next *config.Connection) string {
+	if !before.started() || before.ConnectionID == "" || before.ConnectionID == next.ID {
+		return ""
+	}
+	name := func(connection *config.Connection) string {
+		value := strings.ReplaceAll(strings.TrimSpace(connection.Model), "\\", "/")
+		return cmp.Or(value[strings.LastIndex(value, "/")+1:], connection.Label)
+	}
+	was, now := before.BConnection, name(next)
+	if old, ok := r.connections(before.ConnectionID); ok {
+		if was = name(old); was == now {
+			was, now = old.Label, next.Label // one model on two connections
+		}
+	}
+	return "Model · " + was + " → " + now
 }
 
 func (r *Registry) ApplyAgentBinding(agentID string) error {

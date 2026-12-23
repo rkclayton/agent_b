@@ -335,7 +335,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   Chat draws it as its own `harness · <note>` line above the tool row. The byte-window, line-window and context-clamp headers remain in the content.
 
 - `session.created` [prompt 3] `{session}`; `session.renamed` [3] `{session_id,label}`;
-  `session.updated` `{session_id,connection_id,agent_name,main_connection,runnable,not_runnable_reason,memory_path,memory_content,permissions?}`; permissions is ask or skip, absent is ask; local verified-user change only.
+  `session.updated` `{session_id,connection_id,agent_name,main_connection,runnable,not_runnable_reason,memory_path,memory_content,permissions?}`; permissions is ask or skip, absent is ask; local verified-user change only. A started chat whose model or agent changed also carries `notice` (`Model · old → new` or `Agent · old → new`) and `notice_kind:"switched"`; its transcript row is a notice whose key starts `switched:`, drawn as a full-width rule (item 3cv).
   `session.reset` [3] `{session_id,log_path,predecessor?:{generation,offset}}`; `session.closed` [3] `{session_id}`; `session.reopened` `{session_id}`.
   Closing refuses any active/queued/paused/stopping run and retains the chat without deleting, resetting, or stopping anything.
   Closed sessions remain in projected state and in the desktop chat list; selecting one reopens it before showing it.

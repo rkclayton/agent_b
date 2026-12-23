@@ -296,6 +296,7 @@ export function noticeDisclosure(content, entry) {
     content.classList.add("chat-plain-notice");
     if (entry.key?.startsWith("task-nudge:")) content.classList.add("chat-task-nudge");
     if (entry.key?.startsWith("agent-deleted:")) content.classList.add("chat-agent-deleted");
+    if (entry.key?.startsWith("switched:")) content.classList.add("chat-switched");
     titleWhenCut(content);
     return content;
   }

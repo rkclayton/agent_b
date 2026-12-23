@@ -136,7 +136,7 @@ on the desktop in this revision. A v1 consumer can ignore the additive data.
 The [schedule vector](../internal/appmessage/testdata/chat-schedules-v1.json)
 covers the join row, start, pause and removal.
 
-A device receives these session-less events and no others: `agent.tools`, `chat.deleted`, `chat.list.patch`, `chat.list.snapshot`, `model.state`.
+A device receives these session-less events and no others: `pocket.changed`, `agent.tools`, `chat.deleted`, `chat.list.patch`, `chat.list.snapshot`, `model.state`.
 Every other session-less event (`config.changed` among them) stays on the desktop; the desktop
 counts each one it withholds, by type, in its diagnostics export. A chat's own events are not
 affected.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -75,6 +76,37 @@ func TestPocketTasksAndDesktop3d9(t *testing.T) {
 	f.request("place.event", map[string]any{"event_id": "0123456789abcdef0123456789abcdef", "event": "arrived", "place": "Home", "task_id": id, "at": time.Now(), "latitude": 1}, 400)
 	f.request("task.remove", map[string]any{"id": id}, 200)
 	f.request("task.remove", map[string]any{"id": id}, 200)
+}
+
+func TestPocketPlaceReceiptBound3d9(t *testing.T) {
+	server := &Server{roots: RuntimeRoots{Data: t.TempDir()}}
+	folder := server.pocketFolder("places")
+	if err := server.loadPocketReceipts(); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	for index := 0; index < 1001; index++ {
+		name := fmt.Sprintf("%032x.json", index)
+		if err := pocketWrite(filepath.Join(folder, name), pocketReceipt{SessionID: "s1", RunID: "r1", Completed: true}); err != nil {
+			t.Fatal(err)
+		}
+		server.pocketReceiptOrder = append(server.pocketReceiptOrder, name)
+		if err := server.prunePocketReceipts(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := pocketRecords(folder)
+	if err != nil || len(entries) != 1000 {
+		t.Fatalf("receipts=%d: %v", len(entries), err)
+	}
+	if entries[0].Name() == fmt.Sprintf("%032x.json", 0) {
+		t.Fatal("oldest receipt retained")
+	}
+	restarted := &Server{roots: server.roots}
+	if err := restarted.loadPocketReceipts(); err != nil || len(restarted.pocketReceiptOrder) != 1000 {
+		t.Fatalf("restart receipt count %d: %v", len(restarted.pocketReceiptOrder), err)
+	}
+	t.Logf("1001 place receipts and restart in %s", time.Since(start))
 }
 
 func TestPocketApprovalConfirmation3d9(t *testing.T) {

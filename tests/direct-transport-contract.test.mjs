@@ -79,7 +79,8 @@ test("the relay kind table and the vectors agree, and D9 and D10 are decided", (
   const text = readFileSync(document, "utf8");
   const vectors = JSON.parse(readFileSync(vectorsPath, "utf8"));
   const table = relayKindTable(text);
-  assert.ok(table.carried.length > 20 && table.waits.length === 10, "the table's two rows were read");
+  assert.ok(table.carried.length > 20 && table.waits.length === 11, "the table's two rows were read");
+  assert.ok(table.waits.includes("screen.look"), "Pocket Look waits for a direct route");
   const folders = JSON.parse(readFileSync(new URL("../internal/appmessage/testdata/chat-folders-v1.json", import.meta.url), "utf8"));
   assert.ok(JSON.stringify(folders).includes('"route":"chat.move"'));
   assert.deepEqual(table.carried, vectors.relay_kinds.carried.flatMap(kind => kind === "chat.create" ? [kind, "chat.move"] : [kind]));

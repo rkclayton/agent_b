@@ -280,6 +280,7 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 			"code":          (&tools.Code{}).Description(),
 			"visualization": (&tools.Visualization{}).Description(),
 			"ask_photo":     tools.NewAskPhoto().Description(),
+			"ask_network":   (tools.AskNetwork{}).Description(),
 			"agent_skill":   (tools.AgentSkill{}).Description(),
 		}),
 	}

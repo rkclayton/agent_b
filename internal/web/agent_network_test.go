@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -314,8 +315,10 @@ func TestAnAgentsSkillChangeIsListedAndUndone3cj(t *testing.T) {
 func TestTheNetworkNeedsTheSwitchAndThePlan3cj(t *testing.T) {
 	server, alpha, _ := twoAgents(t)
 	tool := server.AgentNetworkTool()
+	var pro atomic.Bool // a job the first round sent reads it while the next round changes it
+	server.agentNet.pro = pro.Load
 	for _, state := range []struct{ enabled, pro, want bool }{{true, true, true}, {true, false, false}, {false, true, false}} {
-		server.agentNet.pro = func() bool { return state.pro }
+		pro.Store(state.pro)
 		server.mu.Lock()
 		server.cfg.AgentNetwork.Enabled = state.enabled
 		server.mu.Unlock()

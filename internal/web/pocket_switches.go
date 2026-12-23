@@ -41,9 +41,13 @@ func pocketPartForRoute(route string) string {
 	}
 }
 
-// pocketPaidPlan uses the pairing's signed plan token. A missing or expired token cannot authorize a Pocket tool.
+// pocketPaidPlan uses the pairing's signed plan token, and asks for a new one before it refuses.
 // The service issues the development pairing's paid plan too.
 func (c *BrokerClient) pocketPaidPlan() bool {
+	return c.heldPaidPlan() || c.lan.ticketURL != "" && c.freshPaidPlan()
+}
+
+func (c *BrokerClient) heldPaidPlan() bool {
 	c.mu.Lock()
 	plan := c.lan.plan
 	c.mu.Unlock()

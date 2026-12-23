@@ -793,6 +793,7 @@ waits up to ten minutes for the PC to ask too, checks the ticket for this pair a
 `brokerclient.BeginPairing`, the agent's half for a phone that answers an account invitation, takes the same `TicketService` and does the same. `OnReplaced` names each pairing that
 a new one took the place of: by the PC's key ID from the ticket, by the pairing ID from the broker's notice; `FetchPlan` lists those a phone was not connected to hear of. `Connect`'s `received` runs on
 its own goroutine behind a queue of 256, so it may call `Send`; a message that finds the queue full is not acknowledged and ends the link.
+A Free link ends with `ErrRelayNeedsPro` only after the LAN and the direct attempt have ended and the ticket service, asked for a new plan token, still says Free; `OnPlanToken` is given each token fetched this way, for the app to keep.
 `Connect` asks for presence and its `event` says `peer connected` / `peer gone`.
 `DeviceClient.OnClosed` optionally receives the terminal error after link cleanup, outside the client mutex, before the existing `closed` string event. Explicit Close/context cancellation suppresses both notifications. A mid-session revoked notice yields the same fatal `Problem{Code:"revoked"}` as a HELLO refusal; no wire or telemetry word changes.
 Each side keeps at most 64 messages unacknowledged, the broker's

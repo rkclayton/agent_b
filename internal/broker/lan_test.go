@@ -10,12 +10,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -278,7 +280,7 @@ func TestTheRelayIsForAPaidPlan3ct(t *testing.T) {
 				}
 			}
 			b.mu.Unlock()
-			p.plan(t, plan, time.Now().Add(time.Hour))
+			p.planService(t, plan)
 			p.connect(t, Dial(b.address))
 			if plan == "free" {
 				select {
@@ -415,5 +417,137 @@ func TestAPairTicketIsAskedForUntilBothEndsHaveAsked3ct(t *testing.T) {
 	var problem *Problem
 	if !errors.As(err, &problem) || problem.Code != "invalid_signature" {
 		t.Fatalf("a refusal read as %v", err)
+	}
+}
+
+// planService answers the plan question with the plan it is set to, and counts the asks.
+func (p *lanPair) planService(t *testing.T, held string) (now *atomic.Value, asks *atomic.Int32) {
+	t.Helper()
+	public, key, _ := ed25519.GenerateKey(rand.Reader)
+	token := func(plan string) string {
+		return testToken(t, key, "agentb/plan-token/v1", map[string]any{"key_id": hexID(p.deviceID.KeyID()), "plan": plan,
+			"issued_at": time.Now().UTC().Format(time.RFC3339), "expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339)})
+	}
+	now, asks = &atomic.Value{}, &atomic.Int32{}
+	now.Store(held)
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asks.Add(1)
+		if now.Load() == "down" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"token": token(now.Load().(string))})
+	}))
+	t.Cleanup(service.Close)
+	p.device.SetTicketService(TicketService{Base: service.URL, Key: base64.RawURLEncoding.EncodeToString(public)})
+	if err := p.device.SetPlanToken(token(held)); err != nil {
+		t.Fatal(err)
+	}
+	return now, asks
+}
+
+// A held Free token never refuses the relay by itself: the server is asked once more, and
+// its answer decides. A server that cannot be asked refuses nothing.
+func TestTheRelayIsRefusedOnlyByAFreshPlan3ct(t *testing.T) {
+	for _, one := range []struct {
+		server string
+		stays  bool
+	}{{"free", false}, {"paid", true}, {"down", true}} {
+		t.Run(one.server, func(t *testing.T) {
+			t.Parallel()
+			b := newStandIn(t)
+			b.deadline = time.Minute
+			p := newLANPair(t, Dial(b.address))
+			b.mu.Lock()
+			b.inject = func(_ string, frame Frame) {
+				if frame.Type == direct.FrameAnswer {
+					time.Sleep(direct.SetupBudget + time.Second)
+				}
+			}
+			b.mu.Unlock()
+			now, asks := p.planService(t, "free")
+			now.Store(one.server)
+			routes, kept := make(chan string, 8), make(chan string, 8)
+			p.device.OnRoute(func(route string) { routes <- route })
+			p.device.OnPlanToken(func(token string) { kept <- token })
+			p.connect(t, Dial(b.address))
+			if !one.stays {
+				select {
+				case err := <-p.closed:
+					if !errors.Is(err, ErrRelayNeedsPro) || asks.Load() != 1 || len(routes) != 0 || len(kept) != 1 {
+						t.Fatalf("ended with %v after %d asks, routes %d, kept %d", err, asks.Load(), len(routes), len(kept))
+					}
+				case <-time.After(20 * time.Second):
+					t.Fatal("a Free plan stayed on the relay")
+				}
+				return
+			}
+			select {
+			case route := <-routes:
+				if route != RouteRelay || asks.Load() != 1 {
+					t.Fatalf("route %s after %d asks", route, asks.Load())
+				}
+			case err := <-p.closed:
+				t.Fatalf("refused on a held token: %v", err)
+			case <-time.After(20 * time.Second):
+				t.Fatal("no route was settled")
+			}
+			p.say(t, "over the relay")
+		})
+	}
+}
+
+// The PC's local address answers after the broker does: a Free link waits for it instead of
+// settling on the relay, and the plan is never asked about.
+func TestAFreeLinkWaitsForTheSlowerLAN3ct(t *testing.T) {
+	b := newStandIn(t)
+	b.deadline = time.Minute
+	p := newLANPair(t, Dial(b.address))
+	slow, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer slow.Close()
+	go func() {
+		for {
+			near, err := slow.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				time.Sleep(1500 * time.Millisecond)
+				far, err := net.Dial("tcp", p.address)
+				if err != nil {
+					_ = near.Close()
+					return
+				}
+				go func() { _, _ = io.Copy(far, near); _ = far.Close() }()
+				_, _ = io.Copy(near, far)
+				_ = near.Close()
+			}()
+		}
+	}()
+	_, asks := p.planService(t, "free")
+	p.device.SetLAN([]string{slow.Addr().String()}, nil)
+	p.connect(t, Dial(b.address))
+	waitRoute(t, p.agent, p.device, RouteLAN, 10*time.Second)
+	p.say(t, "over the LAN")
+	if asks.Load() != 0 {
+		t.Fatalf("the plan was asked about %d times", asks.Load())
+	}
+}
+
+// An expired token asks for a new one before it pauses the pairing.
+func TestAnExpiredTokenIsRenewedByConnect3ct(t *testing.T) {
+	p := newLANPair(t, unreachable)
+	p.device.SetLAN([]string{p.address}, nil)
+	_, asks := p.planService(t, "free")
+	p.device.mu.Lock()
+	p.device.lan.plan.Expires = time.Now().Add(-time.Hour)
+	p.device.mu.Unlock()
+	p.connect(t, unreachable)
+	p.say(t, "renewed")
+	if asks.Load() != 1 {
+		t.Fatalf("asked %d times", asks.Load())
 	}
 }

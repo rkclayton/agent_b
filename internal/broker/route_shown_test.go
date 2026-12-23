@@ -86,7 +86,7 @@ func TestAPhoneIsToldTheRelayWhenNoDirectRouteIsOffered(t *testing.T) {
 			p.agent.mu.Unlock()
 			routes := make(chan string, 8)
 			p.device.OnRoute(func(route string) { routes <- route })
-			p.plan(t, plan, time.Now().Add(time.Hour))
+			p.planService(t, plan)
 			p.connect(t, Dial(b.address))
 			time.Sleep(direct.SetupBudget + handshakeLimit + 2*time.Second)
 			told := []string{}

@@ -178,3 +178,29 @@ func TestTheLANListensOnlyWhenAllowed3ct(t *testing.T) {
 		}
 	}
 }
+
+// A held Free token refuses no Pocket tool until the server has been asked again, one answer
+// serves the requests refused together, and a server that is down refuses nothing.
+func TestAPocketToolIsRefusedOnlyByAFreshPlan3ct(t *testing.T) {
+	server := newTicketServer(t)
+	client, _ := ticketedPC(t, server)
+	free := broker.PlanToken{Plan: "free", IssuedAt: time.Now(), Expires: time.Now().Add(time.Hour)}
+	client.lan.plan = free
+	if !client.pocketPaidPlan() || client.lan.plan.Plan != "paid" {
+		t.Fatal("a purchase made since the held token did not count")
+	}
+	server.plan, client.lan.plan = "free", free
+	client.lan.asked = time.Time{}
+	if client.pocketPaidPlan() {
+		t.Fatal("a Free plan got a Pro tool")
+	}
+	asked := client.lan.asked
+	if client.pocketPaidPlan() || client.lan.asked != asked {
+		t.Fatal("the next request asked the server again")
+	}
+	client.lan.asked = time.Time{}
+	server.Close()
+	if !client.pocketPaidPlan() {
+		t.Fatal("refused on a held token alone")
+	}
+}

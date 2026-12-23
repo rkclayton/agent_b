@@ -11,6 +11,9 @@ import (
 	"harness/internal/direct"
 )
 
+// planAskLimit bounds asking the server for the plan before one is refused.
+const planAskLimit = 10 * time.Second
+
 // deviceLAN is the device's side of the LAN route and of its plan token (item 3ct).
 type deviceLAN struct {
 	addresses []string // the PC's, last told
@@ -19,6 +22,7 @@ type deviceLAN struct {
 	push      *pushRegisterPayload // sent when the broker comes under a LAN route
 	dial      Dialer
 	plan      PlanToken
+	renewed   func(string) // told a plan token this client fetched itself
 }
 
 // SetLAN gives the PC's last known LAN addresses ("host:port") for this pairing, and learned
@@ -41,6 +45,33 @@ func (d *DeviceClient) SetPlanToken(token string) error {
 		d.lan.plan = plan
 	}
 	return err
+}
+
+// OnPlanToken is given each plan token this client fetches for itself, for the app to keep.
+func (d *DeviceClient) OnPlanToken(renewed func(string)) {
+	d.mu.Lock()
+	d.lan.renewed = renewed
+	d.mu.Unlock()
+}
+
+// freshPlan asks the server for this device's plan now. A plan that would refuse something
+// is asked for once more first: it may have changed since the held token was signed.
+func (d *DeviceClient) freshPlan(ctx context.Context) (PlanToken, bool) {
+	d.mu.Lock()
+	base, renewed := d.tickets.Base, d.lan.renewed
+	d.mu.Unlock()
+	if base == "" {
+		return PlanToken{}, false
+	}
+	token, err := FetchPlanToken(ctx, base, d.identity)
+	if err != nil || d.SetPlanToken(token) != nil {
+		return PlanToken{}, false
+	}
+	if renewed != nil {
+		renewed(token)
+	}
+	plan, known := d.planToken()
+	return plan, known
 }
 
 func (d *DeviceClient) planToken() (plan PlanToken, known bool) {
@@ -116,9 +147,13 @@ func (d *DeviceClient) openBroker(ctx context.Context, dial Dialer, pairID []byt
 // open starts the LAN attempt, and the broker's a quarter of a second behind it; the first
 // that is ready carries the link. background, when set, brings the broker under a LAN route.
 func (d *DeviceClient) open(ctx context.Context, dial Dialer, pairID []byte) (t Transport, connectionID string, background func(), err error) {
-	if plan, known := d.planToken(); known && plan.Expired(d.now()) {
-		return nil, "", nil, ErrPlanExpired
+	plan, known := d.planToken()
+	if known && plan.Expired(d.now()) {
+		if plan, known = d.freshPlan(ctx); !known || plan.Expired(d.now()) {
+			return nil, "", nil, ErrPlanExpired
+		}
 	}
+	free := known && plan.Plan != "paid"
 	d.mu.Lock()
 	d.lan.dial = dial
 	directOn, addresses, agent, accept := d.directOn, d.lan.addresses, d.agent, d.directAccept
@@ -151,6 +186,7 @@ func (d *DeviceClient) open(ctx context.Context, dial Dialer, pairID []byte) (t 
 		}
 	}
 	var refused error
+	var ready *brokerOpened
 	for {
 		select {
 		case <-lead.C:
@@ -161,6 +197,12 @@ func (d *DeviceClient) open(ctx context.Context, dial Dialer, pairID []byte) (t 
 				if refused != nil {
 					return nil, "", nil, refused
 				}
+				if ready != nil {
+					if directOn {
+						ready.transport = newRouteTransport(ready.transport)
+					}
+					return ready.transport, ready.connectionID, nil, nil
+				}
 				startBroker()
 				continue
 			}
@@ -168,6 +210,9 @@ func (d *DeviceClient) open(ctx context.Context, dial Dialer, pairID []byte) (t 
 			route := asRoute(t)
 			d.startLAN(ctx, route)
 			route.attachLAN(channel)
+			if ready != nil {
+				broker <- *ready
+			}
 			return t, "", func() { d.brokerUnderLAN(ctx, route, broker) }, nil
 		case opened := <-broker:
 			if opened.err != nil {
@@ -175,6 +220,10 @@ func (d *DeviceClient) open(ctx context.Context, dial Dialer, pairID []byte) (t 
 					return nil, "", nil, opened.err
 				}
 				refused = opened.err // the LAN may still answer
+				continue
+			}
+			if lan != nil && free {
+				ready = &opened // a Free link needs the LAN: let that attempt end first
 				continue
 			}
 			if lan != nil {
@@ -273,11 +322,36 @@ func (d *DeviceClient) sendPush(t Transport, payload pushRegisterPayload) error 
 	return deviceSend(t, FramePushRegister, payload)
 }
 
-// refuseRelay ends a link left with the relay alone when the plan does not include it.
-func (d *DeviceClient) refuseRelay(route *routeTransport) {
-	if plan, known := d.planToken(); known && plan.Plan != "paid" {
-		route.fail(ErrRelayNeedsPro)
+// settleRelay is a link left with the relay alone, every other attempt having ended. The
+// plan decides whether it stays, and a held Free token only after the server says so again.
+func (d *DeviceClient) settleRelay(route *routeTransport, changed func(string)) {
+	stay := func() {
+		if changed != nil {
+			changed(RouteRelay)
+		}
 	}
+	if plan, known := d.planToken(); !known || plan.Plan == "paid" {
+		stay()
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), planAskLimit)
+		defer cancel()
+		plan, known := d.freshPlan(ctx)
+		select {
+		case <-route.stopped:
+			return
+		default:
+		}
+		if route.Pinned() {
+			return
+		}
+		if known && plan.Plan != "paid" {
+			route.fail(ErrRelayNeedsPro)
+			return
+		}
+		stay()
+	}()
 }
 
 // watchPlan pauses an open link at the moment its plan token expires.
@@ -288,7 +362,15 @@ func (d *DeviceClient) watchPlan(serving context.Context, t Transport) {
 			return
 		}
 		if plan.Expired(time.Now()) {
-			break
+			ask, cancel := context.WithTimeout(serving, planAskLimit)
+			plan, known = d.freshPlan(ask)
+			cancel()
+			if serving.Err() != nil {
+				return
+			}
+			if !known || plan.Expired(time.Now()) {
+				break
+			}
 		}
 		select {
 		case <-serving.Done():

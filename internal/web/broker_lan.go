@@ -8,6 +8,7 @@ import (
 	"net"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 
 	"harness/internal/broker"
@@ -24,6 +25,8 @@ const (
 	planRenewAfter = 24 * time.Hour
 	planLook       = time.Hour
 	planRetry      = 5 * time.Minute // while paused
+	planAskLimit   = 8 * time.Second
+	planAskAgain   = 5 * time.Second // requests refused together share one answer
 	ticketLimit    = 30 * time.Second
 )
 
@@ -39,6 +42,8 @@ type brokerLAN struct {
 	ticketKey string
 	planStore *credential.Store
 	plan      broker.PlanToken
+	asking    sync.Mutex // one question to the server at a time
+	asked     time.Time
 }
 
 // EnableLAN lets the paired phone connect on the local network. allowed says whether this
@@ -230,6 +235,12 @@ func (c *BrokerClient) renewPlan(ctx context.Context) error {
 	if plan.Plan != "" && !plan.Expired(time.Now()) && time.Since(plan.IssuedAt) < planRenewAfter {
 		return nil
 	}
+	return c.fetchPlan(ctx)
+}
+
+// fetchPlan asks the server for this PC's plan token now and keeps it.
+func (c *BrokerClient) fetchPlan(ctx context.Context) error {
+	var plan broker.PlanToken
 	token, err := broker.FetchPlanToken(ctx, c.lan.ticketURL, c.identity)
 	if err == nil {
 		plan, err = broker.ReadPlanToken(token, c.identity.KeyID(), c.lan.ticketKey)
@@ -244,6 +255,23 @@ func (c *BrokerClient) renewPlan(ctx context.Context) error {
 		return c.lan.planStore.Write([]byte(token))
 	}
 	return nil
+}
+
+// freshPaidPlan asks the server again before something is refused for the plan, so that a
+// purchase counts at once. A server that cannot be asked refuses nothing.
+func (c *BrokerClient) freshPaidPlan() bool {
+	c.lan.asking.Lock()
+	defer c.lan.asking.Unlock()
+	if time.Since(c.lan.asked) > planAskAgain {
+		ctx, cancel := context.WithTimeout(context.Background(), planAskLimit)
+		defer cancel()
+		if err := c.fetchPlan(ctx); err != nil {
+			c.recordPairing("plan token not renewed before a refusal: " + refusalText(err))
+			return true
+		}
+		c.lan.asked = time.Now()
+	}
+	return c.heldPaidPlan()
 }
 
 // planExpiredLocked: a token was held and has run out. A PC that never had one is not paused.

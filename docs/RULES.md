@@ -44,7 +44,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Local server ownership | Stop targets a server the app did not launch and no stop command is saved. | Save a stop command for a server started outside this app | Settings → Models → server card → Stop command | planner, item 2yb |
 | Pairings paused | This PC's or phone's plan token from the server has expired: it was offline longer than the token lasts. Every pairing on that device pauses, on every plan, until it is online once. | Offline too long — connect once to refresh | renewed daily while online | you 2026-12-22 “even a direct LAN pairing should still require an active token, even as a no account user”; item 3ct |
 | Pairing not approved | A new pairing has no signed ticket from the server for this PC and this phone. A phone checks its own before it confirms and waits at most ten minutes for the PC to ask. | The pairing was not approved by the server; try again / Free holds one phone | always | you 2026-12-22 “we already established the token system”; item 3ct |
-| Relay needs Pro | A phone on a Free plan finds the PC neither on the local network nor by a direct route. | The PC can't be reached from this network, and the relay needs Pro | your plan | you 2026-12-22 “RELAY is only for pro”; item 3ct |
+| Relay needs Pro | A phone on a Free plan finds the PC neither on the local network nor by a direct route, both attempts have ended, and the server, asked again, still says Free. | The PC can't be reached from this network, and the relay needs Pro | your plan | you 2026-12-22 “RELAY is only for pro”; item 3ct |
 | Skills off | A run requests an installed skill definition with Skills switched off for this agent. | Turn on Skills in Agents → Skills & Tools and try again. | Agents → Skills & Tools | planner, item 37f |
 | **Your approval** |  |  |  |  |
 | Elevated application start | Agent_b starts with an elevated Administrator token. | SECURITY: Agent_b refuses to run with an elevated Administrator token; local administrators can launch it normally by double-clicking start-Agent_b.cmd in File Explorer (do not use Run as administrator) | always | not asked for; found 2026-12-17 |
@@ -210,7 +210,7 @@ cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
 internal/agent 1895 9d1067f28280bf2538e84dda9eb0c907d9ef8389ae0a8702b5f9f9a9b434f004
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
-internal/broker 1322 b6e2deed9b47c233ba9a0303bd5c4337925308cbd0e93792a116ef024331b880
+internal/broker 1335 03a75a9744b6d98a714731e22ad263f07bc8e7d020c6f88af4f4cd5c3d425b4c
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/capturing 352 87f38c6ada7f9a8f6e47aa6ae597ed49fcc4687bf3d69a7f2596213384034ce8
@@ -253,6 +253,6 @@ internal/telemetry 139 32f4d21143ca22f57c77ee622d08544d7ee79ac9baa27759ec4c10305
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 4004 940e8e079377aa974f0e2bf25f9da902aa7d98a2e0270ac44c84686ff8de0316
 internal/updater 284 dfe0734e3dffe3253594ee93e300fa19f975b60d6a1a508249dff0a1ff4ca1ee
-internal/web 3922 28dabed10af63f26e008a2ac87340c05103991d1c5b640779521b1eb22489991
+internal/web 3927 47cc337257f1605c8c743a36b5234a19740dc765a56e96f41bc7c86c91558265
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

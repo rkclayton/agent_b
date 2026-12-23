@@ -66,7 +66,7 @@ Share-menu target, which starts on the phone outside a chat.
 On a Free pairing the PC answers a request for a Pro tool 403 `needs_pro` and does nothing.
 `pocket.state` and `approve` are answered on both plans. The phone still lists the tool: opening it
 shows its own screen with the Pro line and the upgrade action, never an empty or missing entry.
-The plan is the one in the pairing's plan token. In development every pairing counts as Pro. A retry is checked against the current plan before the cached response is used. On the shared `chat.attachment.upload` route, a `capture_id` without `photo_request` identifies the Pocket Capture/Share operation. A plain chat attachment or an agent's open photo request stays Free.
+The plan is the one in the pairing's plan token. Before it answers `needs_pro` the PC asks the server for a new token and goes by that, so a purchase counts at once; a server that cannot be asked refuses nothing. In development every pairing counts as Pro. A retry is checked against the current plan before the cached response is used. On the shared `chat.attachment.upload` route, a `capture_id` without `photo_request` identifies the Pocket Capture/Share operation. A plain chat attachment or an agent's open photo request stays Free.
 
 ## What this PC offers: `pocket.state`
 

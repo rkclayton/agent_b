@@ -129,14 +129,13 @@ func (d *DeviceClient) sayHello(ctx context.Context, t Transport) {
 		d.mu.Lock()
 		same, offered, changed := d.session == session, d.directNow != nil, d.routeChanged
 		d.mu.Unlock()
-		if !same || route.Pinned() {
-			return
+		if !same || offered || route.Pinned() {
+			return // an offered attempt settles the route itself when it ends (directDone)
 		}
-		// the PC offered no direct route at all: the relay is the route that stays
-		if plan, known := d.planToken(); known && plan.Plan == "paid" && !offered && changed != nil {
-			changed(RouteRelay)
+		// the PC offered no direct route at all: the relay is what is left
+		if _, known := d.planToken(); known {
+			d.settleRelay(route, changed)
 		}
-		d.refuseRelay(route)
 	})
 	go func() { _ = d.sendNow(ctx, DirectHello) }()
 }
@@ -295,14 +294,13 @@ func (d *DeviceClient) directDone(state *deviceDirect, result direct.Result) {
 		route = state.word()
 	}
 	d.mu.Unlock()
-	if changed != nil {
+	if !state.pinned && !state.lan {
+		d.settleRelay(state.route, changed)
+	} else if changed != nil {
 		changed(route)
 	}
 	if state.lan {
 		return
-	}
-	if !state.pinned {
-		d.refuseRelay(state.route)
 	}
 	d.observe(events.DirectAttempt, attemptRecord(result, strings.ReplaceAll(client, "/", "-")))
 }

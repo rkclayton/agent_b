@@ -221,7 +221,12 @@ and pinned, and the setup's stage is `route_pinned`. From then until the transpo
 
 The relay needs a paid plan (operator, 2026-12-22: "RELAY is only for pro"). A device whose plan
 token says `free` ends its link when no direct route opened, and shows one line: "The PC can't be
-reached from this network, and the relay needs Pro". The relay session that carries the signaling
+reached from this network, and the relay needs Pro". Two rules come before that end. The local
+network and the direct attempt have both ended; while either is still being tried the state is
+"connecting" and no route is told. And the device has asked the server for its plan again: a held
+`free` token never decides by itself, a `paid` answer keeps the relay at once, and a server that
+cannot be asked refuses nothing. The app shows the line in the chat's state area, never as a popup
+that blocks it, and clears it when a route comes up. The relay session that carries the signaling
 is opened on every plan. Until the route is decided, at most the setup budget, a unit can cross it.
 A device with no plan token is not limited by this end; the broker keeps its own limits.
 

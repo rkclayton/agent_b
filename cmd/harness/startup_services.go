@@ -55,6 +55,10 @@ func (a *harnessApp) openJournal() {
 	a.web.SetProfiles(a.profileManager)
 	if !hostplatform.Desktop {
 		a.web.SetHeadless()
+		if hostplatform.NativeWindow && hostWindowMode {
+			attachHostWindowActions(a.web)
+			a.web.SetNativeDesktop()
+		}
 	} else {
 		attachHostWindowActions(a.web)
 		updateManager := updater.New(updater.Options{

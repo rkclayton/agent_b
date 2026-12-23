@@ -451,3 +451,5 @@ runtime must also pass a hidden, 15-second `--version` check before model downlo
 ### Kokoro read-aloud
 
 The optional Windows x64 voice pack downloads over HTTPS into a staging directory. Each file has a pinned byte count and SHA-256. The runtime archive has a bounded, link-free extraction and the pack is renamed into place after verification. The child process runs without a window. It listens on loopback with a per-process secret and exits when Agent_b closes or removes the pack. The browser sends text to the local harness and the harness sends it to the local speech runtime. Chat text and audio stay on the PC. Agent_b does not log either.
+
+The optional Linux desktop package hosts the local authenticated page in the system WebKitGTK view, with its own private data folder. External document navigation opens in the user's ordinary browser; no debugging listener or native JavaScript host object is added. The headless listener remains numeric loopback only.

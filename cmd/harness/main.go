@@ -1006,6 +1006,9 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 	if hostplatform.Desktop {
 		startHostWindow(cfg.Listen, applicationRoot, browserBootstrap, closeRequests)
 	} else {
+		if hostplatform.NativeWindow && hostWindowMode {
+			startHostWindow(listener.Addr().String(), applicationRoot, browserBootstrap, closeRequests)
+		}
 		address := listener.Addr().String()
 		fmt.Printf("Agent_b listening on http://%s. Forward this port over SSH and open this URL in your browser: http://%s/setup#agentb-bootstrap=%s\n", address, address, browserBootstrap)
 	}
@@ -1216,7 +1219,7 @@ func openHostWindow(url, applicationRoot string) bool {
 		recordWindowFate(fmt.Sprintf("host window: unavailable, using the browser instead (%v)", err))
 		return false
 	} else {
-		log.Printf("host window: WebView2 runtime %s", version)
+		log.Printf("host window: %s runtime %s", hostplatform.NativeWindowRuntime, version)
 	}
 	for attempt := 1; ; attempt++ {
 		err := hostWindowRunner(url, hostWindowUserData, "Agent_b", applicationRoot)

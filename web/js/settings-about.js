@@ -25,9 +25,9 @@ function about() {
   const tag = build.tag ? (String(build.tag).startsWith("v") ? build.tag : `v${build.tag}`) : "version unknown";
   const commit = String(build.commit || "unknown").slice(0, 7);
   if (store.headless) {
-    return `${subhead("This install")}${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit} · experimental headless`)}</code>`)}
+    return `${subhead("This install")}${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit} · ${store.native_desktop ? "Linux desktop" : "experimental headless"}`)}</code>`)}
       ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer" data-release-history>GitHub Releases</a>')}
-      ${subhead("Updates")}${row("Update", "Download a new archive to update.")}
+      ${subhead("Updates")}${row("Update", store.native_desktop ? "Install the new Linux desktop package to update." : "Download a new archive to update.")}
       ${subhead("Diagnostics")}${telemetry()}
       ${row("", '<button type="button" data-action="export-diagnostics">Export diagnostics</button>')}`;
   }

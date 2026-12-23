@@ -9,6 +9,7 @@ import (
 
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/hostplatform"
 	"harness/internal/profiles"
 	"harness/internal/projection"
 	"harness/internal/signing"
@@ -85,7 +86,11 @@ func (a *harnessApp) loadConfig() {
 		// them serve and return: setting it beside the last serve call gave a
 		// first-run install no window at all, which is the one case where the
 		// operator has never seen the product before.
-		hostWindowUserData = filepath.Join(a.paths.Data, "webview2")
+		if hostplatform.Desktop {
+			hostWindowUserData = filepath.Join(a.paths.Data, "webview2")
+		} else if hostplatform.NativeWindow {
+			hostWindowUserData = filepath.Join(a.paths.Data, "webkitgtk")
+		}
 	}
 }
 

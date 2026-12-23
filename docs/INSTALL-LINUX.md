@@ -1,5 +1,17 @@
 # Agent_b for Linux (experimental)
 
+## Desktop
+
+Install the desktop package on Ubuntu 24.04 or compatible Debian-based distributions. Choose [amd64](../../../releases/latest/download/agentb-desktop-amd64.deb) or [arm64](../../../releases/latest/download/agentb-desktop-arm64.deb), and verify the [desktop checksums](../../../releases/latest/download/agentb-desktop-SHA256SUMS).
+
+```sh
+sudo apt install ./agentb-desktop-amd64.deb
+```
+
+Open Agent_b from the application menu. The native WebKitGTK window hosts the same local app and data; it needs a desktop display. Stop a separately running headless instance before opening the desktop with the same data directory. Desktop updates use a new package.
+
+## Headless
+
 [amd64 (x86_64)](../../../releases/latest/download/agentb-linux-amd64.tar.gz) · [arm64 (aarch64)](../../../releases/latest/download/agentb-linux-arm64.tar.gz) · [SHA256 checksums](../../../releases/latest/download/agentb-linux-SHA256SUMS). Download the matching archive and checksum file together.
 
 On the Linux host, set `arch` to `amd64` or `arm64` and run:

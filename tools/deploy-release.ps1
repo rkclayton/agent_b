@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$releaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'signed-upgrade-window', 'linux-archives', 'publish', 'public-installer-answer')
+$releaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'signed-upgrade-window', 'linux-archives', 'linux-desktop', 'publish', 'public-installer-answer')
 $releaseClock = [Diagnostics.Stopwatch]::StartNew()
 $releaseStepStarted = 0L
 function Complete-ReleaseStep([string]$Name) {
@@ -38,8 +38,11 @@ $commitExit = $LASTEXITCODE
 $commit = [string]($commitOutput | Select-Object -First 1)
 if ($commitExit -ne 0 -or $commit.Trim() -notmatch '^[0-9a-fA-F]{40}$') { throw "DEPLOY REFUSED: tag $Tag does not resolve to a commit." }
 $commit = $commit.Trim().ToLowerInvariant()
-& node (Join-Path $repository 'tools\release-ci.mjs') $commit
+$releaseCIOutput = @(& node (Join-Path $repository 'tools\release-ci.mjs') $commit)
 if ($LASTEXITCODE -ne 0) { throw "DEPLOY REFUSED: hosted CI is not green on $commit." }
+$releaseCIOutput | Write-Host
+if (($releaseCIOutput -join "`n") -notmatch 'Hosted CI passed in run (\d+)') { throw "DEPLOY REFUSED: hosted CI run id missing." }
+$releaseCIRun = $Matches[1]
 Write-Host "HOSTED CI: green on $commit"
 Complete-ReleaseStep 'hosted-ci-green'
 if (-not (Test-Path -LiteralPath $notesPath -PathType Leaf)) { throw "DEPLOY REFUSED: release notes are missing: $notesPath" }
@@ -187,6 +190,14 @@ $linuxOutput = Join-Path $candidate 'linux'
 if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: Linux archives could not be built and verified.' }
 $linuxAssets = @('agentb-linux-amd64.tar.gz','agentb-linux-arm64.tar.gz','agentb-linux-SHA256SUMS' | ForEach-Object { Join-Path $linuxOutput $_ })
 Complete-ReleaseStep 'linux-archives'
+$desktopOutput = Join-Path $candidate 'linux-desktop'
+& $gh.Source run download $releaseCIRun --repo $repositoryName --name linux-desktop-packages --dir $desktopOutput
+if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: Linux desktop packages missing from the green CI run.' }
+& node (Join-Path $repository 'tools\verify-linux-desktop.mjs') $desktopOutput $Tag
+if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: Linux desktop packages failed identity or privacy verification.' }
+$linuxAssets += @('agentb-desktop-amd64.deb','agentb-desktop-arm64.deb','agentb-desktop-SHA256SUMS' | ForEach-Object { Join-Path $desktopOutput $_ })
+Complete-ReleaseStep 'linux-desktop'
+
 $createLine = "gh release create $Tag --repo $repositoryName --verify-tag --title `"Agent_b $Tag`" --notes-file `"$notesPath`""
 $linuxUpload = ($linuxAssets | ForEach-Object { "`"$_`"" }) -join ' '
 $uploadLine = "gh release upload $Tag `"$setupPath`" `"$releaseManifestPath`" $linuxUpload --repo $repositoryName --clobber"

@@ -65,6 +65,7 @@ type Server struct {
 	registry          *session.Registry
 	webDir            string
 	headless          bool
+	nativeDesktop     bool
 	scheduler         *agent.Scheduler
 	schedules         *cron.Manager
 	runner            *agent.Runner
@@ -294,6 +295,7 @@ func (s *Server) SetNotifications(manager notificationManager, store *credential
 	s.notifications, s.notificationStore = manager, store
 }
 func (s *Server) SetUpdater(manager *updater.Manager)                  { s.updater = manager }
+func (s *Server) SetNativeDesktop()                                    { s.nativeDesktop = true }
 func (s *Server) SetHeadless()                                         { s.headless = true }
 func (s *Server) SetSigningManager(manager signing.Manager)            { s.setSigningManager(manager) }
 func (s *Server) SetHostWindowAction(action func(string, string) bool) { s.hostWindowAction = action }

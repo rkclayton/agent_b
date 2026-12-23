@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\removal-guard.ps1')
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\deploy-candidate-state.ps1')
 $deploy = Get-Content -Raw -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\deploy-release.ps1')
-$expectedReleaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'signed-upgrade-window', 'publish', 'public-installer-answer')
+$expectedReleaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'signed-upgrade-window', 'linux-archives', 'linux-desktop', 'publish', 'public-installer-answer')
 $stepMatch = [regex]::Match($deploy, '(?s)\$releaseSteps\s*=\s*@\((?<steps>.*?)\)')
 if (-not $stepMatch.Success) { throw 'Deploy does not declare its release-tier step list.' }
 $actualReleaseSteps = @([regex]::Matches($stepMatch.Groups['steps'].Value, "'([^']+)'") | ForEach-Object { $_.Groups[1].Value })
@@ -117,7 +117,7 @@ foreach ($required in @('$commitExit', '$headExit', '$statusExit', 'privacy-gate
 }
 # Item 37y: hosted CI is read by tools/release-ci.mjs, which lists the push runs of ci.yml for the
 # exact commit; deploy refuses unless it exits zero.
-if ($deploy -notmatch "& node \(Join-Path \`$repository 'tools\\release-ci\.mjs'\) \`$commit\s*[\r\n]+if \(\`$LASTEXITCODE -ne 0\) \{ throw `"DEPLOY REFUSED: hosted CI is not green") {
+if ($deploy -notmatch "& node \(Join-Path \`$repository 'tools\\release-ci\.mjs'\) \`$commit\)\s*[\r\n]+if \(\`$LASTEXITCODE -ne 0\) \{ throw `"DEPLOY REFUSED: hosted CI is not green") {
     throw 'Deploy does not refuse unless tools/release-ci.mjs passes for the tagged commit.'
 }
 $releaseCi = Get-Content -Raw -LiteralPath (Join-Path $repository 'tools\release-ci.mjs')

@@ -40,7 +40,7 @@ func parseLaunchFlags() launchFlags {
 	// our own window. One process and one binary still:
 	// this is a mode of the server, not a second executable, and the browser
 	// path stays supported for every case where the runtime is absent.
-	f.window = flag.Bool("window", false, "host the page in Agent_b's own window (Windows, needs the WebView2 runtime)")
+	f.window = flag.Bool("window", false, "host the page in Agent_b's own window (desktop build, system web view)")
 	// install mode. Everything after --install is the installer's,
 	// so it is taken before flag.Parse and passed through untouched — the
 	// PowerShell installer's parameters stay its own and cannot drift from a
@@ -182,7 +182,7 @@ func (a *harnessApp) prepareLaunch() bool {
 	if err := preparePlatformAssets(&paths, *a.flags.applicationOverride != ""); err != nil {
 		startupFatalf("prepare application files: %v", err)
 	}
-	if !hostplatform.Desktop {
+	if !hostplatform.NativeWindow {
 		*a.flags.window = false
 		startupFailure.window = false
 	}

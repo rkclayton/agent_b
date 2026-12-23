@@ -285,6 +285,9 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 	}
 	if s.headless {
 		state["headless"] = true
+		if s.nativeDesktop {
+			state["native_desktop"] = true
+		}
 	}
 	return state
 }

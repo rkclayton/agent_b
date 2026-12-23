@@ -190,13 +190,20 @@ $linuxOutput = Join-Path $candidate 'linux'
 if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: Linux archives could not be built and verified.' }
 $linuxAssets = @('agentb-linux-amd64.tar.gz','agentb-linux-arm64.tar.gz','agentb-linux-SHA256SUMS' | ForEach-Object { Join-Path $linuxOutput $_ })
 Complete-ReleaseStep 'linux-archives'
-$desktopOutput = Join-Path $candidate 'linux-desktop'
-& $gh.Source run download $releaseCIRun --repo $repositoryName --name linux-desktop-packages --dir $desktopOutput
-if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: Linux desktop packages missing from the green CI run.' }
-& node (Join-Path $repository 'tools\verify-linux-desktop.mjs') $desktopOutput $Tag
-if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: Linux desktop packages failed identity or privacy verification.' }
-$linuxAssets += @('agentb-desktop-amd64.deb','agentb-desktop-arm64.deb','agentb-desktop-SHA256SUMS' | ForEach-Object { Join-Path $desktopOutput $_ })
-Complete-ReleaseStep 'linux-desktop'
+# L5 desktop distribution begins with the planner-assigned v1.87.0 release.
+if ([version]$Tag.Substring(1) -ge [version]'1.87.0') {
+    $desktopOutput = Join-Path $candidate 'linux-desktop'
+    & $gh.Source run download $releaseCIRun --repo $repositoryName --name linux-desktop-packages --dir $desktopOutput
+    if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: Linux desktop packages missing from the green CI run.' }
+    & node (Join-Path $repository 'tools\verify-linux-desktop.mjs') $desktopOutput $Tag
+    if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: Linux desktop packages failed identity or privacy verification.' }
+    $linuxAssets += @('agentb-desktop-amd64.deb','agentb-desktop-arm64.deb','agentb-desktop-SHA256SUMS' | ForEach-Object { Join-Path $desktopOutput $_ })
+    Complete-ReleaseStep 'linux-desktop'
+} else {
+    Write-Host 'RELEASE STEP: linux-desktop skipped (desktop distribution begins at v1.87.0)'
+    $script:releaseStepStarted = $releaseClock.ElapsedMilliseconds
+}
+
 
 $createLine = "gh release create $Tag --repo $repositoryName --verify-tag --title `"Agent_b $Tag`" --notes-file `"$notesPath`""
 $linuxUpload = ($linuxAssets | ForEach-Object { "`"$_`"" }) -join ' '

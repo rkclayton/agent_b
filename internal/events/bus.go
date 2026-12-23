@@ -269,8 +269,8 @@ func (b *Bus) ListenWithDone(ctx context.Context, name string) (<-chan Event, <-
 	return out, done
 }
 
-// ListenUntilDrop is for a listener whose owning connection must be ended on
-// overflow. The caller resubscribes by establishing that connection again.
+// ListenUntilDrop is for a listener that must know its queue overflowed: what it
+// holds is no longer whole. The caller subscribes again and sends a fresh state.
 func (b *Bus) ListenUntilDrop(name string) (chan Event, <-chan struct{}, func()) {
 	return b.subscribe(name, nil)
 }

@@ -648,6 +648,14 @@ func (p *phoneStreamState) preparedAnswer() bool {
 	defer p.mu.Unlock()
 	return p.prepared && p.mode == 1
 }
+func (p *phoneStreamState) openSession() string {
+	if p == nil {
+		return ""
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.session
+}
 func (p *phoneStreamState) opened() bool    { p.mu.Lock(); defer p.mu.Unlock(); return p.mode != 0 }
 func (p *phoneStreamState) cancelPrepared() { p.reset() }
 func (p *phoneStreamState) activate() {
@@ -710,10 +718,16 @@ func (s *Server) streamUnitsToDeviceResuming(ctx context.Context, client deviceS
 }
 
 func (s *Server) streamUnitsToDeviceOpening(ctx context.Context, client deviceSink, resume map[string]projection.Snapshot, live *phoneStreamState) {
-	s.streamToDeviceWithPushes(ctx, client, resume, live)
+	// item 3cq: sends wait while a direct route is set up, and the bounded queues overflow
+	// behind them. The stream starts again on the same link, each chat from where it was;
+	// returning would close the link.
+	for s.streamToDeviceWithPushes(ctx, client, resume, live) && ctx.Err() == nil {
+	}
 }
 
-func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink, resume map[string]projection.Snapshot, live *phoneStreamState) {
+func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink, resume map[string]projection.Snapshot, live *phoneStreamState) (overflowed bool) {
+	// the chat already open on this link, when the stream starts again on it (item 3cq)
+	open := live.openSession()
 	raw, dropped, unsubscribeRaw := s.bus.ListenUntilDrop("phone")
 	defer unsubscribeRaw()
 	var sent, list, snapshots, joinPatches int64
@@ -801,7 +815,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		sessions, subscribed, unsubscribe, err := s.projector.SubscribeList(cursors)
 		if err != nil {
 			log.Printf("broker: the projection could not be subscribed: %v", err)
-			return
+			return false
 		}
 		defer unsubscribe()
 		folders := s.decorateChatList(sessions)
@@ -812,8 +826,19 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		listed.know(sessions)
 		send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListSnapshot, "", "", map[string]any{"folders": folders, "total": len(sessions), "next": listOrNone(next)})})
 		activities = make(map[string]string, len(page))
+		// A join's snapshot has no transcript, so the open chat is told where it now is: a
+		// phone behind that asks for what it missed, and one that is not passes it over.
+		if snapshot, found := sessions[open]; found && open != "" {
+			at := projection.Patch{SchemaVersion: snapshot.SchemaVersion, SessionID: open, PreviousCursor: snapshot.Cursor, Cursor: snapshot.Cursor, Operations: []projection.Operation{}}
+			if live.accept(at) {
+				send(map[string]any{"v": 1, "kind": "patch", "data": at})
+			}
+		}
 		for id, snapshot := range page {
 			activities[id] = snapshot.LastActivity
+			if id == open {
+				continue
+			}
 			bounded := s.firstScreenSessions(map[string]projection.Snapshot{id: snapshot}, "-")[id]
 			previous, reconnect := resume[id]
 			// a tail longer than deviceTailBytes of journal is sent as the bounded snapshot (item 309).
@@ -862,10 +887,12 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				send(map[string]any{"v": 1, "kind": "patch", "data": patch})
 			}
 		case <-dropped:
-			return
+			flush()
+			return true
 		case patch, ok := <-patches:
 			if !ok {
-				return
+				flush()
+				return true
 			}
 			current, found := s.projector.CurrentChat(patch.SessionID, false)
 			// a chat the device's list lacks arrives as a row before its patch.
@@ -917,7 +944,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 			flush()
 		case event, ok := <-raw:
 			if !ok {
-				return
+				return true
 			}
 			if event.Type == agent.PhotoRequested || event.Type == agent.PhotoClosed {
 				if request, ok := event.Data.(agent.PhotoRequest); ok {
@@ -975,7 +1002,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				s.phone.Stream.NoteDropped(event.Type)
 			}
 		case <-ctx.Done():
-			return
+			return false
 		}
 	}
 }

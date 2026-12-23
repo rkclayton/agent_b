@@ -445,6 +445,11 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 			if err := DecodeInto(frame.Payload, &in); err != nil {
 				return err
 			}
+			if in.PairingID != hexID(p.PairingID) {
+				// item 3cq: a phone paired with two PCs has one broker connection, and the
+				// other PC's handshake arrives here too; it is not this link's to answer
+				continue
+			}
 			out, kind := SessionFrame{PairingID: in.PairingID, HandshakeID: in.HandshakeID, SenderKeyID: hexID(me), RecipientID: in.SenderKeyID}, byte(FrameSessionResp)
 			if frame.Type == FrameSessionInit {
 				if !openedAt.IsZero() {
@@ -590,6 +595,9 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 			var peer peerPayload
 			if err := DecodeInto(frame.Payload, &peer); err != nil {
 				return err
+			}
+			if peer.PairingID != hexID(p.PairingID) {
+				continue // the phone's other PC (item 3cq)
 			}
 			d.mu.Lock()
 			if d.link == t && peer.LastSeen != "" && peer.PairingID == hexID(d.agent.PairingID) {

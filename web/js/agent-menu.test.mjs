@@ -24,7 +24,7 @@ const measure = async (steps) => {
 };
 const at = (offset, extra) => chat("a", { cursor: { generation: 1, offset }, ...extra });
 const page = measurePage({
-  state: { sessions: { a: at(1) }, connections, config: { agents, connections } }, selected: "a", measure,
+  state: { sessions: { a: at(1) }, connections, config: { agents, connections } }, tree: { folders: [], chats: [at(1)] }, selected: "a", measure,
   argument: [["default", at(2)], ["moved", at(3, { connection_id: "two", model_override: "two" })], ["returning", at(4, { connection_id: "two", model_override: "two", pending_model: "agent-default" })]],
 });
 

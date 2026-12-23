@@ -27,7 +27,7 @@ const modes = ["ask", "skip", "contained"], statuses = ["idle", "running"];
 const steps = statuses.flatMap((status, round) => modes.map((mode, at) => [`${mode} ${status}`, chat("a", { permissions: mode === "ask" ? "" : mode, run: { status }, cursor: { generation: 1, offset: 2 + round * modes.length + at } })]));
 const open = (width, reducedMotion = "no-preference") => measurePage({
   state: { sessions: { a: chat("a") }, config: { agents: [{ name: "Agent_b", id: "agent_b", b: "one" }], connections: [] }, connections: [{ id: "one", model: "stand-in" }] },
-  selected: "a", width, reducedMotion, measure, argument: steps,
+  tree: { folders: [], chats: [chat("a")] }, selected: "a", width, reducedMotion, measure, argument: steps,
 }).then(({ value }) => value);
 const pages = Promise.all([open(1280), open(520)]);
 

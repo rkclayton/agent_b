@@ -1,3 +1,4 @@
+import { renderEffectivePromptEntry } from "./settings-effective-prompt.js";
 import { api, store, subscribe } from "./bus.js";
 import { navigationSurfaceReady, recordViewMount } from "./navigation-telemetry.js";
 import { notePage } from "./page-health.js";
@@ -8,7 +9,6 @@ import { speech } from "./response-actions.js";
 import { renderChatsPage, voiceSetting } from "./settings-chats.js";
 import { renderGeneralPage } from "./settings-general.js";
 import { renderContextPage } from "./settings-context.js";
-import { renderEffectivePromptEntry } from "./settings-effective-prompt.js";
 import { renderRunPage } from "./settings-run.js";
 import { renderNotificationsPage } from "./settings-notifications.js";
 import { renderProfilesPage } from "./settings-profiles.js";
@@ -506,7 +506,6 @@ export function render(force = false) {
   settingsState.deferredSettingsRender = false;
   const active = store.sessions[store.active];
   const priorView = renderedSettingsView;
-  const tableScrolls = [...sheet.querySelectorAll(".agent-model-table-wrap")].map(node=>[node.scrollLeft,node.scrollTop]);
   const openCapabilityAnchor = sheet.querySelector(".agent-capability-menu:not([hidden])")?.previousElementSibling;
   const openCapability = openCapabilityAnchor?.dataset.id;
   if (priorView) settingsScroll.set(priorView, sheet.querySelector(".settings-content")?.scrollTop || 0);
@@ -556,7 +555,7 @@ export function render(force = false) {
     storage: () => renderWorkspacePage(settingsPageContext(active)),
     about: () => {
       const context = settingsPageContext(active);
-      return renderAboutPage(context) + renderEffectivePromptEntry() + renderSecurityPage("advanced", active, context) + renderMergeSummariesRow(context) + renderAgentNetwork(context);
+      return renderAboutPage({...context, effectivePromptEntry: renderEffectivePromptEntry()}) + renderSecurityPage("advanced", active, {...context, experimentalRows:renderMergeSummariesRow(context)}) + renderAgentNetwork(context);
     },
     session: () => renderSecurityPage("session", active, settingsPageContext(active)),
   };
@@ -586,7 +585,6 @@ export function render(force = false) {
     const value = input.id === "discord-webhook-url" ? settingsState.webhookDraft : input.dataset.newField ? settingsState.newModel?.api_key : secretValues.get(controlKey(input));
     if (value) input.value = value;
   }
-  [...sheet.querySelectorAll(".agent-model-table-wrap")].forEach((node,index)=>{ if(tableScrolls[index]) node.scrollTo(...tableScrolls[index]); });
   for (const [id, value] of actionDrafts) {
     const input = sheet.querySelector(`#${CSS.escape(id)}`);
     if (input) input.value = value;

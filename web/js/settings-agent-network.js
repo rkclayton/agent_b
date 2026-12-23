@@ -1,3 +1,4 @@
+import { patternGroup } from "./settings-pattern.js";
 import { agentNetwork as network, askAgentNetwork } from "./agent-network.js";
 import { setSelection, store } from "./bus.js";
 import { field } from "./settings-fields.js";
@@ -40,7 +41,7 @@ export function renderAgentNetwork(context) {
   const later = (label) => row(label, '<span class="control-note">Later version</span>');
   const plan = network.pro ? "" : row("Plan", `<span class="setting-value">Agent network is part of AgentB Pro</span>${network.signed_in ? '<a href="https://agentb.app" target="_blank" rel="noopener noreferrer">Upgrade</a>' : '<button type="button" data-action="agent-network-account">Sign in</button>'}`);
   const agents = store.config.agents || [];
-  return `<section class="agent-network">${subhead("Agent network")}${plan}
+  return `<section class="agent-network">${patternGroup("Agent network",`${plan}
   ${toggle("agent_network.enabled", "Agent network", !!saved.enabled)}
   ${later("Name of this install")}
   ${select("agent_network.incoming", "Incoming jobs", jobModes, saved.incoming || "ask_then_run")}
@@ -50,7 +51,7 @@ export function renderAgentNetwork(context) {
   ${toggle("agent_network.skill_changes", "Agents change skills", saved.skill_changes !== false)}
   ${select("agent_network.hop_limit", "Hop limit", [[2, "2"], [4, "4"], [8, "8"]].concat([2, 4, 8, 0, undefined].includes(saved.hop_limit) ? [] : [[saved.hop_limit, String(saved.hop_limit)]]), saved.hop_limit || 4, "number")}
   ${network.problem ? `<p role="alert" class="settings-feedback alarm">${html(network.problem)}</p>` : ""}
-  ${network.on ? subhead("Ran without your answer") + ranList(html, attr) : ""}</section>`;
+  ${network.on ? subhead("Ran without your answer") + ranList(html, attr) : ""}`)}</section>`;
 }
 
 function marked(text, mark) {

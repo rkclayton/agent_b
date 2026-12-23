@@ -82,9 +82,9 @@ function shell(page, context) {
 	`, `<button type="button" data-action="trusted-folder-add" ${context.trustedFolderEditor != null ? "disabled" : ""}>Add folder</button>`) + standingGrantRows(),
   phone: () => brokerRows(context),
 	credentials: () => credentialRows(context.credentialQuery || "") + connectors(context),
-	advanced: () => `${subhead("Experimental")}
+	advanced: () => patternGroup("Experimental",`
 	${row("Quick check", `<button type="button" role="switch" aria-checked="${quickCheck}" aria-label="Quick check before confirmations" aria-describedby="quick-check-tip" class="switch ${quickCheck ? "on" : ""}" data-action="config-toggle" data-path="shell.quick_check_untrusted" data-value="${!quickCheck}"><span></span></button><span class="setting-tip" tabindex="0" role="note" id="quick-check-tip" aria-label="${attr(quickCheckTip)}" data-tip="${attr(quickCheckTip)}">ⓘ</span>`)}
-`,
+${context.experimentalRows || ""}`),
   };
   return parts[page]?.() || "";
 }

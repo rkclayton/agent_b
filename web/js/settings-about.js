@@ -1,14 +1,19 @@
 import { renderMarkdown } from "./markdown.js";
+import { patternGroup } from "./settings-pattern.js";
 
 const referenceSource = typeof document === "undefined" ? null : document.getElementById("reference-source");
 if (referenceSource) renderMarkdown(document.getElementById("reference-text"), referenceSource.value);
 
-let store, row, toggle, html, signInStart, subhead, pendingValue;
+let store, row, toggle, html, signInStart, pendingValue, effectivePromptEntry;
 function useSettingsContext(context) {
-  ({ store, row, toggle, html, signInStart, pendingValue = (_key, value) => value, subhead = () => "" } = context);
+  ({ store, row, toggle, html, signInStart, pendingValue = (_key, value) => value, effectivePromptEntry = "" } = context);
 }
 function telemetry() {
   return toggle("telemetry.enabled", "Anonymous diagnostics", store.config.telemetry?.enabled !== false);
+}
+
+function diagnosticsGroup() {
+  return patternGroup("Diagnostics",telemetry()+row("Export diagnostics",'<button type="button" data-action="export-diagnostics">Export diagnostics</button>')+(effectivePromptEntry ? row("Effective prompt",effectivePromptEntry) : ""));
 }
 
 // item 36r: an update never restarts the app under a run in session.
@@ -31,12 +36,9 @@ function about() {
   const tag = build.tag ? (String(build.tag).startsWith("v") ? build.tag : `v${build.tag}`) : "version unknown";
   const commit = String(build.commit || "unknown").slice(0, 7);
   if (store.headless) {
-    return `${subhead("This install")}${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit} · ${store.native_desktop ? "desktop" : "experimental headless"}`)}</code>`)}
+    return patternGroup("This install",`${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit} · ${store.native_desktop ? "desktop" : "experimental headless"}`)}</code>`)}
       ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer" data-release-history>GitHub Releases</a>')}
-      ${signInStart?.supported ? signInRow() : ""}
-      ${subhead("Updates")}${row("Update", store.native_desktop ? "Install the new desktop package to update." : "Download a new archive to update.")}
-      ${subhead("Diagnostics")}${telemetry()}
-      ${row("", '<button type="button" data-action="export-diagnostics">Export diagnostics</button>')}`;
+      ${signInStart?.supported ? signInRow() : ""}`) + patternGroup("Updates",row("Update",store.native_desktop ? "Install the new desktop package to update." : "Download a new archive to update.")) + diagnosticsGroup();
   }
   const signatureStatus = store.signature?.status;
   const signatureWord = !signatureStatus ? "signature unverified" : signatureStatus === "Valid" ? "signed" : "unsigned";
@@ -106,16 +108,14 @@ function about() {
     : "";
   const checked = update.checked_at ? new Date(update.checked_at).toLocaleString() : "never";
   const started = store.server_started_at ? new Date(store.server_started_at).toLocaleString() : "unknown";
-  return `${subhead("This install")}${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit}${build.dirty ? " · dirty" : ""} · ${signatureWord}`)}</code>`)}
+  return patternGroup("This install",`${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit}${build.dirty ? " · dirty" : ""} · ${signatureWord}`)}</code>`)}
     ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer" data-release-history>GitHub Releases</a>')}
     ${row("Server", `<span class="settings-server-value">server started <time class="settings-server-started">${html(started)}</time>, ${html(tag)}</span>`)}
-    ${signInRow()}
-    ${subhead("Updates")}
+    ${signInRow()}`) + patternGroup("Updates",`
     ${toggle("updates.auto_check", "Check for updates", store.config.updates?.auto_check !== false)}
     ${row("Checked", `<span>checked <time class="settings-update-checked">${html(checked)}</time></span><button type="button" data-action="check-update" ${update.checking ? "disabled" : ""}>${update.checking ? "Checking…" : "Check now"}</button>`, update.error ? "invalid" : "")}
     ${row("Update", `<span${waiting ? ` data-update-wait="1" data-update-line="${attrOf(status)}" data-update-processed="${Number(update.processed || 0)}" data-update-total="${Number(update.total || 0)}"` : ""}>${html(status)}</span>${outcomeLine && update.available && status !== outcomeLine ? `<span class="settings-update-note">${html(outcomeLine)}</span>` : ""}${noteMarkup}${installAction}`, (update.error || outcome?.ok === false || outcome?.running) ? "invalid" : "")}
-    ${subhead("Diagnostics")}${telemetry()}
-    ${row("", `<button type="button" data-action="export-diagnostics">Export diagnostics</button>`)}`;
+    `) + diagnosticsGroup();
 }
 export function renderAboutPage(context) {
   useSettingsContext(context);

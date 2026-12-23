@@ -13,13 +13,13 @@ const session = chat("a", {
     { type: "notice", key: "agent-network:9", text: line },
   ],
 });
-const measure = async () => {
+const measure = async (paid) => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
-  await wait(700);
   const text = (selector) => [...document.querySelectorAll(selector)].map((node) => node.textContent.trim());
+  if (paid) while (!text(".agent-ran-badge:not([hidden])").includes("1")) await wait(20);
   const found = { mail: text(".chat-agent-mail"), chat: document.body.innerText, badge: text(".agent-ran-badge:not([hidden])") };
   document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "about" } }));
-  await wait(700);
+  while (!document.querySelector(paid ? ".agent-network-list" : ".agent-network button.switch:disabled")) await wait(20);
   const section = document.querySelector(".agent-network");
   found.section = section.innerText;
   found.disabled = [...section.querySelectorAll("button.switch, select")].map((node) => node.disabled);
@@ -28,7 +28,7 @@ const measure = async () => {
 };
 const open = (network, enabled) => measurePage({
   state: { sessions: { a: session }, connections: [{ id: "one", model: "stand-in" }], config: { agents, connections: [{ id: "one", model: "stand-in" }], agent_network: { enabled } } },
-  selected: "a", measure, api: { "/api/agent-network": network },
+  selected: "a", measure, argument: network.pro, api: { "/api/agent-network": network },
 });
 
 test("a job, its hop line, the badge and the list are shown while the network is on 3cj", async () => {

@@ -1144,6 +1144,8 @@ test("Entra credentials show account controls and blank tenant overrides", async
 
 test("Google credentials expose browser sign-in without device code 2xh", async () => {
 	const page = await harness.context.newPage();
+	const posts = [];
+	page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname === "/api/credentials") posts.push(request.postDataJSON()); });
 	await page.route("**/api/credentials", async (route) => route.fulfill({
 		status: 200, contentType: "application/json",
 		body: JSON.stringify({ credentials: [{ name: "google-mail", kind: "google", origin: "https://gmail.googleapis.com:443", stored_at: "2026-11-02T00:00:00Z", account: "someone@example.org", sign_in_needed: false }] }),
@@ -1156,7 +1158,7 @@ test("Google credentials expose browser sign-in without device code 2xh", async 
 	await page.locator('[data-action="credential-open-add"]').click();
 	await page.locator("#credential-kind").selectOption("sign-in");
 	await page.locator("#credential-provider").selectOption("google");
-	for (const selector of ["#credential-google-name", "#credential-google-origin", "#credential-google-client-id", "#credential-google-client-secret", "#credential-google-scopes"]) await expect(page.locator(selector)).toBeVisible();
+	expect(await page.locator(".credential-form :is(label, h4, button)").evaluateAll((nodes) => nodes.map((node) => node.firstChild.textContent))).toEqual(["Type", "Provider", "Name", "Client ID", "Client secret", "Gmail", "Calendar", "Drive", "Sign in with browser", "Cancel", "Advanced", "Scopes"]);
 	const evidence = join(repo, "logs", "evidence", "rel-1.62.191", "captures"); await mkdir(evidence, { recursive: true });
 	for (const width of [1024, 1440]) {
 		await page.setViewportSize({ width, height: 900 });
@@ -1164,6 +1166,10 @@ test("Google credentials expose browser sign-in without device code 2xh", async 
 		expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
 		await page.screenshot({ path: join(evidence, `google-credentials-${width}.png`), fullPage: true });
 	}
+	await page.locator("#credential-google-name").fill("my-google"); await page.locator("#credential-google-client-id").fill("made-up-id"); await page.locator("#credential-google-client-secret").fill("made-up-secret");
+	await page.locator("#credential-google-calendar").selectOption("read");
+	await page.locator('[data-action="credential-google-add"]').click();
+	await expect.poll(() => posts).toEqual([{ action: "add_google", name: "my-google", services: { calendar: "read" }, client_id: "made-up-id", client_secret: "made-up-secret", scopes: "" }, { action: "sign_in", name: "my-google" }]);
 	await page.close();
 });
 

@@ -157,6 +157,7 @@ export function initSettings(entry = {}) {
     const prefix = settingsState.credentialKind === "key" ? "credential" : `credential-${settingsState.credentialProvider}`;
     if (needed.name) actionDrafts.set(`${prefix}-name`, needed.name);
     actionDrafts.set(`${prefix}-origin`, needed.origin || "");
+    if (needed.kind === "google" && /^https:\/\/gmail\./.test(needed.origin || "")) actionDrafts.set("credential-google-gmail", "read");
     openSettings("credentials");
     requestAnimationFrame(() => sheet.querySelector("#credential-settings")?.scrollIntoView({ block: "start" }));
   });
@@ -286,7 +287,7 @@ export function initSettings(entry = {}) {
       refreshSaveStatus();
       return;
     }
-    if (event.target.id && event.target.matches('input:not([type="password"]):not(.setting-input[data-path]), textarea:not(.setting-input[data-path]), select[id^="connector-"], select[id^="phone-route-"]')) {
+    if (event.target.id && event.target.matches('input:not([type="password"]):not(.setting-input[data-path]), textarea:not(.setting-input[data-path]), select[id^="connector-"], select[id^="credential-google-"], select[id^="phone-route-"]')) {
       actionDrafts.set(event.target.id, event.target.value);
     }
     if (event.target.matches(".setting-input[data-path]")) {

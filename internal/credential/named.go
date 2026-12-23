@@ -692,15 +692,16 @@ func (v *Vault) EntraCache(name string) (*Store, error) {
 	return v.signInCache("entra", name)
 }
 
-func (v *Vault) PutGoogle(name, origin, clientID, clientSecret string, scopes []string) error {
-	origin, err := NormalizeOrigin(origin)
+func (v *Vault) PutGoogle(name, origin, clientID, clientSecret string, scopes []string, more ...string) error {
+	origins, err := normalizeCredentialOrigins(append([]string{origin}, more...), NormalizeOrigin)
 	if err != nil {
 		return &FieldError{"origin", err}
 	}
-	parsedOrigin, _ := url.Parse(origin)
-	host := strings.ToLower(parsedOrigin.Hostname())
-	if host != "www.googleapis.com" && !strings.HasSuffix(host, ".googleapis.com") {
-		return &FieldError{"origin", errors.New("a Google credential origin must be www.googleapis.com or a narrower googleapis.com API host")}
+	for _, origin := range origins {
+		parsedOrigin, _ := url.Parse(origin)
+		if !strings.HasSuffix(strings.ToLower(parsedOrigin.Hostname()), ".googleapis.com") {
+			return &FieldError{"origin", errors.New("a Google credential origin must be www.googleapis.com or a narrower googleapis.com API host")}
+		}
 	}
 	definition := GoogleDefinition{ClientID: strings.TrimSpace(clientID), ClientSecret: strings.TrimSpace(clientSecret)}
 	for _, scope := range scopes {
@@ -730,7 +731,7 @@ func (v *Vault) PutGoogle(name, origin, clientID, clientSecret string, scopes []
 	if old, ok := records[name]; ok && old.Kind != "google" {
 		return &FieldError{"name", errors.New("that name belongs to another credential kind")}
 	}
-	if err := checkDestinationBindings(records, name, []string{origin}); err != nil {
+	if err := checkDestinationBindings(records, name, origins); err != nil {
 		return err
 	}
 	store, err := v.store(name)
@@ -748,7 +749,7 @@ func (v *Vault) PutGoogle(name, origin, clientID, clientSecret string, scopes []
 		_ = store.Clear()
 		return errors.New("the Google definition did not read back as it was written")
 	}
-	records[name] = Entry{Name: name, Kind: "google", Origin: origin, StoredAt: time.Now().UTC().Format(time.RFC3339)}
+	records[name] = Entry{Name: name, Kind: "google", Origin: origins[0], Origins: origins, StoredAt: time.Now().UTC().Format(time.RFC3339)}
 	if err := v.writeRecords(records); err != nil {
 		return err
 	}

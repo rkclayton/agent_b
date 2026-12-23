@@ -219,6 +219,8 @@ func (s *Server) credentialsEndpoint(w http.ResponseWriter, r *http.Request) {
 			ClientID     string   `json:"client_id"`
 			Scopes       string   `json:"scopes"`
 			ClientSecret string   `json:"client_secret"`
+			// Services are the Google services asked for, each "read" or "full" (item 3co)
+			Services map[string]string `json:"services"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "the request is not readable", "credentials")
@@ -292,7 +294,16 @@ func (s *Server) credentialsEndpoint(w http.ResponseWriter, r *http.Request) {
 				_ = provider.SignOut(name)
 			}
 		case "add_google":
-			if err := vault.PutGoogle(name, body.Origin, body.ClientID, body.ClientSecret, strings.Fields(body.Scopes)); err != nil {
+			scopes, origins := strings.Fields(body.Scopes), []string{body.Origin}
+			if body.Services != nil {
+				var err error
+				if scopes, origins, err = credential.GoogleAccess(body.Services, scopes); err != nil {
+					body.ClientSecret = ""
+					writeCredentialInputError(w, err)
+					return
+				}
+			}
+			if err := vault.PutGoogle(name, origins[0], body.ClientID, body.ClientSecret, scopes, origins[1:]...); err != nil {
 				body.ClientSecret = ""
 				writeCredentialInputError(w, err)
 				return

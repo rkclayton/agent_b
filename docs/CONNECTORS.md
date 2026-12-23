@@ -12,7 +12,7 @@ Choose **Login** for a username and password or **Sign-in** for a supported acco
 
 ## Gmail read-only
 
-First add a Google credential for the exact origin `https://gmail.googleapis.com` with scope `https://www.googleapis.com/auth/gmail.readonly`. Then add this connector, replacing `<name>` with that credential's name:
+First add a Google sign-in with Gmail set to **Read only**. Then add this connector, replacing `<name>` with that credential's name:
 
 ```json
 {

@@ -183,8 +183,11 @@ function credentialForm() {
     fields = credentialProvider === "entra" ? provider +
       input("credential-entra-name", "Name", "name", "text", "microsoft") + input("credential-entra-origin", "Address", "origin", "text", "https://graph.microsoft.com", true) +
       save("credential-entra-add", "Sign in with browser") + advance(input("credential-tenant", "Tenant", "tenant") + input("credential-client-id", "Client ID", "client_id") + input("credential-scopes", "Scopes", "scopes"))
-      : provider + input("credential-google-name", "Name", "name") + input("credential-google-origin", "Address", "origin") +
-      input("credential-google-client-id", "Client ID", "client_id") + input("credential-google-client-secret", "Client secret", "secret", "password") + input("credential-google-scopes", "Scopes", "scopes", "text", "", true) + save("credential-google-add");
+      : provider + input("credential-google-name", "Name", "name") +
+      input("credential-google-client-id", "Client ID", "client_id") + input("credential-google-client-secret", "Client secret", "secret", "password") +
+      ["Gmail", "Calendar", "Drive"].map((name) => `<label>${name}<select id="credential-google-${name.toLowerCase()}"><option value="">Off</option><option value="read">Read only</option><option value="full">Full</option></select></label>`).join("") +
+      error("services") + error("origin") + save("credential-google-add", "Sign in with browser") +
+      `<h4>Advanced</h4>` + input("credential-google-scopes", "Scopes", "scopes", "text", "", true);
   }
   return `<div class="credential-form"><label>Type<select id="credential-kind" ${credentialEditName ? "disabled" : ""}>${option("choose", "Choose…")}${option("sign-in", "Sign in with an account (Microsoft, Google)")}${option("key", "Paste a key from a website")}</select></label>${fields || '<button type="button" data-action="credential-cancel-add">Cancel</button>'}</div>`;
 }

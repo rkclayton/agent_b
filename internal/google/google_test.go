@@ -82,7 +82,7 @@ func TestInteractiveRefreshSignOutAndOrigin2xh(t *testing.T) {
 		t.Fatal("Google credential accepted a non-googleapis origin")
 	}
 	const googleOrigin = "https://gmail.googleapis.com"
-	if err := vault.PutGoogle("google-mail", googleOrigin, "client-fixture", "secret-fixture", []string{"https://www.googleapis.com/auth/gmail.readonly"}); err != nil {
+	if err := vault.PutGoogle("google-mail", googleOrigin, "client-fixture", "secret-fixture", []string{"https://www.googleapis.com/auth/gmail.readonly"}, "https://www.googleapis.com"); err != nil {
 		t.Fatal(err)
 	}
 	manager := New(vault)
@@ -114,6 +114,14 @@ func TestInteractiveRefreshSignOutAndOrigin2xh(t *testing.T) {
 	result, err := connector.Call(context.Background(), &session.Session{}, map[string]any{"service": "mail", "method": "GET", "path": "messages"})
 	if err != nil || seenBearer != "Bearer google-access-proof" || strings.Contains(result, "google-access-proof") {
 		t.Fatalf("bearer=%q result=%q err=%v", seenBearer, result, err)
+	}
+	// item 3co: the same sign-in reads one calendar event at Google's other address
+	calendar := tools.NewCallService(map[string]config.Service{"calendar": {BaseURL: "https://www.googleapis.com", Auth: "google:google-mail", AllowedMethods: []string{"GET"}, TimeoutS: 5, MaxBodyKB: 16}})
+	calendar.SetTokenProvider("google", manager)
+	calendar.SetHTTPClientForTest(&http.Client{Transport: rewriteTransport{target: apiTarget, base: api.Client().Transport}})
+	seenBearer = ""
+	if _, err := calendar.Call(context.Background(), &session.Session{}, map[string]any{"service": "calendar", "method": "GET", "path": "calendar/v3/calendars/primary/events"}); err != nil || seenBearer != "Bearer google-access-proof" {
+		t.Fatalf("calendar bearer=%q err=%v", seenBearer, err)
 	}
 	if recording.refreshes == 0 {
 		t.Fatal("expired access token did not refresh")

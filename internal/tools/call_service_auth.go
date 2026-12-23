@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -117,6 +118,17 @@ func (c *CallService) authorization(ctx context.Context, name string, service co
 			bound, boundErr := provider.Origin(strings.TrimSpace(reference))
 			if boundErr != nil {
 				return "", "", nil, false, fmt.Errorf("auth_error: %w", boundErr)
+			}
+			if several, ok := provider.(interface {
+				Origins(string) ([]string, error)
+			}); ok {
+				origins, err := several.Origins(strings.TrimSpace(reference))
+				if err != nil {
+					return "", "", nil, false, fmt.Errorf("auth_error: %w", err)
+				}
+				if slices.Contains(origins, credential.OriginOf(target)) {
+					bound = credential.OriginOf(target)
+				}
 			}
 			if err := enforceDestination(bound, target); err != nil {
 				return "", "", nil, false, err

@@ -69,6 +69,7 @@ export function createAppMenus(doc, actions) {
     ]],
     ["Help", [
       item("Keyboard shortcuts", () => showShortcuts(doc)),
+      item("Help articles ↗", () => doc.defaultView.open("https://agentb.app/help", "_blank", "noopener")),
       item("Release notes ↗", () => doc.defaultView.open("/api/release-history", "_blank", "noopener")),
       item("Diagnostics", () => actions.settings("about")),
       item("About Agent_b", () => actions.settings("about")),

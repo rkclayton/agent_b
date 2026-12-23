@@ -46,6 +46,28 @@ const removalActions = {
   "reset-session": "Reset",
 };
 
+async function credentialSignIn(verb, id) {
+	settingsState.credentialMessage = verb === "sign_in" ? "Finish sign-in in the browser…" : verb === "device_code" ? "Requesting a device code…" : "Signing out…";
+	settingsState.credentialAlarm = false;
+	render();
+	try {
+		const result = await api("/api/credentials", { action: verb, name: id }, "POST", credentialSignInProgress(id));
+		if (verb === "device_code") {
+			settingsState.credentialDevice = { name: id, ...result };
+			settingsState.credentialMessage = result.message || "Use the code shown above";
+			void watchCredentialSignIn(id);
+		} else {
+			settingsState.credentialList = result.credentials || [];
+			settingsState.credentialDevice = {};
+			settingsState.credentialMessage = verb === "sign_out" ? "signed out" : "signed in";
+		}
+	} catch (error) {
+		settingsState.credentialDevice = {};
+		settingsState.credentialMessage = error.message;
+		settingsState.credentialAlarm = true;
+	}
+	return render();
+}
 export async function click(event) {
   const button = event.target.closest("[data-action]");
   if (!button) return;
@@ -821,44 +843,26 @@ export async function runAction(event, button, action, id) {
 	}
 	if (action === "credential-google-add") {
 		const field = (selector) => sheet.querySelector(selector)?.value?.trim() || "";
+		const name = field("#credential-google-name"), services = {};
+		for (const service of ["gmail", "calendar", "drive"]) if (field(`#credential-google-${service}`)) services[service] = field(`#credential-google-${service}`);
 		settingsState.credentialMessage = ""; settingsState.credentialAlarm = false;
 		try {
 			settingsState.credentialList = (await api("/api/credentials", {
-				action: "add_google", name: field("#credential-google-name"), origin: field("#credential-google-origin"),
+				action: "add_google", name, services,
 				client_id: field("#credential-google-client-id"), client_secret: field("#credential-google-client-secret"), scopes: field("#credential-google-scopes"),
 			})).credentials || [];
-			for (const selector of ["#credential-google-name", "#credential-google-origin", "#credential-google-client-id", "#credential-google-client-secret", "#credential-google-scopes"]) {
+			for (const selector of ["#credential-google-name", "#credential-google-client-id", "#credential-google-client-secret", "#credential-google-scopes", "#credential-google-gmail", "#credential-google-calendar", "#credential-google-drive"]) {
 				const input = sheet.querySelector(selector); if (input) input.value = ""; actionDrafts.delete(selector.slice(1));
 			}
-			settingsState.credentialMessage = "Google credential added — sign in when ready";
 			settingsState.credentialKind = "";
 			settingsState.credentialEditName = "";
 			settingsState.credentialErrorField = "";
-		} catch (error) { showCredentialInputError(error); }
-		return render();
+		} catch (error) { showCredentialInputError(error); return render(); }
+		return credentialSignIn("sign_in", name);
 	}
 	if (action === "credential-sign-in" || action === "credential-device-code" || action === "credential-sign-out") {
 		const verb = { "credential-sign-in": "sign_in", "credential-device-code": "device_code", "credential-sign-out": "sign_out" }[action];
-		settingsState.credentialMessage = verb === "sign_in" ? "Finish sign-in in the browser…" : verb === "device_code" ? "Requesting a device code…" : "Signing out…";
-		settingsState.credentialAlarm = false;
-		render();
-		try {
-			const result = await api("/api/credentials", { action: verb, name: id }, "POST", credentialSignInProgress(id));
-			if (verb === "device_code") {
-				settingsState.credentialDevice = { name: id, ...result };
-				settingsState.credentialMessage = result.message || "Use the code shown above";
-				void watchCredentialSignIn(id);
-			} else {
-				settingsState.credentialList = result.credentials || [];
-				settingsState.credentialDevice = {};
-				settingsState.credentialMessage = verb === "sign_out" ? "signed out" : "signed in";
-			}
-		} catch (error) {
-			settingsState.credentialDevice = {};
-			settingsState.credentialMessage = error.message;
-			settingsState.credentialAlarm = true;
-		}
-		return render();
+		return credentialSignIn(verb, id);
 	}
 	if (action === "credential-remove") {
 		try {

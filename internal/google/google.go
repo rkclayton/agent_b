@@ -262,6 +262,12 @@ func (m *Manager) Origin(name string) (string, error) {
 	_, entry, err := m.vault.Google(name)
 	return entry.Origin, err
 }
+
+// Origins are every address one sign-in works on (item 3co).
+func (m *Manager) Origins(name string) ([]string, error) {
+	entry, err := m.vault.Lookup(name)
+	return entry.Destinations(), err
+}
 func (m *Manager) DeviceCode(context.Context, string) (identity.DeviceAuthorization, error) {
 	return identity.DeviceAuthorization{}, errors.New("device-code sign-in is not offered by this provider")
 }

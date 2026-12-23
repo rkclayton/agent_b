@@ -158,7 +158,7 @@ func newOfferCounter(t *testing.T, offers *int) string {
 		if r.Method == http.MethodPost {
 			*offers++
 		}
-		w.WriteHeader(http.StatusCreated)
+		w.WriteHeader(http.StatusForbidden) // counted and refused, so no join outlives the test
 	})
 	return server.URL
 }

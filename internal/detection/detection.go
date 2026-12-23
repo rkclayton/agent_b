@@ -9,10 +9,15 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"harness/internal/hostplatform"
 	"harness/internal/quietproc"
 )
 
 func Local(ctx context.Context, scriptPath string) (any, error) {
+	if runtime.GOOS == "linux" {
+		specs := hostplatform.ReadSpecs(ctx)
+		return map[string]any{"supported": true, "system_memory_bytes": specs.Memory, "gpus": []any{}, "accelerators": map[string]bool{"cuda": false, "vulkan": false}}, nil
+	}
 	if runtime.GOOS != "windows" {
 		return map[string]any{"supported": false, "reason": "local detection is available on Windows"}, nil
 	}

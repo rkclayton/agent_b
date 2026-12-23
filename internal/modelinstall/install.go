@@ -654,22 +654,13 @@ func (m *Manager) run(ctx context.Context, model Model, request Request, runtime
 			return
 		}
 		advance("runtime_unpack")
-		if err := ExtractZip(archive, runtimeRoot, 2<<30); err != nil {
+		files, err := extractRuntime(archive, runtimeRoot, 2<<30)
+		if err != nil {
 			fail(coded("unpack", fmt.Errorf("extract verified runtime: %w", err)))
 			return
 		}
 		ownedFiles = append(ownedFiles, archive)
-		zipFile, err := zip.OpenReader(archive)
-		if err != nil {
-			fail(err)
-			return
-		}
-		for _, entry := range zipFile.File {
-			if !entry.FileInfo().IsDir() {
-				ownedFiles = append(ownedFiles, filepath.Join(runtimeRoot, filepath.FromSlash(entry.Name)))
-			}
-		}
-		zipFile.Close()
+		ownedFiles = append(ownedFiles, files...)
 	}
 	advance("server_find")
 	serverPath, err := findServer(runtimeRoot)
@@ -1095,9 +1086,9 @@ func findServer(root string) (string, error) {
 		if err != nil {
 			return err
 		}
-		if !entry.IsDir() && strings.EqualFold(entry.Name(), "llama-server.exe") {
+		if !entry.IsDir() && (strings.EqualFold(entry.Name(), "llama-server.exe") || entry.Name() == "llama-server") {
 			if found != "" {
-				return errors.New("runtime contains more than one llama-server.exe")
+				return errors.New("runtime contains more than one llama-server")
 			}
 			found = path
 		}
@@ -1107,7 +1098,7 @@ func findServer(root string) (string, error) {
 		return "", err
 	}
 	if found == "" {
-		return "", errors.New("verified runtime contains no llama-server.exe")
+		return "", errors.New("verified runtime contains no llama-server")
 	}
 	return found, nil
 }

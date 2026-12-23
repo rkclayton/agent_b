@@ -17,7 +17,18 @@ import (
 	"harness/internal/modelinstall"
 )
 
-var pinnedLlamaRuntime = llamaRuntimeFor(runtime.GOARCH)
+var pinnedLlamaRuntime = platformLlamaRuntime(runtime.GOOS, runtime.GOARCH)
+
+func platformLlamaRuntime(osName, arch string) modelinstall.Runtime {
+	if osName == "linux" {
+		name, size, digest := "llama-b10964-bin-ubuntu-x64.tar.gz", int64(16825086), "9abf88aea48a55d0f80edb1ee20220b186848cca0b4e919d71518cfd7ca67443"
+		if arch == "arm64" {
+			name, size, digest = "llama-b10964-bin-ubuntu-arm64.tar.gz", 13451337, "5f0e9c95d970892e43380f82ebcab960edfd20a1cd0f7abffa13b29fdb924949"
+		}
+		return modelinstall.Runtime{Version: x64LlamaRuntime.Version, Source: x64LlamaRuntime.Source, Backend: map[string][]modelinstall.Artifact{"cpu": {{Name: name, Bytes: size, SHA256: digest, URL: "https://github.com/ggml-org/llama.cpp/releases/download/b10964/" + name}}}}
+	}
+	return llamaRuntimeFor(arch)
+}
 
 func llamaRuntimeFor(arch string) modelinstall.Runtime {
 	if arch == "arm64" {

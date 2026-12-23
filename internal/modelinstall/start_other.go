@@ -26,10 +26,6 @@ func probeRuntime(ctx context.Context, path string) error {
 	return nil
 }
 
-func startDetached(string, []string, string) (int, error) {
-	return 0, errors.New("local model installation is supported only on Windows")
-}
-
 func launchManaged(s Spec) (*managedProcess, error) {
 	if s.StartCommand != "" {
 		return launchCommand(s)
@@ -59,7 +55,7 @@ func findManaged(s Spec) (*managedProcess, error) {
 	if s.StartCommand != "" {
 		return findCommand(s)
 	}
-	return nil, nil
+	return findInstalled(s)
 }
 func runStopCommand(s Spec) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -99,7 +95,4 @@ func launchCommand(s Spec) (*managedProcess, error) {
 		}
 	}
 	return &managedProcess{exited: exited.Load, stop: func() error { return stop(s.StopCommand) }, commandStop: stop}, nil
-}
-func claimInstalled(int, Spec) (*managedProcess, error) {
-	return nil, errors.New("installed process adoption is Windows-only")
 }

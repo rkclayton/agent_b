@@ -3101,6 +3101,23 @@
 .settings-pattern-page .settings-pattern-actions [data-action="settings-save"] { background: color-mix(in srgb, var(--signal) 14%, transparent); color: var(--signal); border-color: color-mix(in srgb, var(--signal) 45%, transparent); }
 .settings-pattern-actions button:disabled { opacity: .45; }
 .settings-pattern-group { margin-top: 24px; min-width: 0; }
+.settings-pattern-list-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,max-content); gap: 16px; align-items: center; padding: 12px; }
+.settings-pattern-list-row + .settings-pattern-list-row { border-top: 1px solid var(--hairline); }
+.settings-pattern-list-row strong, .settings-pattern-list-row small { display: block; overflow-wrap: anywhere; }
+.settings-pattern-list-row strong { font: 500 13px/20px var(--sans); }
+.settings-pattern-list-row small { margin-top: 4px; color: var(--mute); font: 12px/18px var(--sans); }
+.settings-pattern-list-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.settings-pattern-list-actions form { display: flex; gap: 6px; min-width: 0; flex-wrap: wrap; }
+.settings-pattern-list-actions input { min-width: 0; max-width: 100%; background: var(--bezel); color: var(--ink); border: 1px solid var(--hairline); border-radius: 3px; padding: 5px 8px; }
+.settings-pattern-chip { font-size: 11px; white-space: nowrap; color: var(--signal); background: color-mix(in srgb, var(--signal) 12%, transparent); border-radius: 3px; padding: 3px 7px; }
+.settings-pattern-chip.warning { color: var(--trace); background: color-mix(in srgb, var(--trace) 12%, transparent); }
+.settings-pattern-card > .credential-form { width: 100%; padding: 12px; border-top: 1px solid var(--hairline); margin: 0; }
+.settings-pattern-card .credential-form label { color: var(--ink); }
+@container (max-width: 620px) {
+  .settings-pattern-list-row { grid-template-columns: minmax(0,1fr); gap: 8px; }
+  .settings-pattern-list-actions { justify-content: flex-start; }
+  .settings-pattern-label { flex-wrap: wrap; }
+}
 .settings-pattern-page #activity-panel { max-width: none; padding: 0; border: 0; background: transparent; gap: 0; --activity-line: var(--hairline); }
 .settings-pattern-page [data-activity-picker] { flex: 0 1 auto; min-width: 0; }
 .settings-pattern-page .activity-profile-picker select { min-width: 100px; height: 30px; border-color: var(--hairline); }

@@ -52,7 +52,7 @@ test("a discovered Entra connector card shows every public identity value before
 // Item 2nv (c): the section exists, the key field is masked, and no value is ever drawn.
 test("Settings carries a Credentials section whose key field is masked", () => {
 	const security = readFileSync(new URL("./settings-security.js", import.meta.url), "utf8");
-	assert.match(security, /subhead\("Keys and sign-ins"/);
+	assert.match(security, /patternGroup\("Keys and sign-ins"/);
 	assert.match(security, /input\("credential-secret", "Key", "secret", "password", "", true\)/);
 	assert.match(security, /<input id="\$\{id\}" type="\$\{type\}"/);
 	assert.match(security, /save\("credential-add"\)/);

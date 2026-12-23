@@ -1,5 +1,5 @@
 import { folderKey } from "./folder-path.js";
-import { patternGroup } from "./settings-pattern.js";
+import { patternGroup, patternListRow } from "./settings-pattern.js";
 
 let brokerStatus = {};
 let brokerMessage = "";
@@ -97,7 +97,7 @@ function credentialRows(query) {
   const entries = Array.isArray(credentialList) ? credentialList : [];
   const term = query.trim().toLowerCase();
   const matches = term ? entries.filter(entry => entry.name.toLowerCase().includes(term)) : entries;
-  const listed = matches.length ? `<table class="credential-table"><thead><tr><th>Name</th><th>Type</th><th>Works on</th><th>Status</th><th>Actions</th></tr></thead><tbody>${matches.map((entry) => {
+  const listed = matches.map((entry) => {
     const signIn = entry.kind === "entra" || entry.kind === "google";
     const kind = signIn ? "Sign-in" : "Key";
     const usedBy = Object.entries(store.config?.services || {}).filter(([, item]) => item.auth === `${entry.kind === "key" ? "stored" : entry.kind}:${entry.name}`).map(([name]) => name).sort();
@@ -107,15 +107,15 @@ function credentialRows(query) {
     const action = (verb, label) => `<button type="button" data-action="credential-${verb}" data-id="${attr(entry.name)}">${label}</button>`;
     const device = entry.kind === "entra" && credentialDevice.name === entry.name && credentialDevice.user_code
       ? `<a href="${attr(credentialDevice.verification_url)}" target="_blank" rel="noreferrer">${html(credentialDevice.user_code)}</a>` : "";
-    return `<tr data-credential-name="${attr(entry.name)}"><td>${html(entry.name)}${usedBy.length ? `<div class="settings-note">Used by: ${html(usedBy.join(", "))}</div>` : ""}</td><td>${html(kind)}${signIn ? ` · ${provider}` : ""}</td><td>${html(origins)}</td><td title="${attr(entry.account || "")}">${state}</td><td><span class="settings-actions">${signIn ? action("sign-in", entry.account ? "Switch account" : "Sign in with browser") : ""}${entry.kind === "entra" ? action("device-code", "Use a device code") : ""}${entry.account ? action("sign-out", "Sign out") : ""}${credentialKind ? "" : action("edit", "Edit")}${action("remove", "Remove")}${device}</span></td></tr>`;
-  }).join("")}</tbody></table>` : "";
-  return `<section id="credential-settings">${subhead("Keys and sign-ins")}
-  ${entries.length ? `<form data-credential-search><label>Find by name <input id="credential-search" type="search" maxlength="128" value="${attr(query)}"></label><button type="submit">Search</button></form>` : ""}
-  ${listed || (term ? '<p role="status">No matching keys or sign-ins.</p>' : "")}
-  ${credentialKind ? credentialForm() : '<button type="button" data-action="credential-open-add">Add a key or sign-in</button>'}
+    const detail = [kind, signIn ? provider : "", origins, usedBy.length ? `Used by: ${usedBy.join(", ")}` : ""].filter(Boolean).map(html).join(" · ");
+    const actions = `<span class="settings-pattern-chip ${signIn && !entry.account ? "warning" : ""}" title="${attr(entry.account || "")}">${state}</span>${signIn ? action("sign-in", entry.account ? "Switch account" : "Sign in with browser") : ""}${entry.kind === "entra" ? action("device-code", "Use a device code") : ""}${entry.account ? action("sign-out", "Sign out") : ""}${credentialKind ? "" : action("edit", "Edit")}${action("remove", "Remove")}${device}`;
+    return patternListRow(html(entry.name),detail,actions,`data-credential-name="${attr(entry.name)}"`);
+  }).join("");
+  const header = `<div class="settings-pattern-list-actions">${entries.length ? `<form data-credential-search><input id="credential-search" aria-label="Find by name" placeholder="Find by name" type="search" maxlength="128" value="${attr(query)}"><button type="submit">Search</button></form>` : ""}${credentialKind ? "" : '<button type="button" data-action="credential-open-add">Add a key or sign-in</button>'}</div>`;
+  return `<div id="credential-settings">${patternGroup("Keys and sign-ins",`${listed || (term ? '<p class="settings-pattern-empty" role="status">No matching keys or sign-ins.</p>' : '<p class="settings-pattern-empty">No keys or sign-ins</p>')}
+  ${credentialKind ? credentialForm() : ""}
   ${credentialDevice.authorization_url ? `<a href="${attr(credentialDevice.authorization_url)}" target="_blank" rel="noopener noreferrer">Open sign-in</a>` : ""}
-  ${credentialErrorField ? "" : feedback(credentialMessage, credentialAlarm)}
-  </section>`;
+  ${credentialErrorField ? "" : feedback(credentialMessage, credentialAlarm)}`,header)}</div>`;
 }
 
 const connectorKinds = { mcp: "Connector (MCP)", http: "Web API" };
@@ -130,15 +130,10 @@ function connectors({ connectorEditor, connectorBusy, actionDrafts }) {
     const named = /^(?:stored|entra|google):(.+)$/.exec(auth || "");
     return named ? named[1] : auth && auth !== "none" ? "Configured" : "None";
   };
-  const rows = Object.entries(services).sort(([left], [right]) => left.localeCompare(right)).map(([name, item]) => `<tr>
-    <td>${html(name)}</td><td>${connectorKinds[item.kind || "http"] || html(item.kind)}</td><td><span class="connection-url">${html(item.base_url)}</span></td>
-    <td>${html(authLabel(item.auth))}</td>
-    <td><span class="settings-actions"><button type="button" data-action="connector-edit" data-id="${attr(name)}" ${editorOpen}>Edit</button><button type="button" data-action="connector-remove" data-id="${attr(name)}" data-confirm="connector ${attr(name)}" ${editorOpen}>Remove</button></span></td>
-  </tr>`).join("");
-  const table = rows ? `<table class="credential-table"><thead><tr><th>Name</th><th>Kind</th><th>Address</th><th>Signs in with</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
-    : '<p class="settings-note inline">No connectors configured.</p>';
-  const list = subhead("Connectors") + table;
-  if (!form) return list + `<button type="button" data-action="connector-add" ${disabled}>Add</button>${feedback(errors.get("services"), true)}`;
+  const rows = Object.entries(services).sort(([left], [right]) => left.localeCompare(right)).map(([name, item]) => patternListRow(html(name),`${connectorKinds[item.kind || "http"] || html(item.kind)} · <span class="connection-url">${html(item.base_url)}</span> · ${html(authLabel(item.auth))}`,`<button type="button" data-action="connector-edit" data-id="${attr(name)}" ${editorOpen}>Edit</button><button type="button" data-action="connector-remove" data-id="${attr(name)}" data-confirm="connector ${attr(name)}" ${editorOpen}>Remove</button>`)).join("");
+  const list = rows || '<p class="settings-pattern-empty">No connectors configured.</p>';
+  const add = `<button type="button" data-action="connector-add" ${editorOpen}>Add</button>`;
+  if (!form) return patternGroup("Connectors",list+feedback(errors.get("services"),true),add);
   const field = (key, label, value, readonly = false) => `<label>${label}<input id="connector-${key}" value="${attr(value)}" ${readonly ? "readonly" : ""}></label>`;
   let selectedAuth = service.auth || "none";
   const authOptions = new Map([["none", "None"]]);
@@ -151,7 +146,7 @@ function connectors({ connectorEditor, connectorBusy, actionDrafts }) {
     authOptions.set(selectedAuth, "(keep current)");
   }
   const option = (value, label, selected) => `<option value="${attr(value)}" ${value === selected ? "selected" : ""}>${html(label)}</option>`;
-  return list + `<div class="credential-form">
+  return patternGroup("Connectors",list + `<div class="credential-form">
     ${field("name", "Name", form.name, !!form.name)}
     <label>Kind<select id="connector-kind">${["mcp", "http"].map((kind) => option(kind, connectorKinds[kind], selectedKind)).join("")}</select></label>
     ${field("url", "Address", service.base_url || "")}
@@ -159,7 +154,7 @@ function connectors({ connectorEditor, connectorBusy, actionDrafts }) {
     ${selectedKind === "http" ? `<h4>Advanced</h4>` + field("methods", "HTTP methods", (service.allowed_methods || []).join(", ")) + field("headers", "Extra request headers", (service.allowed_headers || []).join(", ")) : ""}
     <div class="settings-actions"><button type="button" data-action="connector-save" ${disabled}>Save</button><button type="button" data-action="connector-cancel" ${disabled}>Cancel</button></div>
     ${feedback(form.error, true)}
-  </div>`;
+  </div>`,add);
 }
 
 function credentialForm() {

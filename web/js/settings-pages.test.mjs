@@ -13,6 +13,21 @@ import { renderSecurityPage } from "./settings-security.js";
 
 // The Security page became Permissions, Credentials, Phone and Advanced (item 30v).
 const securityPages = (context) => ["permissions", "credentials", "phone", "advanced"].map((page) => renderSecurityPage(page, null, context)).join("");
+
+test("Keys and sign-ins uses pattern rows and keeps credential and connector actions 3d3", () => {
+  const context = pageContext();
+  context.store.config.services = { tickets: { kind: "http", base_url: "https://fixture.test", auth: "stored:work" } };
+  context.credentialList = [{ name: "work", kind: "key", origin: "https://fixture.test" }, { name: "google", kind: "google", origins: ["Gmail"] }];
+  const page = renderSecurityPage("credentials", null, context);
+  assert.match(page, /settings-pattern-list-row[^]*data-credential-name="work"/);
+  assert.match(page, /Used by: tickets/);
+  for (const action of ["credential-edit", "credential-remove", "credential-sign-in", "credential-open-add", "connector-edit", "connector-remove", "connector-add"]) assert.ok(page.includes(`data-action="${action}"`), action);
+  assert.doesNotMatch(page, /credential-table/);
+  context.credentialQuery = "google";
+  const filtered = renderSecurityPage("credentials", null, context);
+  assert.match(filtered, /data-credential-name="google"/);
+  assert.doesNotMatch(filtered, /data-credential-name="work"/);
+});
 import { renderWorkspacePage } from "./settings-workspace.js";
 import { splitSource } from "../../tests/split-sources.mjs";
 

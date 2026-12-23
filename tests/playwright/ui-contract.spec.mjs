@@ -1561,7 +1561,7 @@ test("credential needed opens the prefilled operator form and the table shows ea
   await search.fill("GoOgLe");
   await search.press("Enter");
   await expect(section.locator("tbody tr")).toHaveCount(1);
-  await expect(section.locator("tbody tr")).toHaveAttribute("data-credential-name", "fixture-google");
+  await expect(section.locator("[data-credential-name]")).toHaveAttribute("data-credential-name", "fixture-google");
   await search.fill("");
   await search.press("Enter");
   await expect(section.locator("tbody tr")).toHaveCount(2);

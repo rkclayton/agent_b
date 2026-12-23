@@ -61,6 +61,12 @@ func runApplication() {
 		}
 		return
 	}
+	if len(os.Args) == 2 && os.Args[1] == "lan-allow" {
+		if err := runner.AddLANRule(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if len(os.Args) == 4 && os.Args[1] == "runner-install" {
 		if err := runner.Install(os.Args[2], os.Args[3], verifyRunnerSignature); err != nil {
 			log.Fatal(err)

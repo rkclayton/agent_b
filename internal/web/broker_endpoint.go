@@ -57,6 +57,7 @@ type brokerStatusResponse struct {
 	broker.Status
 	Offer          *broker.PairingOffer `json:"offer,omitempty"`
 	RelayAllowance string               `json:"relay_allowance,omitempty"`
+	LAN            string               `json:"lan,omitempty"` // "on" or "blocked" (item 3ct)
 }
 
 func (s *Server) brokerStatus(w http.ResponseWriter, r *http.Request) {
@@ -71,6 +72,7 @@ func (s *Server) brokerStatus(w http.ResponseWriter, r *http.Request) {
 	response.Status = host.Status()
 	if client, ok := host.(*BrokerClient); ok {
 		response.RelayAllowance = client.relayAllowance()
+		response.LAN = client.lanStatus()
 	}
 	if offer, ok := host.PairingOffer(); ok {
 		// while a code is LIVE the page gets the link as a QR code. It is
@@ -125,6 +127,17 @@ func (s *Server) brokerAction(w http.ResponseWriter, r *http.Request) {
 		// while one is under way — not a new one.
 		if err := host.CancelPairing(); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error(), "broker")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	case "lan-allow":
+		client, ok := host.(*BrokerClient)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "the local network is not used by this build", "action")
+			return
+		}
+		if err := client.AllowLAN(); err != nil {
+			writeError(w, http.StatusBadGateway, err.Error(), "broker")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})

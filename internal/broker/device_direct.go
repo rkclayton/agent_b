@@ -21,13 +21,14 @@ type deviceDirect struct {
 	decided chan struct{}
 	result  direct.Result
 	pinned  bool
+	lan     bool // item 3ct: the LAN connection, not a direct attempt
 }
 
 // DirectHello is the app unit the device sends upstream on a new relay session
 // to say it can take a direct route (§ 3).
 const relayFallbackCap = "relay-fallback"
 
-var DirectHello = []byte(`{"v":1,"kind":"direct.hello","version":1,"caps":["dc-v1","keepalive-15","` + relayFallbackCap + `"]}`)
+var DirectHello = []byte(`{"v":1,"kind":"direct.hello","version":1,"caps":["dc-v1","keepalive-15","` + relayFallbackCap + `","` + lanCap + `"]}`)
 
 // EnableDirect lets the device answer the agent's offers (§ 3); stun is the
 // broker host's STUN address, "host:3478". The device then sends DirectHello
@@ -38,15 +39,22 @@ func (d *DeviceClient) EnableDirect(stun string) {
 	d.mu.Unlock()
 }
 
-// Route is the route this transport session pinned: "direct" or "relay" — the
+// Route is the route this transport session pinned: "lan", "direct" or "relay" — the
 // label the app shows (§ 7.1: the client's own state, never the broker's).
 func (d *DeviceClient) Route() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.pinnedLocked() {
-		return RouteDirect
+		return d.directNow.word()
 	}
 	return RouteRelay
+}
+
+func (s *deviceDirect) word() string {
+	if s.lan {
+		return RouteLAN
+	}
+	return RouteDirect
 }
 
 func (d *DeviceClient) pinnedLocked() bool { return d.directNow != nil && d.directNow.pinned }
@@ -114,7 +122,16 @@ func (d *DeviceClient) sayHello(ctx context.Context, t Transport) {
 		return
 	}
 	d.helloSent = true
+	session := d.session
 	d.mu.Unlock()
+	time.AfterFunc(direct.SetupBudget+handshakeLimit, func() {
+		d.mu.Lock()
+		same := d.session == session
+		d.mu.Unlock()
+		if same && !route.Pinned() { // the PC offered no direct route at all
+			d.refuseRelay(route)
+		}
+	})
 	go func() { _ = d.sendNow(ctx, DirectHello) }()
 }
 
@@ -226,14 +243,18 @@ func (d *DeviceClient) directPinned(t Transport) {
 		attempt = state.attempt
 	}
 	d.mu.Unlock()
-	if route == nil || attempt == nil {
+	if route == nil || state == nil || attempt == nil && !state.lan {
 		return
 	}
 	route.pin()
 	d.mu.Lock()
 	state.pinned = true
 	d.mu.Unlock()
-	d.directDone(state, attempt.Pinned())
+	if state.lan {
+		d.directDone(state, direct.Result{})
+	} else {
+		d.directDone(state, attempt.Pinned())
+	}
 	go d.flushHeld() // item 352: what waited for a direct route starts by itself
 }
 
@@ -250,11 +271,17 @@ func (d *DeviceClient) directDone(state *deviceDirect, result direct.Result) {
 	client, changed := d.client, d.routeChanged
 	route := "relay"
 	if state.pinned {
-		route = "direct"
+		route = state.word()
 	}
 	d.mu.Unlock()
 	if changed != nil {
 		changed(route)
+	}
+	if state.lan {
+		return
+	}
+	if !state.pinned {
+		d.refuseRelay(state.route)
 	}
 	d.observe(events.DirectAttempt, attemptRecord(result, strings.ReplaceAll(client, "/", "-")))
 }
@@ -303,6 +330,7 @@ func (d *DeviceClient) recoverDirect(route *routeTransport, event func(string)) 
 		d.sendMu.Unlock()
 		return false
 	}
+	word := d.Route()
 	d.endDirect()
 	d.mu.Lock()
 	changed, client := d.routeChanged, d.client
@@ -311,7 +339,10 @@ func (d *DeviceClient) recoverDirect(route *routeTransport, event func(string)) 
 	if changed != nil {
 		changed(RouteRelay)
 	}
-	event(fmt.Sprintf("direct route lost fell_back=relay silent_s=%.3f", silent.Seconds()))
+	event(fmt.Sprintf("%s route lost fell_back=relay silent_s=%.3f", word, silent.Seconds()))
+	if word == RouteLAN {
+		return true
+	}
 	d.observe(events.DirectAttempt, routeLossRecord(silent, strings.ReplaceAll(client, "/", "-")))
 	return true
 }

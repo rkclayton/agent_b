@@ -209,10 +209,11 @@ function brokerRows() {
 		"broker unreachable": "PAIRED — BROKER UNREACHABLE",
 		"holding": "PAIRED — HOLDING, PHONE NOT CONNECTED",
 		"phone connected": "PAIRED — PHONE CONNECTED",
+		"paused": "PAIRED — PAUSED",
 	}[status.state] || String(status.state || "Not paired");
-	const lamp = status.state === "phone connected" ? "live" : status.state === "broker unreachable" ? "alarm" : "";
-	// item 352: the linked phone's route as this PC pinned it — `direct` or `relay`, nothing else
-	const route = status.state === "phone connected" && (status.route === "direct" || status.route === "relay") ? status.route : "";
+	const lamp = status.state === "phone connected" ? "live" : status.state === "broker unreachable" || status.state === "paused" ? "alarm" : "";
+	// items 352, 3ct: the linked phone's route as this PC pinned it, nothing else
+	const route = status.state === "phone connected" && ["lan", "direct", "relay"].includes(status.route) ? status.route : "";
 	const connectionEvidence = [
 		status.relay_allowance ? html(status.relay_allowance) : status.last_error ? html(status.last_error) : "",
 		status.next_attempt_at ? `next try ${html(status.next_attempt_at)}` : "",
@@ -238,6 +239,7 @@ function brokerRows() {
 		offer.code ? "" : "pair-start")}
 	${offer.fingerprint ? row("Fingerprint", `<span class="account-status mono">${html(offer.fingerprint)}</span><button type="button" data-action="broker-confirm">They match</button>`) : ""}
 	${row("Device", `<span class="account-status">${paired}</span>`)}
+	${status.lan ? row("Local network", `<span class="account-status">${status.lan === "on" ? "On" : "Blocked by Windows"}</span>${status.lan === "blocked" ? '<button type="button" data-action="broker-lan-allow">Allow</button>' : ""}`) : ""}
 	${status.log_path ? `<details class="account-status pairing-log"><summary>Pairing log</summary><a href="${attr(pairingLogHref)}">Open pairing log</a> · ${html(status.log_path)}</details>` : ""}
 	${feedback(brokerMessage, brokerAlarm)}`;
 }
@@ -296,7 +298,7 @@ export const securityActions = actionTable([
   "revoke-standing-grant", "revoke-all-standing-grants", "trusted-folder-add", "trusted-folder-change",
   "trusted-folder-delete", "trusted-folder-save", "trusted-folder-cancel", "registered-folder-remove", "untrusted-operator-toggle", "contained-toggle",
   "open-setup", "session-tool-toggle",
-  "broker-pair", "broker-confirm", "broker-revoke", "broker-cancel",
+  "broker-pair", "broker-confirm", "broker-revoke", "broker-cancel", "broker-lan-allow",
   "phone-access-open", "phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder", "phone-add-route", "phone-remove-route",
   "credential-open-add", "credential-edit", "credential-cancel-add", "credential-add", "credential-entra-add", "credential-google-add", "credential-sign-in",
   "credential-device-code", "credential-sign-out", "credential-remove",

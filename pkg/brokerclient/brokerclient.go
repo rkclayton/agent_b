@@ -51,6 +51,11 @@ const (
 	DefaultURL    = broker.DefaultURL // the one broker address (item 2wv)
 	SendFrameRate = broker.SendFrameRate
 
+	// the three route words DeviceClient.Route returns (item 3ct)
+	RouteLAN    = broker.RouteLAN
+	RouteDirect = broker.RouteDirect
+	RouteRelay  = broker.RouteRelay
+
 	DirectionAgentToDevice = broker.DirectionAgentToDevice
 	DirectionDeviceToAgent = broker.DirectionDeviceToAgent
 
@@ -100,3 +105,17 @@ var (
 	Decode          = broker.Decode
 	DecodeInto      = broker.DecodeInto
 )
+
+// Item 3ct: the server's pairing ticket and plan token, and the two errors a phone shows
+// as they are. DeviceClient.SetLAN and SetPlanToken take what these return.
+var (
+	FetchPlanToken   = broker.FetchPlanToken
+	ReadPlanToken    = broker.ReadPlanToken
+	FetchPairTicket  = broker.FetchPairTicket
+	CheckPairTicket  = broker.CheckPairTicket
+	ErrPlanExpired   = broker.ErrPlanExpired
+	ErrRelayNeedsPro = broker.ErrRelayNeedsPro
+)
+
+// ServerTicketKey is the server's public key for both.
+const ServerTicketKey = broker.ServerTicketKey

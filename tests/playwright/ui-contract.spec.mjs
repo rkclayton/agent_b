@@ -210,6 +210,28 @@ test("377 edit changes share the step and only the requested file gets a card", 
   } finally { await fixture.context.close(); }
 });
 
+test("the phone's route and the local network permission are shown 3ct", async ({ browser }, testInfo) => {
+  let lan = "blocked";
+  const actions = [];
+  const fixture = await thinkingFixture(browser, 1280, (path, request) => {
+    if (path === "/api/broker/status") return { state: "phone connected", paired_device: "Fixture phone", route: "lan", lan };
+    if (path === "/api/broker") { actions.push(request.postDataJSON().action); lan = "on"; return { ok: true }; }
+    return {};
+  });
+  try {
+    const { page } = fixture;
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "phone" } })));
+    await expect(page.getByText("PAIRED — PHONE CONNECTED · lan")).toBeVisible();
+    await expect(page.getByText("Blocked by Windows")).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath("phone-blocked.png") });
+    await page.getByRole("button", { name: "Allow", exact: true }).click();
+    await expect(page.getByText("the phone can connect on the local network")).toBeVisible();
+    await expect(page.getByText("Blocked by Windows")).toHaveCount(0);
+    expect(actions).toEqual(["lan-allow"]);
+    await page.screenshot({ path: testInfo.outputPath("phone-on.png") });
+  } finally { await fixture.context.close(); }
+});
+
 test("paired phone scope is granted and revoked only in PC Settings 36b", async ({ browser }, testInfo) => {
   const settings = [{ id: "chat.text_size", label: "Text size", kind: "number", writable: false }];
   const approved = [], folders = [], routes = [], actions = [];

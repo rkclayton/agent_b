@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"harness/internal/agent"
+	"harness/internal/broker"
 	"harness/internal/buildinfo"
 	"harness/internal/credential"
 	"harness/internal/events"
@@ -18,6 +19,7 @@ import (
 	"harness/internal/notifications"
 	"harness/internal/operatorfiles"
 	"harness/internal/projection"
+	"harness/internal/runner"
 	"harness/internal/session"
 	"harness/internal/stats"
 	"harness/internal/updater"
@@ -113,6 +115,10 @@ func (a *harnessApp) wireServices() {
 		if brokerClient, brokerErr := webserver.NewBrokerClient(address, a.paths.Data); brokerErr != nil {
 			log.Printf("broker: %v", brokerErr)
 		} else {
+			brokerClient.EnableLAN(runner.LANAllowed, runner.AllowLAN)
+			if address == broker.DefaultURL {
+				brokerClient.EnableTickets(a.paths.Data)
+			}
 			a.web.SetBrokerHost(brokerClient)
 			notificationPhone = brokerClient
 		}

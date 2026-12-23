@@ -115,7 +115,7 @@ type Status struct {
 	Reconnects    int    `json:"reconnects"`
 	PairedDevice  string `json:"paired_device,omitempty"`
 	LogPath       string `json:"log_path,omitempty"`
-	// Route is the linked phone's route while it is connected, "direct" or "relay", from
+	// Route is the linked phone's route while it is connected, "lan", "direct" or "relay", from
 	// the route this PC pinned (docs/direct-transport-v1.md § 7.1; item 352). Empty while
 	// the route is being selected or no phone is connected.
 	Route string `json:"route,omitempty"`
@@ -184,6 +184,10 @@ type Client struct {
 	// directMax is the largest message the phone stated it accepts on its last pinned
 	// direct route; zero until one is pinned (item 35s)
 	directMax int
+	// item 3ct (lan.go): a proven LAN connection the reader has not taken yet
+	lanNext      *lanChannel
+	lanSignal    chan struct{}
+	lanAddresses func() []string
 
 	// item 350: the reader's own handshake state for one broker connection. A handshake
 	// that runs out of its bound ends alone: its id is kept so its late frames are
@@ -434,6 +438,8 @@ func NewClient(identity Identity, pairing Pairing, dial Dialer, handle func(mess
 		status:   Status{State: "broker unreachable"},
 		pending:  map[string]*Delivery{},
 		handled:  map[string]handledRequest{},
+
+		lanSignal: make(chan struct{}, 1),
 	}
 	client.room = sync.NewCond(&client.mu)
 	return client
@@ -566,6 +572,8 @@ func (c *Client) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-c.lanSignal:
+			c.signalLAN() // item 3ct: the phone is here, broker or not
 		case <-c.wait(backoff):
 		}
 		backoff = nextReconnectBackoff(backoff, fatal)
@@ -585,10 +593,11 @@ func nextReconnectBackoff(previous time.Duration, refused bool) time.Duration {
 
 func (c *Client) once(ctx context.Context, work chan<- func()) (result error) {
 	dialStarted := c.now()
-	transport, err := c.dial(ctx)
+	transport, err := c.dialOrLAN(ctx)
 	if err != nil {
 		return c.handshakeError("dial", dialStarted, err)
 	}
+	_, absent := transport.(*absentBroker)
 	if socket, ok := transport.(*socketTransport); ok && c.silence != nil {
 		socket.mu.Lock()
 		socket.silence, socket.lastWrite = c.silence, time.Now()
@@ -597,7 +606,7 @@ func (c *Client) once(ctx context.Context, work chan<- func()) (result error) {
 	c.mu.Lock()
 	directOn := c.directOn
 	c.mu.Unlock()
-	if directOn {
+	if directOn || absent {
 		// item 34d: one transport session's two paths, the broker and a direct route
 		transport = newRouteTransport(transport)
 	}
@@ -616,22 +625,29 @@ func (c *Client) once(ctx context.Context, work chan<- func()) (result error) {
 	c.mu.Unlock()
 	c.handshakeBound = handshakeLimit
 
-	helloStarted := c.now()
-	if err := c.authenticate(ctx, transport); err != nil {
-		return c.handshakeError("hello", helloStarted, err)
-	}
-	c.recordEvent("connected")
-	query, err := Encode(FramePeerQuery, peerQueryPayload{PairingID: hexID(c.pairing.PairingID)})
-	if err != nil {
-		return err
-	}
-	if err := transport.Send(query); err != nil {
-		return err
-	}
-	c.recordEvent("PEER_QUERY sent")
-	c.setState("holding", nil)
 	connection, ended := context.WithCancel(ctx)
 	defer ended()
+	if absent {
+		c.recordEvent("the phone came on the LAN with no broker")
+	} else {
+		helloStarted := c.now()
+		if err := c.authenticate(ctx, transport); err != nil {
+			return c.handshakeError("hello", helloStarted, err)
+		}
+		c.recordEvent("connected")
+		query, err := Encode(FramePeerQuery, peerQueryPayload{PairingID: hexID(c.pairing.PairingID)})
+		if err != nil {
+			return err
+		}
+		if err := transport.Send(query); err != nil {
+			return err
+		}
+		c.recordEvent("PEER_QUERY sent")
+	}
+	c.setState("holding", nil)
+	if route := asRoute(transport); route != nil {
+		go c.attachLANs(connection, route)
+	}
 	if c.holding != nil {
 		go c.holding(connection)
 	}
@@ -1058,10 +1074,19 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 		retryAt = time.Time{}
 		route := asRoute(transport)
 		recovering := route != nil && route.endpointMode() == routeRecovering
-		if recovering {
-			c.sendMu.Lock()
-			defer c.sendMu.Unlock()
+		lan := route != nil && route.onLAN()
+		if lan {
+			c.startLAN(route)
 		}
+		if recovering || lan {
+			c.sendMu.Lock()
+		}
+		unlock := sync.OnceFunc(func() {
+			if recovering || lan {
+				c.sendMu.Unlock()
+			}
+		})
+		defer unlock()
 		peerStarted := c.now()
 		c.peerRestarts = true
 		err := c.establish(ctx, transport)
@@ -1115,6 +1140,18 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 		}
 		if recovering {
 			return c.replayOnRelay(route, transport)
+		}
+		if lan {
+			c.pinLAN(route)
+			if err := c.replayPending(transport); err != nil {
+				return err
+			}
+			unlock()
+			if route.absent() {
+				c.holdDirect(ctx, route, errBrokerAbsent)
+			}
+			go c.flushHeld()
+			go c.tellLAN()
 		}
 		if err := c.resendDropped(transport); err != nil {
 			return err
@@ -1188,7 +1225,13 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 			c.recordEvent(fmt.Sprintf("PEER received connected=%t", peer.Connected))
 			// The answer to the PEER_QUERY of a broker connection made again under a
 			// held direct route: the session is on the route, and stays (item 350).
-			if c.brokerRegained.Swap(false) {
+			regained := c.brokerRegained.Swap(false)
+			if route := asRoute(transport); route != nil && route.onLAN() {
+				c.recordEvent("PEER kept: the phone is on the LAN")
+				route.probe()
+				continue
+			}
+			if regained {
 				if route := asRoute(transport); route != nil && route.Pinned() {
 					c.recordEvent("PEER kept: the direct route holds the session")
 					continue
@@ -1223,6 +1266,18 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 				return err
 			}
 		case frameDirectOpen:
+			if route := asRoute(transport); route != nil && route.onLAN() {
+				if stopSession != nil {
+					stopSession()
+					stopSession = nil
+				}
+				c.dropSession("replaced", "")
+				c.setState("holding", nil)
+				if err := openSession(); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := c.directOpened(ctx, transport); err != nil {
 				return err
 			}
@@ -1392,7 +1447,7 @@ func (c *Client) deliver(frame Frame, transport Transport, work chan<- func()) e
 	// item 352: a request of a waiting kind that came on the relay is not executed; it is
 	// answered here with the error word (§ 7.1). A device on the shared client never sends one.
 	refusedOnRelay, onRelay := []byte(nil), false
-	if WaitsForDirect(plaintext) && c.Route() != RouteDirect {
+	if WaitsForDirect(plaintext) && c.Route() == RouteRelay {
 		refusedOnRelay, onRelay = directRouteRequiredAnswer(plaintext)
 	}
 	work <- func() {
@@ -1444,7 +1499,7 @@ func (c *Client) send(messageID, plaintext []byte, transport Transport, options 
 
 func (c *Client) sendLocked(messageID, plaintext []byte, transport Transport, options deliverySend) error {
 	// item 352: a unit of a waiting kind is never sealed for the relay (§ 7.1)
-	if WaitsForDirect(plaintext) && c.Route() != RouteDirect {
+	if WaitsForDirect(plaintext) && c.Route() == RouteRelay {
 		return ErrDirectRouteRequired
 	}
 	id := hexID(messageID)
@@ -1977,6 +2032,11 @@ func (c *Client) readHandshake(ctx context.Context, transport Transport, handsha
 		}
 		if err == nil && (frame.Type == FrameCiphertext || frame.Type == FrameResend) {
 			continue
+		}
+		if err == nil && frame.Type == frameDirectOpen {
+			if route := asRoute(transport); route != nil && route.onLAN() {
+				return Frame{}, errPeerReconnected // item 3ct: handshake again, on the LAN
+			}
 		}
 		if err != nil || frame.Type != FramePing {
 			return frame, err

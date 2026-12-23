@@ -327,7 +327,11 @@ no listener capability or pairing code is placed in tool environments, files, st
 `call_service` also refuses the configured listener before dialing, as `fetch_url` already does.
 These are application capability guards that keep ordinary Agent_b tool children away from the control plane; they are not an OS containment boundary,
 and another process already running as the operator can still exercise the operator-browser bootstrap path.
-Agent_b provides no remote reachability path and does not widen the loopback listener. Cross-origin browser mutations are rejected, framing is denied,
+Agent_b does not widen the loopback listener. While a phone is paired a second TCP listener takes that phone's connection on the local network (item 3ct).
+It is not HTTP and reaches no page or API: it closes any connection that is not from a private address or does not sign a fresh nonce with the paired phone's key within five seconds,
+holds at most eight unproven connections, and then carries only the end-to-end encrypted session the broker would carry. On Windows it is not opened until a firewall rule
+allows it; Allow in Settings adds one, after the Windows permission question, for this program, TCP, private and domain networks and the local subnet. Removing the runner removes the rule.
+On other systems it opens while a phone is paired. Someone on the same network can see that a paired phone connects and the two key IDs, and nothing it carries. Cross-origin browser mutations are rejected, framing is denied,
 and a restrictive Content Security Policy is sent. The native frameless window's minimize,
 maximize and close actions use the same guarded loopback boundary and are unavailable when no native host exists.
 Moving the listener off loopback exposes an endpoint that can run shell commands and requires a real TLS/authentication design.

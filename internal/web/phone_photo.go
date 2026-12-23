@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"harness/internal/broker"
 	"harness/internal/capture"
 	"harness/internal/capturing"
 	"harness/internal/phoneaccess"
@@ -33,7 +34,7 @@ func (s *Server) photoPairing() string {
 		return ""
 	}
 	route := host.Status().Route
-	if route != "direct" && route != "relay" {
+	if route != broker.RouteLAN && route != broker.RouteDirect && route != broker.RouteRelay {
 		return ""
 	}
 	return s.phone.Access.Peer()

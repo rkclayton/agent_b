@@ -211,6 +211,7 @@ func Remove() error {
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		return errors.New("runner removal requires elevation")
 	}
+	_ = removeLANRule() // absent on an install whose phone never used the LAN
 	manager, err := mgr.Connect()
 	if err != nil {
 		return err

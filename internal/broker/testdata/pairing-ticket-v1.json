@@ -1,0 +1,57 @@
+{
+  "agent_ed_seed_hex": "1111111111111111111111111111111111111111111111111111111111111111",
+  "agent_key_id": "fd1103500a3cc060ad8110d2916d8c2b",
+  "agent_x_private_hex": "2121212121212121212121212121212121212121212121212121212121212121",
+  "device_ed_seed_hex": "1212121212121212121212121212121212121212121212121212121212121212",
+  "device_key_id": "c594b5039bc7b9a6921520fec3af77d1",
+  "device_x_private_hex": "2222222222222222222222222222222222222222222222222222222222222222",
+  "kid": "3097e2de",
+  "note": "Test keys only. The live signing key is another one.",
+  "plan_by_device": {
+    "body": {
+      "ed25519_public": "IEBA42TBDyvsnB_lAKHNTCR8idZQoB7X6CyrqGeHfCE",
+      "x25519_public": "D6poTtKIZ7l_Smot7l34zpdOdrcBjj8iocTPJnhXDyA",
+      "issued_at": "2026-12-23T04:00:00Z",
+      "signature": "rGE-FcAHVDdXQFpIm_ak5LiMSC4PHrDEXVj0ieiRS6RYM6Wh2NHRSmYnC7IfaRThkN63_RG1cGq_8vFHyxltAA"
+    },
+    "digest_hex": "c38b0f371636f2011828657794ec3592ac6bdee86f2bb6e1a2e56b5a80faac50"
+  },
+  "plan_free": "eyJ2IjoxLCJraWQiOiIzMDk3ZTJkZSIsImtleV9pZCI6ImM1OTRiNTAzOWJjN2I5YTY5MjE1MjBmZWMzYWY3N2QxIiwicGxhbiI6ImZyZWUiLCJwYWlyaW5nc19tYXgiOjEsImlzc3VlZF9hdCI6IjIwMjYtMTItMjNUMDQ6MDA6MDBaIiwiZXhwaXJlc19hdCI6IjIwMjYtMTItMzBUMDQ6MDA6MDBaIn0.42Pc2gHTSq5hs_w-ZmtmZ4viJzy49Vts7VLCNMWPlx8wSSRcW73XKY7vdnz8s2ckm9RsqISGgj2aX8fF1MREDg",
+  "plan_paid": "eyJ2IjoxLCJraWQiOiIzMDk3ZTJkZSIsImtleV9pZCI6ImM1OTRiNTAzOWJjN2I5YTY5MjE1MjBmZWMzYWY3N2QxIiwiYWNjb3VudCI6IjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsInBsYW4iOiJwYWlkIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yM1QwNDowMDowMFoiLCJleHBpcmVzX2F0IjoiMjAyNi0xMi0zMFQwNDowMDowMFoifQ.r2T4yd8fjIU_YIqJOCNUWGM0NaIZ7jio76s9C3AMJzpuLJiBm6rTS2jO2hzdSkCTdPR369Ryg39QA4r9_xK8DQ",
+  "release_by_device": {
+    "body": {
+      "role": "device",
+      "ed25519_public": "IEBA42TBDyvsnB_lAKHNTCR8idZQoB7X6CyrqGeHfCE",
+      "x25519_public": "D6poTtKIZ7l_Smot7l34zpdOdrcBjj8iocTPJnhXDyA",
+      "peer_key_id": "fd1103500a3cc060ad8110d2916d8c2b",
+      "issued_at": "2026-12-23T04:00:00Z",
+      "signature": "ozyajNyX2vpHkGnylmCwuz1pucIJDMqD1Of8FB-i2r8y2w-7_oJnLwv4rA5S9Q8CAoLcXImoEvoDcI4_pTyQDQ"
+    },
+    "digest_hex": "9bb52d098f2358d85255a4a84ff0f95f6c0f9df864e9ba6184a6ead68ee284ff"
+  },
+  "signing_public": "IVL40Zt5HSRFMkLhXy6rbLfP-ntqXtMAl5YOBpiB2xI",
+  "signing_seed_hex": "4242424242424242424242424242424242424242424242424242424242424242",
+  "ticket": "eyJ2IjoxLCJraWQiOiIzMDk3ZTJkZSIsImFnZW50X2tleV9pZCI6ImZkMTEwMzUwMGEzY2MwNjBhZDgxMTBkMjkxNmQ4YzJiIiwiZGV2aWNlX2tleV9pZCI6ImM1OTRiNTAzOWJjN2I5YTY5MjE1MjBmZWMzYWY3N2QxIiwiaXNzdWVkX2F0IjoiMjAyNi0xMi0yM1QwNDowMDowMFoiLCJleHBpcmVzX2F0IjoiMjAyNi0xMi0yM1QwNDoxMDowMFoifQ.CdyAHxgLbO06KkuddjZg9u0n8jj1k4zNdbhjxTjUZRBXBbkxcuvF83KMqd6Oowmge3cUyHu4cFXlcqIA7RcpCg",
+  "ticket_by_agent": {
+    "body": {
+      "role": "agent",
+      "ed25519_public": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+      "x25519_public": "fTSkgV-muYJTXmCvO9m0lVaBYIDxZB_4HSt8iugmikQ",
+      "peer_key_id": "c594b5039bc7b9a6921520fec3af77d1",
+      "issued_at": "2026-12-23T04:00:00Z",
+      "signature": "GNOi-dqs6ZJXuEEHTGP4crhju6Fp8oX_LNxLmsSpet9Ebp8BvmzWilTjS--dqquLOsjN3zaOtH7fsJKk6AxSAA"
+    },
+    "digest_hex": "ac495713bebe4c06c8d2e72e64016a07769e9e10609a542f467a38f298da7eac"
+  },
+  "ticket_by_device": {
+    "body": {
+      "role": "device",
+      "ed25519_public": "IEBA42TBDyvsnB_lAKHNTCR8idZQoB7X6CyrqGeHfCE",
+      "x25519_public": "D6poTtKIZ7l_Smot7l34zpdOdrcBjj8iocTPJnhXDyA",
+      "peer_key_id": "fd1103500a3cc060ad8110d2916d8c2b",
+      "issued_at": "2026-12-23T04:00:00Z",
+      "signature": "9QoEzNDv6no5A-BafEyZZLdngfd7pBSR_tx3IERkDEsZAzv-z6XB3NMrevXM-AzO_SnDZ6vtpD3c5MyinlexBQ"
+    },
+    "digest_hex": "dd8f1e794694831c75503b1adb18343edf5e40255608292f45fd84119e7b57d0"
+  }
+}

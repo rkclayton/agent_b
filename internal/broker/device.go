@@ -93,7 +93,8 @@ type DeviceClient struct {
 	// tests (item 35s): a phone that accepts less, or that states no limit at all
 	directAccept   int
 	directUnstated bool
-	held           heldList // item 352: units of a waiting kind, until a direct route is pinned
+	lan            deviceLAN // item 3ct (device_lan.go)
+	held           heldList  // item 352: units of a waiting kind, until a direct route is pinned
 
 	// item 34z: a nonfatal rate_limited, as the agent handles it (rate_limit.go)
 	rateRefusals int
@@ -323,31 +324,7 @@ func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([
 		return errors.New("broker: not paired")
 	}
 	ctx, stop := context.WithCancelCause(ctx)
-	t, err := d.dialDevice(ctx, dial)
-	var connectionID string
-	d.mu.Lock()
-	directOn := d.directOn
-	d.mu.Unlock()
-	if err == nil && directOn {
-		t = newRouteTransport(t) // item 34d
-	}
-	if err == nil {
-		started := d.now()
-		connectionID, err = d.authenticate(ctx, t)
-		if err != nil {
-			d.reportHandshake("hello", started, err)
-		}
-		if err == nil && len(pairID) == 16 {
-			peerStarted := d.now()
-			err = deviceSend(t, FramePeerQuery, peerQueryPayload{PairingID: hexID(pairID)})
-			if err != nil {
-				d.reportHandshake("peer", peerStarted, err)
-			}
-		}
-		if err != nil {
-			_ = t.Close(1000, "auth failed")
-		}
-	}
+	t, connectionID, background, err := d.open(ctx, dial, pairID)
 	if err != nil {
 		stop(nil)
 		return err
@@ -356,15 +333,24 @@ func (d *DeviceClient) Connect(ctx context.Context, dial Dialer, received func([
 	d.mu.Lock()
 	d.link, d.stop, d.removal = t, stop, removal
 	d.mu.Unlock()
+	if background != nil {
+		go background()
+	}
 	event("ready")
 	inbox := make(chan []byte, maxDeviceInbox)
 	go func() {
 		for plaintext := range inbox {
+			if d.learnLAN(plaintext) {
+				continue
+			}
 			received(plaintext)
 		}
 	}()
 	go func() {
+		serving, served := context.WithCancel(ctx)
+		go d.watchPlan(serving, t)
 		err := d.serve(ctx, t, inbox, event)
+		served()
 		close(removal.receipt)
 		d.endDirect()
 		close(inbox)
@@ -430,6 +416,11 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 	for {
 		raw, err := t.Receive(ctx)
 		if err != nil {
+			var lost *brokerLost
+			if errors.As(err, &lost) && route.onLAN() && ctx.Err() == nil {
+				go d.brokerUnderLAN(ctx, route, nil)
+				continue // item 3ct: the LAN route does not need the broker
+			}
 			if route != nil && errors.Is(err, errRouteLost) && ctx.Err() == nil && (route.endpointMode() == routeRecovering || d.recoverDirect(route, event)) {
 				continue
 			}
@@ -764,7 +755,7 @@ func (d *DeviceClient) RegisterPush(provider, token string) error {
 	if t == nil {
 		return errors.New("broker: no link")
 	}
-	return deviceSend(t, FramePushRegister, payload)
+	return d.sendPush(t, payload)
 }
 
 // RegisterPushFID registers this device's Firebase Installation ID. The broker
@@ -783,7 +774,7 @@ func (d *DeviceClient) RegisterPushFID(fid string) error {
 	if t == nil {
 		return errors.New("broker: no link")
 	}
-	return deviceSend(t, FramePushRegister, payload)
+	return d.sendPush(t, payload)
 }
 
 func validFCMPushIdentifier(value string) bool {
@@ -898,7 +889,7 @@ func (d *DeviceClient) seal(t Transport, messageID, plaintext []byte, resend boo
 }
 
 func (d *DeviceClient) sealLocked(t Transport, messageID, plaintext []byte, resend bool, handles ...*DeviceDelivery) error {
-	if WaitsForDirect(plaintext) && d.Route() != RouteDirect {
+	if WaitsForDirect(plaintext) && d.Route() == RouteRelay {
 		return ErrDirectRouteRequired // item 352: never sealed for the relay
 	}
 	d.mu.Lock()

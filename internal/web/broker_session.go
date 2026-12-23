@@ -52,6 +52,9 @@ func (c *BrokerClient) attach(server *Server) {
 	c.account.Lock()
 	c.startAccountPollingLocked()
 	c.account.Unlock()
+	if c.lan.ticketURL != "" {
+		go c.watchPlan()
+	}
 	if pairing != nil {
 		c.startSession(*pairing)
 	}
@@ -66,6 +69,11 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		return
 	}
 	c.stopSessionLocked()
+	if c.planExpiredLocked() {
+		c.pausedLocked()
+		c.mu.Unlock()
+		return
+	}
 	c.mu.Unlock()
 	device := "broker:" + hex.EncodeToString(pairing.PairingID) + ":" + hex.EncodeToString(pairing.DeviceKeyID)
 	ctx, stop := context.WithCancel(context.Background())
@@ -131,6 +139,8 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 	}
 	server.phone.Access.SetPeer(device)
 	c.client, c.stopSession, c.openChat = client, stop, live
+	c.lan.session = ctx
+	c.listenLANLocked()
 	c.mu.Unlock()
 	go func() {
 		if err := client.Run(ctx); err != nil && ctx.Err() == nil {
@@ -144,6 +154,10 @@ func (c *BrokerClient) stopSessionLocked() {
 	if c.stopSession != nil {
 		c.stopSession()
 	}
+	if c.lan.listener != nil {
+		_ = c.lan.listener.Close()
+	}
+	c.lan.listener, c.lan.state = nil, ""
 	c.client, c.stopSession, c.openChat = nil, nil, nil
 }
 

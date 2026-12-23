@@ -783,7 +783,8 @@ The listing requires the page session and mutation token. There is no stored SSH
 
 Both require the operator page's session cookie and mutation token, and both refuse a phone-authenticated request. Services default to an empty object.
 `broker.url` defaults to the address built into the build and is not a setting: it is absent from `/api/broker/status` and from Settings,
-so the page neither shows nor edits it; a `broker.url` written into the file still wins, for tests and for anyone running their own broker.
+so the page neither shows nor edits it. The status carries `route` (`lan`, `direct` or `relay`) while the phone is connected and `lan` (`on`, or `blocked` when Windows Firewall has no rule for the app);
+`POST /api/broker {action:"lan-allow"}` asks Windows once for permission to add that rule. State `paused` means this PC's plan token has expired. A `broker.url` written into the file still wins, for tests and for anyone running their own broker.
 `internal/broker` has two clients of the one wire: `Client`, the agent role this app runs, and `DeviceClient`, the device role a phone's core
 uses (`BeginPair` then `ConfirmPair`, or `Pair` for both; `Connect`, `Send`, `Counters`, `Close`), with the payload types and `KeyIDFor` exported so no other repository copies them.
 Another repository imports them only as `harness/pkg/brokerclient`, which re-exports those and nothing else. `Connect`'s `received` runs on

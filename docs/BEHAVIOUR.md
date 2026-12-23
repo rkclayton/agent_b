@@ -40,6 +40,8 @@
 | The update check is on | A check runs at startup, hourly and on a stale window attach. It reads the configured release source. Update verifies the downloaded installer before launch. | About, Check for updates and Update. |
 | You close first-run setup | The app records the dismissal in the current profile so the next launch opens chat. | Close setup. |
 | You start Setup or an update | Setup stages and verifies files, applies the install, and can restore the previous copy after failure. A requested managed model install downloads its runtime and model from the configured publisher. | Setup progress, update outcome and local model installer. |
+| A phone is paired and the local network is allowed | The app listens for that phone on the local network and tells it this PC's local addresses inside the encrypted session. Nothing is announced. | Phone → Local network. |
+| A phone is paired | Once a day the app asks the server for this PC's signed plan token, sending its public keys and a signature. An expired token pauses the pairing until it is renewed. | Phone → Connection. |
 | A phone is paired | The broker connection carries paired requests, chat updates and keepalives. It reconnects and retries delivery within bounds. When the phone's app can, the two set up a direct route through the broker for up to five seconds; on it each end sends a keepalive every 15 seconds and ends the route after 45 seconds of silence. If the server connection drops while the route is healthy, the route keeps the session for up to two minutes while the computer reconnects. A message the server holds back is sent again after one second, then at doubling waits up to 30 seconds, and given up after two minutes. Messages written while one is held back wait behind it. On a direct route a large transfer sends its next part only when less than a quarter of a part is still waiting, so a stop goes out behind at most one part. Unpairing ends it at once. | Link status and pairing controls. |
 | A notification is due | Agent_b delivers it to the selected Windows, paired-device or configured notification destination, after the set delay. A paired phone is not alerted for a chat while this PC's window is in front, unlocked, showing that chat and used in the last two minutes; nothing held back is sent later, and one approval or one run's end alerts once. | Notifications. |
 | You grant a paired phone access to a folder or setting | The grant expires locally after one hour. A folder listing or staged transfer expires after five minutes without use. | Phone → Phone access. |
@@ -115,9 +117,12 @@ timer internal/agent/scheduler.go 1
 timer internal/broker/client.go 1
 timer internal/broker/client_direct.go 2
 timer internal/broker/device.go 2
-timer internal/broker/device_direct.go 2
+timer internal/broker/device_direct.go 3
+timer internal/broker/device_lan.go 4
 timer internal/broker/dial.go 2
-timer internal/broker/route.go 1
+timer internal/broker/lan.go 1
+timer internal/broker/plan_token.go 1
+timer internal/broker/route.go 2
 timer internal/capturing/watch.go 1
 timer internal/chatstore/watch.go 1
 timer internal/connections/reachability.go 1

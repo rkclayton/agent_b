@@ -45,7 +45,7 @@ func TestPinnedDirectSessionHoldsTenMinutes35r(t *testing.T) {
 	endpoint := func(route *routeTransport) *direct.Endpoint {
 		route.mu.Lock()
 		defer route.mu.Unlock()
-		return route.endpoint
+		return route.endpoint.(*direct.Endpoint)
 	}
 	pc, mobile := endpoint(pcRoute), endpoint(phoneRoute)
 	start := time.Now()

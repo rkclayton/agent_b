@@ -1,5 +1,7 @@
 # Direct paired transport — `agentb-direct-v1`
 
+Version 1, revision 9 (item 3ct, 2026-12-22) puts the LAN route first (§ 13), keeps the relay for a paid plan (§ 7) and pauses a device whose plan token has expired (§ 14).
+
 Version 1, revision 7 (item 35l, 2026-12-16) defines the two-destination NAT observation in § 5 and adds its optional class to the sealed gathering and end messages.
 
 Version 1, revision 8 (item 362) preserves application delivery over the held relay after a direct route is lost (§ 8).
@@ -29,6 +31,10 @@ functions; `uint64be(n)` is eight big-endian bytes.
 
 ## 2 Order of a connection
 
+The order is LAN, direct, relay. A device that knows the PC's LAN address tries it first (section 13)
+and starts the broker a quarter of a second behind it; the first that is ready carries the session,
+so a dead LAN address delays nothing. A session on the LAN skips the steps below. Otherwise:
+
 1. The end connects to the broker and authenticates, as today.
 2. The agent opens a relay session (protocol-v1 Noise handshake through the broker), as today.
 3. When both ends support `dc-v1` (section 3), the agent starts ONE direct setup (section 4). It
@@ -55,6 +61,7 @@ array of fixed words:
 | `dc-v1` | direct route as this document defines it |
 | `keepalive-15` | sends a direct keepalive every 15 seconds (section 8) |
 | `relay-fallback` | accepts a fresh relay Noise handshake after direct loss and moves retained units across it (§ 8). The device advertises this in `direct.hello`. |
+| `lan` | in `direct.hello` only: the device keeps the PC's LAN addresses (section 13) |
 | `max-message-<n>` | `<n>`, in decimal ASCII digits, is the largest session-channel message this end accepts (section 11; revision 5) |
 
 `max-message-<n>` travels in `caps` because an end that does not know a word keeps it as it is:
@@ -212,6 +219,12 @@ and pinned, and the setup's stage is `route_pinned`. From then until the transpo
 
 ## 7 Fallback to the relay
 
+The relay needs a paid plan (operator, 2026-12-22: "RELAY is only for pro"). A device whose plan
+token says `free` ends its link when no direct route opened, and shows one line: "The PC can't be
+reached from this network, and the relay needs Pro". The relay session that carries the signaling
+is opened on every plan. Until the route is decided, at most the setup budget, a unit can cross it.
+A device with no plan token is not limited by this end; the broker keeps its own limits.
+
 An attempt that has not reached `route_pinned` 5 seconds after its `DIRECT_OFFER`, or that ends at
 any stage with a failure class, selects the relay for this transport session. The end that stops
 the attempt sends `DIRECT_END` with the stage and the class, if its broker connection is up. The
@@ -358,6 +371,44 @@ before it sends the next part, so a `stop` sent during a transfer waits behind a
 Routes, attempts and sessions are per pairing. A device paired with two PCs runs two independent
 transport sessions and may have one direct and one on the relay. Chat ids are scoped by pairing on
 the device, so two PCs with the same chat id never share a route, a cursor or a request id.
+
+## 13 The LAN route
+
+The PC listens on TCP on its private addresses, port 47831 when it is free, only while a phone is
+paired and only when the system's firewall already lets it. It announces nothing. It tells the
+device its addresses inside the encrypted session, after a `direct.hello` whose `caps` carry `lan`
+and on every LAN session: `{"v":1,"kind":"lan.address","addresses":["192.0.2.20:47831"]}`, at most
+four, an empty list when there are none. The device keeps the last list with the pairing.
+
+1. The device connects. The PC sends the 12 bytes `agentb-lan/1` and a 32-byte random nonce.
+2. The device answers with a four-byte big-endian length and
+   `{"v":1,"pairing_id","key_id","accept","signature"}`, at most 1,024 bytes: its own key ID, the
+   largest message it accepts, and an Ed25519 signature, base64url, over
+   `"agentb/lan-hello/v1" || 0x00 || pairing_id || PC key_id || device key_id || nonce`.
+3. The PC checks the signature against the paired device's key and answers
+   `{"accept":<bytes>}` in the same framing. Anything else is closed unanswered within 5 seconds.
+4. From here each message is a four-byte big-endian length and that many bytes. The PC starts the
+   protocol-v1 Noise session, as on a direct channel, and the same frames follow. Length 1 is a
+   ping, answered at once by length 0. Each end pings every 15 seconds; 45 seconds without a byte,
+   or a closed connection, loses the route.
+
+The pairing's keys, the Noise session and the checks are the same as on every route. The key IDs
+in steps 2 and 4 can be read by someone on the same network; nothing else can. No broker is needed.
+Each end still connects to the broker beneath the route when it can, for push, removal and the way
+back: a broker connection that is missing or lost never ends a LAN session. A broker `PEER` that
+reports the other end gone or connected again makes the PC ping, and the route ends only if nothing
+comes back in 3 seconds. A lost LAN route is recovered as a lost direct one is (section 8).
+
+Every kind of section 7.1's waiting list travels on the LAN. `lan` is the route word a client shows.
+
+## 14 Pairing tickets and plan tokens
+
+The server repository's `docs/pairing-ticket-v1.md` is the contract. The PC stores a new pairing
+only with a server-signed ticket for that pair and a plan token of its own. Each device renews its
+token when it is online and a day has passed. A device whose token has expired pauses every pairing
+it has, on every route and every plan, and shows "Offline too long — connect once to refresh"
+until it has a new one (operator, 2026-12-22 21:20). A device that never had a token is not paused.
+How long a token lasts is the server's to say, in `expires_at`.
 
 ## Decisions
 

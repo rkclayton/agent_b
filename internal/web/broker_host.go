@@ -49,6 +49,7 @@ type storedBrokerPairing struct {
 // BrokerClient is the live host Settings talks to.
 type BrokerClient struct {
 	account           accountClient
+	lan               brokerLAN // item 3ct
 	accountJoin       chan struct{}
 	accountRelayUntil time.Time
 	openChat          *phoneStreamState
@@ -582,6 +583,16 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 			}
 		})
 		_ = transport.Close(1000, "pairing ended")
+		if pairErr == nil {
+			if refused := c.acceptPairing(pairing); refused != nil {
+				c.mu.Lock()
+				c.offer, c.cancel = nil, nil
+				c.status = broker.Status{State: "not paired", LastError: refused.Error()}
+				c.mu.Unlock()
+				c.recordPairing("outcome refused: " + refused.Error())
+				return
+			}
+		}
 
 		if pairErr == nil {
 			if storeErr := c.savePairing(pairing); storeErr != nil {

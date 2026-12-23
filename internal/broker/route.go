@@ -23,6 +23,18 @@ const (
 // session on it in order with everything else it reads.
 const frameDirectOpen byte = 0xF1
 
+// sessionChannel is a route that is not the broker: a direct data channel or a LAN
+// connection (item 3ct).
+type sessionChannel interface {
+	Send(frame []byte) error
+	WaitBuffered(ctx context.Context, limit uint64) error
+	Keepalive() error
+	Keepalives() (sent, heard int)
+	Silent(now time.Time) time.Duration
+	PeerMax() int
+	Close() error
+}
+
 // routeTransport is one transport session's two paths: the broker connection,
 // which always carries heartbeat, revocation, status and signaling, and, once a
 // direct route opens, the data channel, which carries the session's frames.
@@ -31,7 +43,7 @@ type routeTransport struct {
 
 	mu       sync.Mutex
 	mode     int
-	endpoint *direct.Endpoint
+	endpoint sessionChannel
 	pinnedAt time.Time // item 35q: for the route's age on the line that records its end
 	inbox    chan []byte
 	failed   chan error
@@ -46,6 +58,7 @@ type routeTransport struct {
 
 func newRouteTransport(broker Transport) Transport {
 	route := &routeTransport{broker: broker, inbox: make(chan []byte, 256), failed: make(chan error, 1), stopped: make(chan struct{}), brokerFrames: make(chan brokerRead)}
+	_, route.brokerBroken = broker.(*absentBroker)
 	if generationalBroker, ok := broker.(generational); ok {
 		return &generationalRoute{routeTransport: route, queue: generationalBroker}
 	}
@@ -63,7 +76,7 @@ func sessionFrame(kind byte, mode int) bool {
 	return false
 }
 
-func (r *routeTransport) direct(frame []byte) (*direct.Endpoint, bool) {
+func (r *routeTransport) direct(frame []byte) (sessionChannel, bool) {
 	if len(frame) < 2 {
 		return nil, false
 	}
@@ -85,7 +98,7 @@ func (r *routeTransport) Send(frame []byte) error {
 	return r.currentBroker().Send(frame)
 }
 
-func (r *routeTransport) sendDirect(endpoint *direct.Endpoint, frame []byte) error {
+func (r *routeTransport) sendDirect(endpoint sessionChannel, frame []byte) error {
 	err := endpoint.Send(frame)
 	if errors.Is(err, direct.ErrRouteClosed) && (frame[1] == FrameCiphertext || frame[1] == FrameAck) && r.endpointMode() != routePinning {
 		// Only the ordered reader can change routes. A missed ACK leaves the
@@ -213,10 +226,14 @@ func (r *routeTransport) readFrom(broker Transport) {
 		frame, err := broker.Receive(ctx)
 		if err != nil {
 			r.mu.Lock()
-			if r.broker == broker {
+			current := r.broker == broker
+			if current {
 				r.brokerBroken = true
 			}
 			r.mu.Unlock()
+			if !current {
+				return // replaced: its end is not this transport's
+			}
 		}
 		select {
 		case r.brokerFrames <- brokerRead{frame: frame, err: err}:
@@ -243,9 +260,67 @@ func (r *routeTransport) fromDirect(frame []byte) {
 // attach puts the opened channel under this transport session: the Noise
 // handshake goes on it, and the reader is told to run it.
 func (r *routeTransport) attach(endpoint *direct.Endpoint) {
+	if r.onLAN() {
+		_ = endpoint.Close() // the phone came on the LAN meanwhile
+		return
+	}
+	r.take(endpoint)
+}
+
+// attachLAN puts the phone's LAN connection under this transport in place of any other
+// route; the reader then runs the session on it.
+func (r *routeTransport) attachLAN(channel *lanChannel) {
+	r.take(channel)
+	channel.start(func(frame []byte) {
+		r.mu.Lock()
+		current := r.endpoint == sessionChannel(channel)
+		r.mu.Unlock()
+		if current {
+			r.fromDirect(frame)
+		}
+	})
+}
+
+// onLAN reports whether the route is, or is being opened on, a LAN connection.
+func (r *routeTransport) onLAN() bool {
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, lan := r.endpoint.(*lanChannel)
+	return lan
+}
+
+// absent reports that no broker connection is under the route.
+func (r *routeTransport) absent() bool {
+	_, absent := r.currentBroker().(*absentBroker)
+	return absent
+}
+
+// probe ends a LAN route that does not answer within three seconds: the broker says the
+// phone connected again or left, and only the LAN connection knows whether it is here.
+func (r *routeTransport) probe() {
+	r.mu.Lock()
+	channel, _ := r.endpoint.(*lanChannel)
+	r.mu.Unlock()
+	if channel == nil {
+		return
+	}
+	asked := time.Now()
+	_ = channel.Keepalive()
+	time.AfterFunc(lanProbeLimit, func() {
+		if channel.Silent(time.Now()) >= time.Since(asked) {
+			_ = channel.Close() // the keepalive loop reports it
+		}
+	})
+}
+
+func (r *routeTransport) take(endpoint sessionChannel) {
+	r.mu.Lock()
+	old := r.endpoint
 	r.endpoint, r.mode = endpoint, routePinning
 	r.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
 	open := []byte{WireVersion, frameDirectOpen, 0, 0, 0, 0}
 	select {
 	case r.inbox <- open:
@@ -361,7 +436,7 @@ var errRouteLost = errors.New("direct: route lost after 45 seconds silent")
 
 // keepalive sends one empty message on stream 1 every 15 seconds and ends the
 // transport session when nothing has arrived for 45 (§ 8).
-func (r *routeTransport) keepalive(endpoint *direct.Endpoint) {
+func (r *routeTransport) keepalive(endpoint sessionChannel) {
 	every, lossAfter := time.Duration(routeKeepaliveEvery.Load()), time.Duration(routeLossAfter.Load())
 	ticker := time.NewTicker(min(time.Second, every))
 	defer ticker.Stop()

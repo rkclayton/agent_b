@@ -24,6 +24,7 @@ type directState struct {
 	started       time.Time
 	session       *Session // the relay session it was offered on
 	relayFallback bool
+	lan           bool // item 3ct: the phone's LAN connection, not a direct attempt
 }
 
 // EnableDirect lets the agent offer a direct route when the device says it can
@@ -34,14 +35,21 @@ func (c *Client) EnableDirect(stun string) {
 	c.mu.Unlock()
 }
 
-// Route is the route this transport session pinned: "direct" or "relay".
+// Route is the route this transport session pinned: "lan", "direct" or "relay".
 func (c *Client) Route() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.directNow != nil && c.directNow.route != nil && c.directNow.route.Pinned() {
-		return "direct"
+		return c.directNow.word()
 	}
-	return "relay"
+	return RouteRelay
+}
+
+func (s *directState) word() string {
+	if s.lan {
+		return RouteLAN
+	}
+	return RouteDirect
 }
 
 // routeShownLocked is the word Settings shows for the linked phone: empty while this
@@ -54,7 +62,7 @@ func (c *Client) routeShownLocked() string {
 			return ""
 		}
 		if state.route != nil && state.route.Pinned() {
-			return RouteDirect
+			return state.word()
 		}
 	}
 	return RouteRelay
@@ -71,7 +79,7 @@ func (c *Client) DeliverWhenDirect(plaintext []byte) error {
 	}
 	c.waitRoute()
 	c.mu.Lock()
-	if c.held.busy() || c.routeShownLocked() != RouteDirect {
+	if route := c.routeShownLocked(); c.held.busy() || route != RouteDirect && route != RouteLAN {
 		added := c.held.add(heldUnit{plaintext: append([]byte(nil), plaintext...)})
 		c.mu.Unlock()
 		if !added {
@@ -165,6 +173,9 @@ func (c *Client) offerDirect(ctx context.Context, transport Transport, hello hel
 	c.directNow = state
 	c.mu.Unlock()
 	sessionID, err := hex.DecodeString(session.SessionID())
+	if contains(hello.Caps, lanCap) {
+		go c.tellLAN()
+	}
 	compatible := hello.Version == direct.Version && contains(hello.Caps, direct.CapDirect)
 	if err != nil || !compatible {
 		c.directDone(state, direct.Result{Stage: direct.StageEligible, Class: direct.ClassVersion})
@@ -287,6 +298,9 @@ func (c *Client) directDone(state *directState, result direct.Result) {
 	default:
 		close(state.decided)
 	}
+	if state.lan {
+		return // not a direct attempt
+	}
 	if result.Class != direct.ClassNone {
 		c.recordEvent("direct fell back stage=" + result.Stage + " class=" + result.Class)
 	}
@@ -328,6 +342,10 @@ func (c *Client) recoverDirect(route *routeTransport) bool {
 	defer c.sendMu.Unlock()
 	c.mu.Lock()
 	enabled := c.directNow != nil && c.directNow.relayFallback
+	word := RouteDirect
+	if enabled {
+		word = c.directNow.word()
+	}
 	c.mu.Unlock()
 	if !enabled || route == nil {
 		return false
@@ -344,7 +362,10 @@ func (c *Client) recoverDirect(route *routeTransport) bool {
 	}
 	c.mu.Unlock()
 	c.endDirect()
-	c.recordEvent(fmt.Sprintf("direct route lost fell_back=relay silent_s=%.3f", silent.Seconds()))
+	c.recordEvent(fmt.Sprintf("%s route lost fell_back=relay silent_s=%.3f", word, silent.Seconds()))
+	if word == RouteLAN {
+		return true
+	}
 	c.observe(events.DirectAttempt, routeLossRecord(silent, "windows-"+strings.TrimPrefix(buildinfo.Current().Tag, "v")))
 	return true
 }
@@ -357,6 +378,12 @@ func routeLossRecord(silent time.Duration, client string) map[string]any {
 // retained frames or consume the new session's counters first.
 func (c *Client) replayOnRelay(route *routeTransport, transport Transport) error {
 	route.finishRecovery()
+	return c.replayPending(transport)
+}
+
+// replayPending seals every unit the phone has not acknowledged for the session now open;
+// the caller holds sendMu.
+func (c *Client) replayPending(transport Transport) error {
 	c.mu.Lock()
 	ids := append([]string(nil), c.pendingOrder...)
 	c.dropped = nil
@@ -431,8 +458,11 @@ var errSignalingLost = errors.New("direct: the broker connection did not re-auth
 // the route. When the hold passes first, or the broker refuses this pairing, the
 // route ends and so does the transport session (item 350).
 func (c *Client) holdDirect(ctx context.Context, route *routeTransport, lost error) {
-	c.recordEvent("broker lost; the direct route holds the session")
+	c.recordEvent("no broker; the " + c.Route() + " route holds the session")
 	hold := time.Duration(routeBrokerHold.Load())
+	if route.onLAN() {
+		hold = 10 * 365 * 24 * time.Hour // item 3ct: the LAN route does not need the broker
+	}
 	deadline := time.Now().Add(hold)
 	go func() {
 		backoff := time.Second
@@ -475,7 +505,7 @@ func (c *Client) holdDirect(ctx context.Context, route *routeTransport, lost err
 				c.mu.Lock()
 				c.status.Reconnects++
 				c.mu.Unlock()
-				c.recordEvent("broker again; the direct route kept")
+				c.recordEvent("broker again; the route kept")
 				return
 			}
 			var problem *Problem

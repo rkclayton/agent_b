@@ -42,6 +42,9 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Rule | When | You see | Set where | Asked by |
 | --- | --- | --- | --- | --- |
 | Local server ownership | Stop targets a server the app did not launch and no stop command is saved. | Save a stop command for a server started outside this app | Settings → Models → server card → Stop command | planner, item 2yb |
+| Pairings paused | This PC's or phone's plan token from the server has expired: it was offline longer than the token lasts. Every pairing on that device pauses, on every plan, until it is online once. | Offline too long — connect once to refresh | renewed daily while online | you 2026-12-22 “even a direct LAN pairing should still require an active token, even as a no account user”; item 3ct |
+| Pairing not approved | A new pairing has no signed ticket from the server for this PC and this phone. | The pairing was not approved by the server; try again / Free holds one phone | always | you 2026-12-22 “we already established the token system”; item 3ct |
+| Relay needs Pro | A phone on a Free plan finds the PC neither on the local network nor by a direct route. | The PC can't be reached from this network, and the relay needs Pro | your plan | you 2026-12-22 “RELAY is only for pro”; item 3ct |
 | Skills off | A run requests an installed skill definition with Skills switched off for this agent. | Turn on Skills in Agents → Skills & Tools and try again. | Agents → Skills & Tools | planner, item 37f |
 | **Your approval** |  |  |  |  |
 | Elevated application start | Agent_b starts with an elevated Administrator token. | SECURITY: Agent_b refuses to run with an elevated Administrator token; local administrators can launch it normally by double-clicking start-Agent_b.cmd in File Explorer (do not use Run as administrator) | always | not asked for; found 2026-12-17 |
@@ -188,13 +191,13 @@ Existing program outcomes have a structural inventory. A new deliberate refusal 
 
 <!-- inventory
 cmd/agentb 67 4b360826d3da59e185bfe1fad26afb2612e839aaf863c0a00b4e5aa7a2fc04c4
-cmd/harness 1710 77c595603d54d00885c46d3a06f78816dcaa183d6bb838332cdeacb0ee158c6f
+cmd/harness 1713 a058b16a0ca3576cf99ab6844921ee7f8abcd154e7f408bba0eecf66fb621b9a
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
 internal/agent 1853 1580338bf929ff6e29f97c9665f27e217be11a8871e6d5a54f327965357b6304
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
-internal/broker 1114 2b085f345ecf35c4bef0685e2b78bab158b37b8546ec1ca9fe50c4c5997e4639
+internal/broker 1292 9d7973a3f1690ea36478c402e52579fd162723462a3495bc81e4e8147a9c39a2
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/capturing 352 87f38c6ada7f9a8f6e47aa6ae597ed49fcc4687bf3d69a7f2596213384034ce8
@@ -229,7 +232,7 @@ internal/projection 535 e19d677d561f3e124a72c49bacb82ff35527cbeb0b753509bda396fc
 internal/projectorpins 147 2bcb3de2c55df558ec4c2fb752681b66f96f269db19d0c01d00effb3e02ac822
 internal/quietproc 11 c2346112392b5bec3dcaec831af3b8a2d19ceb3a41b3760dbbbedb6a7483de6f
 internal/recorder 121 e2914cbb3dd0c58c368d969a902ed723752a3eb110f91b714df756412061d899
-internal/runner 499 897fcc9420575aafac56547c453a16339bd8fcfa451c612d4eba8a38e3e77750
+internal/runner 528 139f4ca6d7fe7434bdaa629cb8a5ad709c53a94c63f6a46b8cb5334ab5b581a0
 internal/session 668 d8147f8cc8ff223eaf984fc666246a1a7f0357f93a1fca738ed6cfd863094ea5
 internal/signing 36 7fa2c46c790ae7c3a1503f57f19595ae386dd078b6ad9cba66eb25c59c1764f7
 internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe1062678b6
@@ -238,6 +241,6 @@ internal/telemetry 94 2c44e5b8883ea5217bfb20279bdf895dae89ff24c5971d23d887c737ae
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 4052 cc868e9efadf2b2f20579d185c1fe1fc0a39dc1c9d75ec1860ba8fbce6ac40fa
 internal/updater 275 e80a09873667eddfe1039029817acce66b96f67eaa7b9c5bbeb845cced214452
-internal/web 3569 904149717cefcf54f2ad46583de868b3bf256176468ffc7e22da8bc3cf64c42e
+internal/web 3615 8a677c7f29154b67c3160c79b1109fc7982d4b66cf04d47f9897b38cea07e072
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

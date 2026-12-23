@@ -656,8 +656,8 @@ export async function runAction(event, button, action, id) {
   }
 	// pairing a phone is three presses — Pair, compare, They match — and
 	// each one is an action rather than a setting, because none of them is a value.
-	if (action === "broker-pair" || action === "broker-confirm" || action === "broker-revoke" || action === "broker-cancel") {
-		const verb = { "broker-pair": "pair", "broker-confirm": "confirm", "broker-revoke": "revoke", "broker-cancel": "cancel" }[action];
+	if (action === "broker-pair" || action === "broker-confirm" || action === "broker-revoke" || action === "broker-cancel" || action === "broker-lan-allow") {
+		const verb = { "broker-pair": "pair", "broker-confirm": "confirm", "broker-revoke": "revoke", "broker-cancel": "cancel", "broker-lan-allow": "lan-allow" }[action];
 		settingsState.brokerMessage = verb === "pair" ? "asking the broker for a pairing code…" : "";
 		settingsState.brokerAlarm = false;
 		render();
@@ -666,6 +666,7 @@ export async function runAction(event, button, action, id) {
 			settingsState.brokerMessage = verb === "pair" ? "scan the square with the phone, then compare the fingerprint"
 				: verb === "confirm" ? "paired"
 				: verb === "cancel" ? "pairing cancelled"
+				: verb === "lan-allow" ? "the phone can connect on the local network"
 				: "the pairing is revoked";
 		} catch (error) {
 			settingsState.brokerMessage = error.message;

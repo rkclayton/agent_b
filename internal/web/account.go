@@ -583,6 +583,9 @@ func (c *BrokerClient) joinAccountPhone(code, peer []byte, offerID, token string
 		return
 	}
 	pairing.AccountLinked = true
+	if c.acceptPairing(pairing) != nil {
+		return
+	}
 	c.mu.Lock()
 	if c.cancel != cancel || c.pairing != nil || ctx.Err() != nil {
 		c.mu.Unlock()

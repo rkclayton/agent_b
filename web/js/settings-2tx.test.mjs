@@ -43,7 +43,7 @@ test("Notifications separates desktop phone and Discord and exposes each desktop
     attr: String,
   });
   for (const heading of ["This PC", "Phone", "Discord"])
-    assert.match(page, new RegExp(`settings-subhead[^>]*>${heading}<`));
+    assert.match(page, new RegExp(`settings-pattern-label[^>]*><h3>${heading}<`));
   for (const path of ["notifications.desktop_needs_you", "notifications.desktop_finished", "notifications.desktop_scheduled"])
     assert.match(page, new RegExp(path.replace(".", "\\.")));
   for (const way of ["desktop", "phone", "discord"])

@@ -10,9 +10,20 @@ import { renderGeneralPage } from "./settings-general.js";
 import { renderProfilesPage } from "./settings-profiles.js";
 import { renderRunPage } from "./settings-run.js";
 import { renderSecurityPage } from "./settings-security.js";
+import { renderNotificationsPage } from "./settings-notifications.js";
 
 // The Security page became Permissions, Credentials, Phone and Advanced (item 30v).
 const securityPages = (context) => ["permissions", "credentials", "phone", "advanced"].map((page) => renderSecurityPage(page, null, context)).join("");
+
+test("Notifications pattern preserves switches, status and three test actions 3d5", () => {
+  const context = pageContext();
+  context.notificationStatus = { desktop: true, configured: true, phone: "ready" };
+  const page = renderNotificationsPage(context);
+  for (const group of ["This PC", "Phone", "Discord"]) assert.match(page, new RegExp(`<h3>${group}</h3>`));
+  for (const path of ["desktop", "desktop_needs_you", "desktop_finished", "desktop_scheduled"]) assert.ok(page.includes(`data-path="notifications.${path}"`));
+  for (const target of ["desktop", "phone", "discord"]) assert.ok(page.includes(`data-action="test-notification" data-id="${target}"`));
+  assert.match(page, /lamp live/);
+});
 
 test("Keys and sign-ins uses pattern rows and keeps credential and connector actions 3d3", () => {
   const context = pageContext();

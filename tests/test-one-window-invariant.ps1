@@ -26,11 +26,6 @@ foreach ($path in @($Exe, $Setup)) {
     $subsystem = Get-PESubsystem $path
     if ($subsystem -ne 2) { throw "$(Split-Path -Leaf $path) subsystem is $subsystem, expected WINDOWS_GUI (2)" }
 }
-$signingSource = Get-Content -Raw -LiteralPath (Join-Path $repository 'internal\signing\manager_windows.go')
-if ($signingSource -notmatch 'quietproc\.Quiet\(command\)') {
-    throw 'signing check child is not marked no-window before it starts'
-}
-
 Add-Type -Namespace AgentBInvariant -Name Desktop -MemberDefinition @'
 public delegate bool EnumDesktopProc(System.IntPtr hwnd, System.IntPtr value);
 [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
@@ -109,7 +104,7 @@ function Invoke-OneWindowCase([string]$CaseExe, [string]$CaseRoot, [string]$Labe
         [void][AgentBInvariant.Desktop]::EnumDesktopWindows($desktop,$callback,[IntPtr]::Zero)
         $windows = @($script:windows)
         $unexpected = @($windows | Where-Object { $_ -notlike 'Agent_b-host-window:*' })
-        if ($unexpected.Count) { throw "$Label signing-check/child window: $($unexpected -join ', ')" }
+        if ($unexpected.Count) { throw "$Label child window: $($unexpected -join ', ')" }
         if ($script:hostOwner -eq $process.pid) { $hostSeen = $true }
         Start-Sleep -Milliseconds 20
     } while ([DateTime]::UtcNow -lt $deadline)

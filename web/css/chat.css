@@ -438,6 +438,13 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   padding-left: 20px;
 }
 .chat-content ol { padding-left: max(20px, calc(var(--list-digits, 1) * 1ch + 1em)); }
+.task-item { position: relative; }
+.chat-content ul > .task-item { list-style: none; }
+.chat-content ol > .task-item { padding-left: 1.5em; }
+.task-box { position: absolute; top: .35em; left: 0; box-sizing: border-box; width: 1em; height: 1em; border: 1px solid var(--mute); border-radius: 2px; }
+ul > .task-item > .task-box { left: -1.5em; }
+.task-box.done { border-color: var(--signal); }
+.task-box.done::after { content: ""; position: absolute; top: .05em; left: .28em; width: .22em; height: .5em; border: solid var(--signal); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .chat-markdown-heading {
   margin: var(--s3) 0 var(--s1);
   font-size: var(--ct);

@@ -224,6 +224,17 @@ function listBlock(document, lines, start, depth, context) {
     let separated = false;
     let fenced = match.text.trimStart().startsWith("```");
     const item = document.createElement("li");
+    const task = /^\[([ xX])\][ \t]+(?=\S)/.exec(match.text);
+    if (task) {
+      body[0] = match.text.slice(task[0].length);
+      const done = task[1] !== " ";
+      item.className = "task-item";
+      const box = document.createElement("span");
+      box.className = done ? "task-box done" : "task-box";
+      box.setAttribute("role", "img");
+      box.setAttribute("aria-label", done ? "Done" : "Not done");
+      item.append(box);
+    }
     index++;
     while (index < lines.length) {
       const source = lines[index];

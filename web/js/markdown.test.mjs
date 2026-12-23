@@ -79,6 +79,19 @@ test("successive cumulative stream renders replace rather than append", () => {
   assert.equal(root.textContent, "Hey! Not much — just here in the console.");
 });
 
+test("task-list items draw a box and never their brackets", () => {
+  const document = new FakeDocument();
+  const root = new FakeNode(document, "div");
+  renderMarkdown(root, "- [ ] Rain jacket\n- [x] Water **shoes**\n- [link](https://example.org)\n- plain [ ] text\n\n1. [X] Pack");
+  const [first, second, link, plain] = root.children[0].children;
+  assert.deepEqual([first, second].map(item => [item.children[0].className, item.children[0].attributes["aria-label"]]), [["task-box", "Not done"], ["task-box done", "Done"]]);
+  assert.equal(first.textContent, "Rain jacket");
+  assert.equal(second.textContent, "Water shoes");
+  assert.equal(link.className, undefined);
+  assert.equal(plain.textContent, "plain [ ] text");
+  assert.equal(root.children[1].children[0].children[0].className, "task-box done");
+});
+
 test("numbered lists retain fenced blocks and copy code without markdown chrome", async () => {
   const document = new FakeDocument();
   const root = new FakeNode(document, "div");

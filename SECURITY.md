@@ -93,7 +93,7 @@ an unelevated isolated probe then signed and timestamped successfully. This wide
 not to another host.
 
 Model-connection API keys are not stored in `harness.json`. A connection keeps a lowercase credential reference;
-the corresponding value is kept in the platform credential store (Windows user-scope DPAPI or Linux account-only file permissions) and read into the in-memory connection when configuration loads.
+the corresponding value is kept in the platform credential store (Windows user-scope DPAPI or Linux and macOS account-only file permissions) and read into the in-memory connection when configuration loads.
 Masked API responses and configuration events expose only `•••• set`, and request/event logs do not contain the key.
 
 The desktop broker identity and completed phone pairing are durable so an update or restart does not require pairing again.

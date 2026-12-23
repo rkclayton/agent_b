@@ -285,7 +285,7 @@ function sessionControls(active) {
 export function renderSecurityPage(page, active, context) {
   useSettingsContext(context);
   if (store.headless && page === "credentials") {
-    return row("Protection", "Linux account-only file permissions") + shell(page, context);
+    return row("Protection", "Account-only file permissions") + shell(page, context);
   }
   return page === "session" ? sessionControls(active) : shell(page, context);
 }

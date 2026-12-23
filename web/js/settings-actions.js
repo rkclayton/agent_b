@@ -910,7 +910,7 @@ export async function runAction(event, button, action, id) {
 function credentialSignInProgress(name) {
   return { onProgress: (progress) => {
     settingsState.credentialDevice = { name, ...progress };
-    settingsState.credentialMessage = progress.callback_port ? `Forward localhost port ${progress.callback_port} to the same port on the Linux host, then open sign-in.` : "Open sign-in in your browser.";
+    settingsState.credentialMessage = progress.callback_port ? `Forward localhost port ${progress.callback_port} to the same port on the host, then open sign-in.` : "Open sign-in in your browser.";
     settingsState.credentialAlarm = false;
     render();
   } };

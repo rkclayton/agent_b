@@ -47,7 +47,7 @@ func TestSSHHostsFromIncludesAndCurrentConfig39p(t *testing.T) {
 }
 
 func TestOldCredentialRecordsAndSignInCachesArePreserved2zi(t *testing.T) {
-	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("Windows protects the fixture records")
 	}
 	root := t.TempDir()
@@ -115,7 +115,7 @@ func TestOldCredentialRecordsAndSignInCachesArePreserved2zi(t *testing.T) {
 // item 3c5: a saved SSH password login left by an earlier version is deleted, record and
 // secret, and nothing else is touched.
 func TestSavedSSHLoginsArePurged3c5(t *testing.T) {
-	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("Windows protects the fixture records")
 	}
 	v := NewVault(t.TempDir())
@@ -217,7 +217,7 @@ func TestACredentialGoesOnlyToItsOrigin2nv(t *testing.T) {
 
 // (b) and (c): what the vault keeps, and what it never gives back to a listing.
 func TestTheVaultStoresTheSecretAndListsOnlyItsRecord2nv(t *testing.T) {
-	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("credential storage unavailable on this platform")
 	}
 	root := t.TempDir()
@@ -295,7 +295,7 @@ func TestTheVaultStoresTheSecretAndListsOnlyItsRecord2nv(t *testing.T) {
 
 // A display name must fit on one line, an origin is required, and a key cannot be empty.
 func TestTheVaultRefusesWhatItCannotKeepSafely2nv(t *testing.T) {
-	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("credential storage unavailable on this platform")
 	}
 	vault := NewVault(t.TempDir())
@@ -347,7 +347,7 @@ func TestCredentialMetadataLookupDoesNotReloadCatalog2ye(t *testing.T) {
 }
 
 func TestPublishedEntraDefinitionCannotReplaceAnExistingCredential(t *testing.T) {
-	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("credential storage unavailable on this platform")
 	}
 	vault := NewVault(t.TempDir())

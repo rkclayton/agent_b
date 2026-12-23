@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 package main
 
 import (
@@ -26,7 +28,7 @@ func preparePlatformAssets(paths *startupPaths, explicitRoot bool) error {
 		return err
 	}
 	defer root.Close()
-	err = fs.WalkDir(productdocs.LinuxAssets, ".", func(name string, entry fs.DirEntry, err error) error {
+	err = fs.WalkDir(productdocs.UnixAssets, ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -36,7 +38,7 @@ func preparePlatformAssets(paths *startupPaths, explicitRoot bool) error {
 			}
 			return nil
 		}
-		data, err := productdocs.LinuxAssets.ReadFile(name)
+		data, err := productdocs.UnixAssets.ReadFile(name)
 		if err != nil {
 			return err
 		}

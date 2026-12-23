@@ -26,7 +26,7 @@ func TestNamedStoreUsesContainedDeterministicPath(t *testing.T) {
 }
 
 func TestNamedStoreReadsLegacyCredentialFileAndWritesCurrentName(t *testing.T) {
-	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("credential storage unavailable on this platform")
 	}
 	store, err := NewNamed(t.TempDir(), "acme")

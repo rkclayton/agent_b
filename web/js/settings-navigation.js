@@ -1,3 +1,4 @@
+import { patternHeader } from "./settings-pattern.js";
 // split from settings.js (item 3bh): a pure move
 import { api, store } from "./bus.js";
 import { notePage } from "./page-health.js";
@@ -103,6 +104,7 @@ export function group(name, content, section = "") {
         : ["config"];
   const groupErrors = groupKeys.map((key) => errorMarkup(errors.get(key), `group:${key}`, "settings-group-error field-error")).join("");
   const line = sectionLines[section] ? `<p class="settings-page-line">${sectionLines[section]}</p>` : "";
+  if (section === "permissions") return `<section class="settings-group settings-pattern-page">${patternHeader(name, line, !pageChanged() || settingsState.settingsSaving || settingsState.pageSaving)}${scoped}${groupErrors}${content}</section>`;
   const actions = "";
   return `<section class="settings-group${section === "about" ? " about-page" : ""}"><header class="settings-section-heading"><h2>${name}</h2>${actions}${section==="agents" && !settingsState.newModel && !settingsState.newAgent ? `<button type="button" data-action="settings-discard" ${pageChanged()?"":"disabled"}>Discard</button>`:""}${section==="agents" && (settingsState.newModel || settingsState.newAgent) ? "" : `<button type="button" data-action="settings-save" ${!pageChanged() || settingsState.settingsSaving || settingsState.pageSaving ? "disabled" : ""}>Save</button>`}</header>${line}${scoped}${groupErrors}${content}</section>`;
 }

@@ -1,4 +1,5 @@
 import { folderKey } from "./folder-path.js";
+import { patternGroup } from "./settings-pattern.js";
 
 let brokerStatus = {};
 let brokerMessage = "";
@@ -64,7 +65,7 @@ function shell(page, context) {
   const lock = (locked) => locked ? "🔒 " : "";
   const askLogin = !!store.config.credentials?.ask_before_use;
   const parts = {
-	permissions: () => `
+	permissions: () => patternGroup("Asking", `
 	${row("New chats start on", `<span class="setting-value">${lock(contained.policy_start || contained.locked)}${html(start[0].toUpperCase() + start.slice(1))}</span>`)}
     ${contained.windows ? row(`${lock(contained.policy_contained)}Contained mode`, `<button type="button" role="switch" aria-label="Contained mode" aria-checked="${containedSelected}" class="switch ${containedSelected?"on":""}" data-action="contained-toggle" ${contained.policy_contained?"disabled":""}></button>${contained.unavailable?`<span class="control-note">${html(contained.unavailable)}</span>`:""}`) : ""}
 	${approvalChoices(store.config.approval?.mode)}
@@ -72,12 +73,12 @@ function shell(page, context) {
 	${errors.get("shell.ask_untrusted_operator") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("shell.ask_untrusted_operator"))}</p>` : ""}
 	${toggle("credentials.ask_before_use", "Ask before using a stored login", askLogin)}
 	${askLogin ? row("Ask again after", `<input class="setting-input number" type="number" min="0" step="1" aria-label="Ask again after hours" data-path="credentials.idle_hours" data-kind="number" value="${attr(store.config.credentials?.idle_hours ?? 4)}"><span class="control-note">hours · 0 = never</span>`, "ask-again") : ""}
-	<div class="settings-table-title">${subhead("Folder access (includes subfolders)")}<button type="button" data-action="trusted-folder-add" ${context.trustedFolderEditor != null ? "disabled" : ""}>Add folder</button></div>
-	<table class="allowed-directories"><thead><tr><th>Folder</th><th>Use</th><th>Added</th><th></th></tr></thead><tbody>${accessRows}${newFolder}</tbody></table>
-	${!accessRows && !newFolder ? '<p class="settings-chip-empty">No folders</p>' : ""}
+	`) + patternGroup("Folder access (includes subfolders)", `
+	${accessRows || newFolder ? `<table class="allowed-directories"><thead><tr><th>Folder</th><th>Use</th><th>Added</th><th></th></tr></thead><tbody>${accessRows}${newFolder}</tbody></table>` : ""}
+	${!accessRows && !newFolder ? '<p class="settings-pattern-empty">No folders</p>' : ""}
 	${errors.get("registered_folders") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("registered_folders"))}</p>` : ""}
 	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}
-	${standingGrantRows()}`,
+	`, `<button type="button" data-action="trusted-folder-add" ${context.trustedFolderEditor != null ? "disabled" : ""}>Add folder</button>`) + standingGrantRows(),
 	phone: () => brokerRows() + phoneAccessRows(context),
 	credentials: () => credentialRows(context.credentialQuery || "") + connectors(context),
 	advanced: () => `${subhead("Experimental")}
@@ -315,5 +316,5 @@ function standingGrantRows() {
         return `<tr data-grant-kind="${attr(grant.kind)}"${grantKindFilter !== "all" && grantKindFilter !== grant.kind ? " hidden" : ""}><td>${html(kind)}</td><td title="${attr(scope)}">${html(grant.subject)}${scope ? ` <span class="standing-grant-scope">· ${html(scope)}</span>` : ""}</td><td>${html(since)}</td><td><button type="button" data-action="revoke-standing-grant" data-id="${attr(grant.id)}" data-confirm="${attr(`${kind} ${grant.subject}`)}" aria-label="Revoke ${attr(kind)}">×</button></td></tr>`;
     }).join("");
     const filters = [["all","All"], ...Object.entries(kinds)].map(([key,label]) => `<button type="button" data-action="grant-kind-filter" data-id="${key}" aria-pressed="${key === grantKindFilter}">${label}</button>`).join("");
-    return `<div class="settings-subhead standing-grants-head">Always allowed${rows ? `<button type="button" data-action="revoke-all-standing-grants" data-confirm="everything always allowed">Revoke all</button>` : ""}</div>${errors.get("standing_grants") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("standing_grants"))}</p>` : ""}${rows ? `<div class="standing-grant-filters">${filters}</div><table class="standing-grants"><thead><tr><th>Kind</th><th>Target</th><th>Since</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="settings-chip-empty">Nothing always allowed</p>'}`;
+    return patternGroup("Always allowed", `${errors.get("standing_grants") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("standing_grants"))}</p>` : ""}${rows ? `<div class="standing-grant-filters">${filters}</div><table class="standing-grants"><thead><tr><th>Kind</th><th>Target</th><th>Since</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<p class="settings-pattern-empty">Nothing always allowed</p>'}`, rows ? `<button type="button" data-action="revoke-all-standing-grants" data-confirm="everything always allowed">Revoke all</button>` : "");
 }

@@ -39,8 +39,8 @@ test("Security removes unattended and standing grants, tables Allowed Directorie
   const page = securityPages(context());
   assert.doesNotMatch(page, /Unattended|Standing grants/);
   assert.match(page, /Folder access \(includes subfolders\)[\s\S]*<th>Folder<\/th>[\s\S]*<th>Added<\/th>/);
-  const heads = [...page.matchAll(/settings-subhead[^>]*>([^<]+)</g)].map((match) => match[1]);
-  assert.deepEqual(heads, ["Folder access (includes subfolders)", "Always allowed", "Keys and sign-ins", "Connectors", "Paired phone", "Experimental"]);
+  const heads = [...page.matchAll(/(?:settings-subhead[^>]*>|settings-pattern-label[^>]*><h3>)([^<]+)</g)].map((match) => match[1]);
+  assert.deepEqual(heads, ["Asking", "Folder access (includes subfolders)", "Always allowed", "Keys and sign-ins", "Connectors", "Paired phone", "Experimental"]);
   assert.equal(heads.at(-1), "Experimental");
 });
 

@@ -3005,7 +3005,15 @@ test("3bn Contained setting saves once and the chat shows corporate permissions"
     expect(order.every(label=>text.includes(label))).toBe(true);
     expect(text).not.toMatch(/boundary|approval mode|remembered|operator/i);
     await page.screenshot({path:testInfo.outputPath("3bo-permissions.png"),fullPage:true});
+    await expect(page.locator(".settings-pattern-label h3")).toHaveText(["Asking", "Folder access (includes subfolders)", "Always allowed", "Command limits"]);
+    await expect(page.locator(".settings-nav button.selected")).toHaveAttribute("data-id", "permissions");
     await expect(toggle).toHaveAttribute("aria-checked","false");
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked","true");
+    await expect(page.locator("[data-settings-change-count]")).toHaveText("1 change");
+    await page.locator('[data-action="settings-discard"]').click();
+    await expect(toggle).toHaveAttribute("aria-checked","false");
+    await expect(page.locator("[data-settings-change-count]")).toHaveText("");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-checked","true");
     expect(saves).toBe(0);

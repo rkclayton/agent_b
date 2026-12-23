@@ -605,6 +605,7 @@ export function render(force = false) {
     focusNode.replaceWith(focusedInput);
     focusNode = focusedInput;
   }
+  if (focusNode?.matches(".settings-nav button:not(.selected)") && priorView !== renderedSettingsView) focusNode = sheet.querySelector(".settings-nav button.selected");
   restoringSettingsFocus = true;
   focusNode?.focus({ preventScroll: true });
   restoringSettingsFocus = false;

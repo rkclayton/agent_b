@@ -21,6 +21,8 @@ export function refreshSaveStatus() {
   const discard = sheet.querySelector("[data-action=settings-discard]");
   if(discard) discard.disabled = settingsState.pageSaving || settingsState.settingsSaving || !pageChanged();
   const changed = new Set(dirtyPaths());
+  const count = sheet.querySelector("[data-settings-change-count]");
+  if (count) { const total = changed.size + pendingActions.size; count.textContent = total ? `${total} ${total === 1 ? "change" : "changes"}` : ""; }
   for (const input of sheet.querySelectorAll(".agent-model-table input:not([type=password]),.agent-model-table textarea,.agent-model-table select")) {
     if(input.dataset.kind!=="secret") input.title=input.value;
   }

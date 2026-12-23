@@ -46,7 +46,9 @@ func verifyRunnerSignature(path string) error {
 	return nil
 }
 
-func main() {
+func main() { hostplatform.RunMain(runApplication) }
+
+func runApplication() {
 	if len(os.Args) == 4 && os.Args[1] == "runner-update" {
 		if err := runner.Update(os.Args[2], os.Args[3], verifyRunnerSignature); err != nil {
 			log.Fatal(err)

@@ -89,7 +89,7 @@ func (a *harnessApp) loadConfig() {
 		if hostplatform.Desktop {
 			hostWindowUserData = filepath.Join(a.paths.Data, "webview2")
 		} else if hostplatform.NativeWindow {
-			hostWindowUserData = filepath.Join(a.paths.Data, "webkitgtk")
+			hostWindowUserData = filepath.Join(a.paths.Data, strings.ToLower(hostplatform.NativeWindowRuntime))
 		}
 	}
 }

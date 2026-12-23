@@ -1,0 +1,34 @@
+name: macOS desktop candidate
+on:
+  push:
+    branches: [main, macos-desktop]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos-desktop:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node tools/build-macos-desktop.mjs "$RUNNER_TEMP/macos-desktop"
+      - name: Verify bundled executable and archive
+        run: |
+          cd "$RUNNER_TEMP/macos-desktop"
+          shasum -a 256 -c agentb-macos-desktop-SHA256SUMS
+          ditto -x -k agentb-macos-desktop-arm64-unsigned.zip extracted
+          extracted/Agent_b.app/Contents/MacOS/agentb --version
+      - name: Packaged native window
+        run: |
+          AGENTB_MAC_DESKTOP_TEST_BIN="$RUNNER_TEMP/macos-desktop/extracted/Agent_b.app/Contents/MacOS/agentb" go test -tags macdesktop ./cmd/harness -run '^TestMacDesktopPackagedApp$' -count=1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-desktop-unsigned
+          path: |
+            ${{ runner.temp }}/macos-desktop/agentb-macos-desktop-arm64-unsigned.zip
+            ${{ runner.temp }}/macos-desktop/agentb-macos-desktop-SHA256SUMS

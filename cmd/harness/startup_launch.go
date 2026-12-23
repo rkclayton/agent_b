@@ -179,7 +179,7 @@ func (a *harnessApp) prepareLaunch() bool {
 	if err != nil {
 		startupFatal(err)
 	}
-	if err := preparePlatformAssets(&paths, *a.flags.applicationOverride != ""); err != nil {
+	if err := preparePlatformAssets(&paths, *a.flags.applicationOverride != "", *a.flags.window); err != nil {
 		startupFatalf("prepare application files: %v", err)
 	}
 	if !hostplatform.NativeWindow {

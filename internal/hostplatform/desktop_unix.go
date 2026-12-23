@@ -1,11 +1,13 @@
-//go:build linux && cgo && linuxdesktop
+//go:build cgo && ((linux && linuxdesktop) || (darwin && macdesktop))
 
 package hostplatform
 
 /*
-#cgo LDFLAGS: -ldl -pthread
+#cgo linux LDFLAGS: -ldl -pthread
+#cgo darwin CFLAGS: -fobjc-arc
+#cgo darwin LDFLAGS: -framework Cocoa -framework WebKit -framework UserNotifications
 #include <stdlib.h>
-#include "desktop_linux.h"
+#include "desktop_unix.h"
 */
 import "C"
 
@@ -23,9 +25,8 @@ import (
 )
 
 const NativeWindow = true
-const NativeWindowRuntime = "WebKitGTK"
 
-var linuxCloseGuard struct {
+var nativeCloseGuard struct {
 	sync.RWMutex
 	allow func() bool
 }
@@ -39,9 +40,9 @@ func agentbWindowCloseRequested() {
 	}
 	go func() {
 		defer closePending.Store(false)
-		linuxCloseGuard.RLock()
-		guard := linuxCloseGuard.allow
-		linuxCloseGuard.RUnlock()
+		nativeCloseGuard.RLock()
+		guard := nativeCloseGuard.allow
+		nativeCloseGuard.RUnlock()
 		if guard == nil || guard() {
 			NativeWindowAction("close-now", "")
 		} else {
@@ -51,12 +52,12 @@ func agentbWindowCloseRequested() {
 }
 
 func NativeWindowAvailable() (string, error) {
-	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return "", errors.New("no desktop display is available")
 	}
 	var major, minor, micro C.uint
 	if C.agentb_webkit_available(&major, &minor, &micro) == 0 {
-		return "", errors.New("install WebKitGTK 4.1 and GTK 3 to open the AgentB window")
+		return "", errors.New("the system web view runtime is unavailable")
 	}
 	return fmt.Sprintf("%d.%d.%d", major, minor, micro), nil
 }
@@ -67,10 +68,10 @@ func RunNativeWindow(address, dataDir, title string, allowClose func() bool) err
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	linuxCloseGuard.Lock()
-	linuxCloseGuard.allow = allowClose
-	linuxCloseGuard.Unlock()
-	defer func() { linuxCloseGuard.Lock(); linuxCloseGuard.allow = nil; linuxCloseGuard.Unlock() }()
+	nativeCloseGuard.Lock()
+	nativeCloseGuard.allow = allowClose
+	nativeCloseGuard.Unlock()
+	defer func() { nativeCloseGuard.Lock(); nativeCloseGuard.allow = nil; nativeCloseGuard.Unlock() }()
 	url, data, name := C.CString(address), C.CString(dataDir), C.CString(title)
 	defer C.free(unsafe.Pointer(url))
 	defer C.free(unsafe.Pointer(data))
@@ -92,11 +93,11 @@ func RunNativeWindow(address, dataDir, title string, allowClose func() bool) err
 		}
 		return nil
 	case 1:
-		return errors.New("the system WebKitGTK runtime is unavailable")
+		return errors.New("the system web view runtime is unavailable")
 	case 2:
-		return errors.New("GTK could not connect to the desktop display")
+		return errors.New("could not connect to the desktop display")
 	default:
-		return errors.New("WebKitGTK could not create the window")
+		return errors.New("the system web view could not create the window")
 	}
 }
 

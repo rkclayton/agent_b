@@ -1,4 +1,4 @@
-//go:build linux && cgo && linuxdesktop
+//go:build cgo && ((linux && linuxdesktop) || (darwin && macdesktop))
 
 package main
 

@@ -169,7 +169,7 @@ timer web/js/settings.js 2
 timer web/js/setup.js 1
 timer web/js/shell.js 2
 timer web/js/ui-error-relay.js 1
-write cmd/harness/activation_linux_desktop.go 1
+write cmd/harness/activation_unix_desktop.go 1
 write cmd/harness/assets_unix.go 1
 write cmd/harness/browser_command.go 19
 write cmd/harness/chat_list_cache.go 3
@@ -214,7 +214,7 @@ write internal/delivery/delivery.go 3
 write internal/events/jsonl.go 12
 write internal/events/retained.go 10
 write internal/hostplatform/atomic_unix.go 1
-write internal/hostplatform/desktop_linux.go 3
+write internal/hostplatform/desktop_unix.go 3
 write internal/memory/memory.go 18
 write internal/memory/note_layers.go 2
 write internal/memory/records.go 9

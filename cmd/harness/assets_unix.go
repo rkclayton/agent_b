@@ -15,7 +15,7 @@ import (
 	"harness/internal/hostplatform"
 )
 
-func preparePlatformAssets(paths *startupPaths, explicitRoot bool) error {
+func preparePlatformAssets(paths *startupPaths, explicitRoot, window bool) error {
 	if explicitRoot {
 		return nil
 	}
@@ -53,6 +53,9 @@ func preparePlatformAssets(paths *startupPaths, explicitRoot bool) error {
 			}
 			shell["command"], _ = json.Marshal(hostplatform.DefaultCommand())
 			template["shell"], _ = json.Marshal(shell)
+			if window && hostplatform.NativeWindowRuntime == "WKWebView" {
+				template["listen"], _ = json.Marshal("127.0.0.1:0")
+			}
 			data, err = json.MarshalIndent(template, "", "  ")
 			if err != nil {
 				return err

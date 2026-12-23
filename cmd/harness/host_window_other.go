@@ -1,4 +1,4 @@
-//go:build !windows && (!linux || !cgo || !linuxdesktop)
+//go:build !windows && (!linux || !cgo || !linuxdesktop) && (!darwin || !cgo || !macdesktop)
 
 package main
 

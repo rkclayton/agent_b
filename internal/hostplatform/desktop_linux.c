@@ -1,6 +1,6 @@
 //go:build linux && cgo && linuxdesktop
 
-#include "desktop_linux.h"
+#include "desktop_unix.h"
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stddef.h>

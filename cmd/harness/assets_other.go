@@ -2,4 +2,4 @@
 
 package main
 
-func preparePlatformAssets(*startupPaths, bool) error { return nil }
+func preparePlatformAssets(*startupPaths, bool, bool) error { return nil }

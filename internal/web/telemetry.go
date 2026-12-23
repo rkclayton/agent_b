@@ -336,11 +336,11 @@ func (s *Server) firstRunStep(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &data) {
 		return
 	}
-	if !telemetry.ValidFirstRun("first_run.step", data) {
+	if !telemetry.ValidFirstRun(events.FirstRunStep, data) {
 		writeError(w, http.StatusBadRequest, "invalid first-run step", "step")
 		return
 	}
-	s.queueRunTelemetry("first_run.step", data)
+	s.queueRunTelemetry(events.FirstRunStep, data)
 	w.WriteHeader(http.StatusNoContent)
 }
 

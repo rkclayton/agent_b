@@ -169,6 +169,8 @@ const (
 	Resource      = "resource"
 	FeatureUse    = "feature.use"
 	HeaderState   = "header.state"
+	FirstRunStep  = "first_run.step"
+	FirstRunScore = "first_run.score"
 )
 
 const (

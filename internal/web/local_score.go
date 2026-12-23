@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"harness/internal/config"
+	"harness/internal/events"
 	"harness/internal/hostplatform"
 	"harness/internal/llm"
 )
@@ -52,6 +53,6 @@ func (s *Server) localScore(ctx context.Context, connection config.Connection, m
 	memory := scoreBand(result.Memory, .5, 1, 2, 4, 8, 16, 32)
 	result.Value = int(math.Round(25*float64(speed)/8 + 20*float64(firstAnswer)/8 + 15*float64(window)/7 + 25*float64(result.Tools)/10 + 15*float64(memory)/7))
 	prompt := []string{"under_1k", "1k_4k", "4k_16k", "over_16k"}[scoreBand(float64(response.Usage.PromptTokens), 1024, 4096, 16385)]
-	s.queueRunTelemetry("first_run.score", map[string]any{"formula": 1, "score": min(9, result.Value/10), "speed": speed, "first_answer": firstAnswer, "context": window, "tools": result.Tools, "memory": memory, "prompt": prompt, "load": "warm"})
+	s.queueRunTelemetry(events.FirstRunScore, map[string]any{"formula": 1, "score": min(9, result.Value/10), "speed": speed, "first_answer": firstAnswer, "context": window, "tools": result.Tools, "memory": memory, "prompt": prompt, "load": "warm"})
 	return result, nil
 }

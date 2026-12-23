@@ -278,6 +278,9 @@ func Pick(class Classification, data map[string]any) map[string]any {
 		if !present || value == nil {
 			continue
 		}
+		if field == "prompt" && !firstRunWord(value, "under_1k", "1k_4k", "4k_16k", "over_16k") {
+			continue
+		}
 		if field == "stack_tree" {
 			if data["class"] != "crash" || !validCrashTree(value) {
 				return nil

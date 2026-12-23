@@ -1,0 +1,68 @@
+name: desktop parity
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [linux-l8-remote-desktop]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: go build -o "$env:RUNNER_TEMP/Agent_b.exe" ./cmd/harness
+      - name: Capture the desktop as a standard user
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'parity.log'
+          $done = Join-Path $env:RUNNER_TEMP 'parity.exit'
+          $script = Join-Path $env:RUNNER_TEMP 'parity.cmd'
+          @(
+            '@echo off',
+            "set `"PATH=$env:PATH`"",
+            "cd /d `"$PWD`"",
+            "node tests\desktop-parity.mjs `"$env:RUNNER_TEMP\Agent_b.exe`" `"$env:RUNNER_TEMP\parity`" > `"$log`" 2>&1",
+            ">`"$done`" echo %ERRORLEVEL%"
+          ) | Set-Content -LiteralPath $script -Encoding ascii
+          runas.exe /trustlevel:0x20000 "cmd.exe /d /c `"$script`""
+          $deadline = (Get-Date).AddMinutes(10)
+          while (!(Test-Path -LiteralPath $done) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
+          if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
+          if (!(Test-Path -LiteralPath $done)) { throw 'desktop capture did not finish' }
+          if ([int](Get-Content -LiteralPath $done -Raw).Trim() -ne 0) { throw 'desktop capture failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: parity-windows
+          path: ${{ runner.temp }}/parity
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0t64 libnotify-bin libgomp1 librsvg2-bin xvfb x11-utils xauth
+          go build -tags linuxdesktop -o "$RUNNER_TEMP/agentb-desktop" ./cmd/harness
+          LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11 xvfb-run -a node tests/desktop-parity.mjs "$RUNNER_TEMP/agentb-desktop" "$RUNNER_TEMP/parity"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: parity-linux
+          path: ${{ runner.temp }}/parity

@@ -91,7 +91,7 @@ function configFor({ appPort, modelPort, data, workspace, agents = [], connectio
 // start brings up the harness. `reachable: false` leaves the model port unbound,
 // which is what the operator had. `routeFailures` is a set of API path prefixes
 // the browser context fails, so a scenario can break `/api/plan` alone.
-export async function start({ exe, appRoot, data, reachable = true, viewport = { width: 1250, height: 975 }, readyTimeout = 15000, agents = [], modelIDs = ["ui-harness"], connectionModel = "ui-harness", brokerURL = "", streamDelayMs = 0, memoryEnabled = false, reuseConfig = false, validEfforts = [], contextSize = 32768, reportedContext = 32768, runtimeWindow, freshSetup = false, browserSite = "", isolatedBrowser = false, modelHandler, configure, tokenCounts = false, browserArgs = [] }) {
+export async function start({ exe, appRoot, data, reachable = true, viewport = { width: 1250, height: 975 }, readyTimeout = 15000, agents = [], modelIDs = ["ui-harness"], connectionModel = "ui-harness", brokerURL = "", streamDelayMs = 0, memoryEnabled = false, reuseConfig = false, validEfforts = [], contextSize = 32768, reportedContext = 32768, runtimeWindow, freshSetup = false, browserSite = "", isolatedBrowser = false, modelHandler, configure, tokenCounts = false, browserArgs = [], nativeDesktop = false }) {
   const dataRoot = resolve(data);
   const workspace = join(dataRoot, "workspace");
   await mkdir(workspace, { recursive: true });
@@ -456,7 +456,20 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
   await writeFile(configPath, JSON.stringify(config, null, 2));
 
   let stderr = "";
-  const app = spawn(resolve(exe), ["-config", configPath, "-app-root", resolve(appRoot), "-data-root", dataRoot], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, AGENTB_FIXTURE_TELEMETRY: "1" } });
+  const unixDesktop = nativeDesktop && process.platform !== "win32";
+  const args = ["-config", configPath, "-app-root", resolve(appRoot), "-data-root", dataRoot];
+  if (unixDesktop) args.push("--window");
+  const app = spawn(resolve(exe), args, { windowsHide: true, stdio: ["ignore", unixDesktop ? "pipe" : "ignore", "pipe"], env: { ...process.env, AGENTB_FIXTURE_TELEMETRY: "1" } });
+  let bootstrapToken = "";
+  if (unixDesktop) {
+    let output = "";
+    app.stdout.on("data", chunk => {
+      if (bootstrapToken) return;
+      output += String(chunk);
+      const match = output.match(/#agentb-bootstrap=([^\s]+)\s/);
+      if (match) { bootstrapToken = match[1]; output = ""; }
+    });
+  }
   app.stderr.on("data", (chunk) => { stderr += String(chunk); });
 
   const base = `http://127.0.0.1:${appPort}`;
@@ -471,10 +484,17 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
     throw new Error(`${error.message}; stderr: ${stderr.slice(-800)}`);
   });
 
-  const launchOptions = { channel: "msedge", headless: true, args: browserArgs };
+  const launchOptions = { channel: unixDesktop ? "chrome" : "msedge", headless: true, args: browserArgs };
   const browserServer = isolatedBrowser ? await chromium.launchServer(launchOptions) : null;
   const browser = browserServer ? await chromium.connect(browserServer.wsEndpoint()) : await chromium.launch(launchOptions);
   const context = await browser.newContext({ viewport });
+  if (unixDesktop) {
+    await waitFor(() => bootstrapToken, "the desktop bootstrap became ready", readyTimeout);
+    const response = await context.request.post(`${base}/api/browser-session`, {
+      headers: { Origin: base, "X-AgentB-Mutation-Token": bootstrapToken }, data: null,
+    });
+    assert.equal(response.status(), 204);
+  }
   const bootstrap = await context.newPage();
   await bootstrap.goto(`${base}/chat`, { waitUntil: "domcontentloaded" });
   const mutationToken = await bootstrap.locator('meta[name="agentb-mutation-token"]').getAttribute("content");

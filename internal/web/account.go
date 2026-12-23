@@ -28,6 +28,7 @@ import (
 
 	"harness/internal/broker"
 	"harness/internal/credential"
+	"harness/internal/hostplatform"
 )
 
 const accountPath = "/v1/account"
@@ -150,6 +151,18 @@ func (a *accountClient) stopPollingLocked() <-chan struct{} {
 	done := a.pollDone
 	a.stopPolling, a.pollDone = nil, nil
 	return done
+}
+
+func accountInstallIdentity() (kind, name string) {
+	kind, _ = hostplatform.Identity()
+	switch kind {
+	case "linux":
+		return kind, "Agent_b Linux"
+	case "darwin":
+		return "macos", "Agent_b Mac"
+	default:
+		return kind, "Agent_b PC"
+	}
 }
 
 func accountBase(address string) string {
@@ -333,7 +346,8 @@ func (s *Server) accountEndpoint(w http.ResponseWriter, r *http.Request) {
 			Seconds int    `json:"expires_in_s"`
 		}
 		identity := accountIdentity{pc, base64.RawURLEncoding.EncodeToString(c.identity.SigningPublic()), base64.RawURLEncoding.EncodeToString(c.identity.AgreementPublic())}
-		err = c.accountRequest(ctx, http.MethodPost, accountPath+"/sign-in", map[string]any{"email": strings.TrimSpace(input.Email), "name": "Agent_b PC", "kind": "windows", "identity": identity}, &challenge, false)
+		kind, name := accountInstallIdentity()
+		err = c.accountRequest(ctx, http.MethodPost, accountPath+"/sign-in", map[string]any{"email": strings.TrimSpace(input.Email), "name": name, "kind": kind, "identity": identity}, &challenge, false)
 		if err == nil {
 			a.challenge = challenge.ID
 			a.expires = time.Now().Add(time.Duration(min(challenge.Seconds, 600)) * time.Second)

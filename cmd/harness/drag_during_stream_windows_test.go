@@ -201,6 +201,7 @@ func TestDraggingTheHostWindowDuringAStreamDoesNotEndTheProcess(t *testing.T) {
 	}
 
 	app := exec.Command(exe, "-config", configPath, "-app-root", repo, "-data-root", data, "-window")
+	app.Env = append(os.Environ(), "AGENTB_FIXTURE_TELEMETRY=1")
 	app.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	childOutput := &strings.Builder{}
 	app.Stdout, app.Stderr = childOutput, childOutput

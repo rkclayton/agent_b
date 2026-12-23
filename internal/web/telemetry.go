@@ -35,8 +35,10 @@ import (
 // A test proves that by its absence — no subscriber, no queue directory, no
 // batch handed to the transport — rather than by reading a flag back.
 type telemetryState struct {
-	sender      *telemetry.Sender
-	unsubscribe func()
+	sender                        *telemetry.Sender
+	endpoint, installID, dataRoot string
+	synthetic                     bool
+	unsubscribe                   func()
 	// stop ends the reader. The bus does NOT close a channel on unsubscribe --
 	// it only removes it from the fan-out map -- so a goroutine ranging over it
 	// waits forever and takes the caller of Close with it. That deadlock was
@@ -61,23 +63,32 @@ type telemetryHost struct {
 func (s *Server) applyTelemetry(cfg config.Config) {
 	s.telemetry.mu.Lock()
 	defer s.telemetry.mu.Unlock()
-	s.stopTelemetryLocked()
 	if !cfg.Telemetry.Enabled || fixtureTelemetryBlocked(cfg.Telemetry.Endpoint) {
+		s.stopTelemetryLocked()
 		return
 	}
 	endpoint := cfg.Telemetry.Endpoint
 	if endpoint == "" {
 		endpoint = telemetry.DefaultEndpoint
 	}
+	root := s.profileRoot()
+	synthetic := os.Getenv("AGENTB_FIXTURE_TELEMETRY") == "1"
+	if state := s.telemetry.state; state != nil && state.endpoint == endpoint && state.installID == cfg.Telemetry.InstallID && state.dataRoot == root && state.synthetic == synthetic {
+		// Ordinary settings saves must not discard a pending startup or run batch.
+		s.queueSettingsShapeLocked(state.sender, cfg)
+		return
+	}
+	s.stopTelemetryLocked()
 	var receipts sync.Map
 	options := telemetry.Options{
 		Endpoint:     endpoint,
 		InstallID:    cfg.Telemetry.InstallID,
 		AgentVersion: buildinfo.Current().Tag,
-		DataRoot:     s.profileRoot(),
+		DataRoot:     root,
+		Synthetic:    synthetic,
 		Delivered:    func(body []byte) { s.updateTelemetryDelivered(body, &receipts) },
 	}
-	if os.Getenv("AGENTB_FIXTURE_TELEMETRY") == "1" {
+	if synthetic {
 		options.Client = &http.Client{
 			Timeout:       30 * time.Second,
 			Transport:     &http.Transport{},
@@ -181,7 +192,7 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 			}
 		}
 	}()
-	s.telemetry.state = &telemetryState{sender: sender, unsubscribe: unsubscribe, stop: stop, done: done, listenerDone: listenerDone}
+	s.telemetry.state = &telemetryState{sender: sender, endpoint: endpoint, installID: cfg.Telemetry.InstallID, dataRoot: root, synthetic: synthetic, unsubscribe: unsubscribe, stop: stop, done: done, listenerDone: listenerDone}
 }
 
 func (s *Server) stopTelemetryLocked() {
@@ -190,6 +201,7 @@ func (s *Server) stopTelemetryLocked() {
 		return
 	}
 	s.telemetry.state = nil
+	s.telemetry.shapeSent = ""
 	state.unsubscribe()
 	<-state.listenerDone
 	close(state.stop)
@@ -215,6 +227,13 @@ func (s *Server) ApplyTelemetry() {
 	}
 	s.mu.Unlock()
 	s.applyTelemetry(cfg)
+	// Initial collection already has its consented settings shape. Let the
+	// existing sender deliver it and resume parked batches promptly.
+	s.telemetry.mu.Lock()
+	if state := s.telemetry.state; state != nil {
+		state.sender.RequestFlush()
+	}
+	s.telemetry.mu.Unlock()
 }
 
 // A disposable test profile may inherit an enabled configuration. It can send

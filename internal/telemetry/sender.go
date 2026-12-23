@@ -68,6 +68,8 @@ type Options struct {
 	DataRoot     string
 	Client       *http.Client
 	Now          func() time.Time
+	// Synthetic marks requests made by a disposable test profile.
+	Synthetic bool
 	// Transport replaces the HTTP post in tests. It is the ONLY way a batch
 	// leaves, so a test that asserts nothing left asserts against this.
 	Transport func(context.Context, []byte) error
@@ -86,6 +88,7 @@ type Sender struct {
 	invalid    int
 	traceTimes []time.Time
 	stop       chan struct{}
+	flush      chan struct{}
 	stopped    bool
 	wg         sync.WaitGroup
 }
@@ -128,7 +131,7 @@ func New(options Options) *Sender {
 	if options.Client == nil {
 		options.Client = &http.Client{Timeout: 30 * time.Second}
 	}
-	sender := &Sender{options: options, stop: make(chan struct{})}
+	sender := &Sender{options: options, stop: make(chan struct{}), flush: make(chan struct{}, 1)}
 	sender.wg.Add(1)
 	go sender.loop()
 	return sender
@@ -264,7 +267,19 @@ func (s *Sender) loop() {
 		case <-ticker.C:
 			s.Flush()
 			s.drainQueue()
+		case <-s.flush:
+			s.Flush()
+			s.drainQueue()
 		}
+	}
+}
+
+// RequestFlush wakes the existing sender without blocking app startup on I/O.
+// The buffered signal also coalesces repeated requests.
+func (s *Sender) RequestFlush() {
+	select {
+	case s.flush <- struct{}{}:
+	default:
 	}
 }
 
@@ -413,6 +428,9 @@ func (s *Sender) post(body []byte) error {
 		return err
 	}
 	request.Header.Set("Content-Type", "application/json")
+	if s.options.Synthetic {
+		request.Header.Set("X-Agentb-Synthetic", "1")
+	}
 	response, err := s.options.Client.Do(request)
 	if err != nil {
 		return err

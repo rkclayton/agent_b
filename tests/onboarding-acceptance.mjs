@@ -109,6 +109,7 @@ assert.deepEqual(initial.agents, [], "fresh disposable install must start with a
 const profileData = initial.profiles?.active ? join(args.data, "profiles", initial.profiles.active) : args.data;
 
 const app = spawn(join(args.app, "Agent_b.exe"), ["-config", args.config, "-app-root", args.app, "-data-root", args.data], {
+  env: { ...process.env, AGENTB_FIXTURE_TELEMETRY: "1" },
   windowsHide: true,
   stdio: ["ignore", "pipe", "pipe"],
 });

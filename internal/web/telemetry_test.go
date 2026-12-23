@@ -48,6 +48,9 @@ func TestDisposableTelemetrySinkCannotRedirect37m(t *testing.T) {
 	defer target.Close()
 	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		reached.Add(1)
+		if req.Header.Get("X-Agentb-Synthetic") != "1" {
+			t.Error("disposable telemetry request was not marked synthetic")
+		}
 		http.Redirect(w, req, target.URL, http.StatusTemporaryRedirect)
 	}))
 	defer sink.Close()
@@ -62,6 +65,61 @@ func TestDisposableTelemetrySinkCannotRedirect37m(t *testing.T) {
 	}
 	if reached.Load() != 1 || redirected.Load() != 0 {
 		t.Fatalf("local requests=%d, redirected=%d", reached.Load(), redirected.Load())
+	}
+}
+
+func TestStartupTelemetryDeliversConsentAndPreservesPendingAcrossSave(t *testing.T) {
+	t.Setenv("AGENTB_FIXTURE_TELEMETRY", "")
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	cfg.Telemetry.Endpoint = "https://receiver.invalid/ingest"
+	path := filepath.Join(root, "harness.json")
+	if err := cfg.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{cfg: &cfg, bus: events.NewBus(), configPath: path, roots: RuntimeRoots{Data: root, Profile: root}}
+	server.SetHeadless()
+	seen := make(chan string, 16)
+	server.telemetry.transport = func(body []byte) error {
+		var batch struct {
+			Events []struct {
+				Type string `json:"type"`
+			} `json:"events"`
+		}
+		if err := json.Unmarshal(body, &batch); err != nil {
+			return err
+		}
+		for _, event := range batch.Events {
+			seen <- event.Type
+		}
+		return nil
+	}
+	defer server.applyTelemetry(config.Config{})
+	server.ApplyTelemetry()
+	select {
+	case kind := <-seen:
+		if kind != events.SettingsShape {
+			t.Fatalf("startup event: %s", kind)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("startup settings shape waited for periodic flush")
+	}
+	sender := server.telemetry.state.sender
+	if !sender.Observe(events.RunStopped, time.Now().Format(time.RFC3339Nano), map[string]any{"reason": "done", "turns": 1}) {
+		t.Fatal("run event rejected")
+	}
+	server.applyTelemetry(cfg)
+	if server.telemetry.state.sender != sender {
+		t.Fatal("settings save replaced the unchanged sender")
+	}
+	sender.Flush()
+	select {
+	case kind := <-seen:
+		if kind != events.RunStopped {
+			t.Fatalf("pending event: %s", kind)
+		}
+	default:
+		t.Fatal("settings save discarded the pending run")
 	}
 }
 

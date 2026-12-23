@@ -65,7 +65,7 @@ assert.deepEqual(initial.connections, [], "a fresh install starts with no connec
 initial.telemetry = { ...initial.telemetry, endpoint: `${standInURL}/telemetry` };
 await writeFile(args.config, `${JSON.stringify(initial)}\n`);
 
-const app = spawn(join(args.app, "Agent_b.exe"), ["-config", args.config, "-app-root", args.app, "-data-root", args.data], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+const app = spawn(join(args.app, "Agent_b.exe"), ["-config", args.config, "-app-root", args.app, "-data-root", args.data], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, AGENTB_FIXTURE_TELEMETRY: "1" } });
 app.stdout.on("data", (chunk) => process.stdout.write(chunk));
 app.stderr.on("data", (chunk) => process.stderr.write(chunk));
 const steps = [];

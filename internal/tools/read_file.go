@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,7 +28,7 @@ type ReadFile struct {
 func NewReadFile(cfg config.ReadFileTool) *ReadFile { return &ReadFile{cfg: cfg, maxZIP: 8 << 20} }
 func (*ReadFile) Name() string                      { return "read_file" }
 func (*ReadFile) Description() string {
-	return "Read a large UTF-8 file a range of numbered lines at a time, on this PC or an SSH host. Continue at next_line, or pass returned next_offset as offset to advance. Locally, use a saved result ID or <archive>.zip/<member>."
+	return "Read a large UTF-8 file a range of numbered lines at a time. Continue at next_line, or pass returned next_offset as offset to advance. Use a saved result ID or <archive>.zip/<member>."
 }
 func (r *ReadFile) Schema() map[string]any {
 	return r.SchemaForWindow(0)
@@ -46,7 +45,6 @@ func (r *ReadFile) SchemaForWindow(nctx int) map[string]any {
 	window := map[string]any{"type": "object", "properties": map[string]any{"label": map[string]any{"type": "string", "description": "Short result label"}, "offset": map[string]any{"type": "integer", "description": "One-based byte offset", "default": 1}, "limit": map[string]any{"type": "integer", "description": "Maximum bytes", "default": defaultLimit, "maximum": cfg.MaxLimit}, "line": map[string]any{"type": "integer", "description": "One-based starting line", "minimum": 1}, "lines": map[string]any{"type": "integer", "description": "Maximum lines", "default": 200, "minimum": 1, "maximum": 2000}}}
 	return map[string]any{"type": "object", "properties": map[string]any{
 		"path":               map[string]any{"description": "File to read, absolute or relative to the working folder, or a local capture:/ result path.", "type": "string"},
-		"host":               sshHostSchema(),
 		"offset":             map[string]any{"type": "integer", "description": "One-based byte offset; byte mode only", "default": 1},
 		"limit":              map[string]any{"type": "integer", "description": "Maximum bytes to return; byte mode only", "default": defaultLimit, "maximum": cfg.MaxLimit},
 		"line":               map[string]any{"type": "integer", "description": "One-based starting line; line mode only", "minimum": 1},
@@ -61,30 +59,6 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	path, ok := args["path"].(string)
 	if !ok || strings.TrimSpace(path) == "" {
 		return "", failuref(FailureInvalidArgs, "path is required; use {\"path\":\"file.txt\"}")
-	}
-	if _, remote := args["host"]; remote {
-		if err := validateReadSelection(args); err != nil {
-			return "", declareCause(err, FailureInvalidArgs)
-		}
-		if windows, batch := args["windows"]; batch {
-			ctx, cancel := context.WithTimeout(ctx, contentSearchTimeout)
-			defer cancel()
-			result, _ := renderReadWindows(windows.([]any), func(window map[string]any) (string, error) {
-				window = maps.Clone(window)
-				window["path"], window["host"] = path, args["host"]
-				text, err := readSSHFile(ctx, window, cfg)
-				if err != nil {
-					return "", declareCause(err, FailureInternal)
-				}
-				return text, nil
-			})
-			return result, nil
-		}
-		text, err := readSSHFile(ctx, args, cfg)
-		if err != nil {
-			return "", declareCause(err, FailureInternal)
-		}
-		return text, nil
 	}
 	if session.IsRetainedResultPath(path) {
 		detail := r.retained(ctx, s, path, args)

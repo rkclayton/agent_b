@@ -4,4 +4,4 @@ description: Read for Agent_b credentials, connectors, skills, jobs, notificatio
 ---
 # Using Agent_b
 
-For SSH, try a configured host alias with plain `ssh <name>` first. Use a saved password login if the host requests a password.
+Reach another machine with `ssh` in the shell.

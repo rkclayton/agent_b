@@ -1,21 +1,16 @@
 package credential
 
 import (
-	"bufio"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,209 +18,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 )
-
-// SSHHost is the read-only part of an OpenSSH host definition that Settings can show.
-type SSHHost struct {
-	Name    string `json:"name"`
-	Address string `json:"address"`
-	User    string `json:"user,omitempty"`
-	Port    int    `json:"port"`
-	KeyFile string `json:"key_file,omitempty"`
-}
-
-var explicitSSHHost = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,253}$`)
-
-func SSHHosts(system string) []SSHHost {
-	home, _ := os.UserHomeDir()
-	if home == "" {
-		return []SSHHost{}
-	}
-	return sshHosts(filepath.Join(home, ".ssh"), system)
-}
-
-func sshHosts(root, system string) []SSHHost {
-	type option struct {
-		conditions [][]string
-		key, value string
-	}
-	var options []option
-	names := map[string]bool{}
-	files := map[string]bool{}
-	var read func(string, [][]string, int)
-	read = func(filename string, conditions [][]string, depth int) {
-		resolved, err := filepath.EvalSymlinks(filename)
-		if err != nil || depth > 6 || len(files) == 32 || files[resolved] {
-			return
-		}
-		info, err := os.Stat(resolved)
-		base := strings.ToLower(filepath.Base(resolved))
-		if err != nil || !info.Mode().IsRegular() || info.Size() > 64<<10 || strings.HasPrefix(base, "id_") || strings.HasPrefix(base, "known_hosts") || strings.HasPrefix(base, "authorized_keys") {
-			return
-		}
-		files[resolved] = true
-		f, err := os.Open(resolved)
-		if err != nil {
-			return
-		}
-		defer f.Close()
-		var header [11]byte
-		n, _ := io.ReadFull(f, header[:])
-		if string(header[:n]) == "-----BEGIN " || string(header[:n]) == "PuTTY-User-" {
-			return
-		}
-		if _, err := f.Seek(0, io.SeekStart); err != nil {
-			return
-		}
-		var currentPatterns []string
-		active := true
-		scanner := bufio.NewScanner(io.LimitReader(f, 64<<10))
-		for scanner.Scan() && len(options) < 2048 {
-			words := sshConfigWords(scanner.Text())
-			if len(words) < 2 {
-				continue
-			}
-			key, value := strings.ToLower(words[0]), strings.Join(words[1:], " ")
-			if value == "" || len(value) > 1024 || strings.IndexFunc(value, func(char rune) bool { return char != '\t' && unicode.IsControl(char) }) >= 0 {
-				continue
-			}
-			scope := conditions
-			if len(currentPatterns) != 0 {
-				scope = append(slices.Clone(conditions), currentPatterns)
-			}
-			switch key {
-			case "host":
-				active, currentPatterns = true, words[1:]
-				for _, name := range currentPatterns {
-					if len(names) < 128 && explicitSSHHost.MatchString(name) && sshHostMatches(name, conditions) && sshHostMatches(name, [][]string{currentPatterns}) {
-						names[strings.ToLower(name)] = true
-					}
-				}
-			case "match":
-				active, currentPatterns = strings.EqualFold(value, "all"), nil
-			case "include":
-				if active {
-					for _, pattern := range words[1:] {
-						pattern = strings.ReplaceAll(pattern, "\\", "/")
-						if homePath, ok := strings.CutPrefix(pattern, "~/"); ok {
-							pattern = filepath.Join(filepath.Dir(root), filepath.FromSlash(homePath))
-						} else if !filepath.IsAbs(pattern) {
-							pattern = filepath.Join(root, filepath.FromSlash(pattern))
-						}
-						paths, _ := filepath.Glob(pattern)
-						for _, match := range paths {
-							read(match, scope, depth+1)
-							if len(files) == 32 {
-								break
-							}
-						}
-					}
-				}
-			case "hostname", "user", "port", "identityfile":
-				if active {
-					options = append(options, option{scope, key, value})
-				}
-			}
-		}
-	}
-	read(filepath.Join(root, "config"), nil, 0)
-	result := []SSHHost{}
-	query := sshHostSearchKey(system)
-	for name := range names {
-		host := SSHHost{Name: name}
-		for _, setting := range options {
-			if !sshHostMatches(name, setting.conditions) {
-				continue
-			}
-			switch setting.key {
-			case "hostname":
-				if host.Address == "" {
-					host.Address = strings.ReplaceAll(setting.value, "%h", name)
-				}
-			case "user":
-				if host.User == "" {
-					host.User = setting.value
-				}
-			case "port":
-				if host.Port == 0 {
-					host.Port, _ = strconv.Atoi(setting.value)
-				}
-			case "identityfile":
-				if host.KeyFile == "" {
-					host.KeyFile = filepath.Base(strings.ReplaceAll(setting.value, "\\", "/"))
-				}
-			}
-		}
-		if host.Address == "" {
-			host.Address = name
-		}
-		if host.Port < 1 || host.Port > 65535 {
-			host.Port = 22
-		}
-		if query == "" || strings.Contains(sshHostSearchKey(host.Name), query) || strings.Contains(sshHostSearchKey(host.Address), query) {
-			result = append(result, host)
-		}
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i].Name < result[j].Name })
-	return result
-}
-
-func sshConfigWords(line string) []string {
-	var words []string
-	var word strings.Builder
-	var quote rune
-	for _, char := range line {
-		if char == quote {
-			quote = 0
-		} else if quote != 0 {
-			word.WriteRune(char)
-		} else if char == '"' || char == '\'' {
-			quote = char
-		} else if char == '#' {
-			break
-		} else if char == '=' && len(words) == 1 && word.Len() == 0 {
-			continue
-		} else if unicode.IsSpace(char) || (len(words) == 0 && char == '=') {
-			if word.Len() != 0 {
-				words = append(words, word.String())
-				word.Reset()
-			}
-		} else {
-			word.WriteRune(char)
-		}
-	}
-	if word.Len() != 0 && quote == 0 {
-		words = append(words, word.String())
-	}
-	return words
-}
-
-func sshHostSearchKey(value string) string {
-	return strings.Map(func(char rune) rune {
-		if unicode.IsLetter(char) || unicode.IsDigit(char) {
-			return unicode.ToLower(char)
-		}
-		return -1
-	}, value)
-}
-
-func sshHostMatches(name string, conditions [][]string) bool {
-	for _, patterns := range conditions {
-		matched := false
-		for _, pattern := range patterns {
-			word, exclude := strings.CutPrefix(strings.ToLower(pattern), "!")
-			if match, _ := path.Match(word, strings.ToLower(name)); match {
-				if exclude {
-					return false
-				}
-				matched = true
-			}
-		}
-		if !matched {
-			return false
-		}
-	}
-	return true
-}
 
 // STORAGE, and only storage. A vault credential is kept exactly the way
 // this package already keeps a model connection's key — one platform-protected credential per name under the

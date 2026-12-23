@@ -56,7 +56,7 @@ func invalidSearchCursor() error {
 }
 
 func searchRequestKey(item *session.Session, args map[string]any) [32]byte {
-	data, _ := json.Marshal([]any{item.ID, item.AgentIDCopy(), item.Workspace, searchTarget(args), args["pattern"], args["path"], args["glob"], args["host"], args["context_lines"]})
+	data, _ := json.Marshal([]any{item.ID, item.AgentIDCopy(), item.Workspace, searchTarget(args), args["pattern"], args["path"], args["glob"], args["context_lines"]})
 	return sha256.Sum256(data)
 }
 

@@ -135,7 +135,7 @@ func (c *CallService) Schema() map[string]any {
 			"accept":            map[string]any{"type": "string", "description": "One response content type declared by the chosen imported operation"},
 			"params":            map[string]any{"type": "object", "description": "Parameters for operation, by the document's own names", "additionalProperties": true},
 			"service":           map[string]any{"type": "string", "description": "Registered service name or absolute HTTP(S) URL"},
-			"credential_lookup": map[string]any{"type": "string", "description": "Find SSH aliases and saved credential metadata by system name, or use an empty string or * to list saved metadata. Use this argument alone. Try plain ssh with a matching alias first. Ask the user when multiple matches fit."},
+			"credential_lookup": map[string]any{"type": "string", "description": "Find saved credential metadata by system name, or use an empty string or * to list saved metadata. Use this argument alone. Try plain ssh with a matching alias first. Ask the user when multiple matches fit."},
 			"list":              map[string]any{"type": "boolean", "description": "MCP services only: list the service's tools"},
 			"tool":              map[string]any{"type": "string", "description": "MCP tool name to call or inspect"},
 			"arguments":         map[string]any{"type": "object", "description": "Arguments for an MCP tool", "additionalProperties": true},

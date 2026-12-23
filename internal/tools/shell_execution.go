@@ -57,7 +57,7 @@ func (s *Shell) Description() string {
 	// the description names the dialect the command actually runs in.
 	syntax := shellHostFor(cfg).Dialect()
 	description := "Run one command for its immediate result. Use executable with arguments for a native program, command for shell syntax, and process for work you need to wait on. " + hostplatform.ShellFolderHint + commandFolderDescription + " "
-	description += "For reading, searching or listing files here or on an SSH host, use read_file, search or list_dir. Use run_script for multiline source. Use working_directory for an executable's one-time folder override. " + syntax
+	description += "For reading, searching or listing files, use read_file, search or list_dir. Use run_script for multiline source. Use working_directory for an executable's one-time folder override. " + syntax
 	description += hostplatform.BrowserHint
 	return description
 }

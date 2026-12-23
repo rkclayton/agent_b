@@ -43,9 +43,9 @@ async function section(page, id) { await page.evaluate(id => document.dispatchEv
 try {
   for (const width of [1280, 304, 1920]) {
     const page = await harness.context.newPage(); await page.setViewportSize({ width, height: width === 304 ? 254 : width === 1920 ? 1080 : 860 }); page.setDefaultTimeout(4000);
-    // the PC's own SSH hosts never enter a capture
+    // the PC's own credentials never enter a capture
     await page.route('**/api/credentials**', route => route.request().method() === 'GET'
-      ? route.fulfill({ json: { credentials: [], ssh_hosts: [{name:'fixture-host',address:'example.test',user:'fixture',port:22,key_file:'fixture-key'}] } }) : route.continue());
+      ? route.fulfill({ json: { credentials: [] } }) : route.continue());
     await page.goto(`${harness.base}/chat`); await page.waitForTimeout(500);
     if (process.argv.includes('--settings-only')) {
       const inventory = {};

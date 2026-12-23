@@ -59,10 +59,6 @@ func (t *identityFileTool) Call(ctx context.Context, s *session.Session, args ma
 }
 
 func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) (detail CallDetail) {
-	if _, remote := args["host"]; remote && (t.tool.Name() == "read_file" || t.tool.Name() == "list_dir") {
-		result, err := t.tool.Call(ctx, s, args)
-		return CallDetail{Content: result, Err: err}
-	}
 	if t.tool.Name() == "list_dir" && args["repository"] != nil {
 		result, err := t.tool.Call(ctx, s, args)
 		return CallDetail{Content: result, Err: err}

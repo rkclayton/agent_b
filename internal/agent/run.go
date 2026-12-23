@@ -901,8 +901,7 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	if name == "shell" || name == "run_script" || name == "search" || name == "search_text" || name == "image" {
 		ctx = r.withToolProgress(ctx, s, runID, name, func() map[string]any { return args })
 	}
-	remoteFile := args["host"] != nil && (name == "read_file" || name == "search" || name == "list_dir")
-	if path, ok := args["path"].(string); ok && !remoteFile {
+	if path, ok := args["path"].(string); ok {
 		if resolved := resolveNamedPath(path); resolved != path {
 			args = cloneMetadata(args)
 			args["path"] = resolved

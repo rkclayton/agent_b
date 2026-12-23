@@ -50,10 +50,8 @@ export async function refreshCredentials() {
 	try {
 		const listing = await api("/api/credentials", undefined, "GET");
 		settingsState.credentialList = listing.credentials || [];
-		settingsState.sshHosts = listing.ssh_hosts || [];
 	} catch (error) {
 		settingsState.credentialList = [];
-		settingsState.sshHosts = [];
 		settingsState.credentialMessage = error.message;
 		settingsState.credentialAlarm = true;
 	}

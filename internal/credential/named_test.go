@@ -13,39 +13,6 @@ import (
 	"time"
 )
 
-func TestSSHHostsFromIncludesAndCurrentConfig39p(t *testing.T) {
-	root := t.TempDir()
-	write := func(name, data string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("config", "Include \"room hosts.conf\"\nInclude private.pem\nHost *\n Port = 2222\n")
-	write("room hosts.conf", "Host labunit\n HostName desk.example.org\n User someone\n IdentityFile \"~/.ssh/work keys/keyfile\"\nHost temporary-*\n User other\nMatch exec skipped\n User unintended\n")
-	write("private.pem", "-----BEGIN OPENSSH PRIVATE KEY-----\nHost leak-fixture\n User sample\n")
-	rows := sshHosts(root, "lab unit")
-	if len(rows) != 1 || rows[0] != (SSHHost{Name: "labunit", Address: "desk.example.org", User: "someone", Port: 2222, KeyFile: "keyfile"}) {
-		t.Fatalf("SSH host metadata = %+v", rows)
-	}
-	if len(sshHosts(root, "")) != 1 {
-		t.Fatal("a wildcard stanza or private file appeared as a host")
-	}
-	var document strings.Builder
-	for i := 0; i < 256; i++ {
-		fmt.Fprintf(&document, "Host fixture-%d\n HostName host-%d.example.org\n", i, i)
-	}
-	write("config", document.String())
-	started := time.Now()
-	if rows := sshHosts(root, ""); len(rows) != 128 {
-		t.Fatalf("full host count = %d", len(rows))
-	}
-	t.Logf("read 128 SSH hosts in %s", time.Since(started))
-	if len(sshHosts(root, "labunit")) != 0 {
-		t.Fatal("an old SSH host survived a config change")
-	}
-}
-
 func TestOldCredentialRecordsAndSignInCachesArePreserved2zi(t *testing.T) {
 	if runtime.GOOS != "windows" && runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("Windows protects the fixture records")

@@ -200,7 +200,7 @@ func (s *Server) credentialsEndpoint(w http.ResponseWriter, r *http.Request) {
 		if entries == nil {
 			entries = []credential.Entry{}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"credentials": credentialListing(r.Context(), entries), "ssh_hosts": credential.SSHHosts("")})
+		writeJSON(w, http.StatusOK, map[string]any{"credentials": credentialListing(r.Context(), entries)})
 	case http.MethodPost:
 		var body struct {
 			Action       string   `json:"action"`

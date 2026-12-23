@@ -176,7 +176,7 @@ Tool errors normally enter model context with an `error:` prefix and always prod
 a stale-view or routing refusal may instead start with `note:` while remaining an unsuccessful, unexecuted outcome.
 Documented empty/no-match results are successful outcomes.
 
-`read_file`, `list_dir` and `search` accept optional `host` for a configured OpenSSH alias. They use the host's key login and verify the host key. Relative paths and a leading `~/` resolve from the remote login directory. Remote reads page UTF-8 text by line or byte. `search` takes a file or directory and optional `context_lines` from 0 to 10. SSH text search uses the host's extended regular expressions. A capped SSH search asks for a narrower path or pattern. File writes and edits use the local workspace.
+`read_file`, `list_dir` and `search` work on this machine only; another machine is reached with `ssh` in the shell. `search` takes a file or directory and optional `context_lines` from 0 to 10.
 
 `process` defaults to `start` when the call supplies `command` without `action`. `wait` blocks until the process ends or the requested timeout, up to ten minutes.
 
@@ -262,7 +262,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   PowerShell file writers keep their encoding and append semantics. For a new file in Windows PowerShell 5.1, set the writer's `-Encoding UTF8` when Unicode text needs that encoding.
 - `call_service {service,method,path?,query?,body?,headers?,offset?,limit?}` or, for a connector that has imported an OpenAPI document,
   `call_service {service,operation,params?}` accepts either a registered service name or an absolute HTTP(S) URL.
-  A separate `call_service {credential_lookup}` accepts a system name or an empty string or `*` to list saved metadata in the main desktop chat. It returns name, use, scheme and authorized destinations (up to eight entries for a named lookup), and up to eight SSH aliases in `ssh_hosts`, within a shared 4 KiB metadata budget. `more` indicates additional metadata. `GET /api/credentials` also supplies the local Settings page with SSH names, addresses, users, ports and key filenames from the current OpenSSH configuration and its includes. The parser skips executable `Match` directives and reads no private key material.
+  A separate `call_service {credential_lookup}` accepts a system name or an empty string or `*` to list saved metadata in the main desktop chat. It returns name, use, scheme and authorized destinations (up to eight entries for a named lookup), within a 4 KiB metadata budget. `more` indicates additional metadata.
   An unregistered absolute URL uses a 60-second timeout and a 64 KiB response window cap. An HTTPS URL can use a saved credential matched to its origin after the applicable approval. An optional relative path is joined below that URL on the same origin and preserves both queries. An absolute path argument or an escape from the base path is refused. A registered name uses its configured method,
   timeout and window cap; its path may be relative to `base_url` or an absolute URL on the same host. An empty path or `/` requests the registered base URL itself.
   A registered request or redirect to another host is refused with a credential-host mismatch before its credential is acquired or sent.

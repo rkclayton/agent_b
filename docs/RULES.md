@@ -164,7 +164,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Listing and search output | A directory listing, glob, grep or symbol list exceeds its entry allowance. | `more entries]`, `[truncated: %d of %d paths shown]`, `matches shown]` | the respective tool’s limits | not asked for; found 2026-11-29 |
 | Edit diagnostic | An edit diagnostic is longer than 2,048 characters. | `[… cut …]` | edit_file | not asked for; found 2026-11-29 |
 | Hook output | An after_tool hook returns more than 2,000 characters. | `[hook output; cut to 2,000 characters]` | hooks | not asked for; found 2026-11-29 |
-| Credential lookup metadata bound | A credential lookup cannot fit another metadata entry or SSH host alias within its bounds. Only metadata is returned. The limit is 4,096 bytes and up to eight aliases. | The response sets more when further entries exist. | Stored credential lookup | not asked for; found 2026-12-17 |
+| Credential lookup metadata bound | A credential lookup cannot fit another metadata entry within its bounds. Only metadata is returned. The limit is 4,096 bytes. | The response sets more when further entries exist. | Stored credential lookup | not asked for; found 2026-12-17 |
 | **The web** |  |  |  |  |
 | Search engine benched | A search engine is temporarily skipped after its recorded failures or rate limit. | `engines_benched: %s` | Settings → tools → web search | not asked for; found 2026-12-17 |
 | Fetch byte limit | The response body exceeds the configured byte limit. | `source_truncated: ` is true | tools → fetch → max_bytes | not asked for; found 2026-11-29 |
@@ -211,7 +211,7 @@ internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
 internal/config 527 d77675bf164163ea259e140e696e32f116274243fb04d4ae68c718e427f1aacd
 internal/connections 84 982e5080c6427f1de988fa8bd3c231e348a1d190419f72502dcf3bd055307d6b
 internal/context 100 630c467c5b73748f6683de731158a2fe506c91696a7c10de1069de13932710ad
-internal/credential 410 49e38840e72a4b69adb136a61bb16338b569b6d57f65e58178a20b8cfe75fc9a
+internal/credential 377 49aee8f0e0963ed290f231f034fc353c2c5b396edfd844d0a0f55f5487ecdca7
 internal/cron 304 216f34b96ca0c75161f10d879819aa9736947bb2cc48ea395e67ac4f0bcf2367
 internal/delivery 55 f89a66b1c416b3db429b988e238201c481183d637ddf5dd27b988035f7c236a5
 internal/detection 6 c2a82ae799fa47be818bed546f9e963f3fc79ee9e39d592406f5fc25e66d3a12
@@ -243,8 +243,8 @@ internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe10626
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 94 2c44e5b8883ea5217bfb20279bdf895dae89ff24c5971d23d887c737ae5bceb1
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 4062 0a290c0e91867358b49bdc19619e0bd4e1a985047214b0ec3c12c7e8850fc71a
+internal/tools 3970 911ffd046a5284b39d3856ed39f33195311a9d8b8970346513957e072beaf18d
 internal/updater 281 7a37b67e9d522d59d748b171a10c6f98fcfe042948de68117b14a28542587c8b
-internal/web 3727 0c7658ba74be1d113c25d818ce678072bcb26bd664958283c83962c840bfaa88
+internal/web 3727 8aa04a7072b47e9240c903255a2a9594a48abaed279f8b584d39095c62419a69
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

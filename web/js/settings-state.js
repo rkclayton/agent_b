@@ -22,7 +22,6 @@ export const settingsState = {
   phoneAccessOpen: false,
   phoneAccessError: "",
   credentialList: [],
-  sshHosts: [],
   browserDataBytes: null,
   storageUsage: null,
   storageDeleteResult: "",

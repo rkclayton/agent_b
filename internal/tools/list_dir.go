@@ -38,14 +38,13 @@ func NewListDir(cfg config.ListDirTool, lookup ...RepositoryLookup) *ListDir {
 func (*ListDir) Name() string { return "list_dir" }
 func (t *ListDir) Description() string {
 	if t.lookup != nil {
-		return "List a directory and its subfolders by depth on this PC or an SSH host. Use repository alone to look up a local checkout."
+		return "List a directory and its subfolders by depth. Use repository alone to look up a local checkout."
 	}
-	return "List the entries in a directory on this PC or an SSH host, with an optional depth."
+	return "List the entries in a directory, with an optional depth."
 }
 func (t *ListDir) Schema() map[string]any {
 	arguments := map[string]any{
 		"path":  map[string]any{"description": "Folder to list; defaults to the current folder.", "type": "string", "default": "."},
-		"host":  sshHostSchema(),
 		"depth": map[string]any{"description": "Directory levels to list, from one (default) through three.", "type": "integer", "default": 1, "maximum": 3},
 	}
 	if t.lookup != nil {
@@ -78,9 +77,6 @@ func (t *ListDir) Call(ctx context.Context, s *session.Session, args map[string]
 	depth := number(args["depth"], 1)
 	if depth < 1 || depth > 3 {
 		return "", fmt.Errorf("depth must be between 1 and 3")
-	}
-	if _, remote := args["host"]; remote {
-		return listSSHDir(ctx, args, depth, cfg.MaxEntries, ignored)
 	}
 	readRoot, rootErr := s.ReadRoot(path)
 	if rootErr != nil {

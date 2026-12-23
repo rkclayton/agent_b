@@ -45,12 +45,14 @@ function trackedEntries() {
   });
 }
 
-function releaseEntries() {
-  const gh = (...args) => execFileSync("gh", args, { cwd: repo, maxBuffer: 1 << 28 }).toString();
-  return JSON.parse(gh("release", "list", "--limit", "1000", "--json", "tagName")).map(({ tagName }) => {
-    const release = JSON.parse(gh("release", "view", tagName, "--json", "name,body,assets"));
-    return { name: `release ${tagName}`, text: [tagName, release.name, release.body, ...release.assets.map((asset) => asset.name)].join("\n") };
-  });
+// The same names, notes and file names `gh release view` gives, a hundred releases a call.
+export function releaseEntries() {
+  const pages = JSON.parse(execFileSync("gh", ["api", "--paginate", "--slurp", "repos/{owner}/{repo}/releases?per_page=100"],
+    { cwd: repo, maxBuffer: 1 << 28 }).toString());
+  const releases = pages.flat();
+  if (!releases.length) throw new Error("GitHub listed no releases");
+  return releases.map((release) => ({ name: `release ${release.tag_name}`,
+    text: [release.tag_name, release.name, release.body, ...release.assets.map((asset) => asset.name)].join("\n") }));
 }
 
 export function publicationEntry(file, root = repo) {

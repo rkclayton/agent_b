@@ -175,6 +175,13 @@ func (s *Server) runMeasurement(ctx context.Context, connectionID string, connec
 		Grade: evaluationGrade(measured.Passed, len(measurementBriefs), measured.BriefsRun), RunsAtOnce: runsAtOnce, ContextWindow: window,
 	}
 	detail = append(detail, fmt.Sprintf("tool-call test: %d of %d passed, %d tool errors, %d empty replies; grade %s", measured.Passed, len(measurementBriefs), measured.ToolErrors, measured.EmptyReplies, result.Grade))
+	if ctx.Err() == nil && config.LocalServerAddress(connection.BaseURL) {
+		score, err := s.localScore(ctx, connection, result)
+		result.Score = score
+		if err != nil {
+			detail = append(detail, "local score unavailable: "+err.Error())
+		}
+	}
 	s.writeEvaluationLog(connectionID, detail)
 
 	if err := s.storeMeasurement(connectionID, result); err != nil {

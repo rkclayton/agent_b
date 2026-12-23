@@ -1848,6 +1848,9 @@
 .phone-access-settings .settings-actions button { white-space: nowrap; }
 .settings-content .phone-access-settings #phone-route-name { inline-size: 20ch; max-inline-size: 100%; flex: none; }
 .setting-row > div:has(> [data-action="check-update"]) { flex-wrap: wrap; }
+.settings-content .setup-score { font:500 32px/40px var(--mono); color:var(--trace); }
+.settings-content .setup-score-row { display:grid; grid-template-columns:90px minmax(40px,1fr) max-content; align-items:center; gap:8px; }
+.settings-content .setup-score-row progress { width:100%; height:5px; accent-color:var(--signal); }
 .setting-row > div > [data-action="check-update"] { white-space: nowrap; }
  .credential-form button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 /* one label column for the whole form, as wide as its longest label */

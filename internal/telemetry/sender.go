@@ -180,6 +180,10 @@ func (s *Sender) Observe(eventType, at string, data map[string]any) bool {
 	}
 	picked := Pick(class, data)
 	switch eventType {
+	case "first_run.step", "first_run.score":
+		if !ValidFirstRun(eventType, picked) {
+			picked = nil
+		}
 	case "model.retry":
 		switch picked["cause"] {
 		case "timeout", "canceled", "reset", "aborted", "refused", "closed", "other":
@@ -336,7 +340,7 @@ var RecorderTypes = map[string]bool{"trace": true, "run.summary": true, "compact
 // at the live link sites instead.
 var IsolatedTypes = func() map[string]bool {
 	out := map[string]bool{"link.session": true, "link.handshake": true, "chat.restore_failed": true, "direct.attempt": true,
-		"model.retry": true, "model_retry": true, "run.not_sent": true, "credential.setup": true, "startup.stopped": true, "route.use": true}
+		"model.retry": true, "model_retry": true, "run.not_sent": true, "credential.setup": true, "startup.stopped": true, "first_run.step": true, "first_run.score": true, "route.use": true}
 	for kind := range RecorderTypes {
 		out[kind] = true
 	}

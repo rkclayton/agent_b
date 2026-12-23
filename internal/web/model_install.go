@@ -20,6 +20,13 @@ import (
 var pinnedLlamaRuntime = platformLlamaRuntime(runtime.GOOS, runtime.GOARCH)
 
 func platformLlamaRuntime(osName, arch string) modelinstall.Runtime {
+	if osName == "darwin" {
+		name, size, digest := "llama-b10964-bin-macos-arm64.tar.gz", int64(11149739), "033c845c1df9bf945ff37bb193238b40910b2244be3e1e637b2ceb5878f1a6f5"
+		if arch == "amd64" {
+			name, size, digest = "llama-b10964-bin-macos-x64.tar.gz", 11199948, "03430a394d0a169a5e6d8f01c09f48cf58eb026af6fc95940a4a528e2e50cf38"
+		}
+		return modelinstall.Runtime{Version: x64LlamaRuntime.Version, Source: x64LlamaRuntime.Source, Backend: map[string][]modelinstall.Artifact{"cpu": {{Name: name, Bytes: size, SHA256: digest, URL: "https://github.com/ggml-org/llama.cpp/releases/download/b10964/" + name}}}}
+	}
 	if osName == "linux" {
 		name, size, digest := "llama-b10964-bin-ubuntu-x64.tar.gz", int64(16825086), "9abf88aea48a55d0f80edb1ee20220b186848cca0b4e919d71518cfd7ca67443"
 		if arch == "arm64" {
@@ -246,11 +253,16 @@ func (s *Server) modelInstall(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var body struct {
 			ModelID      string `json:"model_id"`
+			ModelFile    string `json:"model_file"`
 			Backend      string `json:"backend"`
 			Action       string `json:"action"`
 			Confirmation string `json:"confirmation"`
 		}
 		if !decode(w, r, &body) {
+			return
+		}
+		if body.ModelFile != "" && (!s.operatorRequestAvailable() || s.operatorOwnedRequest(r) != nil) {
+			writeError(w, 403, "choose a model file from the local desktop", "model_install")
 			return
 		}
 		if body.Action != "" {
@@ -285,7 +297,7 @@ func (s *Server) modelInstall(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		available, ram, gpu, err := s.modelInstallResources(r.Context(), body.Backend)
-		request := modelinstall.Request{ModelID: body.ModelID, Backend: body.Backend, AvailableBytes: available, RAMBytes: ram, GPUBytes: gpu}
+		request := modelinstall.Request{ModelID: body.ModelID, ModelFile: body.ModelFile, Backend: body.Backend, AvailableBytes: available, RAMBytes: ram, GPUBytes: gpu}
 		if err != nil {
 			writeError(w, http.StatusConflict, s.modelInstaller.RejectMemory(request, err).Error(), "model_install")
 			return

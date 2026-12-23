@@ -12,6 +12,7 @@ type Specs struct {
 	Memory    int64
 	GPUVendor string
 	VRAM      int64
+	CPUName   string
 }
 
 // osRelease reads the distribution and its version from an os-release file.

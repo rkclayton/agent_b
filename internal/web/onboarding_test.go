@@ -14,7 +14,7 @@ import (
 	"harness/internal/events"
 )
 
-func TestFirstRunRoutesToSetupAndSkipRemainsAvailable(t *testing.T) {
+func TestFirstRunOpensChatAndSetupRemainsAvailable(t *testing.T) {
 	webDir := t.TempDir()
 	for name, body := range map[string]string{"index.html": "workspace", "setup.html": "setup"} {
 		if err := os.WriteFile(filepath.Join(webDir, name), []byte(body), 0o600); err != nil {
@@ -28,7 +28,7 @@ func TestFirstRunRoutesToSetupAndSkipRemainsAvailable(t *testing.T) {
 
 	redirect := httptest.NewRecorder()
 	server.Handler().ServeHTTP(redirect, httptest.NewRequest(http.MethodGet, "/chat", nil))
-	if redirect.Code != http.StatusTemporaryRedirect || redirect.Header().Get("Location") != "/setup" {
+	if redirect.Code != http.StatusOK || strings.TrimSpace(redirect.Body.String()) != "workspace" {
 		t.Fatalf("first-run response=%d location=%q", redirect.Code, redirect.Header().Get("Location"))
 	}
 	setup := httptest.NewRecorder()

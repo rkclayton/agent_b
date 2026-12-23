@@ -38,7 +38,7 @@
 | The agent asks the linked phone for a photo | A sealed request waits up to two minutes. The phone can send the capture, decline or report that its upload is waiting for a direct route. | The chat's photo request row and normal Stop control. |
 | You open a chat search result | A local timer clears the matching message's temporary highlight. | The reading position stays on the matching message until you move it. |
 | The update check is on | A check runs at startup, hourly and on a stale window attach. It reads the configured release source. Update verifies the downloaded installer before launch. | About, Check for updates and Update. |
-| You close first-run setup | The app records the dismissal in the current profile so the next launch opens chat. | Close setup. |
+| You close first-run setup | The app returns to chat; the question appears while no model is configured. An active install or evaluation is canceled. | Help me start or Settings. |
 | You start Setup or an update | Setup stages and verifies files, applies the install, and can restore the previous copy after failure. A requested managed model install downloads its runtime and model from the configured publisher. | Setup progress, update outcome and local model installer. |
 | A phone is paired and the local network is allowed | The app listens for that phone on the local network and tells it this PC's local addresses inside the encrypted session. Nothing is announced. | Phone → Local network. |
 | A new phone is being paired | After the fingerprints are confirmed the app asks the server for a signed ticket, sending the public keys of this PC, the phone's key ID and a signature, until the server answers or half a minute has passed. | Phone → Pairing. |
@@ -58,7 +58,7 @@
 | You save Contained mode on | An elevated installation copies the signed runner into Program Files, registers its service, service account, event source and restricted access control, and records the local enablement preference. A contained run grants its working and approved folders to the service SID and releases those grants when the run ends. It also keeps exact Git safe.directory entries for the approved folder during use, preserving entries already present. | Settings → Permissions; Windows Application event log. |
 | A supported migration runs | Updates older preference formats, agent model assignments, profile locations, credential references and supported tool names. Credentials stay in their protected local store. | Agents Overview and credential Settings. |
 | Test or Eval completes | Can save the chosen route and server findings. Health checks update live availability and slot counts without changing the saved connection. | Connections, Test and Eval. |
-| A managed model is installed | Saves its local model connection and the records that identify the files and process it owns. Linux verifies the CPU runtime and model archives and uses the kernel process handle for adoption and stop. | Connections and the local model installer. |
+| A managed model is installed | Saves its local model connection and the records that identify the files and process it owns. Linux and macOS verify runtime and catalog model archives; Linux uses the kernel process handle, macOS retains the owned child process handle while the app runs. A GGUF file the operator supplies is copied into the owned installation and the original is kept. | Connections and the local model installer. |
 | A job runs | Updates next run, outcome and its retained chat. The exact sent text is stored locally with the retained turn and opened from Chat. Paired routes omit the text. | Schedules and Sent to the model. |
 | A chat is created, named or reopens | Records its title, folder, transcript and activity. Restoring old records can rebuild disposable indexes and repair conflicting IDs. | Chats, Storage and manual naming. |
 | You add, move or remove a chat or a working folder in a category, or name, rename or delete a category | Writes the chat store's category list. Old pins and chat-list folders become categories once; chats that no longer exist leave it. No chat, file or folder moves and no chat's activity changes. | The chat list's menus and View all. |
@@ -102,6 +102,7 @@ model internal/llm/native_protocol.go 1
 model internal/probe/discover.go 1
 model internal/probe/probe.go 17
 model internal/tools/image_timing.go 1
+model internal/web/local_score.go 1
 model internal/web/measure.go 2
 model internal/web/server_connections.go 4
 model internal/web/skill_author.go 1
@@ -232,6 +233,7 @@ write internal/hostplatform/signin_linux.go 4
 write internal/memory/memory.go 18
 write internal/memory/note_layers.go 2
 write internal/memory/records.go 9
+write internal/modelinstall/import_model.go 3
 write internal/modelinstall/install.go 16
 write internal/modelinstall/lifecycle.go 5
 write internal/operatorfiles/manager.go 12

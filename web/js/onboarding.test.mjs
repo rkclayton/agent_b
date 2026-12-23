@@ -10,12 +10,13 @@ const styles = fs.readFileSync(new URL("../css/setup.css", import.meta.url), "ut
 const detector = fs.readFileSync(new URL("../../scripts/detect-local-capabilities.ps1", import.meta.url), "utf8");
 const template = JSON.parse(fs.readFileSync(new URL("../../harness.example.json", import.meta.url), "utf8"));
 
-test("fresh setup is exactly choose, check, and ready 2xz", () => {
+test("fresh setup offers the local and remote ways, then check and ready 3cx", () => {
   assert.deepEqual(template.connections, []);
   assert.deepEqual(template.agents, []);
   for (const label of ["Set up a model", "Checking your model", "Agent_b is ready"]) assert.match(script, new RegExp(label));
   assert.match(script, /screen === 1 \? chooseScreen\(\) : screen === 2 \? checkingScreen\(\) : readyScreen\(\)/);
-  assert.match(script, /\$\{screen\} OF 3/);
+  assert.match(script, /How do you want to connect\?/);
+  for (const label of ["Use this PC", "I have a model already", "Tell me where it is", "Install a model", "Remote or API"]) assert.ok(script.includes(label));
   assert.doesNotMatch(script, /Where is your model\?|Evaluation Harness|Run commands as a separate Windows account\?|Open Chat|\bLater\b/);
 });
 
@@ -25,7 +26,8 @@ test("checking is one ordered four-row proof and one short setup message 2xz", (
   assert.match(script, /setup: true/);
   assert.match(script, /answer\.status !== "passed"/);
   assert.match(script, /checksReady\(\)[\s\S]*>Next</);
-  assert.doesNotMatch(script, /\/api\/eval\/measure|\/recommended/);
+  assert.match(script, /\/api\/eval\/measure/);
+  assert.doesNotMatch(script, /\/recommended/);
 });
 
 test("missing context is offered as a positive suggestion and zero cannot advance 2xz", () => {
@@ -54,8 +56,8 @@ test("close is available throughout and cancels an active local install 2xz", ()
 });
 
 test("model and agent routing save only after reviewing the test results", () => {
-  assert.match(script, /action === "next" && checksReady\(\)\) \{[\s\S]*screen = 3; return render\(\);/);
-  assert.equal((script.match(/await saveCheckedConnection\(\)/g) || []).length, 1);
+  assert.match(script, /action === "next" && checksReady\(\)\) \{[\s\S]*screen = 3; render\(\);/);
+  assert.match(script, /async function measureLocal\(\) \{[^]*?await saveCheckedConnection\(\);[^]*?\/api\/eval\/measure/);
   assert.match(script, /async function finish\(\) \{[^]*?await saveCheckedConnection\(\);[^]*?location.href = settingsReturn/);
   assert.match(script, /connection_id: connectionID/);
   assert.doesNotMatch(script, /agent\.d\s*=/);
@@ -107,6 +109,6 @@ test("the install choice is the largest catalog model that fits", () => {
   const fits = (available) => models.filter((item) => !available || available >= item.min_gib);
   for (const [available, id] of [[8, "4b"], [12, "9b"], [24, "27b"], [3, "0.8b"]]) assert.equal(largestFitting(fits(available), available)?.id, id);
   assert.equal(largestFitting(fits(0), 0), undefined);
-  assert.match(script, /largestFitting\(catalog\.models, available\)/);
-  assert.match(script, /if \(!available\) return catalog\.models\.reduce/);
+  assert.match(script, /catalog\.models\.filter\(item => available \? available >= item\.min_gib : item\.min_gib === 0\)/);
+  assert.match(script, /fitting\.slice\(-2\)\.reverse\(\)/);
 });

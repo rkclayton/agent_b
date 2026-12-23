@@ -1,7 +1,8 @@
 import { acquireBrowserSessionToken } from "./browser-session.js";
-import { largestFitting, localModelIndex } from "./local-recommendations.js";
+import { localModelIndex } from "./local-recommendations.js";
 import { applyBackground } from "./settings-chats.js";
 import { agentKey, modelChoice } from "./panel-lifetime.js";
+import { scoreMarkup } from "./local-score.js";
 
 const root = document.getElementById("setup");
 const connectionStatus = document.getElementById("connection");
@@ -13,6 +14,9 @@ let installedIndex = "";
 let automaticSetup = false;
 let dependencyConfirm = "";
 let screen = 1, connectionID = "";
+let way = "", localChoice = false, installChoice = "", scoreResult = null, scoring = false;
+let modelFile = "";
+let stepAt = performance.now(), keyNeeded = false;
 let serverSource = "", returnAgent = "", saving = false;
 let addingFromSettings = false, more = false, installing = false, checking = false, contextNeedsInput = false;
 let draft = { label: "My model", base_url: "http://127.0.0.1:8080", api_key: "", model: "", context: 0 };
@@ -41,6 +45,14 @@ function setupStep(step, failure = "none") {
   return request("/api/diagnostics/setup-step", { step, kind: draft.kind || draft.protocol || "unknown", failure }).catch(() => {});
 }
 
+function firstRunStep(step, outcome = "done", fields = {}) {
+  if (addingFromSettings || !telemetryChoice || (!way && step !== "opened" && !(step === "way_chosen" && outcome === "left"))) return;
+  const data = { step, outcome, ms: Math.min(86400000, Math.round(performance.now()-stepAt)), ...fields };
+  stepAt = performance.now();
+  if (step !== "opened" && way) data.way = way;
+  void request("/api/diagnostics/first-run-step",data).catch(() => {});
+}
+
 function emptyRows() {
   return ["Server", "Model", "Context size", "Test message"].map((label) => ({ label, state: "wait", value: "" }));
 }
@@ -59,6 +71,7 @@ async function load() {
     if (addingFromSettings) selectServer(query.get("server") || "");
     telemetryChoice = snapshot.config?.telemetry?.enabled !== false;
     void setupStep("opened");
+    firstRunStep("opened");
     if (!addingFromSettings) {
       const agent = snapshot.config?.agents?.[0];
       const current = snapshot.connections?.find((item) => item.id === (agent?.model_assignment?.connection_id || agent?.b)) || snapshot.connections?.[0];
@@ -78,7 +91,8 @@ async function load() {
         } finally {
           automaticSetup = false;
         }
-        screen = failure?.kind === "key" ? 2 : 1;
+        way = "remote";
+        screen = 2;
       }
     }
     render();
@@ -88,7 +102,7 @@ async function load() {
 
 function render() {
   if (!snapshot || automaticSetup) return;
-  root.innerHTML = `<section class="setup-wizard raised"><div class="setup-head"><span class="setup-step">${screen} OF 3</span><button type="button" class="setup-x" data-action="close" title="Close setup" aria-label="Close setup">×</button></div>${screen === 1 ? chooseScreen() : screen === 2 ? checkingScreen() : readyScreen()}</section>`;
+  root.innerHTML = `<section class="setup-wizard raised"><div class="setup-head"><span class="setup-step">${screen === 1 && localChoice ? 2 : screen} OF 3</span><button type="button" class="setup-x" data-action="close" title="Close setup" aria-label="Close setup">×</button></div>${screen === 1 ? chooseScreen() : screen === 2 ? checkingScreen() : readyScreen()}</section>`;
   if (screen === 2 && failure?.kind === "key") root.querySelector('[data-key-retry] input')?.focus();
   if (!remoteSetup && screen === 2 && failure?.index === 3 && /HTTP \d{3}/.test(failure.detail)) root.querySelector("details").open = true;
 }
@@ -120,7 +134,22 @@ function chooseScreen() {
   const address = serverSource ? "" : `<input data-field="address" aria-label="Address" value="${attr(draft.base_url)}">`;
   const key = serverSource ? "" : `<label>API key</label><input data-field="api-key" aria-label="API key" type="password" autocomplete="off" value="${attr(draft.api_key)}">`;
   const fields = `<div class="setup-grid"><label>Name</label><input data-field="name" aria-label="Name" value="${attr(draft.label)}">${key}<label>Model</label><input data-field="model" aria-label="Model" value="${attr(draft.model)}"><label>Context size</label><input data-field="context" aria-label="Context size" type="number" value="${draft.context > 0 ? draft.context : ""}"></div>`;
-  const install = snapshot.headless ? '<span class="setup-fact">Install a model on the host, then connect to its server.</span>' : `<span class="setup-fact">${installFact}</span>${progress}${dependencyStatus ? `<div class="setup-install-error" role="${dependencyRunning ? "status" : "alert"}">${html(dependencyStatus)}${updateOllama}</div>` : ""}`;
+  const install = detection?.supported === false ? '<span class="setup-fact">Local installation is unavailable on this host. Connect to a server.</span>' : `<span class="setup-fact">${installFact}</span>${progress}${dependencyStatus ? `<div class="setup-install-error" role="${dependencyRunning ? "status" : "alert"}">${html(dependencyStatus)}${updateOllama}</div>` : ""}`;
+  if (!addingFromSettings) {
+    const hardware = detection ? [detection.gpus?.[0]?.name || detection.hardware, detection.system_memory_bytes ? `${bytes(detection.system_memory_bytes)} memory` : "Memory unavailable"].filter(Boolean).join(" · ") : "Checking this computer…";
+    const option = (action, title, detail) => `<button type="button" class="setup-way" data-action="${action}"><span>${html(title)}<small>${html(detail)}</small></span><span aria-hidden="true">›</span></button>`;
+    const back = '<button type="button" class="setup-quiet" data-action="way-back">‹ Back</button>';
+    if (!localChoice && !way) return `<h1>How do you want to connect?</h1>${option("way-local", "Use this PC", hardware)}${option("way-remote", "Remote or API", "Another computer or provider")}`;
+    if (localChoice && !way) return `<h1>Use this PC</h1>${option("way-detect", "I have a model already", detection ? `${found.length} models found` : "Checking…")}${option("way-enter", "Tell me where it is", "Address or model file")}${option("way-install", "Install a model", "Choose one that fits this computer")}${back}`;
+    if (way === "this_pc_detect") return `<h1>Choose a detected model</h1>${existing || '<p class="setup-fact">No models found. Start your model server, or enter its address.</p>'}${option("way-enter", "Tell me where it is", "Enter the address")}${back}`;
+    if (way === "this_pc_install") {
+      const fitting = fittingModels();
+      const alternatives = fitting.slice(-2).reverse();
+      return `<h1>This one fits your PC</h1><span class="setup-fact">${html(hardware)}</span>${alternatives.map((item,index) => `<label class="setup-option"><span><input type="radio" name="install-choice" data-field="install-choice" value="${attr(item.id)}" ${chosen?.id === item.id ? "checked" : ""}> ${html(item.label)}${index ? " · Smaller alternative" : ""}</span><small>${bytes(item.artifact?.bytes)} download</small></label>`).join("") || '<p>No compatible model is available. Choose another way.</p>'}<div class="setup-option">${install}</div>${back}`;
+    }
+    const file = way === "this_pc_enter" ? `<div class="setup-option"><label for="setup-model-file">GGUF model file</label><div class="setup-line"><input id="setup-model-file" data-field="model-file" value="${attr(modelFile)}" placeholder="Full path to model file"><button type="button" data-action="install-file" ${installing ? "disabled" : ""}>Use file</button></div>${installing ? progress : ""}${installError ? `<div role="alert" class="setup-install-error">${html(installError)}</div>` : ""}</div>` : "";
+    return `<h1>${way === "remote" ? "Remote or API" : "Tell me where it is"}</h1><div class="setup-option"><label>Server address</label><div class="setup-line">${address}<button type="button" data-action="connect">Connect</button></div></div>${file}${back}`;
+  }
   return `<h1>${addingFromSettings ? "Add model" : "Set up a model"}</h1>${existing}<div class="setup-option"><strong>Install on this computer</strong>${install}</div><div class="setup-option"><strong>Connect to a server</strong>${serverPicker}<div class="setup-line">${address}<button type="button" data-action="connect">Connect</button></div><button type="button" class="setup-more" data-action="more">More options ${more ? "⌄" : "›"}</button>${more ? fields : ""}</div>`;
 }
 
@@ -141,16 +170,35 @@ function checkRow(row, index) {
 
 function readyScreen() {
   const diagnostics = addingFromSettings ? "" : `<button type="button" class="setup-switch ${telemetryChoice ? "on" : ""}" role="switch" aria-checked="${telemetryChoice}" data-action="telemetry"></button><span>Send anonymous diagnostics</span>`;
-  return `<h1>${addingFromSettings ? "Save model" : "Agent_b is ready"}</h1><div class="setup-check ok"><span class="setup-mark">✓</span><span>${draft.model ? "Model" : "Server"}</span><span class="setup-check-value">${html(draft.model || draft.base_url)} · ${Number(draft.context).toLocaleString()} context</span></div>${diagnostics ? `<div class="setup-line">${diagnostics}</div>` : ""}<div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back" ${saving ? "disabled" : ""}>Back</button><button type="button" class="setup-primary" data-action="finish" ${saving ? "disabled" : ""}>${addingFromSettings ? "Save" : "Finish"}</button></div>`;
+  return `<h1>${addingFromSettings ? "Save model" : "Agent_b is ready"}</h1>${scoring ? '<p role="status">Measuring this model…</p>' : scoreResult ? scoreMarkup(scoreResult) : ""}<div class="setup-check ok"><span class="setup-mark">✓</span><span>${draft.model ? "Model" : "Server"}</span><span class="setup-check-value">${html(draft.model || draft.base_url)} · ${Number(draft.context).toLocaleString()} context</span></div>${diagnostics ? `<div class="setup-line">${diagnostics}</div>` : ""}<div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back" ${saving || scoring ? "disabled" : ""}>Back</button><button type="button" class="setup-primary" data-action="finish" ${saving || scoring ? "disabled" : ""}>${addingFromSettings ? "Save" : "Start chatting"}</button></div>`;
 }
+
+async function measureLocal() {
+  scoring = true; scoreResult = null; render();
+  try {
+    await saveCheckedConnection();
+    await request("/api/eval/measure", { connection_id: connectionID });
+    while (scoring) {
+      await delay(500);
+      const state = await request(`/api/eval/measure?connection_id=${encodeURIComponent(connectionID)}`, undefined, "GET");
+      if (!state.running) { scoreResult = state.result?.score || { error: state.error || "The five measurements were unavailable." }; firstRunStep("score_shown",scoreResult.error ? "failed" : "done",scoreResult.error ? {failure_class:"other"} : {}); break; }
+    }
+  } catch (error) { scoreResult = { error: error.message }; }
+  finally { scoring = false; render(); }
+}
+
 
 async function click(event) {
   const action = event.target.closest("[data-action]")?.dataset.action;
   if (!action) return;
   if (action === "close") return closeSetup();
+  if (action === "way-local") { localChoice = true; way = ""; return render(); }
+  if (action === "way-back") { firstRunStep("way_chosen","left"); if (way) way = ""; else localChoice = false; return render(); }
+  if (action.startsWith("way-")) { way = {"way-remote":"remote", "way-detect":"this_pc_detect", "way-enter":"this_pc_enter", "way-install":"this_pc_install"}[action]; firstRunStep("way_chosen"); if (way === "this_pc_detect") firstRunStep("detect","done",{found: Math.min(50,new Set((detection?.installed_models || []).map(item=>item.base_url)).size)}); return render(); }
   if (action === "more") { captureDraft(); more = !more; return render(); }
   if (action === "connect") { captureDraft(); if (draft.base_url) return startChecks(true); return root.querySelector('[data-field="address"]')?.focus(); }
   if (action === "install") return installModel();
+  if (action === "install-file") { modelFile = field("model-file"); if (modelFile) return installModel("",modelFile); }
   if (action === "use-installed") {
     const picked = detection?.installed_models?.[Number(field("installed-model"))];
     if (!picked) return;
@@ -167,13 +215,16 @@ async function click(event) {
   if (action === "retry") return runChecks(failure?.index || 0);
   if (action === "next" && checksReady()) {
     if (!(draft.context > 0)) draft.context = suggestedContext;
-    screen = 3; return render();
+    screen = 3; render();
+    if (!addingFromSettings && way !== "remote") return measureLocal();
+    return;
   }
   if (action === "telemetry") { telemetryChoice = !telemetryChoice; return render(); }
   if (action === "finish") return finish();
 }
 
 function change(event) {
+  if (event.target.matches('[data-field="install-choice"]')) { installChoice = event.target.value; return render(); }
   if (event.target.matches('[data-field="installed-model"]')) installedIndex = event.target.value;
   if (event.target.matches('[data-field="server"]')) {
     selectServer(event.target.value);
@@ -203,7 +254,7 @@ function input(event) {
 }
 
 function captureDraft() {
-  if (!serverSource) draft.base_url = withScheme(field("address"));
+  if (!serverSource && root.querySelector('[data-field="address"]')) draft.base_url = withScheme(field("address"));
   draft.label = field("name") || draft.label;
   if (more && !serverSource) draft.api_key = field("api-key");
   if (more) draft.model = field("model");
@@ -223,22 +274,26 @@ async function readInstallChoice() {
 }
 
 function recommendedModel() {
-  if (!catalog?.models?.length) return null;
-  const available = Math.floor(Number(localRecommendationBytes(detection)) / 2 ** 30);
-  if (!available) return catalog.models.reduce((a,b) => (a.artifact?.bytes || a.min_gib) <= (b.artifact?.bytes || b.min_gib) ? a : b);
-  return largestFitting(catalog.models, available);
+  const fitting = fittingModels();
+  return fitting.find(item => item.id === installChoice) || fitting.at(-1) || null;
 }
 
-async function installModel(confirmation = "") {
+function fittingModels() {
+  if (!catalog?.models?.length) return [];
+  const available = Math.floor(Number(localRecommendationBytes(detection)) / 2 ** 30);
+  return catalog.models.filter(item => available ? available >= item.min_gib : item.min_gib === 0);
+}
+
+async function installModel(confirmation = "", file = "") {
   const model = recommendedModel();
-  if (!model) return;
+  if (!model && !file) return;
   installing = true;
   installError = "";
   dependencyConfirm = "";
-  installState = { running: true, phase:confirmation ? "dependency_install" : "queued", text:confirmation ? "Installing the Visual C++ runtime…" : "", total_bytes: model.artifact?.bytes || 1, downloaded_bytes: 0 };
+  installState = { running: true, phase:confirmation ? "dependency_install" : "queued", text:confirmation ? "Installing the Visual C++ runtime…" : "", total_bytes: model?.artifact?.bytes || 1, downloaded_bytes: 0 };
   render();
   try {
-    await request("/api/model-install", confirmation ? { action:"dependency-install", confirmation } : { model_id: model.id, backend: localBackend(detection).backend });
+    await request("/api/model-install", confirmation ? { action:"dependency-install", confirmation } : file ? { model_file:file, backend:localBackend(detection).backend } : { model_id: model.id, backend: localBackend(detection).backend });
     while (installing) {
       await delay(300);
       installState = (await request("/api/model-install", undefined, "GET")).state;
@@ -247,6 +302,7 @@ async function installModel(confirmation = "") {
     }
     if (!installing || installState.phase === "cancelled") return;
     if (installState.error) throw new Error(installState.error);
+    firstRunStep("download");
     snapshot = await request("/api/state", undefined, "GET");
     serverSource = "";
     connectionID = installState.connection_id;
@@ -254,7 +310,7 @@ async function installModel(confirmation = "") {
     draft = { label: saved?.label || "My model", base_url: saved?.base_url || installState.base_url, api_key: "", model: saved?.model || installState.model, context: Number(saved?.context?.n_ctx || installState.context?.n_ctx || 0) };
     installing = false;
     await startChecks();
-  } catch (error) { installing = false; installError = error.message || String(error); render(); }
+  } catch (error) { installing = false; installError = error.message || String(error); firstRunStep("download","failed",{failure_class:"other"}); render(); }
 }
 
 async function cancelInstall() {
@@ -264,9 +320,8 @@ async function cancelInstall() {
 }
 
 async function closeSetup() {
-  if (!addingFromSettings) {
-    try { await request("/api/config/dismiss-setup", {}); } catch (error) { showHeaderError(error); }
-  }
+  firstRunStep(screen === 2 ? "test" : screen === 3 ? "score_shown" : "way_chosen","left");
+  if (scoring && connectionID) { scoring = false; await request(`/api/eval/measure?connection_id=${encodeURIComponent(connectionID)}`, undefined, "DELETE").catch(()=>{}); }
   if (installing) await cancelInstall();
   location.href = addingFromSettings ? settingsReturn() : "/chat?setup=skip&from=setup";
 }
@@ -276,7 +331,7 @@ function settingsReturn() {
 }
 
 async function startChecks(connect = false) {
-  remoteSetup = connect && !addingFromSettings;
+  remoteSetup = !addingFromSettings && (way === "remote" || automaticSetup && connect);
   screen = 2; checking = true; failure = null; checkRows = emptyRows(); models = []; modelDefaults = {}; lookupSampling = false; contextNeedsInput = false; render();
   await runChecks(0);
 }
@@ -288,7 +343,8 @@ async function runChecks(from) {
   try {
     if (from <= 1) {
       void setupStep("address_entered");
-      const result = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/models`, { base_url: draft.base_url, api_key: draft.api_key, check_window: true, setup: !addingFromSettings && telemetryChoice });
+      const result = await listModels();
+      firstRunStep("models_listed","done",{key_needed:keyNeeded});
       checkRows[0] = { label: "Server", state: "ok", value: "answered" };
       models = result.models || [];
       modelDefaults = result.model_defaults || {};
@@ -317,6 +373,36 @@ async function runChecks(from) {
   } finally { checking = false; render(); }
 }
 
+async function listModels() {
+  const entered = draft.base_url;
+  const candidates = [entered];
+  if (!addingFromSettings && !draft.api_key) {
+    const url = new URL(entered);
+    if (url.pathname.endsWith("/v1/models")) { url.pathname = url.pathname.slice(0,-7); candidates.unshift(url.toString()); }
+    if (!url.port && url.protocol === "http:") {
+      for (const port of [8080,11434,1234]) { const variant = new URL(url); variant.port = port; candidates.push(variant.toString()); }
+      const secure = new URL(url); secure.protocol = "https:"; candidates.push(secure.toString());
+    }
+  }
+  const tried = [];
+  let last;
+  for (const base of new Set(candidates)) {
+    tried.push(base);
+    try {
+      const result = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/models`, { base_url: base, api_key: draft.api_key, check_window: true, setup: !addingFromSettings && telemetryChoice });
+      draft.base_url = base;
+      firstRunStep("address","done",{address_fixed:base!==entered});
+      return result;
+    } catch (error) {
+      last = error;
+      if (error.status === 401 || error.status === 403 || /(?:401|403)/.test(error.message)) { draft.base_url = base; keyNeeded = true; firstRunStep("key","failed",{failure_class:"auth"}); throw error; }
+    }
+  }
+  if (tried.length > 1) last.message += ` Tried: ${tried.join(", ")}.`;
+  firstRunStep("address","failed",{address_fixed:tried.length>1,failure_class:"unreachable"});
+  throw last;
+}
+
 async function continueAfterModel() {
   checkRows[1] = { label: "Model", state: "ok", value: draft.model };
   const published = Number(modelDefaults?.[draft.model]?.context?.n_ctx || 0);
@@ -335,6 +421,7 @@ function setupSampling() {
 
 async function runTestMessage() {
   void setupStep("model_chosen");
+  firstRunStep("model_chosen");
   if (lookupSampling) {
     try {
       const selected = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/models`, { base_url:draft.base_url, api_key:draft.api_key, check_window:true, selected_model:draft.model });
@@ -345,11 +432,13 @@ async function runTestMessage() {
     const answer = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/probe`, { base_url: draft.base_url, model: draft.model, api_key: draft.api_key, request_timeout_s: 30, setup: true, setup_kind: draft.kind, sampling: setupSampling() });
     if (answer.status !== "passed") throw new Error(answer.message || "The model returned no text.");
     checkRows[3] = { label: "Test message", state: "ok", value: "answered" };
+    firstRunStep("test");
     render();
   } catch (error) {
     const detail = error.message || String(error);
-    if (remoteSetup) return failRow(3, detail.split(/\r?\n/)[0], detail);
+    firstRunStep("test", "failed", {failure_class: error.status === 401 || error.status === 403 ? "auth" : "other"});
     if (error.status === 401 || error.status === 403 || /refused (?:the )?(?:api )?key|(?:401|403)/i.test(detail)) return keyFailure(detail);
+    if (remoteSetup) return failRow(3, detail.split(/\r?\n/)[0], detail);
     if (/no models|model.*not.*served|choose a listed model/i.test(detail)) return failRow(1, "No model is loaded on that server.", detail);
     return failRow(3, "The model did not answer.", detail);
   }
@@ -390,7 +479,7 @@ function failRow(index, line, detail, kind = "") {
   failure = { index, detail, kind }; checking = false; render();
 }
 
-function checksReady() { if (remoteSetup) return !checking && !!draft.base_url; return !checking && !failure && draft.context > 0 && checkRows.every((row) => row.state === "ok"); }
+function checksReady() { return !checking && !failure && draft.context > 0 && checkRows.every((row) => row.state === "ok"); }
 
 async function finish() {
   if (saving || !checksReady()) return;
@@ -406,12 +495,14 @@ async function finish() {
     const patch = { agents: savedConnectionAgents(), telemetry: { ...(snapshot.config?.telemetry || {}), enabled: telemetryChoice } };
     snapshot.config = await request("/api/config", patch);
     await setupStep("connection_saved");
+    firstRunStep("connected");
     snapshot = await request("/api/state", undefined, "GET");
     if (remoteSetup && !draft.model) return await closeSetup();
     const agent = snapshot.config?.agents?.[0];
     if (!Object.keys(snapshot.sessions || {}).length && agent) {
       const agentID = agentKey(agent);
       const created = await request("/api/sessions", { label: "main", agent_id: agentID, connection_id: connectionID });
+      firstRunStep("first_chat");
       location.href = `/chat?session=${encodeURIComponent(created.id || created.session?.id || "main")}`;
       return true;
     }
@@ -441,7 +532,7 @@ function html(value) { return String(value ?? "").replace(/[&<>"']/g, (character
 function attr(value) { return html(value); }
 
 async function request(path, body, method = "POST") {
-  const options = { method, headers: {} };
+  const options = { method, headers: {}, keepalive: path === "/api/diagnostics/first-run-step" };
   if (method !== "GET" && method !== "HEAD") options.headers["X-AgentB-Mutation-Token"] = mutationToken;
   if (body !== undefined) { options.headers["Content-Type"] = "application/json"; options.body = JSON.stringify(body); }
   const response = await fetch(path, options);

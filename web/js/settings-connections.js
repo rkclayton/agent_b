@@ -1,5 +1,6 @@
 import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 import { patternGroup } from "./settings-pattern.js";
+import { scoreMarkup } from "./local-score.js";
 
 // drawn to the sheet's weight and metrics — 13px, currentColor, no
 // new colour and no new stroke width. Three of the four are icon-only, so every one
@@ -609,6 +610,7 @@ export function evaluationGrade(measurement) {
 
 export function renderMeasurement(measurement) {
   if (measurement.provenance?.startsWith("first-reply-capacity")) return "";
+  if (measurement.score) return scoreMarkup(measurement.score);
   return `<p class="settings-note evaluation-grade" title="${attr(measurement.measured_at || "")}">grade ${html(evaluationGrade(measurement))}</p>`;
 }
 import { actionTable } from "./settings-action-table.js";

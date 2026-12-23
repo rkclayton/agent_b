@@ -14,9 +14,13 @@ import (
 )
 
 func Local(ctx context.Context, scriptPath string) (any, error) {
-	if runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		specs := hostplatform.ReadSpecs(ctx)
-		return map[string]any{"supported": true, "system_memory_bytes": specs.Memory, "gpus": []any{}, "accelerators": map[string]bool{"cuda": false, "vulkan": false}}, nil
+		hardware := specs.CPUName
+		if hardware == "" {
+			hardware = specs.OS + " · " + runtime.GOARCH
+		}
+		return map[string]any{"supported": true, "system_memory_bytes": specs.Memory, "hardware": hardware, "gpus": []any{}, "accelerators": map[string]bool{"cuda": false, "vulkan": false}}, nil
 	}
 	if runtime.GOOS != "windows" {
 		return map[string]any{"supported": false, "reason": "local detection is available on Windows"}, nil

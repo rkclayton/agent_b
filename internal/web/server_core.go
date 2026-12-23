@@ -572,6 +572,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/ui-errors", s.replayGuard(s.uiError))
 	mux.HandleFunc("/api/page-health", s.replayGuard(s.pageHealth))
 	mux.HandleFunc("/api/diagnostics/setup-step", s.replayGuard(s.setupStep))
+	mux.HandleFunc("/api/diagnostics/first-run-step", s.replayGuard(s.firstRunStep))
 	mux.HandleFunc("/api/header-state", s.replayGuard(s.headerState))
 	mux.HandleFunc("/api/navigation-starts", s.replayGuard(s.navigationStart))
 	mux.HandleFunc("/api/navigation-measurements", s.replayGuard(s.navigationMeasurement))

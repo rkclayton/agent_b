@@ -385,9 +385,21 @@ type Measurement struct {
 	// item 356: what Evaluate recommends and the one grade it shows. RunsAtOnce is used when
 	// runs at once is not typed; ContextWindow is the server's reported window, 0 when it
 	// reports none.
-	Grade         string `json:"grade,omitempty"`
-	RunsAtOnce    int    `json:"runs_at_once,omitempty"`
-	ContextWindow int    `json:"context_window,omitempty"`
+	Grade         string      `json:"grade,omitempty"`
+	RunsAtOnce    int         `json:"runs_at_once,omitempty"`
+	ContextWindow int         `json:"context_window,omitempty"`
+	Score         *LocalScore `json:"score,omitempty"`
+}
+
+// LocalScore contains measurements from the local evaluation, not saved model settings.
+type LocalScore struct {
+	Formula     int     `json:"formula"`
+	Value       int     `json:"value"`
+	Speed       float64 `json:"speed"`
+	FirstAnswer float64 `json:"first_answer"`
+	Context     int     `json:"context"`
+	Tools       int     `json:"tools"`
+	Memory      float64 `json:"memory"`
 }
 
 type Service struct {

@@ -13,6 +13,7 @@ import (
 // ReadSpecs leaves the video memory out: an Apple GPU shares the machine's.
 func ReadSpecs(context.Context) Specs {
 	var specs Specs
+	specs.CPUName, _ = syscall.Sysctl("machdep.cpu.brand_string")
 	if version, err := syscall.Sysctl("kern.osproductversion"); err == nil {
 		specs.OS = strings.TrimSpace("macos " + numericVersion(version))
 	}

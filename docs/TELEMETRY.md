@@ -148,7 +148,7 @@ fatal stderr without absolute program counters stays local and is not sent.
 `budget.drift`, `compaction`, `approval.wait`, `model.refused`,
 `connection.state`, `update`, `settings.shape`, `header.state`, `chat.restore_failed`,
 `app.start`, `app.lifecycle`, `page.health`, `link.health`, `link.session`, `link.handshake`,
-`direct.attempt`, `startup.stopped`, `route.use`, `install`, `resource`, `feature.use`, `model.retry`, `model_retry`, `run.not_sent` and
+`direct.attempt`, `startup.stopped`, `first_run.step`, `first_run.score`, `route.use`, `install`, `resource`, `feature.use`, `model.retry`, `model_retry`, `run.not_sent` and
 `credential.setup` (items 2pw, 2q6, 2q7, 2xl, 34d, 380) are
 specified in [`docs/telemetry-trace.md`](telemetry-trace.md), with their fields,
 their vectors and their allow-list. With the three above, these are every event
@@ -315,6 +315,18 @@ Each step is kept in `startup-step.json` in the data folder, one small file writ
 
 ```json vector:startup.stopped
 {"type":"startup.stopped","at":"2026-12-23T00:02:00Z","phase":"startup","step":"listen","failure_class":"port_busy"}
+```
+
+First run (3cx, server O180) sends `first_run.step` when leaving a step. `step`: opened, way_chosen, detect, address, key, models_listed, model_chosen, download, test, score_shown, connected, first_chat. `outcome`: done, failed, left. `ms`: 0–86400000. `way`: this_pc_detect, this_pc_enter, this_pc_install, remote (required except opened and way_chosen left). Failed steps require `failure_class`: unreachable, tls, auth, http_4xx, http_5xx, timeout, refused_params, model_missing, no_model, network, disk_full, access, low_memory, other. Optional `found` 0–50 on detect, `address_fixed` boolean on address, and `key_needed` boolean on models_listed. No addresses, keys or model names.
+
+```json vector:first_run.step
+{"type":"first_run.step","at":"2026-12-23T00:00:00Z","step":"opened","outcome":"done","ms":4200}
+```
+
+`first_run.score` is sent for a finished local quick test from setup or Settings. Formula and bands are documented in SCORE.md and match server O180. Formula 1–999, score 0–9, speed and first_answer 0–8, context and memory 0–7, tools 0–10, prompt under_1k|1k_4k|4k_16k|over_16k, load cold|warm.
+
+```json vector:first_run.score
+{"type":"first_run.score","at":"2026-12-23T00:01:00Z","formula":1,"score":7,"speed":5,"first_answer":6,"context":4,"tools":9,"memory":3,"prompt":"1k_4k","load":"warm"}
 ```
 
 ## Install and setup diagnostics (397, local until receiver admission)

@@ -27,6 +27,25 @@ export function renderLog(session) {
     finishLogRender([]);
     return;
   }
+  const hasModel = store.config.connections?.some(connection => connection.model) || store.connections?.some(connection => connection.model) || session?.runnable;
+  if (!store.replay && !hasModel) {
+    const empty = document.createElement("div");
+    empty.className = "chat-empty first-run-well";
+    const face = createAgentRobot(document, { place: "well" });
+    const question = document.createElement("span");
+    question.className = "first-run-question";
+    question.textContent = "Which model should I think with?";
+    const start = document.createElement("a");
+    start.href = "/setup"; start.textContent = "Help me start";
+    const manual = document.createElement("span");
+    manual.append("or configure one yourself in ");
+    const settings = document.createElement("a");
+    settings.href = "/chat?setup=skip#settings/models"; settings.textContent = "Settings";
+    manual.append(settings);
+    empty.append(face, question, start, manual);
+    finishLogRender([empty]);
+    return;
+  }
   if (session?.runnable && !store.replay && showsChatWelcome(session)) {
     lastWelcomeSession = session.id;
     welcomeNode = welcomeFor(document, session.id);

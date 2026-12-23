@@ -392,12 +392,14 @@ test("38n install offer while reading, detected, unknown and failed",async()=>{
     const hold=new Promise(done=>resolve=done);
     await page.route("**/api/local-detection",async r=>{await hold;await r.fulfill({status:mode==="failed"?500:200,json:{system_memory_bytes:mode==="done"?8*2**30:0}})});
     await page.goto(harness.base+"/setup");
+    await page.getByRole("button",{name:/Use this PC/}).click();
+    await page.getByRole("button",{name:/Install a model/}).click();
     const offer=page.locator(".setup-option").first();
-    await expect(offer).toContainText("Checking this computer");
+    await expect(page.getByText("Checking this computer…")).toBeVisible();
     if(mode==="done") await inspect38n(page,"reading",".setup-main");
     resolve();
-    await expect(offer).toContainText(mode==="done"?"Local 6 · 6.0 GiB":"Local 1 · 1.0 GiB · Memory unknown");
-    await expect(offer.getByRole("button")).toBeEnabled();
+    if(mode==="done") { await expect(page.getByText("Local 6",{exact:true})).toBeVisible(); await expect(page.getByRole("button",{name:"Install",exact:true})).toBeEnabled(); }
+    else await expect(page.getByText("No compatible model is available. Choose another way.")).toBeVisible();
     await inspect38n(page,mode,".setup-main");
     await page.unroute("**/api/local-detection");
   }
@@ -411,18 +413,18 @@ for(const scenario of ["refused","manual","address"]) test("38n remote setup fin
     await page.route("**/api/local-detection",r=>r.fulfill({json:{}}));
     if(scenario!=="refused") await page.route("**/api/connections/*/models",r=>r.fulfill({status:404,json:{error:"List unavailable"}}));
     await page.goto(fresh.base+"/chat");
+    await page.getByText("Help me start",{exact:true}).click();
+    await page.getByRole("button",{name:/Remote or API/}).click();
     const address="http://127.0.0.1:"+fresh.modelPort;
     await page.getByLabel("Address").fill(address);
     await page.getByRole("button",{name:"Connect",exact:true}).click();
     if(scenario==="refused") await expect(page.locator(".setup-failure-line")).toContainText("top_p must be greater than zero");
-    if(scenario==="manual") await page.getByLabel("Model",{exact:true}).fill("typed-model");
+    if(scenario!=="refused") await expect(page.locator(".setup-failure-line")).toBeVisible();
     await inspect38n(page,scenario,".setup-main");
-    await page.getByRole("button",{name:"Next"}).click();
-    await page.getByRole("button",{name:"Finish"}).click();
+    await expect(page.getByRole("button",{name:"Next"})).toBeDisabled();
+    await page.getByTitle("Close setup").click();
     await expect(page.locator("#chat-task")).toBeVisible();
-    const saved=(await fresh.getState()).config.connections[0];
-    expect(saved.base_url).toBe(address);
-    expect(saved.model||"").toBe(scenario==="manual"?"typed-model":scenario==="refused"?"refusal-fixture":"");
+    expect((await fresh.getState()).config.connections).toHaveLength(0);
   }finally{await fresh.stop()}
 });
 
@@ -436,7 +438,7 @@ test("38n no agent and phone links, pairing app name",async()=>{
     await page.goto(fresh.base+"/chat?setup=skip");
     await page.getByLabel("Collapse chats").press("Enter");
     await inspect38n(page,"no-agent",".chat-empty",".chat-empty a");
-    await page.locator(".chat-empty a").click();
+    await page.getByText("Settings",{exact:true}).click();
     await page.locator('.settings-nav [data-id="devices"]').click();
     const log=page.locator(".pairing-log");
     await expect(log.locator("a")).toBeHidden();
@@ -460,13 +462,15 @@ test("390 close setup survives restart at every step and shows HTTP details", as
       const page=await fresh.context.newPage();
       await page.route("**/api/local-detection", r=>r.fulfill({json:{}}));
       await page.goto(fresh.base+"/chat");
+      await page.getByText("Help me start",{exact:true}).click();
       if(step>1){
+        await page.getByRole("button",{name:/Remote or API/}).click();
         await page.getByLabel("Address").fill("http://127.0.0.1:"+fresh.modelPort);
         await page.getByRole("button",{name:"Connect",exact:true}).click();
         if(step===3) await page.getByRole("button",{name:"Next",exact:true}).click();
         else {
           await expect(page.locator(".setup-failure-line")).toHaveText("chat HTTP 400: top_p must be greater than zero");
-          await expect(page.getByRole("button",{name:"Next"})).toBeEnabled();
+          await expect(page.getByRole("button",{name:"Next"})).toBeDisabled();
           for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
             await page.setViewportSize({width,height});
             expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".setup-main"))).toEqual([]);
@@ -1246,12 +1250,12 @@ test("the ready screen telemetry switch is shared with About and persists both c
 	const page = await harness.context.newPage();
 	for (const enabled of [false, true]) {
 		await page.goto(`${harness.base}/setup`);
-		await page.getByRole("button", { name: /More options/ }).click(); await page.getByLabel("Address").fill(`http://127.0.0.1:${harness.modelPort}`); await page.getByLabel("Model").fill("journey-model"); await page.getByRole("button", { name: "Connect" }).click(); await page.getByRole("button", { name: "Next" }).click();
+		await page.getByRole("button", { name: /Remote or API/ }).click(); await page.getByLabel("Address").fill(`http://127.0.0.1:${harness.modelPort}`); await page.getByRole("button", { name: "Connect" }).click(); await page.getByRole("button", { name: "Next" }).click();
 		await expect(page.locator("h1")).toHaveText("Agent_b is ready");
 		const consent = page.getByRole("switch");
 		if ((await consent.getAttribute("aria-checked")) !== String(enabled)) await consent.click();
 		if (!enabled) await page.screenshot({ path: join(evidence, "setup-anonymous-data.png"), fullPage: true });
-		await page.getByRole("button", { name: "Finish" }).click(); await page.waitForURL(/\/chat/);
+		await page.getByRole("button", { name: "Start chatting" }).click(); await page.waitForURL(/\/chat/);
 		expect((await harness.getState()).config.telemetry.enabled).toBe(enabled);
 	}
 	await page.goto(`${harness.base}/chat`);
@@ -2793,9 +2797,9 @@ test("39f install model draft finishes one model and opens the prefilled guide o
         expect(config.agents[0].model_assignment.connection_id).toBe(config.connections[0].id);
         expect(await readFile(join(fresh.dataRoot, "harness.json"), "utf8")).not.toContain("fixture-model-key");
       } else {
-        await expect(page.getByRole("heading", { name: "Set up a model" })).toBeVisible();
-        await expect(page.getByLabel("Address")).toHaveValue(address);
-        await expect(page.getByLabel("API key")).toHaveValue("fixture-model-key");
+        await expect(page.getByRole("heading", { name: "Checking your model" })).toBeVisible();
+        if (modelIDs.length) await expect(page.getByLabel("Model",{exact:true})).toBeVisible();
+        else await expect(page.locator(".setup-failure-line")).toBeVisible();
         expect((await fresh.getState()).config.connections).toHaveLength(0);
       }
     } finally {

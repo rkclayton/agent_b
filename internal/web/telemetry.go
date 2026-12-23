@@ -327,6 +327,23 @@ func (s *Server) setupStep(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *Server) firstRunStep(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		method(w)
+		return
+	}
+	var data map[string]any
+	if !decode(w, r, &data) {
+		return
+	}
+	if !telemetry.ValidFirstRun("first_run.step", data) {
+		writeError(w, http.StatusBadRequest, "invalid first-run step", "step")
+		return
+	}
+	s.queueRunTelemetry("first_run.step", data)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) headerState(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		State      string `json:"state"`

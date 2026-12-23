@@ -69,6 +69,7 @@ type State struct {
 
 type Request struct {
 	ModelID            string
+	ModelFile          string
 	Backend            string
 	AvailableBytes     uint64
 	RAMBytes, GPUBytes uint64
@@ -166,6 +167,15 @@ func (m *Manager) Start(ctx context.Context, request Request) error {
 		return errors.New("a model install is already running")
 	}
 	model, ok := m.model(request.ModelID)
+	if request.ModelFile != "" {
+		info, err := os.Stat(request.ModelFile)
+		if err != nil || !filepath.IsAbs(request.ModelFile) || !strings.EqualFold(filepath.Ext(request.ModelFile), ".gguf") || !info.Mode().IsRegular() {
+			m.mu.Unlock()
+			return errors.New("Choose an existing GGUF model file using its full path")
+		}
+		model = Model{ID: "imported-local", Label: filepath.Base(request.ModelFile), Artifact: Artifact{Name: "model.gguf", Bytes: info.Size()}}
+		ok = true
+	}
 	if ok && model.Ollama {
 		if request.AvailableBytes < uint64(model.MinGiB)<<30 {
 			m.mu.Unlock()
@@ -679,7 +689,12 @@ func (m *Manager) run(ctx context.Context, model Model, request Request, runtime
 		fail(err)
 		return
 	}
-	if err := m.download(ctx, "model", model.Artifact, modelPath); err != nil {
+	if request.ModelFile != "" {
+		if err := m.copyModel(ctx, request.ModelFile, modelPath, model.Artifact.Bytes); err != nil {
+			fail(err)
+			return
+		}
+	} else if err := m.download(ctx, "model", model.Artifact, modelPath); err != nil {
 		fail(err)
 		return
 	}

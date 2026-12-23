@@ -295,13 +295,13 @@ test("32u packaged patch notes follow a finished upgrade once", async ({ browser
     await fresh.page.evaluate(({ tag }) => globalThis.notesEvents.emit("update.changed", { outcome: { ok: true, version: tag, from: "v9.9.4" } }), { tag });
     await expect(fresh.note.getByText(`Updated to ${tag}`)).toBeVisible();
     await expect(fresh.note).toHaveRole("dialog");
-    await expect(fresh.note.getByRole("button", { name: "Close release notes" })).toBeFocused();
+    await expect(fresh.note.getByRole("button", { name: "Close", exact: true })).toBeFocused();
     await expect(fresh.note.locator("li")).toHaveText(latest.bullets);
     await expect(fresh.note.getByText(/versions since/)).toHaveCount(0);
     await fresh.page.evaluate(() => { document.querySelector("#chat-pending-approval").hidden = false; });
     await expect(fresh.note).toBeHidden();
     await fresh.page.evaluate(() => { document.querySelector("#chat-pending-approval").hidden = true; });
-    await fresh.note.getByRole("button", { name: "Close release notes" }).click();
+    await fresh.note.getByRole("button", { name: "Close", exact: true }).click();
     await expect(fresh.page.locator("#chat-task")).toBeFocused();
     const restarted = await launch("v9.9.4", { storageState: await fresh.context.storageState() });
     try { await expect(restarted.note).toBeHidden(); } finally { await restarted.context.close(); }
@@ -316,7 +316,7 @@ test("32u packaged patch notes follow a finished upgrade once", async ({ browser
       expect(Math.abs(note.y + note.height / 2 - height / 2)).toBeLessThan(1);
       expect(note.height).toBeLessThanOrEqual(height - 16);
       expect(note.width).toBeLessThanOrEqual(width - 16);
-      const copy = skipped.note.locator(".release-note-copy");
+      const copy = skipped.note.locator(".card-content");
       expect(await copy.evaluate(node => node.scrollHeight > node.clientHeight && node.scrollWidth === node.clientWidth)).toBe(true);
       for (const control of await skipped.note.locator("button, a").all()) {
         expect(await control.evaluate(node => {
@@ -326,7 +326,7 @@ test("32u packaged patch notes follow a finished upgrade once", async ({ browser
       }
       await skipped.page.screenshot({ path: testInfo.outputPath(`release-note-${width}.png`) });
     }
-    const copy = skipped.note.locator(".release-note-copy");
+    const copy = skipped.note.locator(".card-content");
     const history = skipped.note.getByRole("link", { name: "All release notes" });
     await skipped.page.keyboard.press("Tab");
     await expect(copy).toBeFocused();

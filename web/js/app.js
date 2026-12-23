@@ -10,7 +10,8 @@ import { activitySummary, agentKey, assignedConnection, compactionFigures, learn
 import { renderStopState } from "./stop-state.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { liveActivityText } from "./chat-activity.js";
-import { registerMenu, requestConfirmation, requestText, showDialog } from "./menu-behavior.js";
+import { registerMenu } from "./menu-behavior.js";
+import { requestConfirmation, requestText, openCard } from "./card.js";
 
 const requestedSession = new URLSearchParams(location.search).get("session");
 let initialSession = requestedSession;
@@ -413,7 +414,7 @@ export async function editAgent(action, value = "", agentID = "") {
   } else if (action === "effort") {
     body = { action: "update", id: selectedAgent, effort: value };
   } else if (action === "name") {
-    const name = await requestText("Agent name", agent.name);
+    const name = await requestText("Rename this agent", "Agent name", agent.name);
     if (!name || name === agent.name) return;
     body = { action: "update", id: selectedAgent, name };
   } else if (action === "prompt") {
@@ -423,10 +424,10 @@ export async function editAgent(action, value = "", agentID = "") {
   } else if (action === "private") {
     body = { action: "update", id: selectedAgent, private: !agent.private };
   } else if (action === "add") {
-    const name = await requestText("Agent name"); if (!name) return;
+    const name = await requestText("Add an agent", "Agent name"); if (!name) return;
     body = { action: "add", name };
   } else if (action === "duplicate") {
-    const name = await requestText("Duplicate name"); if (!name) return;
+    const name = await requestText("Duplicate this agent", "Duplicate name"); if (!name) return;
     body = { action: "duplicate", source_id: selectedAgent, name };
   } else if (action === "delete") {
     try {
@@ -434,18 +435,18 @@ export async function editAgent(action, value = "", agentID = "") {
       const inventory = await api("/api/agents", { action: "delete-preview", id });
       const kept = (inventory.chats || []).filter(chat => chat.kept).map(chat => `${chat.title || chat.id} stays (${chat.kept}).`);
       const summary = `${inventory.notes} notes, ${inventory.records} stored records, ${inventory.own} agent-only chats, ${inventory.shared} shared chats. ${inventory.skills} skill settings, ${inventory.stats ? 1 : 0} statistics files. Scheduled jobs stay.`;
-      const decision = await requestConfirmation([summary, "Delete agent keeps these notes, records and chats.", ...kept].join(" "), {
-        title: `Delete ${agent.name}?`, extraChoice: "Delete agent", confirmLabel: "Delete agent and its data", danger: true,
+      const decision = await requestConfirmation(`Delete ${agent.name}?`, {
+        detail: [summary, "Delete agent keeps these notes, records and chats.", ...kept].join("\n"), also: "Delete agent", confirmLabel: "Delete agent and its data", danger: true,
         checkLabel: inventory.shared ? `Also delete ${inventory.shared} chats shared with other agents` : "",
       });
       if (!decision) return;
-      body = { action: "delete", id, remove_data: decision.removeData, shared_chats: decision.shared, preview: inventory.token };
+      body = { action: "delete", id, remove_data: decision.main, shared_chats: decision.main && decision.checked, preview: inventory.token };
     } catch (error) { showError(error.message); return; }
   } else return;
   try {
     const result = await api("/api/agents", body);
     if (action === "delete" && result.message) {
-      if (result.partial) showDialog({ title: "Agent removal", body: text(result.message) });
+      if (result.partial) openCard(document, { who: "Agents", say: "Agent removal", content: [text(result.message)] });
       else showFeedback(result.message);
     }
     if (action === "prompt" && instructionDrafts.get(body.id) === body.prompt) instructionDrafts.delete(body.id);
@@ -668,7 +669,7 @@ async function flushMemory() {
   if (!session || store.replay) return showError("An open chat is required to identify the folder.");
   try {
     const preview = await api(`/api/agents/${encodeURIComponent(selectedAgent)}/memory/flush`, { workspace: session.workspace, confirm: false });
-    if (!await requestConfirmation(`Flush memory for ${selectedAgent} and ${preview.workspace}?\n\n${preview.agent_entries} agent entries and ${preview.workspace_entries} folder entries will be removed.`, { confirmLabel: "Flush", danger: true })) return;
+    if (!await requestConfirmation(`Flush memory for ${selectedAgent} and ${preview.workspace}?`, { detail: `${preview.agent_entries} agent entries and ${preview.workspace_entries} folder entries will be removed.`, confirmLabel: "Flush", danger: true })) return;
     await api(`/api/agents/${encodeURIComponent(selectedAgent)}/memory/flush`, { workspace: session.workspace, confirm: true });
     showFeedback(`Memory flushed for ${selectedAgent} and ${preview.workspace}.`); await refreshState();
   } catch (error) { showError(error.message); }

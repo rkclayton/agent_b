@@ -1,5 +1,6 @@
 // split from chat.js (item 3bh): a pure move
 import { api, store } from "./bus.js";
+import { createCard } from "./card.js";
 import { renderMarkdown } from "./markdown.js";
 import { changedFiles, partialComparison, renderFileChanges } from "./file-changes.js";
 import { createSourceCards } from "./chat-citations.js";
@@ -95,20 +96,9 @@ export function renderResponse(session, entry) {
         view.skillChanges ||= new Map();
         let row = view.skillChanges.get(item.key);
         if (!row) {
-          row = document.createElement("div");
-          row.className = "chat-plain-notice chat-agent-skill";
-          row.textContent = item.result.agent_skill_text;
           const name = item.result.agent_skill_name;
-          if (name) {
-            const open = document.createElement("button");
-            open.type = "button";
-            open.textContent = "Open";
-            open.onclick = async () => {
-              try { await api("/api/open-file", { session_id: session.id, scope: "agent_skill", path: name }); }
-              catch (error) { chatState.localNotice = error.message; chatState.localAlarm = true; renderComposer(session); }
-            };
-            row.append(open);
-          }
+          row = createCard(document, { kind: "advice", who: "agent_b noticed", say: item.result.agent_skill_text,
+            actions: name ? [{ label: "Open", run: () => api("/api/open-file", { session_id: session.id, scope: "agent_skill", path: name }) }] : [] });
           view.skillChanges.set(item.key, row);
         }
         nodes.push(row);

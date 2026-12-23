@@ -1,0 +1,134 @@
+{
+  "confirm-long": [
+    "AGENT_B WANTS TO RUN A SCRIPT",
+    "Validate the three written JSON files and count rows",
+    "import json,os",
+    "d=r\"C:\\fixture\\helper-folder\"",
+    "for f in [\"openings.json\",\"stale.json\",\"status.json\"]:",
+    "▸ Details",
+    "Asking because this chat read a web page: example.com",
+    "Allow once",
+    "For this chat",
+    "Deny"
+  ],
+  "confirm-short": [
+    "AGENT_B WANTS TO RUN A COMMAND",
+    "List what the build left behind",
+    "Get-ChildItem -Recurse .\\build",
+    "▸ Details",
+    "Asking because this chat read a web page: example.com",
+    "Allow once",
+    "For this chat",
+    "Deny"
+  ],
+  "confirm-no-sentence": [
+    "AGENT_B WANTS TO RUN A SCRIPT",
+    "import json,os",
+    "d=r\"C:\\fixture\\helper-folder\"",
+    "for f in [\"openings.json\",\"stale.json\",\"status.json\"]:",
+    "▸ Details",
+    "Asking because this chat read a web page: example.com",
+    "Allow once",
+    "For this chat",
+    "Deny"
+  ],
+  "confirm-helper": [
+    "A HELPER WANTS TO RUN A COMMAND",
+    "Read the notes the helper was given",
+    "Get-Content .\\notes.md",
+    "▸ Details",
+    "Asking because this chat read a web page: example.com",
+    "Allow once",
+    "For this chat",
+    "Deny"
+  ],
+  "approval": [
+    "AGENT_B WANTS TO RUN A COMMAND",
+    "Clear the old build log before rebuilding",
+    "Remove-Item .\\build\\old.log",
+    "▸ Details",
+    "Allow once",
+    "For this chat",
+    "Always: this path",
+    "Deny"
+  ],
+  "approval-no-sentence": [
+    "AGENT_B WANTS TO RUN A COMMAND",
+    "Remove-Item .\\build\\old.log",
+    "▸ Details",
+    "Allow once",
+    "For this chat",
+    "Deny"
+  ],
+  "approval-long": [
+    "AGENT_B WANTS TO RUN A SCRIPT",
+    "Validate the three written JSON files and count rows",
+    "import json,os",
+    "d=r\"C:\\fixture\\helper-folder\"",
+    "for f in [\"openings.json\",\"stale.json\",\"status.json\"]:",
+    "▸ Details",
+    "Allow once",
+    "For this chat",
+    "Deny"
+  ],
+  "credential": [
+    "AGENT_B WANTS TO USE A SAVED CREDENTIAL",
+    "Read the fleet list",
+    "fleet-key -> https://example.test",
+    "▸ Details",
+    "Allow once",
+    "For this chat",
+    "Always: this key here",
+    "Deny"
+  ],
+  "outside-folder": [
+    "AGENT_B WANTS TO WORK OUTSIDE ITS FOLDER",
+    "Read the server's deploy notes",
+    "C:/shared/notes.txt",
+    "▸ Details",
+    "Allow once",
+    "For this chat",
+    "Always: this folder",
+    "Deny"
+  ],
+  "service": [
+    "AGENT_B WANTS TO CALL A SERVICE",
+    "Retire the device",
+    "POST https://example.test /devices/retire",
+    "▸ Details",
+    "Allow once",
+    "For this chat",
+    "Always: this host",
+    "Deny"
+  ],
+  "worktree": [
+    "AGENT_B WANTS TO CHANGE A WORKTREE",
+    "Merge the topic branch",
+    "git merge --ff-only topic",
+    "▸ Details",
+    "Allow once",
+    "For this chat",
+    "Always: this repo",
+    "Deny"
+  ],
+  "instruction": [
+    "AGENT_B SUGGESTS AN INSTRUCTION EDIT",
+    "Apply these instructions?",
+    "After",
+    "Check the todo list before ending",
+    "▸ Details",
+    "Apply",
+    "Dismiss"
+  ],
+  "check-in": [
+    "AGENT_B HAS BEEN WORKING FOR A WHILE",
+    "You’re repeating — continue or stop?",
+    "47 steps · 1 h 12 min",
+    "▸ Details",
+    "Continue",
+    "Stop"
+  ],
+  "answered": [
+    "Command: allowed once"
+  ]
+}

@@ -76,16 +76,11 @@ test("no remove control changes its label when armed", () => {
   assert.equal(new Set(confirmables.map(match=>match[1])).size, 5, `expected all five armed controls to name what they remove, found ${confirmables.length}`);
 });
 
-// (b) and (c): one anchored popover, Escape and outside click cancel, and cancel
-// leaves everything as it was.
-test("confirmation is one small anchored popover that cancels cleanly", () => {
+// Item 3de: the question is the one card (docs/CARDS.md), and cancelling leaves everything as it was.
+test("every removal in Settings asks on the one card and cancels cleanly", () => {
   const settings = sources["settings.js"];
-  assert.match(settings, /function confirmPopover\(\) \{/);
-  assert.match(settings, /class="confirm-popover" role="dialog" aria-modal="false"/, "the popover takes over the view");
-  assert.match(settings, /<p>\$\{html\(question\)\}<\/p>/, "the popover does not name what will be removed");
-  assert.match(settings, /data-action="confirm-cancel"/);
-  assert.match(settings, /data-action="confirm-proceed"/);
-  assert.match(settings, /if \(event\.key === "Escape" && open && confirmPending\) \{ cancelConfirmation\(\); return; \}/);
-	assert.match(settings, /registerMenu\(popover, \{ anchor: control, align: control\.closest\("\.model-name-cell"\) \? "start" : "end", .*onClose: \(\) => \{ cancelConfirmation\(false\); popover\.remove\(\); \} \}\)/, "the shared anchored menu closes without consuming the outside click");
-	assert.match(settings, /function cancelConfirmation\(redraw = true\) \{[\s\S]{0,160}confirmPending = null;/, "cancel does not leave things as they were");
+  assert.match(settings, /if \(!Object\.hasOwn\(removalActions, action\)\) return dispatchAction/);
+  assert.match(settings, /const answer = await requestConfirmation\([\s\S]{0,400}danger: true, anchor: button/);
+  assert.match(settings, /if \(!answer\) return;\n[\s\S]{0,400}dispatchAction\(null, live, action, id\)/, "it acts without an answer");
 });
+

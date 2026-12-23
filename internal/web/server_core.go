@@ -181,7 +181,7 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 		}
 	})
 	server.checks.Deps = func() connections.Deps {
-		return connections.Deps{Connection: server.Connection, Bus: server.bus, Scheduler: server.scheduler}
+		return connections.Deps{Connection: server.Connection, Bus: server.bus, Scheduler: server.scheduler, Larger: server.models.Larger}
 	}
 	server.recorder = recorder.New()
 	server.recorder.SetSink(server.queueRunTelemetry)
@@ -630,6 +630,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/model-install", s.replayGuard(s.modelInstall))
 	mux.HandleFunc("/api/model/start", s.replayGuard(s.modelControl))
 	mux.HandleFunc("/api/model/stop", s.replayGuard(s.modelControl))
+	mux.HandleFunc("/api/model/larger", s.replayGuard(s.modelLarger))
 	mux.HandleFunc("/api/eval/measure", s.replayGuard(s.measureConnection))
 	mux.HandleFunc("/api/approve", s.replayGuard(s.approve))
 	mux.HandleFunc("/api/tools/", s.replayGuard(s.toggleTool))

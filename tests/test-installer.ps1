@@ -287,17 +287,19 @@ function Get-ProcessTokenProof {
     Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 public static class AgentBInstallerToken {
   [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
   [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
-  [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetTokenInformation(IntPtr token, int kind, out int value, int length, out int returned);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+  // the product's own question: is Administrators in force in this token? The elevation flag also
+  // stays set on a machine without UAC, where a token stripped of its administrator rights keeps it.
   public static bool IsElevated(int pid) {
     IntPtr process = OpenProcess(0x1000, false, pid), token;
     if (process == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
     try {
-      if (!OpenProcessToken(process, 0x0008, out token)) throw new System.ComponentModel.Win32Exception();
-      try { int value, returned; if (!GetTokenInformation(token, 20, out value, 4, out returned)) throw new System.ComponentModel.Win32Exception(); return value != 0; }
+      if (!OpenProcessToken(process, 0x000A, out token)) throw new System.ComponentModel.Win32Exception();
+      try { using (var identity = new WindowsIdentity(token)) return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator); }
       finally { CloseHandle(token); }
     } finally { CloseHandle(process); }
   }

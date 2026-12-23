@@ -183,7 +183,7 @@ test("no element reads Copy table; the corner button copies the same text; Expan
   assert.equal(tall.buttons[1].title, "Expand table");
   // Expand opens the same table by the same rules, its copy glyph beside it
   await page.locator("#chat-log .chat-markdown-table-wrap").nth(2).getByRole("button", { name: "Expand table" }).click();
-  const dialog = page.locator(".chat-artifact-dialog[open]");
+  const dialog = page.locator("[data-card=dialog]");
   await dialog.waitFor();
   const inDialog = await dialog.evaluate((node) => ({ fits: node.querySelector(".chat-markdown-table-scroll").getBoundingClientRect().width <= node.querySelector("table").getBoundingClientRect().width + 2 + 12, header: getComputedStyle(node.querySelector("th")).textTransform, well: getComputedStyle(node.querySelector(".chat-markdown-table-scroll")).borderTopColor, copy: node.querySelector(".artifact-dialog-actions .chat-table-button")?.title, words: [...node.querySelectorAll("button")].some((button) => button.textContent.trim() === "Copy table") }));
   evidence.dialog = inDialog;

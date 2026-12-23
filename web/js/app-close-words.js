@@ -10,9 +10,10 @@ export function closeQuestion(asked) {
   const runs = Array.isArray(asked?.runs) ? asked.runs : [];
   const update = asked?.source === "update";
   const ends = update ? "Updating restarts the app and ends" : "Closing ends";
+  const question = `${update ? "Update" : "Close"} agent_b and end the ${runs.length === 1 ? "run" : "runs"}?`;
   if (runs.length === 1) {
     const run = runs[0];
-    return { message: `“${run.label || "Untitled chat"}” has been working ${workingFor(run.working_ms)}. ${ends} the run.`, confirmLabel: "Close and end the run" };
+    return { question, message: `“${run.label || "Untitled chat"}” has been working ${workingFor(run.working_ms)}. ${ends} the run.`, confirmLabel: "Close and end the run" };
   }
-  return { message: `${runs.length} runs are working. ${ends} them.`, confirmLabel: "Close and end the runs" };
+  return { question, message: `${runs.length} runs are working. ${ends} them.`, confirmLabel: "Close and end the runs" };
 }

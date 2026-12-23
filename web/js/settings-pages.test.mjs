@@ -269,9 +269,8 @@ test("a failed Test is one sentence and one details link, never a field error", 
 test("field errors are exact-path only and long Settings errors use the in-window panel", () => {
   const controller = splitSource("settings.js");
   assert.match(controller, /function issue\(path\) \{\s*return errors\.get\(path\) \|\| "";/);
-  assert.match(controller, /class="settings-error-panel"[^>]*role="dialog"[^>]*aria-modal="false"/);
+  assert.match(controller, /openCard\(document, \{ who: "Settings", say: "Error details"/);
   assert.match(controller, /data-action="error-details"/);
-  assert.match(controller, /if \(event\.key === "Escape" && open && errorPanel\)/);
   assert.doesNotMatch(controller, /window\.open/);
 });
 
@@ -449,16 +448,6 @@ test("a refused removal expands its row, and a successful one clears the refusal
 	assert.match(remover, /expanded\.add\(id\)/, "the row is not expanded when the refusal lands");
 	assert.match(remover, /errors\.delete\(`connections\.\$\{id\}`\)/, "a successful removal leaves the old refusal on screen");
 	assert.match(remover, /errors\.set\(error\.field \|\| `connections\.\$\{id\}`/, "the server's own field is not used");
-});
-
-test("the shared anchored confirmation follows the control while Settings scrolls", () => {
-	const controller = splitSource("settings.js");
-	const anchor = controller.slice(controller.indexOf("function placeConfirmPopover"), controller.indexOf("function returnAdoptedPanels"));
-  assert.match(anchor, /registerMenu\(popover, \{ anchor: control, align: control\.closest\("\.model-name-cell"\) \? "start" : "end"/);
-  const menus = fs.readFileSync(new URL("menu-behavior.js", import.meta.url), "utf8");
-  assert.match(menus, /root\.addEventListener\("scroll", place, true\)/);
-  assert.match(menus, /getBoundingClientRect\(\)/);
-	assert.match(controller, /settings-content" tabindex="-1">\$\{group\(label, content\[activeSection\]\(\), activeSection\)\}\$\{confirmPopover\(\)\}/);
 });
 
 // Item 2np's acceptance, recorded. The operator, with a screenshot of Settings →

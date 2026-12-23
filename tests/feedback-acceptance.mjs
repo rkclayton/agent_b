@@ -60,7 +60,7 @@ after(async () => {
 async function capture(thumb,question){
   assert.equal(await panel().locator(".feedback-thumb."+thumb).count(),1);
   assert.equal(await panel().locator("textarea").count(),1);
-  assert.equal(await panel().locator("button").count(),2);
+  assert.equal(await panel().locator("button").count(),3);
   assert.equal(await panel().locator(".feedback-include em").innerText(),"(may contain chat data)");
   assert.ok(await panel().getByLabel(question).isVisible());
   for(const [width,height] of [[304,254],[1920,1080],[1280,860]]){

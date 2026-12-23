@@ -18,7 +18,7 @@ try {
   await page.goto(`${fixture.base}/chat?setup=skip`);
   const saying = page.locator(".chat-welcome-line"), composer = page.locator("#chat-task");
   const folderButton = page.locator(".chat-folder-choices").getByRole("button", { name: /^Folder:/ });
-  const confirm = page.locator(".confirm-popover").getByRole("button", { name: "Delete", exact: true });
+  const confirm = page.locator("[data-card=confirm]").getByRole("button", { name: "Delete", exact: true });
   const sends = [];
   let pickerResult;
   await page.route("**/api/folder-picker", route => route.fulfill({ json: pickerResult ? { path: pickerResult } : {} }));

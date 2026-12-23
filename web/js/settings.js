@@ -24,7 +24,7 @@ import { refreshAgentNetwork, renderAgentNetwork } from "./settings-agent-networ
 import { confirmSettingsDeparture, html, layOutSettings, pageChanged, pendingValue, refreshSaveStatus, stageAgentField } from "./settings-save.js";
 import { actionDrafts, appliedSettings, approvalChoices, choices, connectionReason, copyRow, currentValue, discardConnectionDrafts, errorMarkup, field, issue, menuSetting, number, numberControl, placeSettingTip, proposedFields, row, secret, selectSetting, subhead, switchContextDraft, text, textarea, toggle } from "./settings-fields.js";
 import { agentMemorySelection, agentMemoryVisible, controlKey, group, loadAgentPageData, navSections, probePhaseLine, refreshAgentMemory, refreshPermissionLists, renderActiveAccount, selectSettingsSection, showSettingsDestination, syncLanguageSetup, visibleAgentTab, writeSettingsAddress } from "./settings-navigation.js";
-import { cancelConfirmation, click, confirmPopover, errorPanelMarkup } from "./settings-actions.js";
+import { click } from "./settings-actions.js";
 import { blur, change, clearConnectorEditor } from "./settings-change.js";
 import { addAgentForm, addModelForm, chooseNewServer, listConnectionModels, newModelStatus, samplingLimits, suggestModels, updateNewModelControl, updateNewSampling } from "./settings-new-model.js";
 import { budgetShownChanged, imageSkillsVisible, imageTimingVisible, refreshAbout, refreshImageReadiness, refreshImageTiming } from "./settings-images.js";
@@ -191,9 +191,6 @@ export function initSettings(entry = {}) {
 			event.target.click();
 			return;
 		}
-		// Escape answers the popover first, and cancels it.
-		if (event.key === "Escape" && settingsState.open && settingsState.errorPanel) { settingsState.errorPanel = ""; render(); return; }
-		if (event.key === "Escape" && settingsState.open && settingsState.confirmPending) { cancelConfirmation(); return; }
 		if (event.key === "Escape" && settingsState.open) void leaveSettingsForChat();
     if (event.key === "Tab" && settingsState.open) {
       const controls = [...sheet.querySelectorAll('button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex="0"]')]
@@ -403,7 +400,6 @@ export function openSettings(section = "") {
   if (!settingsState.open) {
     errors.clear();
     probeMessages.clear();
-    settingsState.errorPanel = "";
     settingsState.registeredFolders = [];
     settingsState.rememberedApprovals = null;
   }
@@ -449,7 +445,6 @@ export function closeSettings(surface = "chat") {
   settingsState.open = false;
   renderedSettingsView = "";
   settingsScroll.clear();
-  cancelConfirmation(false);
   settingsState.pressedControl = null;
   windowErrors.clear();
   for (const timer of revealTimers.values()) clearTimeout(timer);
@@ -575,7 +570,7 @@ export function render(force = false) {
         ${navSections().map(([id, name, heading]) => `${heading ? `<span class="settings-nav-group">${heading}</span>` : ""}<button type="button" class="${id === settingsState.activeSection ? "selected" : ""}" data-action="settings-section" data-id="${id}" aria-current="${id === settingsState.activeSection ? "page" : "false"}">${name}</button>`).join("")}
       </nav>
       <label class="settings-compact-nav" for="settings-section-picker"><span class="sr-only">Settings section</span><select id="settings-section-picker" class="settings-section-picker setting-input">${navSections().map(([id, name]) => `<option value="${id}" ${id === settingsState.activeSection ? "selected" : ""}>${name}</option>`).join("")}</select></label>
-      <div class="settings-content" tabindex="-1">${group(label, content[settingsState.activeSection](), settingsState.activeSection)}${confirmPopover()}${errorPanelMarkup()}</div>
+      <div class="settings-content" tabindex="-1">${group(label, content[settingsState.activeSection](), settingsState.activeSection)}</div>
     </div>`;
   adoptPanels();
   layOutSettings();
@@ -655,7 +650,6 @@ export function render(force = false) {
   // markup is written before this render knows them, so the same refresh that
   // typing calls runs here too.
   refreshSaveStatus();
-  placeConfirmPopover();
   navigationSurfaceReady("settings", store);
 }
 
@@ -687,24 +681,6 @@ export async function refreshFonts(refresh) {
       }
     }
   } catch { fontsLoaded = true; }
-}
-
-// corrected at by the journey walking it: the rect
-// was captured AT THE CLICK and the render that follows moves the page — the armed
-// row grows, a refusal appears — so on a scrolled sheet the question opened 400px
-// below the control it belonged to and off the bottom of the screen. Measured:
-// control at 462, popover at 870, not visible.
-//
-// The position is taken AFTER the render, from the control's own live rectangle, in
-// the scroller's coordinates. Nothing is captured that a layout can invalidate.
-function placeConfirmPopover() {
-  const popover = sheet.querySelector(".confirm-popover");
-  if (!popover || !settingsState.confirmPending) return;
-  const selector = `[data-action="${settingsState.confirmPending.action}"]${settingsState.confirmPending.id ? `[data-id="${CSS.escape(settingsState.confirmPending.id)}"]` : ""}`;
-  const action = sheet.querySelector(selector);
-  const control = action?.closest(".model-action-menu")?.previousElementSibling || action;
-  if (!control) return;
-  registerMenu(popover, { anchor: control, align: control.closest(".model-name-cell") ? "start" : "end", escapeFocus: () => control, onClose: () => { cancelConfirmation(false); popover.remove(); } });
 }
 
 // the two panels are MOVED between their source holder and the open

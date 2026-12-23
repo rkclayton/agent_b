@@ -574,10 +574,10 @@ test("2ym browser data reads once, confirms inline, clears and captures", async 
     const captures = join(repo, "logs/evidence/rel-1.62.224/captures"); await mkdir(captures, { recursive: true });
     const capture = async state => { for (const [width,height] of [[304,720],[1280,860],[1920,1080]]) { await page.setViewportSize({width,height}); await expect(async () => { await row.scrollIntoViewIfNeeded(); }).toPass(); expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".settings-content"))).toEqual([]); expect(await row.evaluate(el => { const r=el.getBoundingClientRect(); return [...el.querySelectorAll("button, .browser-data-actions > span")].every(child => { const c=child.getBoundingClientRect(); return c.left>=r.left && c.right<=r.right+1; }); })).toBe(true); await expect(async () => { await row.screenshot({path:join(captures,`${state}-${width}.png`)}); }).toPass(); } };
     await capture("size"); const size = await row.textContent();
-    await row.getByRole("button", {name:"Clear",exact:true}).click(); await expect(page.locator(".confirm-popover")).toContainText("Clear browser data?"); await capture("confirm");
-    await page.locator(".confirm-popover").getByRole("button", {name:"Cancel",exact:true}).click(); await expect(row).toHaveText(size);
+    await row.getByRole("button", {name:"Clear",exact:true}).click(); await expect(page.locator("[data-card=confirm]")).toContainText("Clear browser data?"); await capture("confirm");
+    await page.locator("[data-card=confirm]").getByRole("button", {name:"Cancel",exact:true}).click(); await expect(row).toHaveText(size);
     await access(join(browserRoot,"profile")); process.kill(state.PID,0);
-    await row.getByRole("button", {name:"Clear",exact:true}).click(); await page.locator(".confirm-popover").getByRole("button", {name:"Clear",exact:true}).click();
+    await row.getByRole("button", {name:"Clear",exact:true}).click(); await page.locator("[data-card=confirm]").getByRole("button", {name:"Clear",exact:true}).click();
     await expect(row).toContainText("empty"); await capture("empty"); await expect(access(join(browserRoot,"profile"))).rejects.toThrow(); expect(() => process.kill(state.PID,0)).toThrow(); expect(reads).toBe(1);
   } finally { await fresh.stop(); site.closeAllConnections?.(); await new Promise(done => site.close(done)); }
 });
@@ -1112,9 +1112,9 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   const model = page.locator(`.model-row[data-id="${id}"]`);
   await model.locator('[data-action="setting-menu-toggle"]').click();
   await model.locator('[data-action="remove-connection"]').click();
-  const popover = page.locator(".confirm-popover");
+  const popover = page.locator("[data-card=confirm]");
   await expect(popover).toBeVisible();
-  await popover.locator('[data-action="confirm-proceed"]').click();
+  await popover.locator(".danger").click();
 
   await expect(page.locator(`.connection-row[data-id="${id}"] .connection-summary`)).toHaveCount(0);
   await expect(page.locator(".model-row")).toHaveCount(rowsBefore);
@@ -1231,7 +1231,7 @@ test("Phone shows all four wire states and follows presence without a reload", a
 		return route.fulfill({ json: {} });
 	});
 	const unpair = page.getByRole("button", { name: "Unpair", exact: true });
-	const confirmation = page.locator(".confirm-popover");
+	const confirmation = page.locator("[data-card=confirm]");
 	await unpair.click();
 	await expect(confirmation).toHaveCount(1);
 	await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -1299,41 +1299,23 @@ test("the confirmation popover stays with its control on a scrolled sheet", asyn
   expect(scrolled, "the sheet did not scroll, so this case proves nothing").toBeGreaterThan(0);
 
   await openConfirm();
-  const popover = page.locator(".confirm-popover");
+  const popover = page.locator("[data-card=confirm]");
   await expect(popover).toBeVisible();
-  const geometry = await page.evaluate(() => {
-    const anchor = [...document.querySelectorAll('.model-row [data-action="setting-menu-toggle"]')].pop().getBoundingClientRect();
-    const box = document.querySelector(".confirm-popover").getBoundingClientRect();
-    return {
-      anchorTop: anchor.top, boxTop: box.top, boxBottom: box.bottom,
-      visible: box.top >= 0 && box.bottom <= window.innerHeight,
-    };
-  });
-  // Anchored: within a row's height of the thing it is asking about, and on screen
-  // rather than scrolled out of it.
-  expect(Math.abs(geometry.boxTop - geometry.anchorTop), JSON.stringify(geometry)).toBeLessThan(120);
-  expect(geometry.visible, JSON.stringify(geometry)).toBe(true);
-  const blocked = await popover.evaluate((open) => [...document.querySelectorAll("#settings-page button,#settings-page input,#settings-page textarea,#settings-page select,#settings-page summary")].filter((control) => {
-    const box = control.getBoundingClientRect(), menuBox = open.getBoundingClientRect(), clip = document.querySelector(".settings-content").getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2;
-    const style = getComputedStyle(control);
-    return control.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !control.disabled && style.display !== "none" && style.visibility !== "hidden" && box.left >= clip.left && box.top >= clip.top && box.right <= clip.right && box.bottom <= clip.bottom && !open.contains(control) && !(x >= menuBox.left && x <= menuBox.right && y >= menuBox.top && y <= menuBox.bottom) && !control.contains(document.elementFromPoint(x, y));
-  }).map((control) => control.id || control.className || control.tagName));
-  expect(blocked, `popover blocked outside control centres: ${blocked.join(", ")}`).toEqual([]);
-  await page.locator(".settings-head").click(); await expect(popover).toHaveCount(0);
-  await openConfirm(); await picker.selectOption("about");
-  await expect(popover).toHaveCount(0); await expect(picker).toHaveValue("about");
-  await picker.selectOption("models"); await openConfirm();
-  await page.keyboard.press("Escape"); await expect(popover).toHaveCount(0);
+  // item 3de: the one card, over the app and centred, on screen however far the page was scrolled
+  const box = await popover.boundingBox(), view = page.viewportSize();
+  expect(Math.abs(box.x + box.width / 2 - view.width / 2)).toBeLessThan(1);
+  expect(Math.abs(box.y + box.height / 2 - view.height / 2)).toBeLessThan(1);
+  await page.mouse.click(4, view.height - 4); await expect(popover).toHaveCount(0);
   await openConfirm();
+  await page.keyboard.press("Escape"); await expect(popover).toHaveCount(0);
   await toggleSettings(page);
-  await expect(popover).toHaveCount(0);
   await page.locator(".shell-session-title").click();
   await expect(page.locator(".shell-connection-menu")).toBeVisible();
   await page.keyboard.press("Escape");
   await toggleSettings(page);
   await picker.selectOption("models");
   await openConfirm();
-  await page.locator('.confirm-popover [data-action="confirm-cancel"]').click();
+  await page.locator('[data-card=confirm] button:text-is("Cancel")').click();
   await expect(popover).toHaveCount(0);
 });
 
@@ -1925,7 +1907,7 @@ test("326 Discord changes and removes the configured webhook", async () => {
     await input.press("Enter");
     await expect.poll(() => requests).toEqual([{ action: "save", url }]);
     await expect(input).toHaveCount(0);
-    const confirmation = page.locator(".confirm-popover");
+    const confirmation = page.locator("[data-card=confirm]");
     await remove.click();
     await expect(confirmation).toHaveCount(1);
     await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -1980,14 +1962,14 @@ test("30w preferences commit and server forms save or cancel before the write", 
     const model = page.locator(`.model-row[data-id="${saved.id}"]`);
     await model.locator('[data-action="setting-menu-toggle"]').click();
     await model.locator('[data-action="remove-connection"]').click();
-    await expect(page.locator(".confirm-popover")).toHaveCount(1);
+    await expect(page.locator("[data-card=confirm]")).toHaveCount(1);
     await expect(remove).toHaveAttribute("aria-label", /^Delete ui-harness · Fixture server/);
-    await button("confirm-cancel").click();
+    await page.locator('[data-card=confirm]').getByRole("button", { name: "Cancel", exact: true }).click();
     expect(await connectionCount()).toBe(total + 1);
     await remove.click();
-    await button("confirm-proceed").click();
+    await page.locator('[data-card=confirm] .danger').click();
     await expect.poll(connectionCount).toBe(total);
-    await expect(page.locator(".confirm-popover")).toHaveCount(0);
+    await expect(page.locator("[data-card=confirm]")).toHaveCount(0);
     await expect(page.locator("#settings-page")).not.toContainText(/unsaved/i);
   } finally { await f.stop(); }
 });
@@ -2079,8 +2061,8 @@ test("30w connector, credential and folder editors keep changes local until Save
     await expect(page.locator("#trusted-folder-path")).toHaveValue(allowed);
     await action("trusted-folder-cancel").click();
     await action("trusted-folder-delete").click();
-    await expect(page.locator(".confirm-popover")).toHaveCount(1);
-    await action("confirm-cancel").click();
+    await expect(page.locator("[data-card=confirm]")).toHaveCount(1);
+    await page.locator('[data-card=confirm]').getByRole("button", { name: "Cancel", exact: true }).click();
     expect((await state()).shell.trusted_folders).toHaveLength(1);
   } finally { await f.stop(); }
 });
@@ -2111,8 +2093,8 @@ test("30w a skill preview saves only on confirmation", async () => {
     await expect(row).toHaveCount(1);
     await row.getByRole("button", { name: "fixture-skill", exact: true }).click();
     await row.locator('[data-action="skill-remove"]').click();
-    await expect(page.locator(".confirm-popover")).toHaveCount(1);
-    await action("confirm-cancel").click();
+    await expect(page.locator("[data-card=confirm]")).toHaveCount(1);
+    await page.locator('[data-card=confirm]').getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(row).toHaveCount(1);
   } finally { await f.stop(); }
 });
@@ -2164,7 +2146,7 @@ test("30z Storage measures on entry and Agents restores automatic limits on clea
     await expect(row("Logs")).toContainText(/[\d,.]+ (?:KB|MB|GB)/);
     expect(usage).toEqual(["GET"]);
     await row("Attachments").getByRole("button", { name: "Empty" }).click();
-    await page.locator(".confirm-popover").getByRole("button", { name: "Empty" }).click();
+    await page.locator("[data-card=confirm]").getByRole("button", { name: "Empty" }).click();
     await expect(row("Attachments")).toContainText("0 KB");
     await expect(access(join(attachmentRoot, "fixture.txt"))).rejects.toThrow();
   } finally { await f.stop(); }
@@ -2275,16 +2257,16 @@ test("Always allowed lists exact target types and revoke one or all", async ({},
     const listed = await (await page.request.get(f.base + "/api/repositories")).json();
     expect(listed.map(entry => entry.repo)).toEqual([pickerOnly]);
     await folderRow(dualUse).getByRole("button", { name: "Revoke folder access" }).click();
-    await page.locator(".confirm-popover .confirm").click();
+    await page.locator("[data-card=confirm] .danger").click();
     await expect(folderRow(dualUse)).toHaveCount(0);
     expect((await f.getState()).config.shell.trusted_folders.map(entry => entry.path)).toEqual([accessOnly]);
     await page.locator(`[data-action="revoke-standing-grant"][data-id="host:api.example.com"]`).click();
-    await expect(page.locator(".confirm-popover")).toContainText("Host api.example.com");
-    await page.locator(".confirm-popover .confirm").click();
+    await expect(page.locator("[data-card=confirm]")).toContainText("Host api.example.com");
+    await page.locator("[data-card=confirm] .danger").click();
     await expect(rows).toHaveCount(7);
     expect(await readFile(store, "utf8")).not.toContain("api.example.com");
     await page.locator('[data-action="revoke-all-standing-grants"]').click();
-    await page.locator(".confirm-popover .confirm").click();
+    await page.locator("[data-card=confirm] .danger").click();
     await expect(page.locator(".settings-content")).toContainText("Nothing always allowed");
     await expect(rows).toHaveCount(0);
     expect(Object.values(JSON.parse(await readFile(store, "utf8"))).every((profile) => !Object.keys(profile || {}).length)).toBe(true);
@@ -2335,7 +2317,7 @@ test("Memory groups current facts and opens a single fact's dated history", asyn
       expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
     }
     await table.locator(".profile-memory-note", { hasText: "gateway-current" }).getByRole("button", { name: "Remove" }).click();
-    await page.locator(".confirm-popover .confirm").click();
+    await page.locator("[data-card=confirm] .danger").click();
     await expect(table).not.toContainText("gateway-current.example.test");
     await expect(table).not.toContainText("gateway-old.example.test");
     await expect(table).toContainText("Inventory and status");
@@ -2936,7 +2918,7 @@ test("399 Account sign-in, pending join and deletion keep the chat", async () =>
     await page.getByRole("button",{name:"Remove",exact:true}).click();
     await expect(page.locator("#settings-page")).not.toContainText("Fixture phone");
     await page.getByRole("button",{name:"Delete account",exact:true}).click();
-    const confirmation=page.getByRole("dialog",{name:"Confirm"});
+    const confirmation=page.getByRole("dialog",{name:/^Delete account/});
     await expect(confirmation).toContainText("Chats and files stay on each device");
     await confirmation.getByRole("button",{name:"Delete account",exact:true}).click();
     await expect(page.getByRole("textbox",{name:"Email"})).toBeVisible();

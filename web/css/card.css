@@ -1,0 +1,42 @@
+/* item 3de, docs/CARDS.md: every card, popover and dialog, drawn by js/card.js. Its fill, edge,
+   corners and shadow are the raised values in tokens.css. */
+.command-card { --cs: var(--ct, 12px); position:relative; display:grid; gap:8px; min-width:0; padding:12px 14px; color:var(--ink); font:400 calc(var(--cs) * 13 / 12)/1.45 var(--chat-face, var(--sans)); }
+.command-card[hidden], .command-card [hidden], dialog.command-card:not([open]) { display:none; }
+.command-card > .command-who { color:var(--mute); font:500 calc(var(--cs) * 11 / 12)/1.4 var(--mono); letter-spacing:.06em; text-transform:uppercase; overflow-wrap:anywhere; }
+.command-card > .command-say { font:500 calc(var(--cs) * 4 / 3)/1.4 var(--chat-face, var(--sans)); overflow-wrap:anywhere; }
+.command-card:has(> .card-close) > :is(.command-who, .command-say) { padding-inline-end:24px; }
+.command-card pre { margin:0; color:var(--ink); font:400 var(--cs)/1.5 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+.command-card .approval-command { display:grid; min-width:0; padding:6px 8px; background:var(--well); border:1px solid var(--bezel); border-radius:4px; }
+.command-card .approval-command.bare { padding:0; background:none; border:0; }
+.command-card .approval-command-more { justify-self:start; min-height:0; margin:4px 0 0; padding:2px 5px; color:var(--mute); background:none; border:1px solid var(--mute); border-radius:3px; font:400 var(--cs)/1.5 var(--mono); }
+.command-card .command-rest pre { max-height:min(35dvh, 16rem); margin-top:4px; overflow:auto; color:var(--mute); }
+.card-rows { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:0 12px; margin:0; font:400 var(--cs)/1.6 var(--mono); }
+.card-rows dt { color:var(--mute); }
+.card-rows dd { margin:0; overflow-wrap:anywhere; }
+.card-note { margin:0; color:var(--ink); font:400 var(--cs)/1.5 var(--mono); overflow-wrap:anywhere; }
+.command-card .command-why { color:var(--trace); overflow-wrap:anywhere; }
+.command-card .command-why::before { content:""; display:inline-block; width:6px; height:6px; margin-inline-end:8px; border-radius:50%; background:var(--trace); vertical-align:1px; }
+.card-content { display:grid; align-content:start; gap:8px; min-width:0; min-height:0; overflow:auto; }
+.card-content > label { display:flex; align-items:baseline; gap:8px; min-width:0; }
+.card-content :is(input:not([type=checkbox]), select, textarea) { min-width:0; max-width:100%; padding:4px 6px; color:var(--ink); background:var(--well); border:1px solid var(--line); border-radius:3px; font:inherit; }
+.card-content > :is(input, textarea) { width:100%; }
+.card-content mark { color:var(--ink); background:var(--well); }
+.card-status { color:var(--alarm); overflow-wrap:anywhere; }
+.card-status:empty { display:none; }
+.command-card .command-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
+.command-card :is(.command-actions button, .command-actions a, .card-option) { min-height:28px; margin:0; padding:4px 12px; border:0; border-radius:3px; color:var(--ink); background:transparent; box-shadow:inset 0 0 0 1px var(--mute); font:inherit; text-align:start; text-decoration:none; overflow-wrap:anywhere; cursor:pointer; }
+.command-card .command-actions button:is(.go, .danger) { color:var(--well); background:var(--signal); box-shadow:none; }
+.command-card .command-actions button.danger { background:var(--alarm); }
+.command-card .command-actions button.no { margin-inline-start:auto; padding-inline:4px; color:var(--alarm); box-shadow:none; }
+.command-card .command-actions button:disabled { color:var(--mute); background:transparent; box-shadow:inset 0 0 0 1px var(--line); cursor:default; }
+.command-card :is(button, a, input, select, textarea):focus-visible { outline:1px solid var(--signal); outline-offset:2px; }
+.command-card > .card-close { position:absolute; top:8px; right:8px; width:24px; min-height:24px; height:24px; padding:0; color:var(--mute); background:none; border:0; box-shadow:none; font:400 calc(var(--cs) * 7 / 6)/24px var(--sans); cursor:pointer; }
+.command-card > .card-close:hover { color:var(--ink); }
+.command-card .approval-answer { field-sizing:content; max-height:calc(8lh + 10px); overflow-y:auto; resize:none; white-space:pre-wrap; }
+.command-card .job-timer { align-self:center; color:var(--mute); white-space:nowrap; font-variant-numeric:tabular-nums; }
+dialog.command-card { position:fixed; inset:0; display:flex; flex-direction:column; width:min(var(--card-width, 420px), calc(100vw - 16px)); max-height:calc(100dvh - 16px); margin:auto; padding:16px 18px; overflow:hidden; }
+dialog.command-card > :not(.card-content) { flex:none; }
+dialog.command-card::backdrop { background:rgba(var(--bezel-rgb), .65); }
+dialog.command-card.card-wide { --card-width:46rem; }
+dialog.command-card.card-widest { --card-width:960px; }
+@media (max-width:560px) { .command-card { padding:8px 10px; } dialog.command-card { padding:12px; } }

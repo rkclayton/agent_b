@@ -1,7 +1,7 @@
 // split from settings.js (item 3bh): a pure move
 import { api, reduce, store } from "./bus.js";
 import { agentKey } from "./panel-lifetime.js";
-import { requestConfirmation } from "./menu-behavior.js";
+import { requestConfirmation } from "./card.js";
 import { connectionList, contextDrafts, draftKinds, drafts, errors, fieldBaselines, pendingActions, render, sectionLabels, sheet } from "./settings.js";
 import { draftValue, saveSettings } from "./settings-change.js";
 import { runAction } from "./settings-actions.js";
@@ -133,7 +133,7 @@ async function savePageChanges() {
 export async function confirmSettingsDeparture() {
   if (!pageChanged()) { discardConnectionDrafts([...drafts.keys()]); return true; }
   const label = sectionLabels.find(([id]) => id === settingsState.activeSection)?.[1] || "Settings";
-  const save = await requestConfirmation(`Your changes on ${label} won't be saved.`, { confirmLabel: "Save", cancelLabel: "Leave without saving", dismissResult: null });
+  const save = await requestConfirmation("Leave with unsaved changes?", { detail: `Your changes on ${label} won't be saved.`, confirmLabel: "Save", cancelLabel: "Leave without saving", dismissResult: null });
   if (save === null) return false;
   if (save) return savePage();
   discardConnectionDrafts([...drafts.keys()]); contextDrafts.clear(); pendingActions.clear(); settingsState.webhookDraft = "";

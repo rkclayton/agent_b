@@ -1,5 +1,6 @@
 // split from chat.js (item 3bh): a pure move
 import { api, reduce, setSelection, store } from "./bus.js";
+import { createCard } from "./card.js";
 import { renderMarkdown } from "./markdown.js";
 import { createTimerIcon } from "./chat-schedules.js";
 import { recordCitationSource } from "./chat-citations.js";
@@ -102,18 +103,11 @@ export function renderLog(session) {
       ? store.connections.find((connection) => connection.label === session.b_connection)
       : null;
     if (replacement) {
-      const rebind = document.createElement("button");
-      rebind.type = "button";
-      rebind.textContent = `use ${replacement.label}`;
-      rebind.onclick = async () => {
-        try {
+      empty.replaceChildren(createCard(document, { kind: "advice", who: "agent_b noticed", say: "This chat's model is gone", box: { rows: [["Ready", replacement.label]] },
+        actions: [{ label: `Use ${replacement.label}`, tone: "go", run: async () => {
           const result = await api(`/api/sessions/${encodeURIComponent(session.id)}/rebind`, {});
           reduce({ type: "session.updated", data: result.session });
-        } catch (error) {
-          chatState.localNotice = error.message; chatState.localAlarm = true; renderComposer(session);
-        }
-      };
-      empty.append(" ", rebind);
+        } }] }));
     }
     finishLogRender([empty]);
     return;

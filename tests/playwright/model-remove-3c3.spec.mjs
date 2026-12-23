@@ -45,10 +45,10 @@ test("3c3 every model row has Remove beside its name", async ({}, testInfo) => {
     }
     await page.locator('[data-action="model-select"][data-id="second"]').click();
     await page.locator('[data-action="remove-connection"][data-id="second"]').click();
-    const popover = page.locator(".confirm-popover");
+    const popover = page.locator("[data-card=confirm]");
     await expect(popover).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("3c3-confirm-1920.png") });
-    await popover.locator('[data-action="confirm-proceed"]').click();
+    await popover.locator('.danger').click();
     await expect.poll(async () => (await f.getState()).config.connections.some(item => item.id === "second"), { timeout: 15_000 }).toBe(false);
     await expect(page.locator(".model-list-item")).toHaveCount(1);
   } finally {

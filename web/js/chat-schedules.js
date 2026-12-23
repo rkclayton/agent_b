@@ -1,4 +1,5 @@
-import { registerMenu, requestConfirmation } from "./menu-behavior.js";
+import { registerMenu } from "./menu-behavior.js";
+import { requestConfirmation } from "./card.js";
 
 let byChat = new Map(), legacy = [], checks = [], refreshPending, refreshAgain;
 let api;

@@ -324,3 +324,15 @@ func TestManagedRemoveLeavesProfilesAndRemovesConnection(t *testing.T) {
 		t.Fatal("owned executable remains")
 	}
 }
+
+// A model Agent_b did not install, or with no larger size to go to, is left as it is (item 3de).
+func TestALargerWindowIsRefusedWhereThereIsNone3de(t *testing.T) {
+	f, s := managedWebFixture(t)
+	for _, id := range []string{s.ID, "no-such-connection"} {
+		answer := httptest.NewRecorder()
+		f.server.modelLarger(answer, httptest.NewRequest(http.MethodPost, "/api/model/larger", strings.NewReader(fmt.Sprintf(`{"connection_id":%q}`, id))))
+		if answer.Code != http.StatusConflict {
+			t.Fatalf("%s: %d %s", id, answer.Code, answer.Body)
+		}
+	}
+}

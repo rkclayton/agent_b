@@ -1,4 +1,5 @@
 import { api, store, subscribe } from "./bus.js";
+import { openCard } from "./card.js";
 import { renderMarkdown } from "./markdown.js";
 
 const versionPattern = /^v\d+\.\d+\.\d+$/;
@@ -6,15 +7,16 @@ const receipt = "agentb.release-notes-seen";
 const historyURL = "/api/release-history";
 const approval = document.getElementById("chat-pending-approval");
 let handledVersion;
-let note;
+let pending = null, note = null;
 
+// the note waits while he is answering something or has another page open
 function syncNote() {
-  if (!note) return;
+  if (!pending) return;
   const selected = store.sessions[store.selection.session_id];
   const blocked = selected?.pending_approval || (approval && !approval.hidden) ||
     document.body.matches(".settings-open, .chats-window-open");
-  if (blocked && note.open) note.close();
-  if (!blocked && !note.open) note.showModal();
+  if (blocked && note) { const waiting = note; note = null; waiting.close(); }
+  else if (!blocked && !note) note = showReleaseNote(pending);
 }
 
 const observer = new MutationObserver(syncNote);
@@ -40,23 +42,9 @@ function element(tag, text) {
   return node;
 }
 
-function showReleaseNote(entry, skipped) {
-  note?.remove();
-  const dialog = element("dialog");
-  note = dialog;
-  note.className = "release-note";
-  note.setAttribute("aria-labelledby", "release-note-title");
-  const header = element("header");
-  const close = element("button", "×");
-  close.type = "button";
-  close.autofocus = true;
-  close.setAttribute("aria-label", "Close release notes");
-  const title = element("h2", `Updated to ${entry.version}`);
-  title.id = "release-note-title";
-  header.append(title, close);
+function showReleaseNote({ entry, skipped }) {
   const copy = element("div");
   copy.className = "release-note-copy chat-content";
-  copy.tabIndex = 0;
   const lines = entry.bullets.map(bullet => `- ${bullet}`);
   if (skipped > 1) lines.unshift(`${skipped} versions since you last updated\n`);
   renderMarkdown(copy, lines.join("\n"));
@@ -66,24 +54,17 @@ function showReleaseNote(entry, skipped) {
   link.rel = "noopener noreferrer";
   link.dataset.releaseHistory = "";
   const status = element("span");
+  status.className = "card-status";
   status.setAttribute("role", "status");
-  const dismiss = () => {
-    if (note !== dialog) return;
+  const card = openCard(document, { who: "Release notes", say: `Updated to ${entry.version}`, className: "card-wide release-note", content: [copy], actions: [link, status], onClose: () => {
+    if (note !== card) return;
     try { localStorage.setItem(receipt, entry.version); } catch {}
-    note.close();
-    note.remove();
-    note = null;
-  };
-  close.onclick = dismiss;
-  note.addEventListener("cancel", event => { event.preventDefault(); dismiss(); });
-  link.addEventListener("click", () => { if (!globalThis.chrome?.webview) requestAnimationFrame(dismiss); });
-  link.addEventListener("release-history.opened", dismiss);
+    pending = note = null;
+  } });
+  link.addEventListener("click", () => { if (!globalThis.chrome?.webview) requestAnimationFrame(() => card.close()); });
+  link.addEventListener("release-history.opened", () => card.close());
   link.addEventListener("release-history.error", () => { status.textContent = "Could not open GitHub Releases."; });
-  const footer = element("footer");
-  footer.append(link, status);
-  note.append(header, copy, footer);
-  document.body.append(note);
-  syncNote();
+  return card;
 }
 
 subscribe((_state, event) => {
@@ -102,6 +83,7 @@ subscribe((_state, event) => {
     const entry = entries.find(item => item.version === version);
     if (!entry) return;
     const count = entries.filter(item => compareVersions(item.version, outcome.from) > 0 && compareVersions(item.version, version) <= 0).length;
-    showReleaseNote(entry, count);
+    pending = { entry, skipped: count };
+    syncNote();
   }).catch(() => {});
 });

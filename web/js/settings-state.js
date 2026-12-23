@@ -13,7 +13,6 @@ export const settingsState = {
   languageSetup: { key: "", rows: [], error: "" },
   languageRequest: 0,
   languageTimer: undefined,
-  errorPanel: "",
   open: false,
   webhookDraft: "",
   pageSaving: false,
@@ -68,7 +67,6 @@ export const settingsState = {
   permissionProfile: "",
   permissionsRequest: 0,
   operatorFileState: { attachment_files: 0, attachment_bytes: 0, instruction_found: [] },
-  confirmPending: null,
   brokerWatch: null,
   removeReplacement: "",
 };

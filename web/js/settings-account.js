@@ -1,5 +1,5 @@
 import { api, store } from "./bus.js";
-import { requestConfirmation } from "./menu-behavior.js";
+import { requestConfirmation } from "./card.js";
 import { actionTable } from "./settings-action-table.js";
 import { patternGroup, patternListRow } from "./settings-pattern.js";
 
@@ -95,7 +95,7 @@ export async function runAccountAction(action, button, sheet, onChange) {
   if (name === "provider") body.provider = button.dataset.id;
   if (name === "verify") body.code = sheet.querySelector("#account-code")?.value.trim() || "";
   if (name === "allow" || name === "deny") Object.assign(body, {action:"decision", approve:name === "allow"});
-  if (name === "delete" && !await requestConfirmation("Delete account, device links and relay usage? Chats and files stay on each device.", { anchor:button, danger:true, confirmLabel:"Delete account" })) return;
+  if (name === "delete" && !await requestConfirmation("Delete account, device links and relay usage?", { detail:"Chats and files stay on each device.", anchor:button, danger:true, confirmLabel:"Delete account" })) return;
   button.disabled = true;
   try { await changeAccount(body); } finally { button.disabled = false; }
   if (name === "provider") {

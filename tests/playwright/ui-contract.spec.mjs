@@ -974,7 +974,7 @@ test("a pasted answer fits the question card before it is sent 3c4", async ({ br
   const { page } = fixture;
   try {
     await fixture.emit([], false, { run: { status: "running", run_id: "run" }, pending_approval: { type: "notice", key: "ask-card", run_id: "run", event: { type: "approval.required", data: { call_id: "ask-1", name: "ask", kind: "question", question: "Which result should be kept?", choices: ["First", "Second", "Both"] } } } });
-    const typed = page.locator('.approval-actions textarea[placeholder="Your answer"]');
+    const typed = page.locator('.approval-answer');
     await expect(typed).toBeVisible();
     // item 3c4: a pasted five-line answer is all in view before it is sent, and is sent with its lines
     const pasted = Array.from({ length: 5 }, (_, line) => `Line ${line + 1}: ` + "fixture answer text ".repeat(4).trim()).join("\n");
@@ -982,7 +982,7 @@ test("a pasted answer fits the question card before it is sent 3c4", async ({ br
     await page.route("**/api/approve", (route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ status: 200, contentType: "application/json", body: "{}" }); });
     await typed.evaluate((node, text) => { const data = new DataTransfer(); data.setData("text/plain", text); node.focus(); node.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })); document.execCommand("insertText", false, text); }, pasted);
     await expect(typed).toHaveValue(pasted);
-    expect(await typed.evaluate((node) => node.scrollHeight <= node.clientHeight + 1 && node.getBoundingClientRect().width >= node.closest(".approval-actions").getBoundingClientRect().width - 1)).toBe(true);
+    expect(await typed.evaluate((node) => node.scrollHeight <= node.clientHeight + 1 && node.getBoundingClientRect().width >= node.closest(".card-content").getBoundingClientRect().width - 1)).toBe(true);
     await page.screenshot({ path: "logs/evidence/rel-1.62.624/pasted-before-send-1280.png", fullPage: true });
     for (const [width, height] of [[304, 640], [1920, 1080]]) {
       await page.setViewportSize({ width, height });
@@ -1080,7 +1080,7 @@ test("the x on a question skips it and it folds into the chat 3c8", async ({ bro
     const { page } = fixture;
     try {
       await fixture.emit([], false, { run: { status: "running", run_id: "run" }, pending_approval: card });
-      const x = page.getByRole("button", { name: "Skip this question" });
+      const x = page.getByRole("button", { name: "Close", exact: true });
       await expect(x).toBeVisible();
       // the x sits in the card's upper right corner, inside the card
       expect(await x.evaluate(node => { const box = node.getBoundingClientRect(), outer = node.closest(".approval-card").getBoundingClientRect(); return box.right <= outer.right && outer.right - box.right < 12 && box.top - outer.top < 12; })).toBe(true);
@@ -1118,23 +1118,24 @@ test("Simplify folds a question and the agent asks it again in plain words 3cb",
       await fixture.emit([], false, { run: { status: "running", run_id: "run" }, pending_approval: card });
       const simplify = page.getByRole("button", { name: "Simplify", exact: true });
       await expect(simplify).toBeVisible();
-      // bottom left of the card, on Send's row and apart from the choices
-      const at = await simplify.evaluate((node) => { const box = node.getBoundingClientRect(), outer = node.closest(".approval-card").getBoundingClientRect(), [first] = node.parentElement.children, send = node.nextElementSibling.getBoundingClientRect(); return { left: box.left - outer.left, row: Math.abs(box.top - send.top), below: box.top - first.getBoundingClientRect().bottom, inside: send.right <= outer.right && box.bottom <= outer.bottom }; });
-      expect(at.left).toBeLessThan(24); expect(at.row).toBeLessThan(2); expect(at.below).toBeGreaterThan(0); expect(at.inside).toBe(true);
+      // docs/CARDS.md: Send, then Simplify outlined, then Skip alone on the right, all inside the card
+      const row = await page.locator(".command-actions button").evaluateAll((nodes) => nodes.map((node) => { const box = node.getBoundingClientRect(), outer = node.closest(".command-card").getBoundingClientRect(); return { text: node.textContent, left: box.left, right: outer.right - box.right, top: box.top }; }));
+      expect(row.map((button) => button.text)).toEqual(["Send", "Simplify", "Skip"]);
+      expect(row[0].left).toBeLessThan(row[1].left); expect(row[1].left).toBeLessThan(row[2].left); expect(row[2].right).toBeGreaterThanOrEqual(0); expect(row[2].right).toBeLessThan(24);
       await page.screenshot({ path: `${folder}/question-${width}.png` });
       const sent = [];
       await page.route("**/api/approve", (route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ status: 200, contentType: "application/json", body: "{}" }); });
       await simplify.click();
       await expect.poll(() => sent).toEqual([{ session_id: "thought", call_id: "ask-1", decision: "simplify" }]);
       await fixture.emit([folded], false, { run: { status: "running", run_id: "run" }, pending_approval: plain });
-      const row = page.locator(".chat-answered");
-      await expect(row.locator(".chat-work-phrase")).toHaveText("You asked for a simpler version");
+      const answered = page.locator(".chat-answered");
+      await expect(answered.locator(".chat-work-phrase")).toHaveText("You asked for a simpler version");
       await expect(page.getByText("Two lists are being joined")).toBeVisible();
       await page.screenshot({ path: `${folder}/simpler-question-${width}.png` });
       await fixture.emit([folded, { ...plain, decision: "answered", answer: "Update them" }], true, { run: { status: "idle" }, pending_approval: null });
       await expect(page.locator(".chat-answered .chat-work-phrase")).toHaveText(["You asked for a simpler version", "You answered: Update them"]);
-      await row.first().locator("summary").click();
-      await expect(row.first().locator(".chat-work-detail")).toHaveText("Should the reconciler upsert on the natural key or tombstone stale rows before the backfill?\nUpsert\nTombstone");
+      await answered.first().locator("summary").click();
+      await expect(answered.first().locator(".chat-work-detail")).toHaveText("Should the reconciler upsert on the natural key or tombstone stale rows before the backfill?\nUpsert\nTombstone");
       await page.screenshot({ path: `${folder}/reopened-${width}.png` });
     } finally {
       await fixture.context.close();
@@ -1472,7 +1473,7 @@ test("32m deletion result stays visible after the chat disappears", async ({ bro
         await row.locator(".chat-list-more").click();
         await row.getByRole("button", { name: "Delete", exact: true }).click();
       }
-      await page.locator(".confirm-popover").getByRole("button", { name: "Delete", exact: true }).click();
+      await page.locator("[data-card=confirm]").getByRole("button", { name: "Delete", exact: true }).click();
       const status = page.getByRole("status").filter({ hasText: "Deleted 1 chat" });
       await expect(status).toHaveText(message);
       await expect(row).toHaveCount(0);
@@ -1562,7 +1563,7 @@ test("33j routine single and bulk deletion keep the flyout and reading position 
     await sheet.getByRole("checkbox", { name: "Select two" }).check();
     await sheet.getByRole("checkbox", { name: "Select three" }).check();
     await sheet.getByRole("button", { name: "Delete", exact: true }).click();
-    await page.locator(".confirm-popover").getByRole("button", { name: "Delete", exact: true }).click();
+    await page.locator("[data-card=confirm]").getByRole("button", { name: "Delete", exact: true }).click();
     await expect.poll(() => removed.size).toBe(3);
     await expect(sheet.getByRole("checkbox")).toHaveCount(0);
     await page.keyboard.press("Escape");
@@ -1589,8 +1590,10 @@ test("credential needed opens the prefilled operator form and the table shows ea
   const { page } = fixture;
   const origin = "https://graph.microsoft.com:443";
   await fixture.emit([{ type: "notice", key: "credential", run_id: "run", event: { type: "credential.needed", data: { kind: "microsoft", origin, name: "microsoft" } } }], false, { run: { status: "paused", run_id: "run" }, activity: { stage: "wait_user", stage_state: "enter" } });
-  const row = page.getByRole("button", { name: `Credential needed · ${origin}` });
+  const row = page.getByRole("button", { name: "Open sign-ins" });
   await expect(row).toHaveCount(1);
+  await expect(page.locator("#chat-log")).toContainText("A sign-in is needed");
+  await expect(page.locator("#chat-log")).toContainText(origin);
   await page.screenshot({ path: testInfo.outputPath("credential-needed.png") });
   await row.click();
   const section = page.locator("#credential-settings");
@@ -1678,10 +1681,12 @@ test("a refused built-in token shows the service sign-in row 2zl", async ({ brow
     const { page } = fixture;
     const event = { type: "credential.needed", data: { kind: "microsoft", origin, name: "microsoft", service_sign_in: true } };
     await fixture.emit([{ type: "notice", key: "service-sign-in", run_id: "run", event }], false, { run: { status: "paused", run_id: "run" }, activity: { stage: "wait_user", stage_state: "enter" } });
-    const row = page.getByRole("button", { name: "Microsoft Graph needs its own sign-in" });
-    await expect(row).toBeVisible();
+    const sentence = page.getByText("Microsoft Graph needs its own sign-in", { exact: true });
+    await expect(sentence).toHaveCount(1);
+    await expect(sentence).toBeVisible();
+    expect(await sentence.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    const row = page.getByRole("button", { name: "Open sign-ins" });
     await expect(row).toHaveCount(1);
-    expect(await row.locator(".chat-work-phrase").evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#chat-log"))).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath(`service-sign-in-${width}.png`) });
     await row.click();
@@ -2361,7 +2366,7 @@ test("shared raised look and composer states match the approved page", async ({ 
     <div class="chat-content chat-bubble">make the settings window use the available space</div>
     <button class="chat-work-summary">worked · 1m 24s</button><div class="chat-narration-line"><button class="chat-step-summary">call_service · calendar</button></div><button class="thinking-line">thought for 12s</button>
     <div class="file-chips"><span class="file-chip"><span class="file-chip-name">report.pdf</span><span class="file-chip-size">42 KB</span></span></div>
-    <div class="approval-card"><span>Approval needed</span><span>shell · outside folder</span><div class="approval-actions"><button>Allow once</button><button>Deny</button></div></div>
+    <div class="command-card"><span>Approval needed</span><span>shell · outside folder</span><div class="approval-actions"><button>Allow once</button><button>Deny</button></div></div>
     <div class="chat-live-status">reading settings.js · 12s</div>
     <div class="tool-tick"><span>read_file</span><span>fixture.txt</span><span>done</span></div><table class="capture-table"><tbody><tr><td>field</td><td>value</td></tr></tbody></table><button id="plain-control">Plain button</button>
     <div class="shell-menu capture-menu"><button>Settings</button></div>
@@ -2372,7 +2377,7 @@ test("shared raised look and composer states match the approved page", async ({ 
   </section></div></main>`);
   const measured = await page.evaluate(() => {
     const style = (selector) => { const value=getComputedStyle(document.querySelector(selector)); return [value.backgroundColor,value.borderTopColor,value.borderTopWidth,value.borderRadius,value.boxShadow]; };
-    return { bubble:style(".chat-bubble"), chip:style(".file-chip"), menu:style(".shell-menu"), card:style(".approval-card"), settings:style(".settings-page"), composer:style(".chat-input-wrap"), status:style(".chat-live-status"), tool:style(".tool-tick"), table:style("table"), button:style("#plain-control") };
+    return { bubble:style(".chat-bubble"), chip:style(".file-chip"), menu:style(".shell-menu"), card:style(".command-card"), settings:style(".settings-page"), composer:style(".chat-input-wrap"), status:style(".chat-live-status"), tool:style(".tool-tick"), table:style("table"), button:style("#plain-control") };
   });
   for (const name of ["chip","menu","card","settings","composer"]) expect(measured[name], name).toEqual(measured.bubble);
   for (const name of ["tool","table","button","status"]) expect(measured[name], `${name} acquired the raised look`).not.toEqual(measured.bubble);
@@ -2821,8 +2826,8 @@ test("2ql finished and live s56-shaped replays stay compact and keep every entry
   askState.sessions[id].pending_approval = { type: "notice", key: "ask-card", event: { type: "approval.required", data: { call_id: "ask-1", name: "ask", kind: "question", question: "Which result should be kept?", choices: ["First", "Second", "Both"] } } };
   const askPage = await open("running", "ask-2rj.test", askState);
   await expect(askPage.page.getByText("Which result should be kept?")).toBeVisible();
-  await expect(askPage.page.locator(".approval-actions button")).toHaveText(["First", "Second", "Both", "Send"]);
-  await expect(askPage.page.locator('.approval-actions textarea[placeholder="Your answer"]')).toBeVisible();
+  await expect(askPage.page.locator(".approval-actions button")).toHaveText(["Send", "Simplify", "Skip"]);
+  await expect(askPage.page.locator('.approval-answer')).toBeVisible();
   await askPage.page.screenshot({ path: "logs/evidence/rel-1.62.35/captures/ask-1280x860.png", fullPage: true });
   await askPage.context.close();
 
@@ -3775,11 +3780,11 @@ test("3b5 server wall recommendation saves only on Set", async ({browser},testIn
     const stop=(key)=>({type:"notice",key,run_id:"run",event:{run_id:"run",type:"run.stopped",data}});
     const run={status:"idle",last_run_id:"run"};
     await fixture.emit([stop("wall")],true,{run,connection_id:"fixture"});
-    const card=fixture.page.locator(".model-advice");
+    const card=fixture.page.locator("[data-card=advice]");
     await expect(card).toContainText("126,000");await expect(card).toContainText("98,304");
     await fixture.page.screenshot({path:testInfo.outputPath("context-wall.png")});
-    expect(auditLayoutSnapshot(await fixture.page.evaluate(collectLayoutSnapshot,".model-advice"))).toEqual([]);
-    await card.getByRole("button",{name:"Not now"}).click();expect(writes).toEqual([]);
+    expect(auditLayoutSnapshot(await fixture.page.evaluate(collectLayoutSnapshot,"[data-card=advice]"))).toEqual([]);
+    await card.getByRole("button",{name:"Leave it"}).click();expect(writes).toEqual([]);
     await fixture.emit([stop("wall-next")],true,{run,connection_id:"fixture"});
     await card.getByRole("button",{name:"Set to 90,000"}).click();
     await expect.poll(()=>writes).toEqual([{connections:[{id:"fixture",context:{n_ctx:90000}}]}]);
@@ -3801,10 +3806,10 @@ test("3b6 unreachable model offers a ready model and switches only this chat", a
     const stop=key=>({type:"notice",key,run_id:"run",event:{run_id:"run",type:"run.stopped",data:{reason:"model_unreachable",detail:"not answering"}}});
     await fixture.emit([stop("unreachable")],true,{run,connection_id:"dead"},{agents:[{name:"agent_b"}],connections:models});
     await fixture.page.evaluate(async()=>{const {reduce}=await import("/static/js/bus.js");reduce({type:"connection.health",data:{connection_id:"ready",health:{lamp:"ready",word:"ready"}}});});
-    const card=fixture.page.locator(".model-advice");await expect(card).toContainText("Ready model is ready");
+    const card=fixture.page.locator("[data-card=advice]");await expect(card).toContainText("Ready model");
     await fixture.page.screenshot({path:testInfo.outputPath("model-switch.png")});
-    expect(auditLayoutSnapshot(await fixture.page.evaluate(collectLayoutSnapshot,".model-advice"))).toEqual([]);
-    await card.getByRole("button",{name:"Not now",exact:true}).click();expect(writes).toEqual([]);
+    expect(auditLayoutSnapshot(await fixture.page.evaluate(collectLayoutSnapshot,"[data-card=advice]"))).toEqual([]);
+    await card.getByRole("button",{name:"Wait",exact:true}).click();expect(writes).toEqual([]);
     await fixture.emit([stop("unreachable-next")],true,{run,connection_id:"dead"});
     await fixture.page.evaluate(async()=>{const {reduce}=await import("/static/js/bus.js");reduce({type:"connection.health",data:{connection_id:"ready",health:{lamp:"ready",word:"ready"}}});});
     await card.getByRole("button",{name:"Switch to Ready model"}).click();
@@ -3820,14 +3825,14 @@ test("3b7 repeated thinking offers penalty only when supported", async ({browser
     const run={status:"idle",last_run_id:"run"};const data={reason:"length",model_advice:{connection_id:"fixture",repeated_reasoning:true,thinking_ms:600000,thinking:true,presence_penalty:1.5}};
     const stop=(key,model_advice)=>({type:"notice",key,run_id:"run",event:{run_id:"run",type:"run.stopped",data:{...data,model_advice}}});
     await f.emit([stop("repeat",data.model_advice)],true,{run,connection_id:"fixture"});
-    await expect(f.page.locator(".model-advice")).toContainText("repeating itself");
+    await expect(f.page.locator("[data-card=advice]")).toContainText("repeating itself");
     await f.page.screenshot({path:testInfo.outputPath("repetition.png")});
-    expect(auditLayoutSnapshot(await f.page.evaluate(collectLayoutSnapshot,".model-advice"))).toEqual([]);
-    await f.page.locator(".model-advice").getByRole("button",{name:"Set penalty 1.5",exact:true}).click();
+    expect(auditLayoutSnapshot(await f.page.evaluate(collectLayoutSnapshot,"[data-card=advice]"))).toEqual([]);
+    await f.page.locator("[data-card=advice]").getByRole("button",{name:"Set penalty 1.5",exact:true}).click();
     await expect.poll(()=>writes).toEqual([{connections:[{id:"fixture",sampling:{thinking:{presence_penalty:1.5,from:{presence_penalty:"user"}}}}]}]);
     await f.emit([stop("unsupported",{connection_id:"fixture",repeated_reasoning:true,thinking_ms:600000})],true,{run,connection_id:"fixture"});
     await expect(f.page.getByText(/without answering, repeating itself/)).toBeVisible();
-    await expect(f.page.locator(".model-advice")).toHaveCount(0);
+    await expect(f.page.locator("[data-card=advice]")).toHaveCount(0);
   } finally {await f.context.close();}
 });
 
@@ -3838,9 +3843,9 @@ test("3b8 three compactions yield one quiet suggestion during a run", async ({br
     const config={agents:[{name:"agent_b"}],connections:[{id:"fixture",model:"fixture",context:{n_ctx:65000},capabilities:{n_ctx:98304}}]};
     const now=Date.now();const compact=n=>({type:"notice",key:`compact-${n}`,run_id:"run",event:{run_id:"run",seq:n,ts:new Date(now-600000+n*60000).toISOString(),type:"compaction",data:{before:60000,after:30000,kind:"prune"}}});
     await f.emit([compact(1),compact(2),compact(3),compact(4)],false,{connection_id:"fixture"},config);
-    const card=f.page.locator(".compaction-advice");await expect(card).toHaveCount(1);await expect(card).toContainText("Compacted 4 times");
+    const card=f.page.locator("[data-card=advice]");await expect(card).toHaveCount(1);await expect(card).toContainText("Compacted 4 times");
     await f.page.screenshot({path:testInfo.outputPath("frequent-compaction.png")});
-    expect(auditLayoutSnapshot(await f.page.evaluate(collectLayoutSnapshot,".model-advice"))).toEqual([]);
+    expect(auditLayoutSnapshot(await f.page.evaluate(collectLayoutSnapshot,"[data-card=advice]"))).toEqual([]);
     await card.getByRole("button",{name:"Set to 98,304"}).click();await expect.poll(()=>writes).toEqual([{connections:[{id:"fixture",context:{n_ctx:98304}}]}]);
     await expect(card).toHaveCount(0);
     await f.emit([compact(5),compact(6),compact(7)],false,{connection_id:"fixture"});await expect(card).toHaveCount(1);
@@ -3858,7 +3863,7 @@ test("3b9 stop, approval and suggestion use the same plain wording",async({brows
     await expect(row).toContainText("The reply was cut off. It ran out of room.");
     await expect(row).toContainText("Finished work is kept.");
     const stopShot=decodePNG(await row.locator(".chat-content").screenshot());
-    const suggestion=page.locator(".model-advice");await expect(suggestion.locator("button")).toHaveText(["Set to 90,000","Not now","Don't show again"]);
+    const suggestion=page.locator("[data-card=advice]");await expect(suggestion.locator("button")).toHaveText(["Set to 90,000","Don't show again","Leave it"]);
     const suggestionShot=decodePNG(await suggestion.screenshot());
     const pending={type:"notice",key:"plain-approval",run_id:"run",event:{run_id:"run",type:"approval.required",data:{name:"shell",call_id:"plain",args:{command:"git status",purpose:"Check the changed files"},approval_choices:[["once","Allow once"],["session","For this chat"],["always","Always: this command"],["deny","Deny"]]}}};
     await f.emit([pending],false,{pending_approval:pending,run:{status:"paused",run_id:"run"}});

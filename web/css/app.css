@@ -1131,28 +1131,6 @@
 .settings-page[hidden] {
   display: none;
 }
-.effective-prompt-dialog {
-	width: min(46rem, calc(100vw - var(--s6)));
-	max-height: calc(100dvh - var(--s6));
-	overflow: auto;
-	padding: 0 var(--s3) var(--s3);
-	border: 1px solid var(--raised-edge);
-	border-radius: var(--raised-radius);
-	background: var(--raised-fill);
-	color: var(--ink);
-}
-.effective-prompt-dialog::backdrop { background: color-mix(in srgb, var(--bezel) 85%, transparent); }
-.effective-prompt-dialog > header {
-	position: sticky;
-	top: 0;
-	display: flex;
-	justify-content: space-between;
-	align-items: center;
-	gap: var(--s2);
-	padding-block: var(--s2);
-	background: var(--raised-fill);
-	border-bottom: 1px solid var(--hairline);
-}
 .effective-prompt-controls { display: flex; flex-wrap: wrap; gap: var(--s3); margin-block-start: var(--s2); }
 .effective-prompt-controls > label { display: flex; align-items: center; gap: var(--s1); min-width: 0; }
 .effective-prompt-controls select { max-width: 100%; min-width: 0; }
@@ -2665,35 +2643,7 @@
 }
 .setting-save svg { fill: currentColor; }
 
-/* the one anchored confirmation. It names what will be removed and
- offers confirm and cancel — nothing else, no dimmed page, no dialog that takes
- over the view. It uses the sheet's own tokens and adds no other new idiom. */
-.confirm-popover {
-  /* absolute in the settings scroller, not fixed to the viewport. Fixed
- meant the question stayed where the screen was while its control scrolled away. */
-  position: absolute;
-  z-index: 40;
-  width: 232px;
-  padding: var(--s2);
-  display: grid;
-  gap: var(--s2);
-}
-.settings-content .confirm-popover {
-  width: min(232px, calc(100% - 16px));
-  left: clamp(8px, var(--confirm-left, 8px), max(8px, calc(100% - 240px)));
-}
-.confirm-popover p { margin: 0; color: var(--ink); font-size: 12px; line-height: 16px; }
-.confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.confirm-actions button { white-space: nowrap; }
-.confirm-popover > label { display: grid; gap: 4px; color: var(--mute); font-size: 12px; line-height: 16px; }
-.confirm-popover > label select { width: 100%; min-width: 0; color: var(--ink); background: var(--well); }
-.confirm-popover > input { width:100%; min-width:0; padding:3px 5px; color:var(--ink); background:var(--well); border:1px solid var(--line); outline:0; font:12px/18px var(--sans); }
-.confirm-popover .alarm { color:var(--alarm); }
 .error-details-link { min-height:0!important; padding:0!important; border:0!important; background:transparent!important; color:var(--trace)!important; font:inherit!important; text-decoration:underline; }
-.settings-error-panel { position:absolute; z-index:40; inset:var(--s2); display:grid; grid-template-rows:32px minmax(0,1fr); min-width:0; }
-.settings-error-panel header { display:flex; align-items:center; justify-content:space-between; padding:0 var(--s2); border-bottom:1px solid var(--line); font:12px/16px var(--mono); }
-.settings-error-panel header button { min-width:22px; min-height:22px; padding:0; background:transparent; color:var(--mute); }
-.settings-error-panel pre { min-width:0; margin:0; padding:var(--s3); overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink); font:12px/17px var(--mono); user-select:text; }
 /* the refusal sits on the row it belongs to, expanded or not, so a
  Remove that could not happen is never an unchanged screen. */
 .connection-row.refused { height: auto; grid-template-rows: 36px auto; }

@@ -1370,7 +1370,7 @@ if (realModel) {
     await openSettings();
     assert.equal(await clickText(".settings-nav button", "Storage"), true);
     await page.locator(".delete-all-chats").click();
-    await page.locator(".confirm-popover").getByRole("button", { name: "Delete", exact: true }).click();
+    await page.locator("[data-card=confirm]").getByRole("button", { name: "Delete", exact: true }).click();
     for (let attempt = 0; attempt < 200 && Object.keys((await state()).sessions).length; attempt++) await sleep(50);
     assert.equal(Object.keys((await state()).sessions).length, 0);
     assert.equal(await readFile(join(movedPath, "w7-kept.txt"), "utf8"), "keep");
@@ -1472,11 +1472,11 @@ if (realModel) {
 		await json(`http://127.0.0.1:${appPort}/api/message`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session_id: bulkBusy.id, text: "acceptance: bulk hold" }) });
 		for (let attempt = 0; attempt < 100 && (await state()).sessions[bulkBusy.id].run.status !== "running"; attempt++) await sleep(10);
 		assert.equal((await state()).sessions[bulkBusy.id].run.status, "running");
-		await page.locator(".delete-all-chats").click(); await page.locator(".confirm-popover").getByRole("button", { name: "Delete", exact: true }).click(); await browser.wait(`document.querySelector('.settings-content')?.innerText.includes('is running')`, "bulk delete names running chat");
+		await page.locator(".delete-all-chats").click(); await page.locator("[data-card=confirm]").getByRole("button", { name: "Delete", exact: true }).click(); await browser.wait(`document.querySelector('.settings-content')?.innerText.includes('is running')`, "bulk delete names running chat");
 		assert.equal(Object.keys((await state()).sessions).length, bulkCount);
 		await json(`http://127.0.0.1:${appPort}/api/stop`, { method: "POST", headers: { "Content-Type": "application/json", "X-AgentB-Mutation-Token": (await state()).mutation_token }, body: JSON.stringify({ session_id: bulkBusy.id }) });
 		await waitEvent(bulkBusy.id, (event) => event.type === "run.stopped", "bulk-delete fixture stopped");
-		await page.locator(".delete-all-chats").click(); await page.locator(".confirm-popover").getByRole("button", { name: "Delete", exact: true }).click(); for (let attempt = 0; attempt < 100 && Object.keys((await state()).sessions).length; attempt++) await sleep(50);
+		await page.locator(".delete-all-chats").click(); await page.locator("[data-card=confirm]").getByRole("button", { name: "Delete", exact: true }).click(); for (let attempt = 0; attempt < 100 && Object.keys((await state()).sessions).length; attempt++) await sleep(50);
 		assert.equal(Object.keys((await state()).sessions).length, 0); await assert.rejects(readFile(bulkKept, "utf8"));
 		await page.locator("#chat-composer > .chat-welcome").waitFor({ state: "visible" });
 		await browser.wait("document.querySelectorAll('.chat-list-row[data-session]').length === 0", "bulk delete rendered no chat rows");
@@ -1498,7 +1498,7 @@ if (realModel) {
 		const firstAfterDelete = await createAndAnswer("acceptance: new after delete all");
 		const deleteOne = async (id) => {
 			await page.locator(`[data-session="${id}"]`).hover(); await page.locator(`[data-session="${id}"] .chat-list-more`).click();
-			await page.locator(`[data-session="${id}"] .chat-list-menu-action.alarm`).click(); await page.locator(".confirm-popover").getByRole("button", { name: "Delete", exact: true }).click();
+			await page.locator(`[data-session="${id}"] .chat-list-menu-action.alarm`).click(); await page.locator("[data-card=confirm]").getByRole("button", { name: "Delete", exact: true }).click();
 			await browser.wait(`!document.querySelector('[data-session="${id}"]')`, "open chat deleted");
 		};
 		await deleteOne(firstAfterDelete); await createAndAnswer("acceptance: new after open delete");
@@ -3044,8 +3044,8 @@ if (realModel) {
 	assert.equal(await clickText(".settings-content button", "Empty"), true);
 	// Item 2l4: the Empty button keeps its label; the confirmation is a small
 	// popover anchored to it, naming what will be removed.
-	await browser.wait(`!!document.querySelector('.confirm-popover')`, "remove confirmation popover");
-	assert.equal(await clickText(".confirm-popover button", "Remove"), true);
+	await browser.wait(`!!document.querySelector('[data-card=confirm]')`, "remove confirmation popover");
+	assert.equal(await clickText("[data-card=confirm] button", "Remove"), true);
 	for (let attempt = 0; attempt < 100; attempt++) {
 		if ((await readdir(join(profileData, "attachments"))).length === 0) break;
 		await sleep(50);

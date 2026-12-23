@@ -1,7 +1,8 @@
 // Item 36g (34b checks 1 and 2): File, Edit and Help in the top bar, after the robot
 // head. Each is a menu on the shared menu behaviour; every entry runs an action the app
 // already has.
-import { registerMenu, showDialog } from "./menu-behavior.js";
+import { registerMenu } from "./menu-behavior.js";
+import { openCard } from "./card.js";
 import { transcriptCopyRecord } from "./transcript-copy.js";
 
 const editable = (node) => !!node && (node.matches?.("textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])") || node.isContentEditable) && !node.disabled && !node.readOnly;
@@ -137,5 +138,5 @@ function showShortcuts(doc) {
     const what = doc.createElement("dd"); what.textContent = does;
     table.append(key, what);
   }
-  showDialog({ title: "Keyboard shortcuts", body: table });
+  openCard(doc, { who: "Help", say: "Keyboard shortcuts", content: [table] });
 }

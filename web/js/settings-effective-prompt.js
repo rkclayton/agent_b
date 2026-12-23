@@ -1,4 +1,5 @@
 import { api } from "./bus.js";
+import { openCard } from "./card.js";
 import { actionTable } from "./settings-action-table.js";
 
 export const effectivePromptActions = actionTable(["effective-prompt"]);
@@ -15,14 +16,6 @@ export function renderEffectivePromptEntry() {
 }
 
 export function openEffectivePrompt(trigger, sessionID) {
-  const dialog = make("dialog", null, "effective-prompt-dialog");
-  dialog.setAttribute("aria-label", "Effective prompt");
-  const heading = make("header");
-  const title = make("strong", "Effective prompt");
-  const close = make("button", "×");
-  close.type = "button";
-  close.setAttribute("aria-label", "Back to Advanced");
-  heading.append(title, close);
   const controls = make("div", null, "effective-prompt-controls");
   const agentLabel = make("label", "Agent");
   const agent = make("select");
@@ -39,22 +32,12 @@ export function openEffectivePrompt(trigger, sessionID) {
   const state = make("p", "Loading…");
   state.setAttribute("role", "status");
   const body = make("div", null, "effective-prompt-body");
-  dialog.append(heading, controls, state, body);
-  document.body.append(dialog);
   let request = 0;
-  close.onclick = () => dialog.close();
-  dialog.addEventListener("keydown", event => {
-    if (event.key !== "Escape") return;
-    event.preventDefault();
-    event.stopPropagation();
-    dialog.close();
-  });
-  dialog.addEventListener("close", () => {
-    request++;
-    dialog.remove();
-    const back = trigger.isConnected ? trigger : document.querySelector('[data-action="effective-prompt"]');
-    back?.focus({ preventScroll: true });
-  });
+  const dialog = openCard(document, { who: "Prompt view", say: "Effective prompt", className: "card-wide", content: [controls, state, body],
+    trigger: null, onClose: () => {
+      request++;
+      (trigger.isConnected ? trigger : document.querySelector('[data-action="effective-prompt"]'))?.focus({ preventScroll: true });
+    } });
   const load = async () => {
     const serial = ++request;
     lastToggle.disabled = Boolean(agent.value) || !sessionID;
@@ -122,7 +105,5 @@ export function openEffectivePrompt(trigger, sessionID) {
     void load();
   };
   lastToggle.onchange = () => void load();
-  dialog.showModal();
-  close.focus();
   void load();
 }

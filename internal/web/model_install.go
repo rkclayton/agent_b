@@ -189,6 +189,18 @@ func (s *Server) startOrStopModel(start bool, body modelControlInput) reply {
 	return jsonReply(200, s.models.State(body.ID))
 }
 
+// item 3de: the compaction card's button starts an installed model again with a larger window.
+// Only that press gets here; the page then saves the size on the connection.
+func (s *Server) modelLarger(w http.ResponseWriter, r *http.Request) {
+	pageOp(w, r, func(_ caller, body modelControlInput) reply {
+		window, err := s.models.StartLarger(body.ID)
+		if err != nil {
+			return errorReply(409, err.Error(), "model_control")
+		}
+		return jsonReply(200, map[string]int{"n_ctx": window})
+	})
+}
+
 func (s *Server) installedModelReady(_ context.Context, state modelinstall.State) error {
 	s.mu.Lock()
 	next := *s.cfg

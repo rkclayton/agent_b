@@ -1,3 +1,5 @@
+import { createCard } from "./card.js";
+
 export function shellGrantApproval(data = {}) {
   const boundary = typeof data.boundary_escape === "boolean"
     ? data.boundary_escape
@@ -204,82 +206,18 @@ export function commandPurpose(value) {
 	return chars.length > COMMAND_PURPOSE_LIMIT ? `${chars.slice(0, COMMAND_PURPOSE_LIMIT - 1).join("").trimEnd()}…` : text;
 }
 
-export const COMMAND_PREVIEW_LINES = 3;
-
-// item 35a: one shape for every card that asks before a command runs, top to bottom — who wants
-// it, the agent's sentence, the command in its box with ONE expander for the rest of it and where it
-// runs, the reason line only when outside content is why, and the choices as buttons.
+// Enter never chooses to stop asking: only a deliberate click or Space does.
 function createCommandCard(document, data, parts, options) {
-	const content = document.createElement("section");
-	content.className = "approval-card chat-approval command-card";
-	if (parts.confirmation) content.classList.add("command-confirmation");
-	const who = document.createElement("span");
-	who.className = "command-who";
-	who.textContent = parts.who;
-	content.append(who);
-	const lines = parts.command.split(/\r?\n/);
-	const clipped = lines.length > COMMAND_PREVIEW_LINES;
-	const preview = lines.slice(0, COMMAND_PREVIEW_LINES).join("\n");
-	const say = document.createElement("strong");
-	say.className = parts.purpose ? "command-say" : "command-say command-as-headline";
-	const pre = document.createElement("pre");
-	pre.textContent = clipped ? preview : parts.command;
-	if (parts.purpose) say.textContent = parts.purpose;
-	else say.append(pre);
-	content.append(say);
-	const box = document.createElement("div");
-	box.className = parts.purpose ? "approval-command" : "approval-command bare";
-	if (parts.purpose) box.append(pre);
-	const rest = document.createElement("div");
-	rest.className = "command-rest";
-	rest.hidden = true;
-	if (parts.where.length) {
-		const where = document.createElement("pre");
-		where.className = "command-where";
-		where.textContent = parts.where.join("\n");
-		rest.append(where);
-	}
-	if (clipped || parts.where.length) {
-		const more = document.createElement("button");
-		more.type = "button";
-		more.className = "approval-command-more";
-		const label = "Details";
-		more.textContent = `▸ ${label}`;
-		more.setAttribute("aria-expanded", "false");
-		more.onclick = () => {
-			const open = more.getAttribute("aria-expanded") !== "true";
-			pre.textContent = open || !clipped ? parts.command : preview;
-			rest.hidden = !open;
-			more.textContent = `${open ? "▾" : "▸"} ${label}`;
-			more.setAttribute("aria-expanded", String(open));
-		};
-		box.append(more, rest);
-	}
-	if (box.children.length) content.append(box);
-	if (parts.why) {
-		const why = document.createElement("span");
-		why.className = "command-why";
-		why.textContent = parts.why;
-		content.append(why);
-	}
-	if (!options.replay && options.decide) {
-		const actions = document.createElement("div");
-		actions.className = "approval-actions command-actions";
-		for (const [decision, label] of approvalChoices(data)) {
-			const button = document.createElement("button");
-			button.type = "button";
-			button.textContent = label;
-			const primary = decision === "once" || decision === "continue";
-            button.className = primary ? "default go" : ["deny", "stop"].includes(decision) ? "no" : "quiet";
-            if (primary) button.autofocus = true;
-			// Enter never chooses to stop asking: only a deliberate click or Space does.
-			if (["session", "approve", "always", "folder"].includes(decision)) button.onkeydown = (event) => { if (event.key === "Enter") event.preventDefault(); };
-			button.onclick = () => options.decide(data.call_id, decision);
-			actions.append(button);
-		}
-		content.append(actions);
-	}
-	return content;
+	const choices = options.replay || !options.decide ? [] : approvalChoices(data);
+	return createCard(document, {
+		kind: "permission", className: `approval-card chat-approval${parts.confirmation ? " command-confirmation" : ""}`,
+		who: parts.who, say: parts.purpose, box: { text: parts.command, more: parts.where }, why: parts.why,
+		actions: choices.map(([decision, label]) => {
+			const main = decision === "once" || decision === "continue";
+			return { label, focus: main, tone: main ? "go" : ["deny", "stop"].includes(decision) ? "no" : "quiet",
+				deliberate: ["session", "approve", "always", "folder"].includes(decision), run: () => options.decide(data.call_id, decision) };
+		}),
+	});
 }
 
 // item 3cj: a job another agent sent, who from and to, what it asks, and when it runs unanswered
@@ -405,47 +343,20 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 	if (commandApproval(data)) return createCommandCard(document, data, approvalParts(data), options);
 	if (data.kind === "agent_job") return createJobCard(document, data, options);
 	if (data.kind !== "question") return createCommandCard(document, data, permissionParts(data, wording), options);
-	const content = document.createElement("section");
-	content.className = "approval-card chat-approval command-card question";
-	if (data.boundary_escape) content.classList.add("alarm");
-	const title = document.createElement("span");
-	title.className = "command-who";
-    title.textContent = "agent_b asks a question";
-	const request = document.createElement("strong");
-	request.className = "command-say";
-    request.textContent = wording.request;
-	const reason = document.createElement("span");
-	reason.textContent = wording.reason;
-	// a card with no title or reason draws only its one line.
-	content.append(...[title, request, reason].filter((node) => node.textContent || node.children?.length));
-	if (wording.question) {
-		const question = document.createElement("span");
-		question.className = "approval-question";
-		question.textContent = wording.question;
-		content.append(question);
-	}
-	if (!options.replay && options.decide) {
-		const actions = document.createElement("div");
-		actions.className = "approval-actions command-actions";
-		{
-			for (const choice of data.choices || []) {
-				const button = document.createElement("button"); button.type = "button"; button.textContent = choice;
-				button.onclick = () => options.decide(data.call_id, "", choice); actions.append(button);
-			}
-			// item 3c4: a field on its own line that grows with a pasted answer and keeps its lines
-			const answer = document.createElement("textarea"); answer.rows = 1; answer.maxLength = 4000; answer.placeholder = "Your answer"; answer.className = "approval-answer";
-			const send = document.createElement("button"); send.type = "button"; send.textContent = "Send"; send.className = "default go";
-			send.onclick = () => { if (answer.value.trim()) options.decide(data.call_id, "", answer.value.trim()); };
-			answer.onkeydown = (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send.click(); } };
-			// item 3c8: the x closes the question unanswered and the agent goes on
-			const skip = document.createElement("button"); skip.type = "button"; skip.className = "approval-skip"; skip.textContent = "×"; skip.title = "Skip this question"; skip.setAttribute("aria-label", "Skip this question");
-			skip.onclick = () => options.decide(data.call_id, "deny");
-			// item 3cb: Simplify closes it too, and the agent asks again in plain words
-			const simplify = document.createElement("button"); simplify.type = "button"; simplify.className = "approval-simplify"; simplify.textContent = "Simplify";
-			simplify.onclick = () => options.decide(data.call_id, "simplify");
-			actions.append(answer, simplify, send); content.append(skip, actions); return content;
-		}
-
-	}
-	return content;
+	const card = { kind: "question", className: `approval-card chat-approval question${data.boundary_escape ? " alarm" : ""}`, who: "agent_b asks", say: wording.request, why: wording.question };
+	if (options.replay || !options.decide) return createCard(document, card);
+	const reply = (decision, text) => () => options.decide(data.call_id, decision, text);
+	const choices = (data.choices || []).map((choice) => {
+		const button = document.createElement("button"); button.type = "button"; button.className = "card-option"; button.textContent = choice;
+		button.onclick = reply("", choice); return button;
+	});
+	// item 3c4: a field on its own line that grows with a pasted answer and keeps its lines
+	const answer = document.createElement("textarea"); answer.rows = 1; answer.maxLength = 4000; answer.placeholder = "Type an answer…"; answer.className = "approval-answer";
+	const send = () => { if (answer.value.trim()) options.decide(data.call_id, "", answer.value.trim()); };
+	answer.onkeydown = (event) => { if (event.key === "Enter" && !event.shiftKey && !event.isComposing) { event.preventDefault(); send(); } };
+	// items 3c8, 3cb: Skip and the ✕ close the question unanswered and the agent goes on;
+	// Simplify closes it too, and the agent asks again in plain words
+	return createCard(document, { ...card, content: [...choices, answer], close: reply("deny"), actions: [
+		{ label: "Send", tone: "go", run: send }, { label: "Simplify", run: reply("simplify") }, { label: "Skip", tone: "no", run: reply("deny") },
+	] });
 }

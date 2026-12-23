@@ -1,3 +1,4 @@
+import { openCard } from "./card.js";
 import { fileURL } from "./deliverables.js";
 import { externalHTTPLink } from "./external-link.js";
 
@@ -175,28 +176,11 @@ export function citationLink(document, source, label, sessionID) {
 }
 
 async function openTextSource(document, anchor, source) {
-  const dialog = document.createElement("dialog");
-  dialog.className = "chat-source-viewer";
-  dialog.setAttribute("aria-label", source.path);
-  const header = document.createElement("header"), label = document.createElement("strong");
-  const close = document.createElement("button"), original = anchor.cloneNode(false);
-  label.textContent = `${source.path} · line ${source.line}`;
-  close.type = "button";
-  close.textContent = "Close";
-  close.onclick = () => dialog.close();
+  const original = anchor.cloneNode(false), body = document.createElement("pre"), controller = new AbortController();
   original.textContent = "Open file";
-  header.append(label, original, close);
-  const body = document.createElement("pre");
+  body.className = "chat-source-lines";
   body.textContent = "Loading…";
-  const controller = new AbortController();
-  dialog.addEventListener("close", () => {
-    controller.abort();
-    dialog.remove();
-    anchor.focus({ preventScroll: true });
-  }, { once: true });
-  dialog.append(header, body);
-  document.body.append(dialog);
-  dialog.showModal();
+  openCard(document, { who: "Source", say: `${source.path} · line ${source.line}`, trigger: anchor, className: "card-wide", content: [body], actions: [original], onClose: () => controller.abort() });
   try {
     const response = await fetch(anchor.href, { headers: { Range: "bytes=0-262143" }, signal: controller.signal });
     if (!response.ok || !response.body) throw new Error("read failed");

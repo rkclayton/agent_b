@@ -1,4 +1,5 @@
 import { api, store, subscribe } from "./bus.js";
+import { openCard } from "./card.js";
 
 const retryWindow = 24 * 60 * 60 * 1000;
 const thumbs = [
@@ -40,22 +41,9 @@ export function openFeedback({ target, label }, trigger, initial = "") {
   const scope = target.entry_key ? "response" : "chat";
   const selection = store.selection.session_id;
   const signal = new AbortController();
-  const dialog = element("dialog", "", "confirm-popover confirm-dialog feedback-dialog");
-  dialog.setAttribute("aria-label", label ? `Feedback · ${label}` : "Feedback");
-  const close = element("button", "✕", "feedback-close");
-  close.type = "button";
-  close.setAttribute("aria-label", "Close");
-  close.onclick = () => dialog.close();
-  const title = element("div", "", "feedback-title");
   const rating = initial;
   let busy = false, ratingSent = false, ratingAttempt, contentAttempt;
   const question = rating === "negative" ? "What can we improve?" : "What would you like to tell us?";
-  if (rating) {
-    const mark = element("span", "", "feedback-thumb " + rating);
-    mark.innerHTML = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="' + thumbs.find(([value])=>value===rating)[2] + '"/></svg>';
-    title.append(mark);
-  }
-  title.append(element("span", question), close);
   const area = element("textarea", "", "feedback-field");
   area.setAttribute("aria-label", question);
   area.rows = 7;
@@ -74,11 +62,6 @@ export function openFeedback({ target, label }, trigger, initial = "") {
   consent.append(includeField, element("small", "We never share this outside of troubleshooting purposes.", "feedback-hint"));
   const status = element("output", "", "feedback-status");
   status.setAttribute("aria-live", "polite");
-  const send = element("button", "Send", "feedback-send");
-  send.type = "button";
-  send.onclick = submit;
-  const foot = element("div", "", "feedback-foot");
-  foot.append(consent, send);
   const comment = () => area.value.trim();
 
   function draw() {
@@ -127,18 +110,21 @@ export function openFeedback({ target, label }, trigger, initial = "") {
     }
   }
 
-  dialog.append(title, area, status, foot);
+  const dialog = openCard(document, { who: "Feedback", say: question, className: "card-wide feedback-dialog", label: label ? `Feedback · ${label}` : "Feedback", trigger, content: [area, status, consent],
+    onClose: () => {
+      signal.abort();
+      unsubscribe();
+      if (activeDialog === dialog) activeDialog = null;
+    },
+    actions: [{ label: "Send", tone: "go", run: () => { void submit(); } }, { label: "Cancel", run: () => dialog.close() }] });
+  const send = dialog.querySelector(".go");
+  if (rating) {
+    const mark = element("span", "", "feedback-thumb " + rating);
+    mark.innerHTML = '<svg viewBox="0 0 14 14" aria-hidden="true"><path d="' + thumbs.find(([value])=>value===rating)[2] + '"/></svg>';
+    dialog.querySelector(".command-say").prepend(mark);
+  }
   const unsubscribe = subscribe(state => { if (state.selection.session_id !== selection && dialog.open) dialog.close(); });
-  dialog.addEventListener("close", () => {
-    signal.abort();
-    unsubscribe();
-    if (activeDialog === dialog) activeDialog = null;
-    dialog.remove();
-    trigger?.focus({ preventScroll: true });
-  }, { once: true });
   activeDialog = dialog;
-  document.body.append(dialog);
   draw();
-  dialog.showModal();
   area.focus({ preventScroll: true });
 }

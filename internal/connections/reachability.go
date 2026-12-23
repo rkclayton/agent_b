@@ -15,6 +15,8 @@ type Deps struct {
 	Connection func(string) (*config.Connection, bool)
 	Bus        *events.Bus
 	Scheduler  *agent.Scheduler
+	// Larger is the larger window an installed model could be started with here, or 0.
+	Larger func(connectionID string) int
 }
 
 type Timer interface{ Stop() bool }

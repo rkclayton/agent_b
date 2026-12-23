@@ -589,7 +589,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   `POST /api/connections/{id}/recommended` performs metadata reads for that model only and returns unsaved `{values,sources}` drafts,
   preferring its stored Eval evidence, then server-published metadata, then shipped defaults.
   `POST /api/connections/{id}/check-window` reads the model list and per-slot window and updates runtime health. It returns the last verified
-  `window`, `window_verified_at`, `window_current`, `effective_window` and `output_reserve` when known. The next request uses the lower of the
+  `window`, `window_verified_at`, `window_current`, `effective_window`, `model_max` (the most the model supports, where its server reports it), `larger_window` (the size an installed model could be started with on this machine) and `output_reserve` when known. The next request uses the lower of the
   verified window and requested context. The saved request and past probe findings remain available after the server changes.
   Setup opts into a per-slot lookup with `check_window:true` on the read-only models action. Its suggested context uses the lower published limit
   when the model catalog and slot report both supply one. Setup reads the stored key only for the existing endpoint it selected.
@@ -625,6 +625,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   and persists the calculation both beside the GGUF and in the installed connection.
   The installed connection owns one hidden model process, starts it on demand before a run connects,
   and stops it on quit or after `stop_when_idle_minutes` (default 60, zero disables idle shutdown).
+  `POST /api/model/larger` takes `{connection_id}`, starts an idle installed model again at `larger_window` and returns `{n_ctx}`; it answers 409 while the model is in use or has no larger size, and only the compaction card's button calls it.
   `POST /api/model/start` and `POST /api/model/stop` take `{connection_id}` and use the same controller as
   the paired-device requests in `docs/app-message-v1.md`. Readiness requires `/health`.
   A local connection can save `start_command` and optional `stop_command`; the same controller starts it hidden in the active profile directory with the application's own identity and environment. Custom servers become ready on a successful health or model-list response. Stop uses the saved stop command, or the retained job containing only the process tree started by the controller; a server already answering requires a stop command. Emptying the start command relinquishes control without ending a running server. Commands are omitted from public config, events, exports and phone data; Settings exposes replacement fields and saved-value indicators.

@@ -9,7 +9,6 @@ import { listRegisteredFolders } from "./repositories.js";
 import { agentData, attr, errors, render, sectionAliases, sectionLabels, sectionLines, sheet, showAgentNetwork } from "./settings.js";
 import { confirmSettingsDeparture, html, pageChanged } from "./settings-save.js";
 import { errorMarkup } from "./settings-fields.js";
-import { cancelConfirmation } from "./settings-actions.js";
 import { refreshStorage, refreshBrokerStatus } from "./settings-refresh.js";
 import { imageSkillsVisible, imageTimingVisible, refreshAbout, refreshImageReadiness, refreshImageTiming } from "./settings-images.js";
 import { settingsState } from "./settings-state.js";
@@ -152,7 +151,6 @@ export function selectSettingsSection(section, agentID = "") {
 export async function showSettingsDestination(action, id, agentID) {
   const target = sectionAliases[id.split("/")[0]] || id.split("/")[0];
   if (action === "settings-section" && target !== settingsState.activeSection && !await confirmSettingsDeparture()) { render(true); return; }
-  cancelConfirmation(false);
   if (action === "agent-tab") settingsState.agentTab = id;
   else {
     const previousAgent = settingsAgentID();

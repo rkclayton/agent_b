@@ -37,7 +37,7 @@ const pageAPI = (path, body) => page.evaluate(async ([path, body]) => {
   try { return { ok: true, value: await bus.api(path, body) }; } catch (error) { return { ok: false, status: error.status, message: error.message }; }
 }, [path, body]);
 const requestClose = () => pageAPI("/api/app-close", { action: "request" });
-const prompt = () => page.locator(".confirm-popover.app-close-prompt");
+const prompt = () => page.locator(".app-close-prompt");
 const exited = () => harness.app.exitCode !== null || harness.app.signalCode !== null;
 const waitExit = () => until(exited, "the app exited", 20000);
 const stoppedRecords = async (dataRoot) => {

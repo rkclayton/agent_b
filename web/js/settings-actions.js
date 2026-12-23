@@ -1,5 +1,6 @@
 // split from settings.js (item 3bh): a pure move
 import { api, reduce, store } from "./bus.js";
+import { openCard, requestConfirmation } from "./card.js";
 import { connectionActions, connectionFailureSentence, setImageReadiness, setImageTestLine, setImageTiming, setImageTimeoutDraft, setImageTesting } from "./settings-connections.js";
 import { aboutActions } from "./settings-about.js";
 import { accountActions, runAccountAction } from "./settings-account.js";
@@ -78,69 +79,34 @@ export async function click(event) {
   if (action === "grant-kind-filter") { settingsState.grantKindFilter = id; render(); return; }
   if (action === "kokoro-download") return syncKokoro("POST");
   if (action === "kokoro-cancel" || action === "kokoro-remove") return syncKokoro("DELETE", action === "kokoro-cancel");
-  if (action === "confirm-cancel") return void cancelConfirmation();
-  if (action === "confirm-proceed" || action === "confirm-remove-anyway") {
-    // item 3bz: the agents whose default this model was move to the model he picked, or to none
-    settingsState.removeReplacement = action === "confirm-remove-anyway" ? "" : sheet.querySelector(".confirm-popover [data-remove-replacement]")?.value || "";
-    return void proceedWithConfirmation();
-  }
-  if (settingsState.confirmPending) {
-    const same = settingsState.confirmPending.action === action && settingsState.confirmPending.id === (id || "");
-    cancelConfirmation(false);
-    sheet.querySelector(".confirm-popover")?.remove();
-    if (same) return;
-  }
   if (!Object.hasOwn(removalActions, action)) return dispatchAction(event, button, action, id);
-  const label = removalActions[action];
-  const chatCount = action === "delete-all-chats" ? Object.keys(store.sessions || {}).length : 0;
-  const question = action === "delete-all-chats"
-    ? `Delete all ${chatCount} chat${chatCount === 1 ? "" : "s"}? Project files and memory notes stay.`
-    : `${label} ${removalQuestion(button)}?`;
+  void confirmRemoval(button, action, id);
+}
+
+async function confirmRemoval(button, action, id) {
+  const label = removalActions[action], chats = Object.keys(store.sessions || {}).length, all = action === "delete-all-chats";
+  // item 3bz: the agents whose default this model was move to the model he picked, or to none
   const defaults = action === "remove-connection" ? (store.config.agents || []).filter(agent => agent.model_assignment?.connection_id === id).map(agent => agent.name) : [];
-  settingsState.confirmPending = { action, id: id || "", label, question: defaults.length ? `${question} It is the default model of ${defaults.join(", ")}.` : question, defaults };
-  render();
+  const others = defaults.length ? connectionList().filter(connection => connection.id !== id) : [];
+  const node = document.createElement("select");
+  node.setAttribute("aria-label", "Move them to");
+  for (const connection of others) { const choice = document.createElement("option"); choice.value = connection.id; choice.textContent = modelChoice(connection).name || connection.id; node.append(choice); }
+  const answer = await requestConfirmation(all ? `Delete all ${chats} chat${chats === 1 ? "" : "s"}?` : `${label} ${removalQuestion(button)}?`, {
+    detail: all ? "Project files and memory notes stay." : defaults.length ? `It is the default model of ${defaults.join(", ")}.` : "",
+    danger: true, anchor: button, confirmLabel: others.length ? `${label} and move them` : label,
+    ...(others.length && { select: { label: "Move them to", node }, also: "Remove anyway" }),
+  });
+  if (!answer) return;
+  settingsState.removeReplacement = others.length && answer.main ? answer.choice : "";
+  // the page may have been drawn again while he decided
+  const live = button.isConnected ? button : sheet.querySelector(`[data-action="${action}"]${id ? `[data-id="${CSS.escape(id)}"]` : ""}`);
+  if (live) void dispatchAction(null, live, action, id);
 }
 
 // removalQuestion says what will be removed, in the words the control already uses.
 function removalQuestion(button) {
   const label = button.dataset.confirm || button.getAttribute("aria-label") || button.title || button.textContent || "";
   return String(label).replace(/^(Confirm|Delete|Remove|Clear|Empty|Revoke|Unpair|Sign out|Disable|Close|Reset)\s*/i, "").trim() || "this";
-}
-
-export function cancelConfirmation(redraw = true) {
-  if (!settingsState.confirmPending) return;
-  settingsState.confirmPending = null;
-  if (redraw) render();
-}
-
-function proceedWithConfirmation() {
-  const pending = settingsState.confirmPending;
-  if (!pending) return;
-  const selector = `[data-action="${pending.action}"]${pending.id ? `[data-id="${CSS.escape(pending.id)}"]` : ""}`;
-  const button = sheet.querySelector(selector);
-  settingsState.confirmPending = null;
-  sheet.querySelector(".confirm-popover")?.remove();
-  if (button) void dispatchAction(null, button, pending.action, pending.id);
-}
-
-// The popover: what will be removed, confirm, cancel. Nothing else, no dimmed
-// page, no dialog that takes over the view.
-export function confirmPopover() {
-  if (!settingsState.confirmPending) return "";
-  const { question, label, defaults = [], id } = settingsState.confirmPending;
-  const others = defaults.length ? connectionList().filter(connection => connection.id !== id) : [];
-  const move = others.length ? `<label>Move them to <select class="setting-input" data-remove-replacement aria-label="Move them to">${others.map(connection => `<option value="${attr(connection.id)}">${html(modelChoice(connection).name || connection.id)}</option>`).join("")}</select></label>` : "";
-  return `<div class="confirm-popover" role="dialog" aria-modal="false" aria-label="Confirm">
-      <p>${html(question)}</p>${move}
-      <div class="confirm-actions"><button type="button" data-action="confirm-cancel">Cancel</button>${defaults.length ? `<button type="button" data-action="confirm-remove-anyway">Remove anyway</button>` : ""}<button type="button" class="confirm" data-action="confirm-proceed">${html(defaults.length && others.length ? `${label} and move them` : label)}</button></div>
-    </div>`;
-}
-
-export function errorPanelMarkup() {
-  if (!settingsState.errorPanel) return "";
-  const detail = detailTexts.get(settingsState.errorPanel);
-  if (!detail) { settingsState.errorPanel = ""; return ""; }
-  return `<aside class="settings-error-panel" role="dialog" aria-modal="false" aria-label="Error details"><header><strong>Details</strong><button type="button" data-action="close-error-details" aria-label="Close details">×</button></header><pre>${html(detail)}</pre></aside>`;
 }
 
 async function dispatchAction(event, button, action, id) {
@@ -202,7 +168,11 @@ export async function runAction(event, button, action, id) {
 		if (button.hasAttribute("data-refresh-fonts")) void refreshFonts(true);
 		return;
 	}
-	if (action === "error-details") { settingsState.errorPanel = button.dataset.detailKey || ""; return render(); }
+	if (action === "error-details") {
+		const text = document.createElement("pre");
+		text.textContent = detailTexts.get(button.dataset.detailKey) || "";
+		return text.textContent ? openCard(document, { who: "Settings", say: "Error details", trigger: button, className: "card-wide", content: [text] }) : undefined;
+	}
 	if (action === "images-save") {
 		// the ComfyUI fields are saved with the provider they belong to
 		for (const [path, next] of [["images.provider", "comfyui"], ["images.connection", ""], ["images.model", ""]]) { drafts.set(path, next); draftKinds.set(path, "text"); }
@@ -247,7 +217,6 @@ export async function runAction(event, button, action, id) {
     void refreshImageTiming();
 		return render();
 	}
-	if (action === "close-error-details") { settingsState.errorPanel = ""; return render(); }
 	if (action === "close") return void leaveSettingsForChat();
   if (action === "settings-save") return void savePage();
   if(action==="settings-discard"){

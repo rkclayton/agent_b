@@ -157,9 +157,9 @@ test("File, Edit and Help: Settings opens, paste never sends, the last reply cop
   await page.keyboard.press("ArrowDown");
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Keyboard shortcuts");
   await page.keyboard.press("Enter");
-  await page.locator(".confirm-dialog", { hasText: "Keyboard shortcuts" }).waitFor();
+  await page.locator("dialog.command-card", { hasText: "Keyboard shortcuts" }).waitFor();
   await page.keyboard.press("Escape");
-  assert.equal(await page.locator(".confirm-dialog").count(), 0);
+  await page.locator("dialog.command-card").waitFor({ state: "detached" });
   // Settings from File
   await file.click();
   await page.locator(".app-menu[aria-label=File]").getByRole("menuitem", { name: "Settings…" }).click();
@@ -173,16 +173,16 @@ test("deleting a chat asks one centred question, Cancel first (36g, 34b check 6)
   await page.locator(".chat-list-row").first().hover();
   await page.locator(".chat-list-more").first().click();
   await page.locator(".chat-list-row-menu").getByRole("button", { name: "Delete", exact: true }).click();
-  const dialog = page.locator(".confirm-dialog");
+  const dialog = page.locator("dialog.command-card");
   await dialog.waitFor();
-  assert.equal(await dialog.locator(".confirm-title").textContent(), "Delete this chat permanently?");
-  assert.equal(await dialog.locator("p").textContent(), "Memory notes from this chat are kept.");
+  assert.equal(await dialog.locator(".command-say").textContent(), "Delete this chat permanently?");
+  assert.equal(await dialog.locator(".approval-command").textContent(), "Memory notes from this chat are kept.");
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Cancel");
-  const b = await box(page, ".confirm-dialog"), view = page.viewportSize();
+  const b = await box(page, "dialog.command-card"), view = page.viewportSize();
   assert.ok(Math.abs(b.left + b.width / 2 - view.width / 2) <= 1 && Math.abs(b.top + b.height / 2 - view.height / 2) <= 1, "centred in the window");
-  assert.equal(await page.locator(".confirm-backdrop").count(), 1);
-  await page.locator(".confirm-backdrop").click({ position: { x: 4, y: 200 } });
-  assert.equal(await page.locator(".confirm-dialog").count(), 0, "a click outside cancels");
+  await page.mouse.click(4, 200);
+  await dialog.waitFor({ state: "detached" });
+  assert.equal(await page.locator("dialog.command-card").count(), 0, "a click outside cancels");
   assert.equal(await page.locator(".chat-list-row").count() > 0, true, "nothing was deleted");
   await page.close();
 });

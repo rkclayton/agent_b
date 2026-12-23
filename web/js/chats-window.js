@@ -1,10 +1,11 @@
 import { locationAction, chatFolder, OWN_FOLDER, recentFirst } from "./chat-list.js";
 import { chatName } from "./chat-lifecycle.js";
-import { registerMenu, requestConfirmation, requestText } from "./menu-behavior.js";
+import { registerMenu } from "./menu-behavior.js";
+import { requestConfirmation, requestText } from "./card.js";
 import { legacySchedulesButton, patchScheduleRobot, scheduleDeleteCount, scheduleDeleteMessage, scheduleSummary, watchSchedules } from "./chat-schedules.js";
 
 // item 36g (34b check 6): the one question deleting a chat asks, from the list and from View all
-export const DELETE_CHAT_QUESTION = { title: "Delete this chat permanently?", message: "Memory notes from this chat are kept.", confirmLabel: "Delete", danger: true };
+export const DELETE_CHAT_QUESTION = { say: "Delete this chat permanently?", message: "Memory notes from this chat are kept.", confirmLabel: "Delete", danger: true };
 
 export const filterChats = (rows, query) => {
   const needle = String(query || "").trim().toLocaleLowerCase();
@@ -122,7 +123,7 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
       menu.append(choice);
     }
     const fresh = element("button", "chat-list-menu-action", "New category…"); fresh.type = "button";
-    fresh.onclick = async () => { controller.close(); const name = await requestText("New category", "", { anchor: returnFocus, confirmLabel: "Add" }); if (name?.trim()) void apply({ name: name.trim() }); };
+    fresh.onclick = async () => { controller.close(); const name = await requestText("Add a category", "New category", "", { anchor: returnFocus, confirmLabel: "Add" }); if (name?.trim()) void apply({ name: name.trim() }); };
     menu.append(fresh);
     sheet.append(menu);
     const controller = registerMenu(menu, { anchor: returnFocus, align: "end", escapeFocus: () => returnFocus, onClose: () => {
@@ -149,17 +150,17 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
       activeRowMenu = { id: row.id, menu, controller };
     };
     const location = locationAction(row.id, openChatFolder, () => { if (activeRowMenu?.menu === menu) activeRowMenu.controller.close(); });
-    if (row.archived) { const restore=element("button","chat-list-menu-action","Unarchive"), del=element("button","chat-list-menu-action alarm","Delete"); restore.type=del.type="button"; restore.onclick=()=>void runTree({action:"restore",id:row.id}); del.onclick=async()=>{if(await requestConfirmation(scheduleDeleteMessage(row.id, DELETE_CHAT_QUESTION.message),{...DELETE_CHAT_QUESTION,anchor}))try{await onDelete(row.id);refresh();}catch(error){errors.set(row.id,error.message);refresh();}}; menu.append(restore,location,del); openMenu(); return; }
+    if (row.archived) { const restore=element("button","chat-list-menu-action","Unarchive"), del=element("button","chat-list-menu-action alarm","Delete"); restore.type=del.type="button"; restore.onclick=()=>void runTree({action:"restore",id:row.id}); del.onclick=async()=>{if(await requestConfirmation(DELETE_CHAT_QUESTION.say, { ...DELETE_CHAT_QUESTION, detail: scheduleDeleteMessage(row.id, DELETE_CHAT_QUESTION.message), anchor }))try{await onDelete(row.id);refresh();}catch(error){errors.set(row.id,error.message);refresh();}}; menu.append(restore,location,del); openMenu(); return; }
     const [renameLabel, moveLabel, archiveLabel, deleteLabel] = ["Rename", "Add to category…", "Archive", "Delete"];
     const names = new Map((getTree()?.categories || []).map((category) => [category.id, category.name]));
     const pinned = (meta.categories || []).includes("pinned");
     const pin = element("button", "chat-list-menu-action", pinned ? "Unpin" : "Pin");
     pin.onclick = () => void runTree({ action: "category-assign", id: row.id, ...(pinned ? { from: "pinned" } : { to: "pinned" }) });
     const removals = (meta.categories || []).filter((id) => id !== "pinned" && names.has(id)).map((id) => { const out = element("button", "chat-list-menu-action", `Remove from ${names.get(id)}`); out.onclick = () => void runTree({ action: "category-assign", id: row.id, from: id }); return out; });
-    const rename = element("button", "chat-list-menu-action", renameLabel); rename.onclick = async () => { const name = await requestText("Chat name", rowViews.get(row.id)?.row.name || row.name, { anchor, confirmLabel:"Save" }); if (name) { try { await onRename(row.id, name); refresh(); } catch (error) { errors.set(row.id, error.message); refresh(); } } };
+    const rename = element("button", "chat-list-menu-action", renameLabel); rename.onclick = async () => { const name = await requestText("Rename this chat", "Chat name", rowViews.get(row.id)?.row.name || row.name, { anchor, confirmLabel:"Save" }); if (name) { try { await onRename(row.id, name); refresh(); } catch (error) { errors.set(row.id, error.message); refresh(); } } };
     const moveOne = element("button", "chat-list-menu-action", moveLabel); moveOne.dataset.menuReveal = ""; moveOne.onclick = () => chooseFolder([row.id], moveOne, anchor, row.id);
     const archiveOne=element("button","chat-list-menu-action",archiveLabel); archiveOne.onclick=()=>void runTree({action:"archive",id:row.id});
-    const del = element("button", "chat-list-menu-action alarm", deleteLabel); del.onclick = async () => { if (!await requestConfirmation(scheduleDeleteMessage(row.id, DELETE_CHAT_QUESTION.message), { ...DELETE_CHAT_QUESTION, anchor })) return; try { await onDelete(row.id); refresh(); } catch (error) { errors.set(row.id, error.message); refresh(); } };
+    const del = element("button", "chat-list-menu-action alarm", deleteLabel); del.onclick = async () => { if (!await requestConfirmation(DELETE_CHAT_QUESTION.say, { ...DELETE_CHAT_QUESTION, detail: scheduleDeleteMessage(row.id, DELETE_CHAT_QUESTION.message), anchor })) return; try { await onDelete(row.id); refresh(); } catch (error) { errors.set(row.id, error.message); refresh(); } };
     for (const button of [rename, pin, moveOne, archiveOne, del, ...removals]) button.type = "button";
     menu.append(rename, pin, moveOne, ...removals, location, element("hr"));
     if (!["running","queued","stopping","paused"].includes(session.run?.status) && !session.pending_approval) menu.append(archiveOne);
@@ -306,7 +307,7 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
   search.oninput=()=>{list.scrollTop=0;selected.clear();anchorID="";messageMatches=[];refresh();clearTimeout(searchTimer);const query=search.value,serial=++searchSerial;if([...query.trim()].length<2)return;searchTimer=setTimeout(async()=>{try{const answer=await onSearch(query);if(serial!==searchSerial||!open)return;messageMatches=(answer?.matches||[]).map((row)=>({...row,_query:query}));refresh();}catch{if(serial===searchSerial&&open){messageMatches=[];refresh();}}},200);}; list.onscroll=renderRows; close.onclick=closeWindow; backdrop.onclick=closeWindow;
   new ResizeObserver(renderRows).observe(list);
   watchSchedules(() => { reviewSchedules.refresh(); if (open) refresh(); });
-  archive.onclick=async()=>{const action=archived?"restore":"archive",ids=[...selected],results=await Promise.allSettled(ids.map((id)=>onTreeAction({action,id})));results.forEach((result,index)=>{const id=ids[index];if(result.status==="fulfilled")selected.delete(id);else errors.set(id,result.reason?.message||String(result.reason));});refresh();}; move.onclick=()=>chooseFolder([...selected],move); remove.onclick=async()=>{ const ids=[...selected]; const jobs=scheduleDeleteCount(ids); const schedules=jobs ? ` ${jobs} ${jobs === 1 ? "schedule will" : "schedules will"} be deleted.` : ""; if(!await requestConfirmation(`Delete ${ids.length} chats? Memory notes and files stay.${schedules}`,{anchor:remove,confirmLabel:"Delete",danger:true}))return; const results=await Promise.allSettled(ids.map((id)=>onDelete(id))); results.forEach((result,index)=>{const id=ids[index];if(result.status==="fulfilled")selected.delete(id);else errors.set(id,result.reason?.message||String(result.reason));}); refresh(); };
+  archive.onclick=async()=>{const action=archived?"restore":"archive",ids=[...selected],results=await Promise.allSettled(ids.map((id)=>onTreeAction({action,id})));results.forEach((result,index)=>{const id=ids[index];if(result.status==="fulfilled")selected.delete(id);else errors.set(id,result.reason?.message||String(result.reason));});refresh();}; move.onclick=()=>chooseFolder([...selected],move); remove.onclick=async()=>{ const ids=[...selected]; const jobs=scheduleDeleteCount(ids); const schedules=jobs ? ` ${jobs} ${jobs === 1 ? "schedule will" : "schedules will"} be deleted.` : ""; if(!await requestConfirmation(`Delete ${ids.length} chats?`,{detail:`Memory notes and files stay.${schedules}`,anchor:remove,confirmLabel:"Delete",danger:true}))return; const results=await Promise.allSettled(ids.map((id)=>onDelete(id))); results.forEach((result,index)=>{const id=ids[index];if(result.status==="fulfilled")selected.delete(id);else errors.set(id,result.reason?.message||String(result.reason));}); refresh(); };
   document.addEventListener("keydown", (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();
@@ -315,7 +316,7 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
       event.preventDefault();
       event.stopImmediatePropagation();
       closeWindow();
-    } else if (open && event.key === "Tab" && !event.target.closest?.(".confirm-popover,.chat-schedule-menu")) {
+    } else if (open && event.key === "Tab" && !event.target.closest?.(".chat-schedule-menu")) {
       const controls = [...sheet.querySelectorAll("button, input")].filter(control => !control.disabled && control.checkVisibility());
       const edge = event.shiftKey ? controls.at(0) : controls.at(-1);
       if (document.activeElement !== edge && sheet.contains(document.activeElement)) return;

@@ -177,7 +177,7 @@ test("removing a dated profile note updates the file and the open Settings list"
     const note = page.locator(".profile-memory-note").filter({ hasText: "Prefer brief examples" });
     await note.getByRole("button", { name: "Remove", exact: true }).click();
     const removed = page.waitForResponse(response => response.url().endsWith("/api/agent-memory/remove"));
-    await page.locator('[data-action="confirm-proceed"]').click();
+    await page.locator('[data-card=confirm] .danger').click();
     expect(await (await removed).json()).toEqual({ removed: true, already_absent: false });
     await expect(note).toHaveCount(0);
     expect(await readFile(source, "utf8")).toBe(kept);
@@ -725,7 +725,7 @@ test("a duplicate keeps the stored key and Show hides it again 2qn", async () =>
   expect((await tested).status()).toBeLessThan(400);
   await page.locator(`.model-row[data-id="${copyID}"] [data-action="setting-menu-toggle"]`).click();
   await page.locator(`.model-row[data-id="${copyID}"] [data-action="remove-connection"]`).click();
-  await page.locator('[data-action="confirm-proceed"]').click();
+  await page.locator('[data-card=confirm] .danger').click();
   await expect(page.locator(`.connection-row [data-action="connection-toggle"][data-id="${copyID}"]`)).toHaveCount(0);
   await manageServers(page);
   await expect(key).toBeVisible();
@@ -807,11 +807,11 @@ test("a failed connection Test stays one line and opens exact details in this wi
   if (evidence) await page.screenshot({ path: join(evidence, "settings-connection-after.png") });
   const pages = harness.context.pages().length;
   await page.locator('.connection-editor [data-action="error-details"]').click();
-  await expect(page.locator(".settings-error-panel pre")).toHaveText(timeoutDetail);
+  await expect(page.locator("[data-card=dialog] pre")).toHaveText(timeoutDetail);
   expect(harness.context.pages().length, "details opened another window").toBe(pages);
   expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1), "details added horizontal scrolling").toBe(false);
   await page.keyboard.press("Escape");
-  await expect(page.locator(".settings-error-panel")).toHaveCount(0);
+  await expect(page.locator("[data-card=dialog]")).toHaveCount(0);
   await expect(page.locator('.connection-editor [data-action="error-details"]')).toHaveCount(1);
   await page.close();
 });
@@ -831,9 +831,9 @@ test("a refused connection Test keeps today's exact full text 2po", async () => 
   await expect(page.locator('.connection-editor [data-action="error-details"]')).toHaveCount(1);
   await expect(page.locator('.connection-editor .field-error')).toHaveCount(0);
   await page.locator('.connection-editor [data-action="error-details"]').click();
-  await expect(page.locator(".settings-error-panel pre")).toHaveText(body.error);
+  await expect(page.locator("[data-card=dialog] pre")).toHaveText(body.error);
   await page.keyboard.press("Escape");
-  await expect(page.locator(".settings-error-panel")).toHaveCount(0);
+  await expect(page.locator("[data-card=dialog]")).toHaveCount(0);
   await page.locator('.model-row[data-id="ui"]').click();
   await expect(page.locator('.connection-row [data-action="error-details"]')).toHaveCount(1);
   await openModelEditor(page);

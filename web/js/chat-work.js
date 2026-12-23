@@ -15,6 +15,7 @@ import { renderComposer } from "./chat-composer.js";
 import { sizeRefusalNotice } from "./chat-transcript.js";
 import { emptyReplyStops } from "./chat-response.js";
 import { suppressedAdvice } from "./chat-notices.js";
+import { createCard } from "./card.js";
 import { chatState } from "./chat-state.js";
 
 export function renderFileChip(session, file, delivered = false) {
@@ -330,18 +331,40 @@ export function noticeDisclosure(content, entry) {
 export function answeredQuestion(entry) {
   return ["answered", "deny", "simplify"].includes(entry?.decision) && entry.event?.type === "approval.required" && entry.event.data?.kind === "question";
 }
-export function modelAdviceCard(message, primary, action, resolved = () => {}, key = "") {
+// The one advice card. primary is { label, run } or null; no is the word that leaves it be.
+export function modelAdviceCard({ who = "agent_b noticed", say, rows = [], note = "", primary = null, no = "Not now", key = "", resolved = () => {} }) {
     if (key && suppressedAdvice.has(key)) return null;
-    const card = document.createElement("section");
-    card.className = "approval-card chat-approval command-card model-advice";
-    const line = document.createElement("span"); line.className = "command-say"; line.textContent = message;
-    const buttons = document.createElement("div"); buttons.className = "approval-actions command-actions";
-    const yes = document.createElement("button"), no = document.createElement("button");
-    yes.textContent = primary; yes.className = "go"; no.textContent = "Not now"; no.className = "quiet";
-    const never=document.createElement("button");never.textContent="Don't show again";never.className="no";never.onclick=()=>{if(key){if(suppressedAdvice.size>=256)suppressedAdvice.delete(suppressedAdvice.values().next().value);suppressedAdvice.add(key);try { localStorage.setItem("agentb.suppressedAdvice",JSON.stringify([...suppressedAdvice])); } catch {}} resolved();card.remove();};
-    yes.onclick = async () => { yes.disabled = true; try { await action(); resolved(); card.remove(); } catch (error) { line.textContent = error.message; yes.disabled = false; } };
-    no.onclick = () => { resolved(); card.remove(); };
-    if (primary) buttons.append(yes); buttons.append(no,never); card.append(line, buttons); return card;
+    const leave = () => { resolved(); card.remove(); };
+    const never = () => {
+        if (suppressedAdvice.size >= 256) suppressedAdvice.delete(suppressedAdvice.values().next().value);
+        suppressedAdvice.add(key);
+        try { localStorage.setItem("agentb.suppressedAdvice", JSON.stringify([...suppressedAdvice])); } catch {}
+        leave();
+    };
+    const card = createCard(document, { kind: "advice", who, say, box: { rows, note }, actions: [
+        ...(primary ? [{ label: primary.label, tone: "go", run: async () => { await primary.run(); leave(); } }] : []),
+        { label: "Don't show again", run: never }, { label: no, tone: "no", run: leave },
+    ] });
+    return card;
+}
+
+// item 3de: how much room there is, and the one step that makes more. Nothing here changes a
+// size or restarts a model by itself.
+export function compactionCard({ times, minutes, model, health = {}, managed = false, key, resolved }) {
+    const id = model?.id;
+    const size = value => Number(value).toLocaleString();
+    const set = Number(model?.context?.n_ctx || 0), most = Number(health.model_max || 0), larger = Number(health.larger_window || 0);
+    const allows = Number((health.window_current ? health.window : model?.capabilities?.n_ctx) || 0);
+    const save = window => api("/api/config", { connections: [{ id, context: { n_ctx: window } }] });
+    const rows = [["This model is set to", set], ["Its server allows", allows], ["The model supports", most]].map(([name, value]) => [name, value > 0 ? size(value) : "not reported"]);
+    let note = "", primary = null;
+    if (set && allows > set) primary = { label: `Set to ${size(allows)}`, run: () => save(allows) };
+    else if (managed && larger > set) primary = { label: `Restart at ${size(larger)}`, run: async () => save((await api("/api/model/larger", { connection_id: id })).n_ctx) };
+    else if (managed && most > set) note = "This computer's memory has no room for more.";
+    else if (most > set) note = model?.start_command_set ? "The model supports more. Change it in this model's start command." : "The model supports more. Change it where its server is started.";
+    else if (!allows && !most) note = "Its server does not say how much it allows. Try a smaller task or a model with more context.";
+    else note = "No more room. Try a smaller task or a model with more context.";
+    return modelAdviceCard({ say: `Compacted ${times} times in ${minutes} minute${minutes === 1 ? "" : "s"}`, rows, note, primary, key, resolved });
 }
 
 export const compactionAdvice = new Map();
@@ -360,16 +383,12 @@ export function observeCompactionAdvice(session, entry) {
     state.times = state.times.filter(previous=>time-previous<=600000).slice(-63); state.times.push(time);
     if (state.times.length<3 && !state.node) return;
     const id = session.connection_id;
-    const model = (store.connections?.length ? store.connections : store.config.connections || []).find(model=>model.id===id);
-    const set = Number(model?.context?.n_ctx || 0);
-    const health = store.connection_health?.[id];
-    const available = health?.window_current ? Number(health.window || 0) : Number(model?.capabilities?.n_ctx || 0);
-    const elapsed=Math.max(1,Math.round((time-state.times[0])/60000));
-    const suggestion=available>set && set>0 ? available : 0;
-    const line=`Compacted ${state.times.length} times in ${elapsed} min — this model is set to ${set.toLocaleString()}.`;
-    const message=line+(suggestion ? ` More context is available.` : ` Try a smaller task or a model with more context.`);
-    if (state.node) { state.node.querySelector(".command-say").textContent=message; return; }
-    const resolved=()=>{state.node=null;state.times=[];};
-    state.node=modelAdviceCard(message,suggestion?`Set to ${suggestion.toLocaleString()}`:"",()=>api("/api/config",{connections:[{id,context:{n_ctx:suggestion}}]}),resolved,`${session.id}:compaction`);
-    state.node?.classList.add("compaction-advice");
+    const previous = state.node;
+    state.node = compactionCard({
+        times: state.times.length, minutes: Math.max(1, Math.round((time - state.times[0]) / 60000)),
+        model: (store.connections?.length ? store.connections : store.config.connections || []).find(model => model.id === id),
+        health: store.connection_health?.[id], managed: id === "installed-local" && Boolean(store.model_states?.[id]),
+        key: `${session.id}:compaction`, resolved: () => { state.node = null; state.times = []; },
+    });
+    previous?.replaceWith(...(state.node ? [state.node] : []));
 }

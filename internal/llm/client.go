@@ -639,7 +639,10 @@ func responseShapeError(endpoint string, raw []byte, status int, contentType, fi
 // -- vLLM as max_model_len -- and the probe used to read only the id, so a window
 // it could have learned was left to be guessed by hand.
 type ModelEntry struct {
-	ID            string
+	ID string
+	// ModelMax is the most the model itself supports, where the server says so: llama-server's
+	// meta.n_ctx_train, LM Studio's max_context_length. vLLM's max_model_len is the server's limit.
+	ModelMax      int
 	ContextLength int
 	OwnedBy       string
 }
@@ -661,6 +664,9 @@ func (c *Client) ModelCatalog(ctx context.Context) ([]ModelEntry, error) {
 			ContextLength     int    `json:"context_length"`
 			MaxContextLength  int    `json:"max_context_length"`
 			MaxPositionEmbeds int    `json:"max_position_embeddings"`
+			Meta              struct {
+				Trained int `json:"n_ctx_train"`
+			} `json:"meta"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
@@ -668,7 +674,7 @@ func (c *Client) ModelCatalog(ctx context.Context) ([]ModelEntry, error) {
 	}
 	entries := make([]ModelEntry, 0, len(out.Data))
 	for _, entry := range out.Data {
-		entries = append(entries, ModelEntry{ID: entry.ID, OwnedBy: entry.OwnedBy, ContextLength: max(max(entry.MaxModelLen, entry.ContextLength), max(entry.MaxContextLength, entry.MaxPositionEmbeds))})
+		entries = append(entries, ModelEntry{ID: entry.ID, OwnedBy: entry.OwnedBy, ModelMax: max(entry.Meta.Trained, entry.MaxContextLength, entry.MaxPositionEmbeds), ContextLength: max(max(entry.MaxModelLen, entry.ContextLength), max(entry.MaxContextLength, entry.MaxPositionEmbeds))})
 	}
 	return entries, nil
 }

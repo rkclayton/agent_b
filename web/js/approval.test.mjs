@@ -139,20 +139,19 @@ test("a question card offers choices and a typed answer", () => {
 	const card = createApprovalCard(fakeDocument(), { event: { data: { kind: "question", call_id: "ask-1", question: "Choose", choices: ["One", "Two", "Three"] } } }, {
 		decide: (...args) => decided.push(args),
 	});
-	const actions = card.children.at(-1);
-	assert.equal(actions.children.length, 6);
-	actions.children[1].onclick();
-	const input = actions.children[3], simplify = actions.children[4], send = actions.children[5];
+	const [who, say, close, content, status, actions] = card.children;
+	assert.deepEqual([who.textContent, say.textContent, status.className, close.attributes["aria-label"]], ["agent_b asks", "Choose", "card-status", "Close"]);
+	const [, two, , input] = content.children, [send, simplify, skip] = actions.children;
+	assert.deepEqual(actions.children.map((button) => [button.textContent, button.className]), [["Send", "default go"], ["Simplify", "quiet"], ["Skip", "no"]]);
+	two.onclick();
 	input.value = "typed answer";
 	send.onclick();
-	// item 3c8: the x before the actions closes the question unanswered
-	const skip = card.children.at(-2);
-	assert.equal(skip.attributes["aria-label"], "Skip this question");
+	// items 3c8, 3de: Skip and the ✕ close the question unanswered
 	skip.onclick();
-	// item 3cb: Simplify stands apart from the choices and asks for a plainer question
-	assert.equal(simplify.textContent, "Simplify");
+	close.onclick();
+	// item 3cb: Simplify asks for a plainer question
 	simplify.onclick();
-	assert.deepEqual(decided, [["ask-1", "", "Two"], ["ask-1", "", "typed answer"], ["ask-1", "deny"], ["ask-1", "simplify"]]);
+	assert.deepEqual(decided, [["ask-1", "", "Two"], ["ask-1", "", "typed answer"], ["ask-1", "deny", undefined], ["ask-1", "deny", undefined], ["ask-1", "simplify", undefined]]);
 });
 
 // Item 34f: the command confirmation after outside content.

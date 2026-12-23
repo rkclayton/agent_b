@@ -4,6 +4,7 @@ import { operatorLogEntry } from "./operator-log.js";
 import { formatDuration, formatEndedRunTime } from "./duration.js";
 import { compactionFilesSummary } from "./compaction-row.js";
 import { createApprovalCard } from "./approval.js";
+import { createCard } from "./card.js";
 import { agentAuthor } from "./chat-lifecycle.js";
 import { activeRunMS } from "./run-summary.js";
 import { setTranscriptCopyRecord } from "./transcript-copy.js";
@@ -27,14 +28,17 @@ function contextAdviceCard(data,session) {
     const advice = data.model_advice;
     if (advice?.repeated_reasoning) {
         const elapsed = advice.thinking_ms >= 60000 ? `${Math.round(advice.thinking_ms / 60000)} min` : formatDuration(advice.thinking_ms);
-        const line = `Thought for ${elapsed} without answering, repeating itself.`;
-        if (!advice.presence_penalty) { const note=document.createElement("span");note.textContent=line;return note; }
+        const say = `Thought for ${elapsed} without answering, repeating itself`;
+        if (!advice.presence_penalty) { const note=document.createElement("span");note.textContent=`${say}.`;return note; }
         const mode=advice.thinking ? "thinking" : "nonthinking";
-        return modelAdviceCard(`${line} Set a repetition penalty of 1.5 for this model?`, "Set penalty 1.5", ()=>api("/api/config",{connections:[{id:advice.connection_id,sampling:{[mode]:{presence_penalty:1.5,from:{presence_penalty:"user"}}}}]}),undefined,`${session.id}:repetition`);
+        return modelAdviceCard({ say, rows:[["Repetition penalty", "1.5"]], key:`${session.id}:repetition`,
+            primary:{ label:"Set penalty 1.5", run:()=>api("/api/config",{connections:[{id:advice.connection_id,sampling:{[mode]:{presence_penalty:1.5,from:{presence_penalty:"user"}}}}]}) } });
     }
     if (!advice?.suggest_context) return null;
     const { connection_id, set_context, server_context, suggest_context } = advice;
-    return modelAdviceCard(`Set context ${set_context.toLocaleString()} · server limit about ${server_context.toLocaleString()}.`, `Set to ${suggest_context.toLocaleString()}`, () => api("/api/config", { connections:[{id:connection_id,context:{n_ctx:suggest_context}}] }),undefined,`${session.id}:context`);
+    return modelAdviceCard({ who:"agent_b stopped", say:"The reply was cut off at the server's limit", no:"Leave it", key:`${session.id}:context`,
+        rows:[["Set context", set_context.toLocaleString()], ["Server limit", `about ${server_context.toLocaleString()}`]],
+        primary:{ label:`Set to ${suggest_context.toLocaleString()}`, run:()=>api("/api/config", { connections:[{id:connection_id,context:{n_ctx:suggest_context}}] }) } });
 }
 
 function readyModelAdviceCard(session) {
@@ -46,10 +50,11 @@ function readyModelAdviceCard(session) {
         .sort((a,b)=>Date.parse(b.last_activity || b.created_at || 0)-Date.parse(a.last_activity || a.created_at || 0));
     const model = ready.find(model => model.id === recent[0]?.connection_id) || ready[0];
     const name = model.model || model.label || model.id;
-    return modelAdviceCard(`This chat's model isn't answering. ${name} is ready.`, `Switch to ${name}`, async () => {
+    const own = models.find(model => model.id === session.connection_id);
+    return modelAdviceCard({ say:"This chat's model isn't answering", rows:[["Not answering", own?.model || own?.label || session.connection_id], ["Ready", name]], no:"Wait", key:`${session.id}:model`, primary:{ label:`Switch to ${name}`, run:async () => {
         const result = await api(`/api/sessions/${encodeURIComponent(session.id)}`, {model:model.id});
         if (result.session) reduce({type:"snapshot",data:{sessions:{...store.sessions,[session.id]:{...session,...result.session}}}});
-    },undefined,`${session.id}:model`);
+    } } });
 }
 
 export function renderNotice(session, entry) {
@@ -66,24 +71,11 @@ export function renderNotice(session, entry) {
     row.append(disclosure);
     view = { row, content, fingerprint };
     if (entry.event?.type === "run.stopped" && entry.event.data?.reason === "model_stream_exhausted") {
-      row.classList.add("chat-stream-recovery");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = "Continue";
-      button.className = "chat-retry";
-      button.onclick = async () => {
-        button.disabled = true;
-        try {
-          await api("/api/message", { session_id: session.id, text: "Continue" });
-        } catch (error) {
-          button.disabled = false;
-          chatState.localNotice = error.message;
-          chatState.localAlarm = true;
-          renderComposer(store.sessions[selectedID()]);
-        }
-      };
-      row.append(button);
-      view.continueStream = button;
+      const [say, ...rest] = [...content.children].map(line => line.textContent).filter(Boolean);
+      const card = createCard(document, { kind: "stop", who: "agent_b stopped", say: say || content.textContent, box: { note: rest.join(" ") },
+        actions: [{ label: "Continue", tone: "go", run: () => api("/api/message", { session_id: session.id, text: "Continue" }) }] });
+      row.replaceChildren(card);
+      view.continueStream = card.querySelector(".command-actions");
     }
     entryViews.set(viewKey, view);
   }
@@ -121,17 +113,9 @@ export function noticeContent(session, entry, actionable) {
   const data = event.data && typeof event.data === "object" ? event.data : {};
   if(data.auto_allowed) {content.classList.add("chat-auto-allowed");content.textContent="⚡ allowed for this chat: "+data.what;return content;}
   if (event.type === "credential.needed") {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "chat-work-row";
-    button.innerHTML = '<span class="disclosure-caret" aria-hidden="true">▸</span><span class="chat-work-phrase"></span>';
     const service = microsoftServiceNames.get(data.origin) || "This service";
-    const label = data.service_sign_in ? `${service} needs its own sign-in` : `Credential needed · ${data.origin || "service"}`;
-    button.lastElementChild.textContent = label;
-    if (data.service_sign_in && data.origin) button.title = `${label} · ${data.origin}`;
-    else titleWhenCut(button.lastElementChild);
-    button.onclick = () => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "security", credential: { kind: data.kind, origin: data.origin, name: data.name } } }));
-    content.append(button);
+    content.append(createCard(document, { kind: "advice", who: "agent_b noticed", say: data.service_sign_in ? `${service} needs its own sign-in` : "A sign-in is needed", box: { note: data.origin || "" },
+      actions: [{ label: "Open sign-ins", tone: "go", run: () => { document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "security", credential: { kind: data.kind, origin: data.origin, name: data.name } } })); } }] }));
   } else if (event.type === "run.stopped") {
     if (data.reason === "done") { if(data.detail === "stopped before dispatch") content.textContent = "Not sent."; return content; }
     const line = document.createElement("span"); line.textContent = stopLine(data); content.append(line);

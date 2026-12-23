@@ -137,7 +137,7 @@ test("one named bubble rule dresses messages and every attachment 2u1", () => {
 
 test("one raised definition dresses every raised surface 2u4", () => {
   assert.match(tokens, /--raised-edge:#000;--raised-radius:calc\(var\(--chat-size,12px\) \* 5 \/ 6\);--raised-radius-tight:calc\(var\(--chat-size,12px\) \/ 4\);--raised-fill:#15181C;--raised-fill-deep:#0D1014;--raised-shadow:inset 0 1px 0 rgba\(232,238,244,\.10\),0 3px 8px rgba\(0,0,0,\.38\)/);
-  for (const selector of [".chat-bubble", ".file-chip", ".shell-menu", ".setting-menu", ".approval-card", ".settings-page", ".confirm-popover", ".settings-error-panel", ".chat-jump", ".chat-input-wrap"])
+  for (const selector of [".chat-bubble", ".file-chip", ".shell-menu", ".setting-menu", ".command-card", ".settings-page", ".chat-jump", ".chat-input-wrap"])
     assert.match(tokens, new RegExp(selector.replaceAll(".", "\\.")));
   assert.doesNotMatch(tokens, /\.(chat-work-summary|thinking-line|chat-live-status)[,{]/);
   assert.match(tokens, /background:var\(--raised-fill\)!important;border:1px solid var\(--raised-edge\)!important;border-radius:var\(--raised-radius\)!important;box-shadow:var\(--raised-shadow\)!important/);

@@ -50,6 +50,7 @@ type managedEntry struct {
 	asyncDone   chan struct{}
 	asyncCancel context.CancelFunc
 	removing    bool
+	largest     *int
 	spec        Spec
 	state       ModelState
 	process     *managedProcess

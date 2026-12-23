@@ -31,10 +31,14 @@ type Health struct {
 	Window        int    `json:"window,omitempty"`
 	WindowAt      string `json:"window_verified_at,omitempty"`
 	WindowCurrent bool   `json:"window_current"`
-	Effective     int    `json:"effective_window,omitempty"`
-	OutputReserve int    `json:"output_reserve,omitempty"`
-	SlotsChecked  bool   `json:"slots_checked,omitempty"`
-	ReportedSlots int    `json:"reported_slots,omitempty"`
+	// item 3de: the most the model itself supports, and the larger window an installed model
+	// could be started with on this machine; 0 when the server does not say or there is none
+	ModelMax      int  `json:"model_max,omitempty"`
+	LargerWindow  int  `json:"larger_window,omitempty"`
+	Effective     int  `json:"effective_window,omitempty"`
+	OutputReserve int  `json:"output_reserve,omitempty"`
+	SlotsChecked  bool `json:"slots_checked,omitempty"`
+	ReportedSlots int  `json:"reported_slots,omitempty"`
 	route         [sha256.Size]byte
 }
 
@@ -149,7 +153,14 @@ func (s *Checks) Check(ctx context.Context, connection config.Connection) Health
 	check, cancel := context.WithTimeout(ctx, time.Duration(max(5, min(connection.RequestTimeoutS, 15)))*time.Second)
 	defer cancel()
 	client := llm.New(&connection)
-	models, err := client.Models(check)
+	catalog, err := client.ModelCatalog(check)
+	models, modelMax := make([]string, 0, len(catalog)), 0
+	for _, entry := range catalog {
+		models = append(models, entry.ID)
+		if entry.ID == connection.Model || len(catalog) == 1 {
+			modelMax = entry.ModelMax
+		}
+	}
 	health := Health{Lamp: "ready", Word: "ready"}
 	switch {
 	case err != nil:
@@ -160,6 +171,10 @@ func (s *Checks) Check(ctx context.Context, connection config.Connection) Health
 		health = Health{Lamp: "amber", Word: "model not listed"}
 	}
 	health.route = healthRoute(&connection)
+	health.ModelMax = modelMax
+	if larger := s.Deps().Larger; larger != nil {
+		health.LargerWindow = larger(connection.ID)
+	}
 	previous := s.Current(connection.ID)
 	if previous.route == health.route {
 		health.Window, health.WindowAt = previous.Window, previous.WindowAt

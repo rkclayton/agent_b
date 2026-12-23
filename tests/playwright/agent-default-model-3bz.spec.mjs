@@ -149,10 +149,10 @@ test("3bz an agent has a default model and is offered on others", async ({}, tes
     await page.evaluate(async (id) => { const { api } = await import("/static/js/bus.js"); await api(`/api/sessions/${encodeURIComponent(id)}?force=1`, undefined, "DELETE"); }, second.id);
     await openSettings();
     await page.locator('[data-action="remove-connection"][data-id="third"]').click();
-    const popover = page.locator(".confirm-popover");
+    const popover = page.locator("[data-card=confirm]");
     await expect(popover).toContainText("It is the default model of Writer.");
-    await popover.locator("[data-remove-replacement]").selectOption("second");
-    expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".confirm-popover"))).toEqual([]);
+    await popover.getByLabel("Move them to").selectOption("second");
+    expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "[data-card=confirm]"))).toEqual([]);
     await page.screenshot({ path: testInfo.outputPath("3bz-remove-warning.png") });
     await popover.getByRole("button", { name: /and move them/ }).click();
     await settle(value => !value.config.connections.some(item => item.id === "third") && agentNamed("Writer", value)?.model_assignment?.connection_id === "second");

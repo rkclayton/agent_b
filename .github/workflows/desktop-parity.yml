@@ -2,6 +2,11 @@ name: desktop parity
 
 on:
   workflow_dispatch:
+    inputs:
+      browser_repro:
+        description: Reproduce the isolated Linux kept-browser check
+        type: boolean
+        default: false
   push:
     branches: [linux-l8-remote-desktop]
 
@@ -61,6 +66,22 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0t64 libnotify-bin libgomp1 librsvg2-bin xvfb x11-utils xauth
           go build -tags linuxdesktop -o "$RUNNER_TEMP/agentb-desktop" ./cmd/harness
           LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11 xvfb-run -a node tests/desktop-parity.mjs "$RUNNER_TEMP/agentb-desktop" "$RUNNER_TEMP/parity"
+      - name: Reproduce Linux private browser pipe failure
+        if: inputs.browser_repro
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          timeout 90 google-chrome --headless=new --disable-gpu --user-data-dir="$RUNNER_TEMP/first-start" --dump-dom about:blank
+          for candidate in chromium chromium-browser google-chrome google-chrome-stable microsoft-edge microsoft-edge-stable; do
+            command -v "$candidate" || true
+          done
+          passed=0
+          for attempt in 1 2 3; do
+            echo "isolated attempt $attempt"
+            if go test ./cmd/harness -run '^TestLinuxKeptBrowserInstalledOrNamesMissingBrowser$' -count=1 -v; then
+              passed=$((passed + 1))
+            fi
+          done
+          test "$passed" -ge 2
       - uses: actions/upload-artifact@v4
         if: always()
         with:

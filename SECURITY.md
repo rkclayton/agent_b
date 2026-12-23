@@ -117,9 +117,7 @@ it queries Windows hardware/process information and known executable locations a
 or start connections. The separate operator-selected **Install one here** action does download and start a model stack:
 the browser can submit only compile-time catalog IDs; URLs, exact byte counts, SHA-256 values, and backend archives come from the server's pinned catalog.
 Production downloads require HTTPS, reject HTTPS-to-HTTP redirects, stream into `.part` files under the data root with an exact `bytes+1` ceiling,
-and are renamed only after byte-count and SHA-256 verification. Runtime zip extraction follows verification, rejects traversal and links,
-caps total declared expansion at 2 GiB, checks each extracted length,
-and requires exactly one `llama-server.exe` before writing the saved command or starting anything. The server, not browser input,
+and are renamed only after byte-count and SHA-256 verification. Runtime extraction follows verification, rejects traversal and caps total declared expansion at 2 GiB. ZIP archives reject links; Linux tar archives permit only relative sibling shared-library aliases that resolve to regular files inside the extraction root. Each extracted length is checked, and exactly one llama-server executable is required before starting anything. The server, not browser input,
 obtains the selected backend's available memory; after checksum verification it reads the GGUF context/KV metadata,
 refuses an 8192-token context that cannot fit weights plus f16 KV cache and the fixed reserve,
 and writes the derived explicit context into the launcher and connection.
@@ -127,7 +125,7 @@ A malicious release host or DNS answer can deny service but cannot supply execut
 changing the browser recommendation table cannot change server-side artifacts or the memory used for context sizing.
 The installed server and GGUF deliberately run with the operator's authority, and local model installation does not provide containment.
 Model control holds a Windows process handle after checking its executable's resolved path against the saved executable
-under the install root; adoption additionally identifies the listener on the saved port. Stop waits on that same handle,
+under the install root; adoption additionally identifies the listener on the saved port. Linux adoption verifies the executable's file identity and exact saved arguments and holds a kernel pidfd. Stop waits on that same handle,
 so PID reuse cannot redirect termination. Removal validates every recorded file against the resolved root before deleting
 it, after process exit. The paired phone receives state and may request start or stop; no command or executable path is sent.
 Changing a chat’s permission mode, credential consent settings, language server commands or untrusted-content confirmation through HTTP requires the verified local client process to belong to the user who started Agent_b. Agent_b and its descendants are refused. The browser mutation token alone is insufficient.
@@ -457,6 +455,6 @@ runtime must also pass a hidden, 15-second `--version` check before model downlo
 
 ### Kokoro read-aloud
 
-The optional Windows x64 voice pack downloads over HTTPS into a staging directory. Each file has a pinned byte count and SHA-256. The runtime archive has a bounded, link-free extraction and the pack is renamed into place after verification. The child process runs without a window. It listens on loopback with a per-process secret and exits when Agent_b closes or removes the pack. The browser sends text to the local harness and the harness sends it to the local speech runtime. Chat text and audio stay on the PC. Agent_b does not log either.
+The optional Windows x64 and Linux amd64/arm64 voice packs download over HTTPS into a staging directory. Each file has a pinned byte count and SHA-256. The runtime archive uses the verified bounded extraction described above with a 48 MiB expansion limit, and the pack is renamed into place after verification. The child process runs without a window. It listens on loopback with a per-process secret and exits when Agent_b closes or removes the pack. The browser sends text to the local harness and the harness sends it to the local speech runtime. Chat text and audio stay on the PC. Agent_b does not log either.
 
 The optional Linux desktop package hosts the local authenticated page in the system WebKitGTK view, with its own private data folder. External document navigation opens in the user's ordinary browser; no debugging listener or native JavaScript host object is added. The headless listener remains numeric loopback only.

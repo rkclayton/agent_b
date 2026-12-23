@@ -67,7 +67,7 @@ func (d ImageDecision) Description() string {
 		return "The image tool is off."
 	}
 	if !d.HasProvider && d.Illustration {
-		if !hostplatform.Desktop {
+		if !hostplatform.SVGRenderingAvailable() {
 			return "Use image edits to mark up raster images already in the chat. Set an image provider to generate pictures on this host."
 		}
 		return "For offline SVG illustrations, draw the picture yourself and pass its SVG to image. The tool saves SVG and PNG. Use ab-icon for diagram symbols and edits for raster images already in the chat."
@@ -83,7 +83,7 @@ func (d ImageDecision) Description() string {
 	} else {
 		text += " It submits edits to that provider; edit support depends on the provider."
 	}
-	if d.Illustration && hostplatform.Desktop {
+	if d.Illustration && hostplatform.SVGRenderingAvailable() {
 		text += " Automatic can render the model's SVG when no suitable provider is available."
 	}
 	return text

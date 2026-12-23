@@ -5,6 +5,7 @@ package web
 import (
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -12,6 +13,12 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
+
+const signInSupported = true
+
+func platformSignInCommand(application, config, data string) string {
+	return fmt.Sprintf(`"%s" -installed-launch -at-logon -config "%s" -app-root "%s" -data-root "%s"`, filepath.Join(application, "Agent_b.exe"), config, application, data)
+}
 
 func nativeFolderPicker(initial string) (string, error) {
 	script := `Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description='Choose a folder'; $d.SelectedPath=$args[0]; if($d.ShowDialog() -eq 'OK'){[Console]::Out.Write($d.SelectedPath)}else{exit 2}`

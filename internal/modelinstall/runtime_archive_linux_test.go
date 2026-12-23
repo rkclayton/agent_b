@@ -40,7 +40,7 @@ func TestLinuxRuntimeArchiveRetryAndLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		files, err := extractRuntime(archive, root, 100)
+		files, err := ExtractRuntime(archive, root, 100)
 		if err != nil || len(files) != 2 {
 			t.Fatalf("extract: %v, %v", files, err)
 		}
@@ -48,7 +48,7 @@ func TestLinuxRuntimeArchiveRetryAndLinks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "bin", "llama-server"), []byte("bad"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := extractRuntime(archive, root, 100); err == nil {
+	if _, err := ExtractRuntime(archive, root, 100); err == nil {
 		t.Fatal("altered existing runtime accepted")
 	}
 }

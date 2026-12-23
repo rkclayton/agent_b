@@ -191,7 +191,7 @@ jobs:
       - name: Build and verify Linux desktop packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross libwebkit2gtk-4.1-0 libgtk-3-0t64 libnotify-bin xvfb x11-utils xauth
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross libwebkit2gtk-4.1-0 libgtk-3-0t64 libnotify-bin libgomp1 librsvg2-bin xvfb x11-utils xauth
           # Ubuntu's restricted user namespaces need an application-specific
           # permission for Chromium's own sandbox. Keep its sandbox enabled.
           if test -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns && test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1 && test -x /opt/google/chrome/chrome; then

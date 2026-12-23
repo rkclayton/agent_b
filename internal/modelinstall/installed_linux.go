@@ -37,6 +37,10 @@ func claimInstalled(pid int, s Spec) (*managedProcess, error) {
 		unix.Close(fd)
 		return nil, errors.New("installed executable ownership could not be proved")
 	}
+	if len(s.Args) > 0 && !installedArgumentsMatch(pid, s.Args) {
+		unix.Close(fd)
+		return nil, errors.New("installed process arguments could not be proved")
+	}
 	done := false
 	release := func() {
 		if !done {
@@ -85,12 +89,7 @@ func findInstalled(s Spec) (*managedProcess, error) {
 		if err != nil {
 			continue
 		}
-		body, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "cmdline"))
-		if err != nil {
-			continue
-		}
-		args := strings.Split(strings.TrimSuffix(string(body), "\x00"), "\x00")
-		if len(args) < 2 || !slices.Equal(args[1:], s.Args) {
+		if !installedArgumentsMatch(pid, s.Args) {
 			continue
 		}
 		p, err := claimInstalled(pid, s)
@@ -99,4 +98,13 @@ func findInstalled(s Spec) (*managedProcess, error) {
 		}
 	}
 	return nil, nil
+}
+
+func installedArgumentsMatch(pid int, expected []string) bool {
+	body, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline"))
+	if err != nil {
+		return false
+	}
+	args := strings.Split(strings.TrimSuffix(string(body), "\x00"), "\x00")
+	return len(args) > 1 && slices.Equal(args[1:], expected)
 }

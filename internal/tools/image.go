@@ -43,7 +43,7 @@ func (i *Image) SetRasterizer(render func(context.Context, string, int, int) ([]
 func NewImage() *Image      { return &Image{} }
 func (*Image) Name() string { return "image" }
 func (*Image) Description() string {
-	if !hostplatform.Desktop {
+	if !hostplatform.SVGRenderingAvailable() {
 		return "Make or change pictures. Generate through a configured provider or apply edits to a raster image already in the chat. Use symbols:true to list diagram symbols for visualization."
 	}
 	return `Make or change pictures. In Automatic without an image provider, draw your own SVG and save it as SVG and PNG. Use symbols:true to list diagram icons. Example:
@@ -69,7 +69,7 @@ func ImageEffect(decision config.ImageDecision, args map[string]any) string {
 	}
 	pictures, _ := args["pictures"].([]any)
 	if decision.Illustration && (!decision.HasProvider || isIllustrationEdit(pictures, args["svg"] != nil)) {
-		if !hostplatform.Desktop {
+		if !hostplatform.SVGRenderingAvailable() {
 			return "Edits an existing raster image locally and saves a PNG."
 		}
 		return "Renders an SVG illustration locally and saves the output."
@@ -82,7 +82,7 @@ func ImageEffect(decision config.ImageDecision, args map[string]any) string {
 
 func ImageSchemaFor(decision config.ImageDecision, schema map[string]any) {
 	properties, _ := schema["properties"].(map[string]any)
-	if !hostplatform.Desktop {
+	if !hostplatform.SVGRenderingAvailable() {
 		delete(properties, "svg")
 	}
 	field := func(name, description string) {
@@ -95,7 +95,7 @@ func ImageSchemaFor(decision config.ImageDecision, schema map[string]any) {
 		if count, ok := properties["count"].(map[string]any); ok {
 			count["maximum"] = 1
 		}
-		if hostplatform.Desktop {
+		if hostplatform.SVGRenderingAvailable() {
 			field("pictures", "Workspace or attached images. Supply edits for raster images, or replacement svg for SVG.")
 			field("size", "PNG width x height when drawing SVG. Defaults to 960x640.")
 		} else {

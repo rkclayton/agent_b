@@ -10,6 +10,8 @@ sudo apt install ./agentb-desktop-amd64.deb
 
 Open Agent_b from the application menu. The native WebKitGTK window hosts the same local app and data; it needs a desktop display. Stop a separately running headless instance before opening the desktop with the same data directory. Desktop updates use a new package.
 
+Settings → About can start the desktop app at sign-in. Setup installs the pinned CPU llama.cpp runtime and model on amd64 and arm64. The desktop package includes the native SVG renderer; Settings → Look & voice offers the downloadable Kokoro voices. Linux offers Ask and Skip permissions. Contained mode requires a separate restricted runner identity and is unavailable in this release.
+
 ## Headless
 
 [amd64 (x86_64)](../../../releases/latest/download/agentb-linux-amd64.tar.gz) · [arm64 (aarch64)](../../../releases/latest/download/agentb-linux-arm64.tar.gz) · [SHA256 checksums](../../../releases/latest/download/agentb-linux-SHA256SUMS). Download the matching archive and checksum file together.
@@ -38,3 +40,5 @@ Press Ctrl+C on the Linux host to stop. Download a new archive to update.
 Saved API keys and sign-in caches use private account-only files. For browser sign-in, Settings shows the authorization link and callback port. Forward that port over SSH (the same local and remote port) while signing in from your browser. Microsoft device-code sign-in can also be used.
 
 Install Chromium, Chrome or Edge on the Linux host to use Agent_b's headless browser tools. They keep a separate profile; no graphical desktop is required.
+
+On Ubuntu, install `libgomp1` for a local CPU model and `librsvg2-bin` for SVG illustration rendering when using the headless archive.

@@ -654,7 +654,7 @@ func (m *Manager) run(ctx context.Context, model Model, request Request, runtime
 			return
 		}
 		advance("runtime_unpack")
-		files, err := extractRuntime(archive, runtimeRoot, 2<<30)
+		files, err := ExtractRuntime(archive, runtimeRoot, 2<<30)
 		if err != nil {
 			fail(coded("unpack", fmt.Errorf("extract verified runtime: %w", err)))
 			return
@@ -714,7 +714,7 @@ func (m *Manager) run(ctx context.Context, model Model, request Request, runtime
 		fail(coded("server_start", fmt.Errorf("start verified llama-server: %w", err)))
 		return
 	}
-	launchedPID, launchedSpec = pid, Spec{Root: installRoot, Executable: serverPath}
+	launchedPID, launchedSpec = pid, Spec{Root: installRoot, Executable: serverPath, Args: args}
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
 	m.set(func(s *State) {
 		s.Phase = "starting"
@@ -724,9 +724,6 @@ func (m *Manager) run(ctx context.Context, model Model, request Request, runtime
 	})
 	advance("health")
 	if err := waitHealth(ctx, m.client, baseURL+"/health", m.healthTimeout); err != nil {
-		if p, claimErr := claimInstalled(pid, Spec{Root: installRoot, Executable: serverPath}); claimErr == nil {
-			_ = p.stop()
-		}
 		fail(fmt.Errorf("llama-server did not become ready: %w", err))
 		return
 	}
@@ -757,9 +754,6 @@ func (m *Manager) run(ctx context.Context, model Model, request Request, runtime
 	advance("connection")
 	if m.onReady != nil {
 		if err := m.onReady(ctx, ready); err != nil {
-			if p, claimErr := claimInstalled(pid, Spec{Root: installRoot, Executable: serverPath}); claimErr == nil {
-				_ = p.stop()
-			}
 			fail(fmt.Errorf("create local connection: %w", err))
 			return
 		}

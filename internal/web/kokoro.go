@@ -24,12 +24,32 @@ import (
 	"harness/internal/quietproc"
 )
 
-const kokoroRuntime = "speech-0.0.14-windows-x64"
 const kokoroModelURL = "https://huggingface.co/soniqo/Kokoro-82M-ONNX/resolve/a49a07fb772d5281a42570e8645bf238f7f73bf2/"
 const kokoroMaxAudio = 16 << 20
 
+var kokoroRuntime, kokoroExecutable, kokoroRuntimeAsset = speechRuntime(runtime.GOOS, runtime.GOARCH)
+
+func speechRuntime(osName, arch string) (string, string, modelinstall.Artifact) {
+	name, executable, archive, size, digest := "speech-0.0.14-windows-x64", "speech-server.exe", "runtime.zip", int64(5889929), "cd28e290c9f3e9be1e44d1267a226dc520ece45676e2fffe27cf82a1d36f48c1"
+	suffix := ".zip"
+	if osName == "linux" {
+		name, executable, archive, suffix = "speech-0.0.14-linux-"+arch, "speech-server", "runtime.tar.gz", ".tar.gz"
+		switch arch {
+		case "amd64":
+			size, digest = 9849706, "6cf0b0dc9a7c2bdd924d6ef11b2db1e94128f4434c45e376c6a6908e82295949"
+		case "arm64":
+			size, digest = 5921508, "e9cbe93b0981f2a15465085f8625d5858fc030b6908668c2f9985357c105a5e4"
+		default:
+			return "", "", modelinstall.Artifact{}
+		}
+	} else if osName != "windows" || arch != "amd64" {
+		return "", "", modelinstall.Artifact{}
+	}
+	return name, executable, modelinstall.Artifact{Name: archive, URL: "https://github.com/soniqo/speech-core/releases/download/v0.0.14/" + name + suffix, SHA256: digest, Bytes: size}
+}
+
 var kokoroAssets = []modelinstall.Artifact{
-	{Name: "runtime.zip", URL: "https://github.com/soniqo/speech-core/releases/download/v0.0.14/" + kokoroRuntime + ".zip", SHA256: "cd28e290c9f3e9be1e44d1267a226dc520ece45676e2fffe27cf82a1d36f48c1", Bytes: 5889929},
+	kokoroRuntimeAsset,
 	{Name: "kokoro-e2e.onnx", URL: kokoroModelURL + "kokoro-e2e.onnx", SHA256: "e2cc97637ae49e7322d8b2eecd35f80a66b184463f302d5a9e02f543d086075a", Bytes: 3643581},
 	{Name: "kokoro-e2e.onnx.data", URL: kokoroModelURL + "kokoro-e2e.onnx.data", SHA256: "ca3c8597908bb706b225f4bdc138343928fef0dcc3509362b18d0416790a1eba", Bytes: 162013184},
 	{Name: "us_gold.json", URL: kokoroModelURL + "us_gold.json", SHA256: "dc414872a49a28ae6c141463d502fd945f3b2fde040484fdc47d00cc4612686f", Bytes: 3000469},
@@ -113,8 +133,8 @@ func installKokoro(ctx context.Context, root string, client *http.Client, assets
 			return "Download failed for " + filepath.Base(asset.Name) + " (" + modelinstall.ArtifactFailure(err) + ")."
 		}
 	}
-	archive := filepath.Join(stage, "runtime.zip")
-	if err := modelinstall.ExtractZip(archive, stage, 48<<20); err != nil {
+	archive := filepath.Join(stage, assets[0].Name)
+	if _, err := modelinstall.ExtractRuntime(archive, stage, 48<<20); err != nil {
 		return "Could not unpack the voice runtime."
 	}
 	if err := os.Remove(archive); err != nil {
@@ -137,7 +157,7 @@ func (s *Server) kokoroRoot() string { return filepath.Join(s.roots.Data, "kokor
 
 func (s *Server) kokoroHandler(w http.ResponseWriter, r *http.Request) {
 	p, root := &s.kokoro, s.kokoroRoot()
-	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
+	if kokoroRuntime == "" {
 		writeJSON(w, 200, map[string]bool{"supported": false})
 		return
 	}
@@ -231,7 +251,7 @@ func (p *kokoroPack) start(root string) (*kokoroEngine, error) {
 	_ = listener.Close()
 	engine := &kokoroEngine{done: make(chan struct{}), ready: make(chan struct{}), url: "http://127.0.0.1:" + port, key: newMutationToken()}
 	bin := filepath.Join(root, kokoroRuntime, "bin")
-	engine.cmd = quietproc.Quiet(exec.Command(filepath.Join(bin, "speech-server.exe"), "--host", "127.0.0.1", "--port", port, "--model-dir", root))
+	engine.cmd = quietproc.Quiet(exec.Command(filepath.Join(bin, kokoroExecutable), "--host", "127.0.0.1", "--port", port, "--model-dir", root))
 	engine.cmd.Dir = bin
 	threads := min(6, max(1, runtime.NumCPU()/2))
 	engine.cmd.Env = append(os.Environ(), "SPEECH_SERVER_API_KEY="+engine.key, "SPEECH_CORE_KOKORO_ORT_THREADS="+strconv.Itoa(threads))
@@ -279,8 +299,8 @@ func (p *kokoroPack) start(root string) (*kokoroEngine, error) {
 var kokoroClient = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 
 func (s *Server) kokoroSpeak(w http.ResponseWriter, r *http.Request) {
-	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
-		http.Error(w, "Kokoro requires Windows x64.", http.StatusNotFound)
+	if kokoroRuntime == "" {
+		http.Error(w, "Kokoro is unavailable on this platform.", http.StatusNotFound)
 		return
 	}
 	if r.Method != http.MethodPost {

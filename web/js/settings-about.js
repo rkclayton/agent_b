@@ -20,6 +20,12 @@ function attrOf(value) {
   return String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
+function signInRow() {
+  const enabled = pendingValue("sign-in-start", !!signInStart?.enabled), error = signInStart?.error || "";
+  const control = `<button type="button" role="switch" aria-checked="${enabled}" aria-label="Start when I sign in" class="switch ${enabled ? "on" : ""}" data-action="sign-in-start" ${signInStart?.busy || !signInStart?.loaded ? "disabled" : ""}></button>`;
+  return row("Start when I sign in", `${control}${error ? `<span class="settings-update-note">${html(error)}</span>` : ""}`, error ? "invalid" : "");
+}
+
 function about() {
   const build = store.build || {};
   const tag = build.tag ? (String(build.tag).startsWith("v") ? build.tag : `v${build.tag}`) : "version unknown";
@@ -27,6 +33,7 @@ function about() {
   if (store.headless) {
     return `${subhead("This install")}${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit} · ${store.native_desktop ? "desktop" : "experimental headless"}`)}</code>`)}
       ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer" data-release-history>GitHub Releases</a>')}
+      ${signInStart?.supported ? signInRow() : ""}
       ${subhead("Updates")}${row("Update", store.native_desktop ? "Install the new desktop package to update." : "Download a new archive to update.")}
       ${subhead("Diagnostics")}${telemetry()}
       ${row("", '<button type="button" data-action="export-diagnostics">Export diagnostics</button>')}`;
@@ -98,11 +105,11 @@ function about() {
     ? `<button type="button" data-action="install-update" ${update.installing ? "disabled" : ""}>${update.installing ? "Starting…" : "Update"}</button>`
     : "";
   const checked = update.checked_at ? new Date(update.checked_at).toLocaleString() : "never";
-  const started = store.server_started_at ? new Date(store.server_started_at).toLocaleString() : "unknown", signInEnabled = pendingValue("sign-in-start", !!signInStart?.enabled), signInError = signInStart?.error || "", signInSwitch = `<button type="button" role="switch" aria-checked="${signInEnabled}" aria-label="Start when I sign in" class="switch ${signInEnabled ? "on" : ""}" data-action="sign-in-start" ${signInStart?.busy || !signInStart?.loaded ? "disabled" : ""}></button>`;
+  const started = store.server_started_at ? new Date(store.server_started_at).toLocaleString() : "unknown";
   return `${subhead("This install")}${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit}${build.dirty ? " · dirty" : ""} · ${signatureWord}`)}</code>`)}
     ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer" data-release-history>GitHub Releases</a>')}
     ${row("Server", `<span class="settings-server-value">server started <time class="settings-server-started">${html(started)}</time>, ${html(tag)}</span>`)}
-    ${row("Start when I sign in", `${signInSwitch}${signInError ? `<span class="settings-update-note">${html(signInError)}</span>` : ""}`, signInError ? "invalid" : "")}
+    ${signInRow()}
     ${subhead("Updates")}
     ${toggle("updates.auto_check", "Check for updates", store.config.updates?.auto_check !== false)}
     ${row("Checked", `<span>checked <time class="settings-update-checked">${html(checked)}</time></span><button type="button" data-action="check-update" ${update.checking ? "disabled" : ""}>${update.checking ? "Checking…" : "Check now"}</button>`, update.error ? "invalid" : "")}

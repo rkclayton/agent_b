@@ -92,6 +92,8 @@ func (a *harnessApp) wireTools() {
 	imageTool.SetHealth(a.web.ImageHealth())
 	if hostplatform.Desktop {
 		imageTool.SetRasterizer(renderPicturePNG)
+	} else if hostplatform.SVGRenderingAvailable() {
+		imageTool.SetRasterizer(hostplatform.NativeSVGRenderer)
 	}
 	processTool := tools.NewProcess(shellTool)
 	a.cleanup(func() { processTool.KillAll() })

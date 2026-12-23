@@ -111,7 +111,7 @@ func TestMediaCapabilitiesFollowConnectionAndToolset(t *testing.T) {
 	}
 	automatic := MediaCapabilities(config.Config{}, &config.Connection{}, map[string]bool{"image": true})
 	want := "offline SVG illustrations"
-	if !hostplatform.Desktop {
+	if !hostplatform.SVGRenderingAvailable() {
 		want = "mark up raster images"
 	}
 	if !strings.Contains(automatic, want) || strings.Contains(automatic, "System.Drawing") {

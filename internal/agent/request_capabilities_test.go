@@ -23,7 +23,7 @@ func TestEffectiveRequestCapabilityMatrix37u(t *testing.T) {
 	}}
 	ordinary := runner.effectiveRequestCapabilities(t.Context(), chat, &connection, cfg, false, false)
 	media := "offline SVG"
-	if !hostplatform.Desktop {
+	if !hostplatform.SVGRenderingAvailable() {
 		media = "mark up raster images"
 	}
 	if ordinary.Identity != promptIdentityUser || !slices.Contains(ordinary.names, "cronjob") || slices.Contains(ordinary.names, "schedule_state") ||

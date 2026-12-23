@@ -31,8 +31,22 @@ func TestLinuxNativeWindowLifecycle(t *testing.T) {
 	defer fixture.Close()
 	closed := make(chan error, 1)
 	asked := make(chan struct{}, 1)
+	profile := t.TempDir()
+	// WebKit's network helper can finish flushing its cache after the GTK
+	// window loop returns. Let that shutdown finish before TempDir's removal.
+	t.Cleanup(func() {
+		for deadline := time.Now().Add(5 * time.Second); ; {
+			if err := os.RemoveAll(profile); err == nil {
+				return
+			} else if time.Now().After(deadline) {
+				t.Errorf("remove closed WebKit profile: %v", err)
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
 	go func() {
-		closed <- RunNativeWindow(fixture.URL+"/chat", t.TempDir(), "Agent_b", func() bool {
+		closed <- RunNativeWindow(fixture.URL+"/chat", profile, "Agent_b", func() bool {
 			select {
 			case asked <- struct{}{}:
 			default:

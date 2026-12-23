@@ -585,6 +585,10 @@ func (s *Server) agentAction(w http.ResponseWriter, r *http.Request) {
 // reads and writes that same entry, so the two switches never disagree. On, it starts
 // exactly as the Start-menu shortcut does: through the hidden host, with its window.
 func (s *Server) signInStart(w http.ResponseWriter, r *http.Request) {
+	if !signInSupported || (s.headless && !s.nativeDesktop) {
+		writeJSON(w, http.StatusOK, map[string]any{"supported": false, "enabled": false})
+		return
+	}
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPost:
@@ -614,7 +618,7 @@ func (s *Server) signInStart(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error(), "enabled")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": enabled})
+	writeJSON(w, http.StatusOK, map[string]any{"supported": true, "enabled": enabled})
 }
 
 // the start-at-sign-in entry. The key paths are variables only so tests
@@ -627,7 +631,5 @@ var (
 )
 
 func (s *Server) signInCommand() string {
-	application := s.roots.Application
-	return fmt.Sprintf(`"%s" -installed-launch -at-logon -config "%s" -app-root "%s" -data-root "%s"`,
-		filepath.Join(application, "Agent_b.exe"), s.configPath, application, s.roots.Data)
+	return platformSignInCommand(s.roots.Application, s.configPath, s.roots.Data)
 }

@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-func extractRuntime(archive, destination string, limit int64) ([]string, error) {
+func ExtractRuntime(archive, destination string, limit int64) ([]string, error) {
 	if strings.HasSuffix(archive, ".tar.gz") {
 		return extractTarRuntime(archive, destination, limit)
 	}

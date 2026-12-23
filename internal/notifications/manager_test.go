@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"harness/internal/broker"
 	"harness/internal/events"
 )
 
@@ -269,7 +270,7 @@ type phoneStandIn struct {
 }
 
 func (p *phoneStandIn) NotificationState() string { return "not paired" }
-func (p *phoneStandIn) Notify(_ context.Context, _, _, message string) (string, error) {
+func (p *phoneStandIn) Notify(_ context.Context, _, _, message string, _ *broker.PushApproval) (string, error) {
 	p.sent++
 	p.last = message
 	return "not paired", nil

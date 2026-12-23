@@ -593,6 +593,19 @@ when the model fails or its line cannot be shown. A phone opens it with its own 
 without connecting; the broker and the push services see only the ciphertext. Older desktops send
 up to 200 bytes here, so a client still cuts what it shows.
 
+A push for an approval card also carries `approval`, so that the card can be answered from the lock
+screen (added 2026-12-23):
+
+```json
+{"kind":"approval_required","chat_id":"s1","notice":"Approval needed: run script","approval":{"call_id":"call-1","choices":[["once","Allow once"],["deny","Deny"]],"confirm":true}}
+```
+
+`call_id` and `choices` are the card's `call_id` and `approval_choices`, in the card's order. Answer
+with the `approve` route, as from the card. `confirm` is present and true when the card carries the
+confirm mark: offer no answer on the lock screen and open the card. The object is absent for a
+question, for a card without choices, when it would pass 1024 bytes, and from older desktops; the
+phone then opens the chat. A phone ignores fields it does not know.
+
 A desktop sends the push only once the chat has been out of sight for five minutes. It learns what
 the phone has open from `chat.open`: a phone that leaves a chat for its list sends `chat.open` with
 an empty `session_id`, and one that goes to the background closes its link.

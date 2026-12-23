@@ -1,9 +1,11 @@
 package broker
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +27,7 @@ func TestThePushTheBrokerForwardsIsSealedToTheDevice2kq(t *testing.T) {
 	if _, err := rand.Read(messageID); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Push(broker, messageID, "approval_required", "0123456789abcdef0123456789abcdef", "agent_b needs an answer"); err != nil {
+	if err := client.Push(broker, messageID, "approval_required", "0123456789abcdef0123456789abcdef", "agent_b needs an answer", nil); err != nil {
 		t.Fatal(err)
 	}
 	frame := broker.next(t)
@@ -82,7 +84,7 @@ func TestNotifyPushDoesNotRequirePhoneSession2pn(t *testing.T) {
 		{"item_stuck", "refused", FrameError, ErrorPayload{Code: "push_provider", Detail: "named reason", Fatal: false}},
 	}
 	for _, test := range cases {
-		if err := client.Notify(test.kind, strings.Repeat("a", 32), "PLANTED notice must not enter the log"); err != nil {
+		if err := client.Notify(test.kind, strings.Repeat("a", 32), "PLANTED notice must not enter the log", nil); err != nil {
 			t.Fatal(err)
 		}
 		_ = transport.next(t)
@@ -119,12 +121,12 @@ func TestAPushIsOneLineAndOneOfThreeKinds2kq(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A kind outside the three is refused rather than sent and discarded at the phone.
-	if err := client.Push(broker, messageID, "something_else", "0123456789abcdef0123456789abcdef", "x"); err == nil {
+	if err := client.Push(broker, messageID, "something_else", "0123456789abcdef0123456789abcdef", "x", nil); err == nil {
 		t.Fatal("a push of an unknown kind was sent")
 	}
 	// A long notice with line breaks becomes one line within the limit.
 	notice := strings.Repeat("a long line of notice text ", 20) + "\r\nand a second line"
-	if err := client.Push(broker, messageID, "run_stopped", "0123456789abcdef0123456789abcdef", notice); err != nil {
+	if err := client.Push(broker, messageID, "run_stopped", "0123456789abcdef0123456789abcdef", notice, nil); err != nil {
 		t.Fatal(err)
 	}
 	frame := broker.next(t)
@@ -178,4 +180,36 @@ func TestTheDeviceTokenIsRelayedAndNotKept2kq(t *testing.T) {
 		t.Fatal("a malformed device token was relayed")
 	}
 	_ = device
+}
+
+// The card travels sealed with its push, in the card's order; one too large for a push is left
+// out and the push still goes, and a push without a card is the bytes it always was.
+func TestAPushCarriesTheApprovalCard(t *testing.T) {
+	_, device, pairing := testPair(t)
+	open := func(approval *PushApproval) PushPayload {
+		t.Helper()
+		plain := PushPlaintext("approval_required", "s1", "Approval needed", approval)
+		if len(plain) > 1024+256 {
+			t.Fatalf("the push is %d bytes", len(plain))
+		}
+		box, err := SealPush(bytes.Repeat([]byte{7}, 32), pairing.DeviceAgreement, pairing.PairingID, "approval_required", make([]byte, 12), plain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opened, err := OpenPush(device.Agreement, pairing.PairingID, box)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return opened
+	}
+	card := &PushApproval{CallID: "call-1", Choices: [][]string{{"once", "Allow once"}, {"folder", "Always: this folder"}, {"deny", "Deny"}}, Confirm: true}
+	if got := open(card).Approval; got == nil || !reflect.DeepEqual(*got, *card) {
+		t.Fatalf("the card arrived as %+v", got)
+	}
+	if got := open(&PushApproval{CallID: strings.Repeat("x", 2000), Choices: card.Choices}); got.Approval != nil || got.Notice != "Approval needed" {
+		t.Fatalf("an oversized card gave %+v", got)
+	}
+	if plain := string(PushPlaintext("approval_required", "s1", "n", nil)); plain != `{"kind":"approval_required","chat_id":"s1","notice":"n"}` {
+		t.Fatal(plain)
+	}
 }

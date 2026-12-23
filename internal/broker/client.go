@@ -390,7 +390,7 @@ func (c *Client) DeliverNow(plaintext []byte) error {
 	return c.Send(messageID, plaintext, transport)
 }
 
-func (c *Client) Notify(kind, chatID, notice string) error {
+func (c *Client) Notify(kind, chatID, notice string, approval *PushApproval) error {
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
 	messageID := make([]byte, 16)
@@ -410,7 +410,7 @@ func (c *Client) Notify(kind, chatID, notice string) error {
 	c.pushes[(c.pushHead+c.pushLen)%maxPendingPushes] = kind
 	c.pushLen++
 	c.mu.Unlock()
-	err := c.Push(transport, messageID, kind, chatID, notice)
+	err := c.Push(transport, messageID, kind, chatID, notice, approval)
 	if err != nil {
 		c.mu.Lock()
 		c.pushLen--

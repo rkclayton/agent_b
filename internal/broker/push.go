@@ -54,7 +54,7 @@ func (c *Client) RegisterPush(transport Transport, deviceToken string) error {
 // Push seals one notice to the device and sends it. The kind is one of the three fixed
 // values; a notice is one line and at most 200 bytes, because the complete APNs payload
 // has to stay under its own ceiling and because a push is a hint, not a transcript.
-func (c *Client) Push(transport Transport, messageID []byte, kind, chatID, notice string) error {
+func (c *Client) Push(transport Transport, messageID []byte, kind, chatID, notice string, approval *PushApproval) error {
 	if !validPushKind(kind) {
 		return fmt.Errorf("push: %q is not one of the three kinds", kind)
 	}
@@ -77,7 +77,7 @@ func (c *Client) Push(transport Transport, messageID []byte, kind, chatID, notic
 	if _, err := rand.Read(nonce); err != nil {
 		return err
 	}
-	box, err := SealPush(ephemeral, c.pairing.DeviceAgreement, c.pairing.PairingID, kind, nonce, PushPlaintext(kind, chatID, notice))
+	box, err := SealPush(ephemeral, c.pairing.DeviceAgreement, c.pairing.PairingID, kind, nonce, PushPlaintext(kind, chatID, notice, approval))
 	if err != nil {
 		return err
 	}

@@ -28,6 +28,7 @@ type (
 	PairingOffer          = broker.PairingOffer
 	PairPeerPayload       = broker.PairPeerPayload
 	PushPayload           = broker.PushPayload
+	PushApproval          = broker.PushApproval
 	Problem               = broker.Problem
 	Session               = broker.Session
 	SessionFrame          = broker.SessionFrame

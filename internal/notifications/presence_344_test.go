@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"harness/internal/broker"
 	"harness/internal/events"
 )
 
@@ -26,7 +27,7 @@ type countingPhone struct {
 }
 
 func (p *countingPhone) NotificationState() string { return "ready" }
-func (p *countingPhone) Notify(_ context.Context, kind, chat, _ string) (string, error) {
+func (p *countingPhone) Notify(_ context.Context, kind, chat, _ string, _ *broker.PushApproval) (string, error) {
 	p.alerts = append(p.alerts, kind+":"+chat)
 	return "accepted", nil
 }

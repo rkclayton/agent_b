@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"harness/internal/broker"
 	"harness/internal/events"
 )
 
@@ -61,7 +62,7 @@ const alertMemory = 256
 
 type Phone interface {
 	NotificationState() string
-	Notify(context.Context, string, string, string) (string, error)
+	Notify(context.Context, string, string, string, *broker.PushApproval) (string, error)
 }
 
 type ChatNoticeState struct {
@@ -317,7 +318,7 @@ func (m *Manager) SendTest(ctx context.Context, way string) (map[string]string, 
 		}
 	}
 	if (way == "" || way == "phone") && phone != nil {
-		answer, err := phone.Notify(ctx, "run_stopped", "", "Agent_b test notification")
+		answer, err := phone.Notify(ctx, "run_stopped", "", "Agent_b test notification", nil)
 		if err != nil {
 			answer = "refused"
 		}
@@ -370,6 +371,7 @@ func (m *Manager) deliverEvent(ctx context.Context, event events.Event) {
 	if (!inSight || event.Type == events.ApprovalRequired) && m.phoneAlertDue(event, data) {
 		alert := heldAlert{kind: pushKind(event.Type), chatID: event.SessionID, runID: event.RunID, line: cardLine(event.Type, data), about: body, inSight: inSight}
 		alert.callID, _ = data["call_id"].(string)
+		alert.approval = pushApproval(event.Type, data)
 		if job, _ := data["scheduled_job"].(string); strings.TrimSpace(job) != "" {
 			// a scheduled job names itself and never its report (item 2zc)
 			alert.line, alert.about = events.HumanNoticeFor(events.ScheduledFinished, map[string]any{"scheduled_job": job, "reason": data["reason"]}).Happened, ""

@@ -293,7 +293,7 @@ func TestThePushBoxesAreReDerived2kq(t *testing.T) {
 			if got := hex.EncodeToString(PushAAD(pairing, vector.Kind)); got != vector.AADHex {
 				t.Errorf("aad = %s, want %s", got, vector.AADHex)
 			}
-			plaintext := PushPlaintext(vector.Kind, vector.ChatID, vector.Notice)
+			plaintext := PushPlaintext(vector.Kind, vector.ChatID, vector.Notice, nil)
 			if string(plaintext) != vector.PlaintextUTF8 {
 				t.Errorf("plaintext = %s, want %s", plaintext, vector.PlaintextUTF8)
 			}

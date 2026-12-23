@@ -343,7 +343,7 @@ func (c *BrokerClient) NotificationState() string {
 	return "paired, no notification permission"
 }
 
-func (c *BrokerClient) Notify(ctx context.Context, kind, chatID, notice string) (string, error) {
+func (c *BrokerClient) Notify(ctx context.Context, kind, chatID, notice string, approval *broker.PushApproval) (string, error) {
 	c.notifyMu.Lock()
 	defer c.notifyMu.Unlock()
 	c.mu.Lock()
@@ -362,7 +362,7 @@ func (c *BrokerClient) Notify(ctx context.Context, kind, chatID, notice string) 
 		}
 		c.mu.Unlock()
 	}()
-	if err := client.Notify(kind, chatID, notice); err != nil {
+	if err := client.Notify(kind, chatID, notice, approval); err != nil {
 		return "refused", err
 	}
 	timer := time.NewTimer(10 * time.Second)

@@ -4,22 +4,26 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	"harness/internal/broker"
 	"harness/internal/events"
 )
 
 // openPhone is a phone that says which chat it has open.
 type openPhone struct {
-	open  string
-	lines []string
+	open     string
+	lines    []string
+	approval *broker.PushApproval
 }
 
 func (p *openPhone) NotificationState() string { return "ready" }
 func (p *openPhone) OpenChat() string          { return p.open }
-func (p *openPhone) Notify(_ context.Context, kind, chat, line string) (string, error) {
+func (p *openPhone) Notify(_ context.Context, kind, chat, line string, approval *broker.PushApproval) (string, error) {
+	p.approval = approval
 	p.lines = append(p.lines, kind+"|"+chat+"|"+line)
 	return "accepted", nil
 }
@@ -166,5 +170,27 @@ func TestHeldAlertsAreBounded3cm(t *testing.T) {
 	t.Logf("one look and release with %d held: %s", len(f.away.held), time.Since(started))
 	if len(f.away.held) != alertMemory || len(f.phone.lines) != 0 {
 		t.Fatalf("held=%d sent=%d", len(f.away.held), len(f.phone.lines))
+	}
+}
+
+// An approval's push carries its card, confirm mark included; a question's does not.
+func TestAnApprovalAlertCarriesItsCard(t *testing.T) {
+	choices := [][]string{{"once", "Allow once"}, {"deny", "Deny"}}
+	for _, test := range []struct {
+		data map[string]any
+		want *broker.PushApproval
+	}{
+		{map[string]any{"call_id": "call-1", "name": "shell", "approval_choices": choices, "confirm": true}, &broker.PushApproval{CallID: "call-1", Choices: choices, Confirm: true}},
+		{map[string]any{"call_id": "call-1", "name": "shell", "approval_choices": choices}, &broker.PushApproval{CallID: "call-1", Choices: choices}},
+		{map[string]any{"call_id": "call-1", "name": "ask", "kind": "question"}, nil},
+	} {
+		f := newAwayFixture("A line", nil)
+		f.pass(0)
+		f.pass(6 * time.Minute)
+		f.raise(events.ApprovalRequired, "r1", test.data)
+		f.pass(6 * time.Minute)
+		if len(f.phone.lines) != 1 || !reflect.DeepEqual(f.phone.approval, test.want) {
+			t.Fatalf("%v: lines %v, card %+v", test.data, f.phone.lines, f.phone.approval)
+		}
 	}
 }

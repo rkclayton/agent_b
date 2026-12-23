@@ -458,7 +458,7 @@ func TestLiveBrokerPairsRoundTripsAndRevokes2kq(t *testing.T) {
 		PairingID: pairingID, DeviceKeyID: device.KeyID(),
 		DeviceAgreement: device.AgreementPublic(),
 	}, nil, nil)
-	if err := pushClient.Push(liveAgent.transport, pushID, "approval_required", "synthetic-chat", "Agent_b is waiting for your approval"); err != nil {
+	if err := pushClient.Push(liveAgent.transport, pushID, "approval_required", "synthetic-chat", "Agent_b is waiting for your approval", nil); err != nil {
 		t.Fatal(err)
 	}
 	pushAnswer := liveAgent.next(t, 20*time.Second)

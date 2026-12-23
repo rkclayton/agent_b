@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"harness/internal/broker"
 	"harness/internal/events"
 	"harness/internal/notifications"
 )
@@ -14,7 +15,7 @@ import (
 type targetPhone struct{}
 
 func (targetPhone) NotificationState() string { return "ready" }
-func (targetPhone) Notify(context.Context, string, string, string) (string, error) {
+func (targetPhone) Notify(context.Context, string, string, string, *broker.PushApproval) (string, error) {
 	return "accepted", nil
 }
 

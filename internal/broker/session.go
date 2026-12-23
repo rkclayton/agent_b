@@ -412,12 +412,25 @@ type PushPayload struct {
 	Kind   string `json:"kind"`
 	ChatID string `json:"chat_id"`
 	Notice string `json:"notice"`
+	// Approval answers the card from the lock screen; nil when there is none to answer.
+	Approval *PushApproval `json:"approval,omitempty"`
 }
+
+// PushApproval is what a phone needs to answer an approval card without opening the chat
+// (docs/app-message-v1.md, "The line a push carries").
+type PushApproval struct {
+	CallID  string     `json:"call_id"`
+	Choices [][]string `json:"choices"`           // decision and label, in the card's order
+	Confirm bool       `json:"confirm,omitempty"` // open the card instead of answering here
+}
+
+// pushApprovalLimit keeps the complete push far below the providers' 4 KB.
+const pushApprovalLimit = 1024
 
 // PushPlaintext is the canonical JSON: no whitespace, keys in this exact order. It is
 // built by hand rather than by the encoder because the ORDER is normative and a struct
 // tag change would silently break two implementations' agreement.
-func PushPlaintext(kind, chatID, notice string) []byte {
+func PushPlaintext(kind, chatID, notice string, approval *PushApproval) []byte {
 	quoted := func(value string) []byte {
 		out, _ := json.Marshal(value)
 		return out
@@ -428,6 +441,11 @@ func PushPlaintext(kind, chatID, notice string) []byte {
 	out = append(out, quoted(chatID)...)
 	out = append(out, []byte(`,"notice":`)...)
 	out = append(out, quoted(notice)...)
+	if approval != nil {
+		if card, err := json.Marshal(approval); err == nil && len(card) <= pushApprovalLimit {
+			out = append(append(out, `,"approval":`...), card...)
+		}
+	}
 	return append(out, '}')
 }
 

@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"harness/internal/broker"
 	"harness/internal/events"
 	"harness/internal/telemetry"
 )
@@ -32,9 +33,10 @@ type LineWriter func(ctx context.Context, chatID, about string) (string, error)
 
 type heldAlert struct {
 	kind, chatID, runID, callID string
-	line                        string // built from the card
-	about                       string // what the model is told happened; empty keeps the card's line
-	inSight                     bool   // raised in front of the person, who has not left since
+	line                        string               // built from the card
+	about                       string               // what the model is told happened; empty keeps the card's line
+	approval                    *broker.PushApproval // the card, to answer from the lock screen
+	inSight                     bool                 // raised in front of the person, who has not left since
 }
 
 type awayState struct {
@@ -230,7 +232,7 @@ func (m *Manager) push(ctx context.Context, alert heldAlert) {
 	if m.look()[alert.chatID] {
 		return // the person came back while the line was written
 	}
-	_, _ = phone.Notify(ctx, alert.kind, alert.chatID, line)
+	_, _ = phone.Notify(ctx, alert.kind, alert.chatID, line, alert.approval)
 }
 
 // modelLine is the model's line when it can be shown: one line, at most lineRunes characters,
@@ -242,6 +244,17 @@ func modelLine(text string) string {
 		return ""
 	}
 	return line
+}
+
+// pushApproval is the card as a phone answers it, or nil when it is not an approval.
+func pushApproval(eventType string, data map[string]any) *broker.PushApproval {
+	callID, _ := data["call_id"].(string)
+	choices, _ := data["approval_choices"].([][]string)
+	if eventType != events.ApprovalRequired || data["kind"] == "question" || callID == "" || len(choices) == 0 {
+		return nil
+	}
+	confirm, _ := data["confirm"].(bool)
+	return &broker.PushApproval{CallID: callID, Choices: choices, Confirm: confirm}
 }
 
 func cardLine(eventType string, data map[string]any) string {

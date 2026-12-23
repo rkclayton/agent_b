@@ -84,7 +84,7 @@ func ContextBand(tokens int) string {
 // ServerKind takes the server word a probe saved and the connection's protocol.
 func ServerKind(server, protocol string) string {
 	if protocol == "anthropic-messages" {
-		return "Anthropic"
+		return "anthropic-messages"
 	}
 	switch strings.ToLower(server) {
 	case "llama.cpp":

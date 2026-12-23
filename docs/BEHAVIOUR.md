@@ -70,7 +70,7 @@
 | The model adds or corrects a grouped fact | Writes the current value and its bounded revisions together before replacing the existing memory file. | Agents → Memory. |
 | Working data reaches its retention limit | Removes eligible logs, expired exports and temporary files. The local chat folder watcher updates the index after changes. | Storage and log retention. |
 | Window placement or layout changes | Stores the dimensions of the native window and the browser's local chat layout preferences. | The displayed layout. |
-| An explicit close, crash, install or update is recorded | Appends local diagnostics, records install progress, and may update restart or intentional-quit markers. Native Close does not flip the Windows startup switch. | About, launcher log and install transcript. |
+| An explicit close, crash, install or update is recorded | Appends local diagnostics, records install progress and the step a start has reached, and may update restart or intentional-quit markers. Native Close does not flip the Windows startup switch. | About, launcher log and install transcript. |
 
 ## Release tooling
 
@@ -195,6 +195,7 @@ write cmd/harness/install_native_windows.go 5
 write cmd/harness/lifetime.go 7
 write cmd/harness/main.go 8
 write cmd/harness/startup_launch.go 1
+write cmd/harness/startup_stopped.go 3
 write cmd/harness/startup_tools.go 2
 write internal/agent/delegate_write.go 9
 write internal/agent/gate.go 2

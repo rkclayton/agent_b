@@ -29,7 +29,7 @@ func TestSpecsAreClosedWords3cs(t *testing.T) {
 		{"context", ContextBand(131072), "128-256k"}, {"context", ContextBand(262144), "128-256k"}, {"context", ContextBand(1_000_000), ">256k"},
 		{"context", ContextBand(0), "unknown"},
 		{"server", ServerKind("llama.cpp", ""), "llama.cpp"}, {"server", ServerKind("vllm", ""), "vLLM"}, {"server", ServerKind("ollama", ""), "Ollama"},
-		{"server", ServerKind("openai-compatible", ""), "OpenAI-compatible"}, {"server", ServerKind("unknown", "anthropic-messages"), "Anthropic"},
+		{"server", ServerKind("openai-compatible", ""), "OpenAI-compatible"}, {"server", ServerKind("unknown", "anthropic-messages"), "anthropic-messages"},
 		{"server", ServerKind("https://studio.example/v1", ""), "other"},
 		{"cores", CoresBand(4), "1-4"}, {"cores", CoresBand(8), "5-8"}, {"cores", CoresBand(16), "9-16"}, {"cores", CoresBand(24), ">16"}, {"cores", CoresBand(0), "unknown"},
 		{"memory", MemoryBand(4 * gb), "<8"}, {"memory", MemoryBand(8 * gb), "8-16"}, {"memory", MemoryBand(16*gb - gb/2), "16-32"},

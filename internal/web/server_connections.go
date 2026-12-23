@@ -884,6 +884,9 @@ func (s *Server) saveSettings(patch map[string]any, operator func() error, scope
 		}()
 	}
 	s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked}))
+	if previous.Approval.ConfirmOnPhone != next.Approval.ConfirmOnPhone {
+		s.bus.PublishTransient(events.New("pocket.changed", "", "", map[string]any{}))
+	}
 	if s.updater != nil {
 		s.updater.ConfigChanged(context.Background())
 	}

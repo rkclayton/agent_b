@@ -682,6 +682,13 @@ export async function runAction(event, button, action, id) {
   }
 	// pairing a phone is three presses — Pair, compare, They match — and
 	// each one is an action rather than a setting, because none of them is a value.
+	if (action === "pocket-switch") {
+		const saved = settingsState.brokerStatus.pocket;
+		if (!saved?.peer || !["clipboard", "look"].includes(id)) return;
+		const key = `pocket:${id}`, enabled = !pendingValue(key, !!saved[id]);
+		stageAction(key, !!saved[id], enabled, async () => { settingsState.brokerStatus.pocket = await api("/api/broker", { action: "pocket-switch", peer: saved.peer, part: id, enabled }); });
+		render(); return;
+	}
 	if (action === "broker-pair" || action === "broker-confirm" || action === "broker-revoke" || action === "broker-cancel" || action === "broker-lan-allow") {
 		const verb = { "broker-pair": "pair", "broker-confirm": "confirm", "broker-revoke": "revoke", "broker-cancel": "cancel", "broker-lan-allow": "lan-allow" }[action];
 		settingsState.brokerMessage = verb === "pair" ? "asking the broker for a pairing code…" : "";

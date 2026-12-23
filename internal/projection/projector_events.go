@@ -340,7 +340,7 @@ func projectApprovalRequired(next Snapshot, record Record) Snapshot {
 	next.Run.Status = "paused"
 	next.Run.PausedFor = "approval"
 	switch stringValue(eventMap(record.Event.Data)["kind"]) {
-	case "question", "photo":
+	case "question", "photo", "network":
 		next.Run.PausedFor = "answer"
 	case "credential":
 		next.Run.PausedFor = "credential"
@@ -903,7 +903,7 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		if name == "" && sentText != "" {
 			name, _, _ = strings.Cut(wrapper.Message.Content, "\n\n")
 		}
-		entry := ChatEntry{Type: "user", RequestID: wrapper.Message.RequestID, Key: "message:" + wrapper.Message.ID, Text: wrapper.Message.Content, Attachments: append([]events.Attachment(nil), wrapper.Message.Attachments...), ScheduledTextAvailable: sentText != "", ScheduleName: name, AgentMail: wrapper.Message.AgentMail}
+		entry := ChatEntry{Type: "user", RequestID: wrapper.Message.RequestID, Key: "message:" + wrapper.Message.ID, Text: wrapper.Message.Content, Attachments: append([]events.Attachment(nil), wrapper.Message.Attachments...), ScheduledTextAvailable: sentText != "", ScheduleName: name, AgentMail: wrapper.Message.AgentMail, PlaceLabel: wrapper.Message.PlaceLabel}
 		if name != "" || entry.AgentMail != nil {
 			entry.RespondedAt = record.Event.TS
 		}

@@ -175,6 +175,7 @@ const deviceStreamTick = 100 * time.Millisecond
 // sent (item 2wt); docs/app-message-v1.md quotes it and a test holds them
 // equal. Everything else — config.changed first — stays on the PC.
 var deviceSessionlessEvents = []string{
+	"pocket.changed",
 	events.AgentTools,       // 2ws: an agent's tools after a toggle
 	events.ChatDeleted,      // the iOS chat list removes the row
 	events.ChatListPatch,    // the iOS chat list's folders
@@ -819,6 +820,17 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		event.Data = data
 		send(map[string]any{"v": 1, "kind": "event", "data": event})
 	}
+	sendNetwork := func(event events.Event, request agent.NetworkRequest) {
+		if live == nil || live.device == "" || live.device != request.Pairing {
+			return
+		}
+		data := map[string]any{"session_id": request.SessionID, "call_id": request.CallID}
+		if event.Type == agent.NetworkRequested {
+			data["question"], data["chat_name"], data["pc_name"], data["expires_at"] = request.Question, request.ChatName, pcName, request.Expires
+		}
+		event.Data = data
+		send(map[string]any{"v": 1, "kind": "event", "data": event})
+	}
 	var patches <-chan projection.Patch
 	var liveChanged <-chan struct{}
 	if live != nil {
@@ -895,6 +907,9 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		for _, request := range s.runner.Gate().PendingPhotos(live.device) {
 			sendPhoto(events.New(agent.PhotoRequested, "", "", nil), request)
 		}
+		for _, request := range s.runner.Gate().PendingNetworks(live.device) {
+			sendNetwork(events.New(agent.NetworkRequested, "", "", nil), request)
+		}
 	}
 	for _, state := range s.modelStates() {
 		send(map[string]any{"v": 1, "kind": "event", "data": events.New("model.state", "", "", state)})
@@ -968,6 +983,12 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 			if event.Type == agent.PhotoRequested || event.Type == agent.PhotoClosed {
 				if request, ok := event.Data.(agent.PhotoRequest); ok {
 					sendPhoto(event, request)
+				}
+				continue
+			}
+			if event.Type == agent.NetworkRequested || event.Type == agent.NetworkClosed {
+				if request, ok := event.Data.(agent.NetworkRequest); ok {
+					sendNetwork(event, request)
 				}
 				continue
 			}

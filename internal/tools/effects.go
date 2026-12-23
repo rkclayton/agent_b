@@ -32,6 +32,7 @@ var toolEffects = map[string]toolEffect{
 	"todo":           {"Reads or changes the chat's task list.", false},
 	"ask":            {"Asks the user for input.", false},
 	"ask_photo":      {"Sends a request to the linked phone and waits for its answer.", false},
+	"ask_network":    {"Asks the linked phone for its network reading with the person's approval.", false},
 }
 
 func serviceReadMethod(method string) bool {

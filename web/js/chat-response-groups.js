@@ -212,6 +212,7 @@ function actionClause({ kind, count }) {
   case "task_failed": return one ? "1 task action failed" : `${count} task actions failed`;
   case "ask": return one ? "asked you" : `asked you ${count} times`;
   case "ask_photo": return one ? "asked for a photo" : `asked for photos ${count} times`;
+  case "ask_network": return one ? "asked for a network reading" : `asked for network readings ${count} times`;
   case "delegate": return one ? "delegated a task" : `delegated ${count} tasks`;
   case "files.delivered": return one ? "shared a file" : `shared ${count} files`;
   default: {

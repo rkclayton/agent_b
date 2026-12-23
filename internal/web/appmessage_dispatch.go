@@ -62,6 +62,8 @@ var appMessageRoutes = map[string]struct{}{
 	"chat.mirror.take": {}, "skill.author": {}, "model.start": {}, "model.stop": {},
 	"phone.access": {}, "phone.setting.set": {}, "phone.folder.list": {}, "phone.file.pull": {},
 	"phone.file.send": {},
+	"pocket.state":    {}, "task.list": {}, "task.save": {}, "task.remove": {}, "task.run": {}, "place.event": {}, "network.answer": {},
+	"clipboard.get": {}, "clipboard.set": {}, "screen.look": {},
 }
 
 type appRequestUnit struct {
@@ -171,6 +173,11 @@ func (s *Server) dispatchAppMessage(deviceID string, unit []byte, live *phoneStr
 	if phoneaccess.Route(request.Route) {
 		// The scope is checked on every part, including retries after revocation.
 		return responseUnit(request.ID)(s.phone.Access.Scoped(deviceID, phoneaccess.Request{ID: request.ID, Route: request.Route, Body: request.Body}))
+	}
+	if request.Route == "clipboard.get" || request.Route == "clipboard.set" || request.Route == "screen.look" {
+		// Private desktop reads never enter the general response cache, and the
+		// current pairing's switch is checked even for a repeated request.
+		return s.phoneReply(request.ID, s.pocketDesktop(deviceID, request))
 	}
 	if (request.Route == "chat.move" || phoneCreateNamesFolder(request)) && !s.phone.Access.ChatFolderScope(deviceID) {
 		return s.appProblem(request.ID, http.StatusForbidden, "chat_scope_required")
@@ -331,6 +338,17 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 	c := phoneCaller(deviceID, "")
 	body := request.Body
 	switch request.Route {
+	case "pocket.state":
+		if !decodePhoneFields(body, &struct{}{}) {
+			return problem(400, "invalid_body")
+		}
+		return s.pocketState(deviceID)
+	case "network.answer":
+		return s.answerPocketNetwork(deviceID, request)
+	case "clipboard.get", "clipboard.set", "screen.look":
+		return s.pocketDesktop(deviceID, request)
+	case "task.list", "task.save", "task.remove", "task.run", "place.event":
+		return s.pocketTasks(deviceID, request)
 	case "message":
 		return s.phoneMessage(deviceID, request.ID, body)
 	case "chat.export":

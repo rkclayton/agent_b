@@ -52,11 +52,12 @@ var relayWaitingRoutes = map[string]bool{
 	"chat.delete.all":        true,
 	"phone.file.pull":        true,
 	"phone.file.send":        true,
+	"screen.look":            true,
 }
 
 // RelayWaitingKinds is § 7.1's waiting row in the document's order.
 func RelayWaitingKinds() []string {
-	return []string{"chat.attachment.upload", "chat.file", "part", "chat.mirror", "chat.mirror.since", "chat.mirror.take", "skill.author", "chat.delete.all", "phone.file.pull", "phone.file.send"}
+	return []string{"chat.attachment.upload", "chat.file", "part", "chat.mirror", "chat.mirror.since", "chat.mirror.take", "skill.author", "chat.delete.all", "phone.file.pull", "phone.file.send", "screen.look"}
 }
 
 // unitHead is the only part of an app-message unit this package reads: its kind, and a
@@ -79,7 +80,7 @@ func readUnitHead(plaintext []byte) (unitHead, bool) {
 // relay: a `part`, or a request whose route is in the waiting row.
 func WaitsForDirect(plaintext []byte) bool {
 	// a cheap screen first: every waiting unit names "part" or one of the routes
-	if !bytes.Contains(plaintext, []byte(`"part"`)) && !bytes.Contains(plaintext, []byte(`"chat.`)) && !bytes.Contains(plaintext, []byte(`"skill.author"`)) && !bytes.Contains(plaintext, []byte(`"phone.file.`)) {
+	if !bytes.Contains(plaintext, []byte(`"part"`)) && !bytes.Contains(plaintext, []byte(`"chat.`)) && !bytes.Contains(plaintext, []byte(`"skill.author"`)) && !bytes.Contains(plaintext, []byte(`"phone.file.`)) && !bytes.Contains(plaintext, []byte(`"screen.look"`)) {
 		return false
 	}
 	head, ok := readUnitHead(plaintext)

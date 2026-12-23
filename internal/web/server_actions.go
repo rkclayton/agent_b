@@ -233,6 +233,7 @@ func (s *Server) cancelProbes(sessionID string, all bool) {
 }
 
 type approveInput struct {
+	Confirmed bool   `json:"confirmed,omitempty"`
 	SessionID string `json:"session_id"`
 	CallID    string `json:"call_id"`
 	Decision  string `json:"decision"`
@@ -244,6 +245,9 @@ func (s *Server) approve(w http.ResponseWriter, r *http.Request) { pageOp(w, r, 
 func (s *Server) decideCall(c caller, body approveInput) reply {
 	if s.runner == nil {
 		return errorReply(409, "runtime unavailable", "call_id")
+	}
+	if c.paired && body.Decision != "deny" && !body.Confirmed && s.ConfigSnapshot().Approval.ConfirmOnPhone && s.runner.Gate().PhoneConfirmation(body.SessionID, body.CallID) {
+		return problem(409, "confirmation_required")
 	}
 	var before func()
 	// item 351: a paired phone's "approve" is its plain yes (docs/app-message-v1.md). On a

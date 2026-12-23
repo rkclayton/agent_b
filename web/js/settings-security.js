@@ -69,6 +69,7 @@ function shell(page, context) {
 	${row("New chats start on", `<span class="setting-value">${lock(contained.policy_start || contained.locked)}${html(start[0].toUpperCase() + start.slice(1))}</span>`)}
     ${contained.windows ? row(`${lock(contained.policy_contained)}Contained mode`, `<button type="button" role="switch" aria-label="Contained mode" aria-checked="${containedSelected}" class="switch ${containedSelected?"on":""}" data-action="contained-toggle" ${contained.policy_contained?"disabled":""}></button>${contained.unavailable?`<span class="control-note">${html(contained.unavailable)}</span>`:""}`) : ""}
 	${approvalChoices(store.config.approval?.mode)}
+	${toggle("approval.confirm_on_phone", "Confirm on my phone with fingerprint", !!store.config.approval?.confirm_on_phone)}
 	${row(untrustedOperatorLabel, `<button type="button" role="switch" aria-label="${attr(untrustedOperatorLabel)}" aria-checked="${askUntrustedOperator}" class="switch ${askUntrustedOperator ? "on" : ""}" data-action="untrusted-operator-toggle"></button>`)}
 	${errors.get("shell.ask_untrusted_operator") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("shell.ask_untrusted_operator"))}</p>` : ""}
 	${toggle("credentials.ask_before_use", "Ask before using a stored login", askLogin)}
@@ -79,7 +80,7 @@ function shell(page, context) {
 	${errors.get("registered_folders") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("registered_folders"))}</p>` : ""}
 	${errors.get("shell.trusted_folders") ? `<p class="settings-feedback alarm">${html(errors.get("shell.trusted_folders"))}</p>` : ""}
 	`, `<button type="button" data-action="trusted-folder-add" ${context.trustedFolderEditor != null ? "disabled" : ""}>Add folder</button>`) + standingGrantRows(),
-	phone: () => brokerRows() + phoneAccessRows(context),
+  phone: () => brokerRows() + pocketRows(context) + phoneAccessRows(context),
 	credentials: () => credentialRows(context.credentialQuery || "") + connectors(context),
 	advanced: () => `${subhead("Experimental")}
 	${row("Quick check", `<button type="button" role="switch" aria-checked="${quickCheck}" aria-label="Quick check before confirmations" aria-describedby="quick-check-tip" class="switch ${quickCheck ? "on" : ""}" data-action="config-toggle" data-path="shell.quick_check_untrusted" data-value="${!quickCheck}"><span></span></button><span class="setting-tip" tabindex="0" role="note" id="quick-check-tip" aria-label="${attr(quickCheckTip)}" data-tip="${attr(quickCheckTip)}">ⓘ</span>`)}
@@ -247,6 +248,16 @@ function brokerRows() {
 	${feedback(brokerMessage, brokerAlarm)}`;
 }
 
+function pocketRows(context) {
+  const status = brokerStatus || {};
+  if (!status.pocket?.peer) return "";
+  const rows = [["clipboard", "Clipboard"], ["look", "Look"]].filter(([part]) => status[`pocket_${part}`]).map(([part, label]) => {
+    const on = context.pendingValue(`pocket:${part}`, !!status.pocket[part]);
+    return row(label, `<button type="button" role="switch" aria-label="${label}" aria-checked="${on}" class="switch ${on ? "on" : ""}" data-action="pocket-switch" data-id="${part}"></button>`);
+  }).join("");
+  return rows ? patternGroup("Pocket", rows) : "";
+}
+
 function phoneAccessRows({ phoneAccessOpen, phoneAccess, phoneAccessError, actionDrafts }) {
   if (!brokerStatus.paired_device) return "";
   const button = `<button type="button" data-action="phone-access-open" aria-expanded="${!!phoneAccessOpen}">Phone access</button>`;
@@ -302,6 +313,7 @@ export const securityActions = actionTable([
   "trusted-folder-delete", "trusted-folder-save", "trusted-folder-cancel", "registered-folder-remove", "untrusted-operator-toggle", "contained-toggle",
   "open-setup", "session-tool-toggle",
   "broker-pair", "broker-confirm", "broker-revoke", "broker-cancel", "broker-lan-allow",
+  "pocket-switch",
   "phone-access-open", "phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder", "phone-add-route", "phone-remove-route",
   "credential-open-add", "credential-edit", "credential-cancel-add", "credential-add", "credential-entra-add", "credential-google-add", "credential-sign-in",
   "credential-device-code", "credential-sign-out", "credential-remove",

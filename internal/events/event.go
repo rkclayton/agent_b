@@ -264,6 +264,7 @@ type Message struct {
 	OK              *bool        `json:"ok,omitempty"`
 	Attachments     []Attachment `json:"attachments,omitempty"`
 	ScheduleName    string       `json:"schedule_name,omitempty"`
+	PlaceLabel      string       `json:"place_label,omitempty"`
 	ScheduledDraft  bool         `json:"scheduled_draft,omitempty"`
 	ScheduledReport string       `json:"scheduled_report,omitempty"`
 	AgentMail       *AgentMail   `json:"agent_mail,omitempty"`

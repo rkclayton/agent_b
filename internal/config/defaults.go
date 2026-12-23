@@ -53,6 +53,7 @@ func UpgradeAgentToolsets(agents []Agent) {
 	beforeVisualization := FullToolset()[:19]
 	beforePhoto := FullToolset()[:20]
 	beforeAgentSkill := FullToolset()[:21]
+	beforeNetwork := FullToolset()[:22]
 	for index := range agents {
 		agent := &agents[index]
 		// Item 30d removed persistent PowerShell: a toolset that named it drops it.
@@ -60,7 +61,7 @@ func UpgradeAgentToolsets(agents []Agent) {
 		if agent.ToolsetCustomized {
 			continue
 		}
-		for _, previous := range [][]string{legacyFull, previousFull, priorCurrent, beforeTodoAsk, beforeProcess, beforeCode, beforeVisualization, beforePhoto, beforeAgentSkill} {
+		for _, previous := range [][]string{legacyFull, previousFull, priorCurrent, beforeTodoAsk, beforeProcess, beforeCode, beforeVisualization, beforePhoto, beforeAgentSkill, beforeNetwork} {
 			if sameToolNames(agent.Toolset, previous) {
 				agent.Toolset = FullToolset()
 				break

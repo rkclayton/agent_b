@@ -192,7 +192,8 @@ type Cron struct {
 }
 
 type Approval struct {
-	Mode string `json:"mode"`
+	Mode           string `json:"mode"`
+	ConfirmOnPhone bool   `json:"confirm_on_phone,omitempty"`
 }
 
 type Deliver struct {

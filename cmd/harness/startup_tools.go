@@ -203,5 +203,6 @@ func registeredToolCatalog(cfg *config.Config, fileBoundary *tools.FileBoundary,
 		tools.ScheduleState{},
 		bound.agentSkill,
 		bound.talk,
+		tools.AskNetwork{},
 	)
 }

@@ -967,6 +967,9 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	if name == "ask_photo" {
 		return r.askPhoto(ctx, s, runID, callID, args)
 	}
+	if name == "ask_network" {
+		return r.askNetwork(ctx, s, runID, callID, args)
+	}
 	if mode == permissionpolicy.Contained && containedLocalService(name, args, cfg) {
 		if args["run_as_user"] == true {
 			return r.containedRunAsUser(ctx, s, runID, callID, name, args, policy)

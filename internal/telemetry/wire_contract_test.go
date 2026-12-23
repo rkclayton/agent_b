@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
-	"runtime"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"testing"
 	"time"
 
@@ -109,7 +109,7 @@ func TestSentRecordsMatchDocumentVectorsOnWire35m(t *testing.T) {
 	for _, tool := range config.FullToolset() {
 		t.Run("tool/"+tool, func(t *testing.T) {
 			want := map[string]any{"type": "tool.result", "at": "2026-12-01T00:00:00Z", "name": tool, "ok": true, "ms": float64(2)}
-			if tool == "ask_photo" || tool == "agent_skill" {
+			if tool == "ask_photo" || tool == "agent_skill" || tool == "ask_network" {
 				// The shared contract keeps this name local until receiver admission.
 				captured = nil
 				if sender.Observe("tool.result", want["at"].(string), maps.Clone(want)) {

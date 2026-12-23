@@ -20,6 +20,7 @@ import (
 )
 
 type approvalWait struct {
+	policy           bool
 	decision         chan approvalSignal
 	scopeKind        approvalScopeKind
 	sessionID        string
@@ -32,6 +33,7 @@ type approvalWait struct {
 	name             string
 	what             string
 	photo            *photoWait
+	network          *networkWait
 	// allowed is the decision words this card's own choices send (item 34w);
 	// nil means the card kind checks its words itself.
 	allowed map[string]bool
@@ -107,6 +109,7 @@ const (
 	approvalOperatorOnce
 	approvalPhoto
 	approvalAgentJob
+	approvalNetwork
 )
 
 type Gate struct {
@@ -353,7 +356,7 @@ func (g *Gate) WaitPolicyDecision(ctx context.Context, s *session.Session, runID
 		g.sequenceMu.Unlock()
 		return decision, nil
 	}
-	wait, cleanup := g.beginWait(s, runID, callID, kind, grant)
+	wait, cleanup := g.beginWait(s, runID, callID, kind, grant, true)
 	wait.explicitIdentity = args["contained_run_as_user"] == true
 	wait.name = name
 	wait.what = permissionSubject(name, args)
@@ -438,9 +441,10 @@ func (g *Gate) WaitCycleDecision(ctx context.Context, s *session.Session, runID,
 	return g.awaitDecision(ctx, s, runID, callID, wait)
 }
 
-func (g *Gate) beginWait(s *session.Session, runID, callID string, kind approvalScopeKind, grant StandingGrant) (*approvalWait, func()) {
+func (g *Gate) beginWait(s *session.Session, runID, callID string, kind approvalScopeKind, grant StandingGrant, policy ...bool) (*approvalWait, func()) {
 	key := approvalKey(s.ID, callID)
 	wait := &approvalWait{decision: make(chan approvalSignal, 1), scopeKind: kind, sessionID: s.ID, runID: runID, callID: callID, grant: grant}
+	wait.policy = len(policy) != 0 && policy[0]
 	var superseded *approvalWait
 	g.mu.Lock()
 	if priorKey := g.pendingBySession[s.ID]; priorKey != "" && priorKey != key {
@@ -479,6 +483,9 @@ func (g *Gate) publishApprovalRequired(s *session.Session, runID, callID, name s
 		"name":            name,
 		"args":            args,
 		"boundary_escape": boundary,
+	}
+	if !boundary && g.cfg().Approval.ConfirmOnPhone {
+		data["confirm"] = true
 	}
 	if grant.ID != "" {
 		data["standing_grant"] = grant
@@ -617,6 +624,14 @@ func (g *Gate) AnswerQuestion(sessionID, callID, answer string) error {
 	return nil
 }
 
+// PhoneConfirmation reports whether the current policy card needs confirmation.
+func (g *Gate) PhoneConfirmation(sessionID, callID string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	wait := g.waiting[approvalKey(sessionID, callID)]
+	return wait != nil && wait.policy && !wait.decided
+}
+
 func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) error {
 	explicitAlways := decision == "always"
 	if explicitAlways {
@@ -639,6 +654,9 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 	}
 	if wait.scopeKind == approvalPhoto {
 		return fmt.Errorf("the linked phone answers this photo request")
+	}
+	if wait.scopeKind == approvalNetwork {
+		return fmt.Errorf("the linked phone answers this network request")
 	}
 	if wait.allowed != nil && !wait.allowed[decision] || decision == "simplify" && wait.scopeKind != approvalQuestion {
 		return fmt.Errorf("this card does not offer %s", decision)

@@ -1688,3 +1688,9 @@ func (r *Registry) SubmittedRequest(sessionID, requestID string) (bool, error) {
 	defer r.mu.Unlock()
 	return r.writers.SubmittedRequest(sessionID, requestID)
 }
+
+func (r *Registry) SubmittedPocketRun(sessionID, requestID string) (bool, string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.writers.SubmittedPocketRun(sessionID, requestID)
+}

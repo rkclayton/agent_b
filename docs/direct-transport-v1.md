@@ -240,7 +240,7 @@ kind from another, so the kind list below is the SENDING CLIENT's duty.
 | On the relay | App-message kinds |
 | --- | --- |
 | Carried | `snapshot`, `patch`, `event`, `response` to a carried request; upstream `message`, `stop`, `approve`, `state`, `resync`, `chat.open`, `chat.history`, `chat.list.page`, `chat.create`, `chat.move`, `chat.rename`, `chat.delete`, `chat.close`, `chat.reopen`, `chat.archive`, `chat.unarchive`, `chat.archived`, `chat.search`, `tool`, `model.start`, `model.stop`, `direct.hello`, `phone.access`, `phone.setting.set`, `phone.folder.list` |
-| Waits for a direct route | `chat.attachment.upload`, `chat.file`, `part`, `chat.mirror`, `chat.mirror.since`, `chat.mirror.take`, `skill.author`, `chat.delete.all`, `phone.file.pull`, `phone.file.send` |
+| Waits for a direct route | `chat.attachment.upload`, `chat.file`, `part`, `chat.mirror`, `chat.mirror.since`, `chat.mirror.take`, `skill.author`, `chat.delete.all`, `phone.file.pull`, `phone.file.send`, `screen.look` |
 
 A kind that waits is not sent on the relay. Its request is answered locally with the app-message
 error word `direct_route_required`, and the client says so where the action was taken. A request

@@ -525,7 +525,8 @@
       "skill.author",
       "chat.delete.all",
       "phone.file.pull",
-      "phone.file.send"
+      "phone.file.send",
+      "screen.look"
     ],
     "error_word": "direct_route_required",
     "refused_answer": {

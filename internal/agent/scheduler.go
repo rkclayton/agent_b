@@ -233,6 +233,7 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 			message.ScheduleName, _, _ = strings.Cut(shown, "\n\n")
 		}
 		message.AgentMail = agentMailFrom(ctx)
+		message.PlaceLabel, _ = ctx.Value(placeLabelKey{}).(string)
 		if active := s.active[sessionID]; active != nil && active.owned {
 			item.ExcludeFromOwnedSchedule(message.ID)
 		}

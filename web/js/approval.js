@@ -369,16 +369,19 @@ export function approvalDecisionText(decision) {
 export function createApprovalCard(document, entry = {}, options = {}) {
 	const event = entry.event || entry;
 	const data = event.data || {};
-	if (data.kind === "photo") {
+	if (data.kind === "photo" || data.kind === "network") {
+		const network = data.kind === "network";
 		const row = document.createElement("div");
 		row.className = "approval-decided approval-photo";
 		row.dataset.layoutItem = "";
 		const question = document.createElement("span");
-		question.textContent = data.question || "Photo requested";
+		question.textContent = data.question || (network ? "Network reading requested" : "Photo requested");
 		const status = document.createElement("span");
 		status.className = "approval-photo-status";
 		status.textContent = ({
 			answered: "Photo attached",
+			sent: "Network reading sent",
+			expired: "No answer",
 			declined: "Declined",
 			queued: "Photo on its way",
 			timeout: "No answer",

@@ -396,6 +396,11 @@ function renderEntry(session, entry) {
       }
       nodes.push(view.schedule);
     } else if (entry.text) {
+      if (entry.place_label) {
+        if (!view.place) { view.place = document.createElement("header"); view.place.className = "chat-agent-mail"; }
+        view.place.textContent = entry.place_label;
+        nodes.push(view.place);
+      }
       if (entry.agent_mail) {
         // item 3cj: another agent wrote this one
         setAttribute(view.row, "aria-label", entry.agent_mail.from);

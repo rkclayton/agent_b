@@ -949,6 +949,51 @@ func (w *Writers) SubmittedRequest(sessionID, requestID string) (bool, error) {
 	return ok && record.meta.RequestID == requestID, nil
 }
 
+// SubmittedPocketRun recovers a receipt interrupted between the durable user
+// message and recording its run ID. The place always creates a fresh chat.
+// This reads the journal only during recovery of an incomplete receipt.
+func (w *Writers) SubmittedPocketRun(sessionID, requestID string) (bool, string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	file, err := os.Open(filepath.Join(w.chatDir, sessionID+".jsonl"))
+	if os.IsNotExist(err) {
+		return false, "", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	defer file.Close()
+	decoder := json.NewDecoder(bufio.NewReader(file))
+	var messageID string
+	for {
+		var record struct {
+			Type  string
+			RunID string `json:"run_id"`
+			Data  json.RawMessage
+		}
+		if err := decoder.Decode(&record); err != nil {
+			if err == io.EOF {
+				return messageID != "", "", nil
+			}
+			return false, "", err
+		}
+		if record.Type == MessageAppended && messageID == "" {
+			var data struct{ Message Message }
+			if json.Unmarshal(record.Data, &data) == nil && data.Message.Role == "user" && data.Message.RequestID == requestID {
+				messageID = data.Message.ID
+			}
+		}
+		if messageID != "" && (record.Type == RunStarted || record.Type == RunQueued) {
+			var data struct {
+				UserMessageID string `json:"user_message_id"`
+			}
+			if json.Unmarshal(record.Data, &data) == nil && (data.UserMessageID == messageID || record.Type == RunQueued && data.UserMessageID == "") {
+				return true, record.RunID, nil
+			}
+		}
+	}
+}
+
 // Item 386 (operator 2026-12-14: "thats way too large of a logfile"): a long chat's run log
 // grew by the whole request on every model call -- 152 MB of 168 MB was request bodies that
 // repeated the one before. The run log now writes a request as what changed since the run's

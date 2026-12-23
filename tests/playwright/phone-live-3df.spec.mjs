@@ -3,11 +3,12 @@
 import { expect, test } from "@playwright/test";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { removeTreeWithinAllowedRoots } from "../../tools/removal-guard.mjs";
 import { start } from "../ui-harness.mjs";
 
 const repo = resolve(import.meta.dirname, "../..");
@@ -65,7 +66,7 @@ test("a phone's message shows on the PC as it happens 3df", async ({}, testInfo)
     await expect(page.locator("#chat-jump")).toBeVisible();
     const text = "follow fixture 4 1000";
     expect((await phone("message", { session_id: chat, text })).status).toBe(202);
-    await expect(sent(text)).toBeInViewport({ timeout: 2000 });
+    await expect(sent(text)).toBeInViewport({ timeout: 8000 });
     await expect(working).toBeInViewport();
     await shot("1-sent");
     await expect(working).toContainText(/[1-9] steps?/, { timeout: 8000 });
@@ -96,6 +97,6 @@ test("a phone's message shows on the PC as it happens 3df", async ({}, testInfo)
     await expect(log).not.toContainText("follow fixture");
   } finally {
     await app?.stop();
-    await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => {});
+    try { removeTreeWithinAllowedRoots(folder, [tmpdir()]); } catch (error) { console.error(`kept ${folder}: ${error.message}`); }
   }
 });

@@ -526,8 +526,11 @@ func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Sn
 	}
 	if notice := stringValue(data["notice"]); notice != "" {
 		key := "event:"
-		if stringValue(data["notice_kind"]) == "agent_deleted" {
+		switch stringValue(data["notice_kind"]) {
+		case "agent_deleted":
 			key = "agent-deleted:"
+		case "agent_network":
+			key = "agent-network:"
 		}
 		next.Chat = next.appendChat(ChatEntry{Type: "notice", Key: key + strconv.FormatInt(record.Event.Seq, 10), Text: notice})
 	}
@@ -898,8 +901,8 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		if name == "" && sentText != "" {
 			name, _, _ = strings.Cut(wrapper.Message.Content, "\n\n")
 		}
-		entry := ChatEntry{Type: "user", RequestID: wrapper.Message.RequestID, Key: "message:" + wrapper.Message.ID, Text: wrapper.Message.Content, Attachments: append([]events.Attachment(nil), wrapper.Message.Attachments...), ScheduledTextAvailable: sentText != "", ScheduleName: name}
-		if name != "" {
+		entry := ChatEntry{Type: "user", RequestID: wrapper.Message.RequestID, Key: "message:" + wrapper.Message.ID, Text: wrapper.Message.Content, Attachments: append([]events.Attachment(nil), wrapper.Message.Attachments...), ScheduledTextAvailable: sentText != "", ScheduleName: name, AgentMail: wrapper.Message.AgentMail}
+		if name != "" || entry.AgentMail != nil {
 			entry.RespondedAt = record.Event.TS
 		}
 		next.Chat = append(next.Chat, entry)

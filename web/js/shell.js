@@ -15,6 +15,7 @@ import { createChatsWindow, DELETE_CHAT_QUESTION } from "./chats-window.js";
 import { connectSchedules, createTimerIcon, patchScheduleRobot, scheduleDeleteMessage, scheduleSummary, watchSchedules } from "./chat-schedules.js";
 import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 import { mountAccountJoin } from "./settings-account.js";
+import { agentNetworkUnseen, onAgentNetwork, refreshAgentNetworkBadge } from "./agent-network.js";
 
 const activeRunStates = new Set(["running", "queued", "stopping"]);
 // a chat had two sides and the shell remembered which one
@@ -240,7 +241,23 @@ function createShell(options = {}) {
   const agentLabel = node("b", "chat-agent-choice-name");
   // item 3bz: one item, the agent with its model beside it; its one menu picks either
   const modelLabel = node("span", "chat-agent-model");
-  sessionHeading.append(agentLabel, modelLabel, " ▾");
+  const ranBadge = node("span", "agent-ran-badge");
+  ranBadge.hidden = true;
+  sessionHeading.append(agentLabel, modelLabel, ranBadge, " ▾");
+  // item 3cj: what this chat's agent did with no answer, until the list is opened
+  const showRan = () => {
+    const count = agentNetworkUnseen(agentKey(configuredAgent(store.sessions[store.selection.session_id])));
+    setProperty(ranBadge, "hidden", !count);
+    setProperty(ranBadge, "textContent", count ? String(count) : "");
+    setProperty(ranBadge, "title", count ? `${count} ran without your answer` : "");
+  };
+  onAgentNetwork(showRan);
+  let ranTimer;
+  subscribe((_state, event) => {
+    if (event.type !== "snapshot" && event.type !== "run.stopped") return;
+    clearTimeout(ranTimer); // runs that end together ask once
+    ranTimer = setTimeout(() => void refreshAgentNetworkBadge(), 500);
+  });
   let chosenModel = "";
   // set while the menu asks which model a new chat of an agent with no model starts on
   let newChatAsk = null;
@@ -424,6 +441,12 @@ function createShell(options = {}) {
     const models = preferred ? [...offered] : connectionsList().map(connection => connection.id);
     const { running, using } = newChatAsk ? {} : chatModel(session, preferred);
     for (const id of [running, using]) if (id && !models.includes(id) && connectionsList().some(connection => connection.id === id)) models.push(id);
+    const ran = agentNetworkUnseen(agentKey(configuredAgent(session)));
+    if (ran) {
+      const value = row("Ran without your answer", String(ran), "Open the list", false);
+      value.disabled = false;
+      value.onclick = () => { menuControllers.get(connectionMenu).close(); document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "about" } })); };
+    }
     if (models.length < 2 && preferred) return;
     heading("Model for this chat");
     for (const id of models) {
@@ -1050,6 +1073,7 @@ function createShell(options = {}) {
 		void api("/api/header-state", { state, reason_code: reason }).catch(() => {});
 	}
     setProperty(agentLabel, "textContent", heading);
+    showRan();
     const modelText = chatModel(session, agentModels(session ? configuredAgent(session) : nextAgent).preferred).text;
     setProperty(modelLabel, "textContent", modelText);
     setAttr(sessionHeading, "aria-label", `Agent · ${heading} · ${modelText}`);

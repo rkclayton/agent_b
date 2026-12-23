@@ -151,6 +151,7 @@ type ChatEntry struct {
 	Attachments              []events.Attachment `json:"attachments,omitempty"`
 	ScheduledTextAvailable   bool                `json:"scheduled_text_available,omitempty"`
 	ScheduleName             string              `json:"schedule_name,omitempty"`
+	AgentMail                *events.AgentMail   `json:"agent_mail,omitempty"`
 	AgentRole                string              `json:"agent_role,omitempty"`
 }
 

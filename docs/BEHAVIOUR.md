@@ -66,6 +66,7 @@
 | The model saves a folder note or a tool result exceeds its window | Notes and saved large results live in app data for chosen folders. First access can copy older repository notes, leaving their original files intact. | Memory and the saved-result reference in Chat. |
 | A run reads a saved result or needs to recover from a tool failure | A bounded chat record keeps the cursor and evidence references. A later request in the same chat can continue from the first unseen unit. | Tool receipts, the retained chat journal, and the compaction timeline detail. |
 | The model writes or deletes an owned skill, or you apply an instruction proposal | Updates the agent's private skills or saved instructions. The active chat reports the result. | Agents: Skills and Overview. |
+| Agent network is on and an agent sends a job, or changes a skill | Opens a chat for the receiving agent, copies the files sent with the job into it and runs it on that agent's own model. A job no one answers in 5 minutes runs. Jobs that ran without an answer and skill changes are kept with what they were, 200 at most. | Settings: About, Agent network. Off as shipped. |
 | The model adds or corrects a grouped fact | Writes the current value and its bounded revisions together before replacing the existing memory file. | Agents → Memory. |
 | Working data reaches its retention limit | Removes eligible logs, expired exports and temporary files. The local chat folder watcher updates the index after changes. | Storage and log retention. |
 | Window placement or layout changes | Stores the dimensions of the native window and the browser's local chat layout preferences. | The displayed layout. |
@@ -108,6 +109,7 @@ timer cmd/harness/install_box_windows.go 1
 timer cmd/harness/install_mode.go 1
 timer cmd/harness/lifetime_windows.go 1
 timer cmd/harness/startup_failure.go 1
+timer internal/agent/agent_mail.go 1
 timer internal/agent/capacity.go 1
 timer internal/agent/delegate_delivery.go 1
 timer internal/agent/photo.go 1
@@ -158,6 +160,7 @@ timer internal/web/server_state.go 4
 timer internal/web/telemetry.go 1
 timer web/js/answer-downloads.js 3
 timer web/js/app.js 1
+timer web/js/approval.js 1
 timer web/js/bus.js 1
 timer web/js/chat.js 3
 timer web/js/chats-window.js 1
@@ -172,7 +175,7 @@ timer web/js/settings-new-model.js 1
 timer web/js/settings-refresh.js 3
 timer web/js/settings.js 2
 timer web/js/setup.js 1
-timer web/js/shell.js 2
+timer web/js/shell.js 3
 timer web/js/ui-error-relay.js 1
 write cmd/harness/activation_unix_desktop.go 1
 write cmd/harness/assets_unix.go 1
@@ -252,6 +255,7 @@ write internal/tools/write_file.go 7
 write internal/updater/attempt.go 4
 write internal/updater/manager.go 10
 write internal/updater/progress.go 1
+write internal/web/agent_network.go 4
 write internal/web/agent_removal.go 2
 write internal/web/artifact_preview.go 3
 write internal/web/attachments.go 6

@@ -50,6 +50,10 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Elevated application start | Agent_b starts with an elevated Administrator token. | SECURITY: Agent_b refuses to run with an elevated Administrator token; local administrators can launch it normally by double-clicking start-Agent_b.cmd in File Explorer (do not use Run as administrator) | always | not asked for; found 2026-12-17 |
 | User override unavailable | A tool has no implementation for running as the signed-in user. | `error: tool %s has no user-identity override` | always | not asked for; found 2026-12-17 |
 | You decline | You answer No on a call approval card. No is never remembered: the next call asks again. | `error: call denied by user` | each card | not asked for; found 2026-11-29 |
+| Agent job declined | You answer Deny on a job another agent on this PC sent. The run ends before its first model call and the sender's chat gets one line. | `job from X not allowed` | each card | planner, item 3cj |
+| Agent message hop limit | With Agent network on, a message between agents, replies included, has been passed on more times than the limit (4 by default). It is not sent. | `Message from X not sent: it was passed on more than N times, the hop limit in Settings.` in both chats | Settings → About → Agent network → Hop limit | you 2026-12-22 “yes limit”, item 3cj |
+| Incoming agent jobs off | An agent sends a job to an agent whose incoming jobs are Off. | the sender's tool call says so | Settings → About → Agent network | planner, item 3cj |
+| Agent job from outside content | A job came from a chat that read a web page, a file, an email or a service reply. It never runs on the 5-minute timer or by Always allow; it waits for your answer. | the card, with no countdown | always while Agent network is on | planner, item 3cj |
 | Agent instructions proposal | An agent proposes new instructions for itself. The card shows the old and proposed text. Apply saves that agent's instructions. Dismiss leaves them as they were. A proposal expires if the original instructions change before it is applied. | Apply · Dismiss | each instruction proposal, including in boundary-only mode | planner, item 3aj |
 | Choice the card does not offer | An answer names a choice the card does not show; it is refused and the card stays open. What each choice grants: Allow once — this one call. For this chat — on a tool's card, later calls of that tool in this chat; on a service call, that service and method (or operation, or connector tool) only; on a folder access card, later outside-folder calls in this chat; on a credential, that credential. Always — that exact command invocation, credential revision at its destination, or tool on that path, host, repository or connector, in every chat, for that kind of card only (a tool's card or a folder access card), until you revoke it in Permissions → Always allowed; one saved before 2026-12-06 keeps covering every tool on its target. Always (outside the folder) — that folder and everything under it until you remove it. Chat answers end when the chat closes, when you press Revoke, or at restart. | `this card does not offer` | each card; Permissions → Always allowed | planner, item 34w |
 | Helper connection declined | A helper would use another connection and you answer No. Only Yes, for this chat is remembered, until the chat closes, you press Revoke, or restart; Just once covers one helper and No is not remembered. | `was not approved` | the card, per chat | planner, item 34w |
@@ -191,11 +195,11 @@ Existing program outcomes have a structural inventory. A new deliberate refusal 
 
 <!-- inventory
 cmd/agentb 67 4b360826d3da59e185bfe1fad26afb2612e839aaf863c0a00b4e5aa7a2fc04c4
-cmd/harness 1744 5f517bd612e51cbdcdb21497a0a36289f54d63680f0e99c0093048aea348630c
+cmd/harness 1744 7e28b8b6e6bb25b1e39c6d642d5a37502c1f615c7422f05cda803460ccef8f57
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1853 1580338bf929ff6e29f97c9665f27e217be11a8871e6d5a54f327965357b6304
+internal/agent 1867 dd588084bedc843a8a45c9d7138057a22b4634da12755e4afcc55a542f8232cb
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1294 078b1e6a56339740322f895e453443813ac6769222151e08a16b48074f9520a4
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -204,7 +208,7 @@ internal/capturing 352 87f38c6ada7f9a8f6e47aa6ae597ed49fcc4687bf3d69a7f259621338
 internal/chats 211 3aea01e9c2a84d1be7f831f6e3cd2ff4584a295dec5019a48ba3e82f6f26771c
 internal/chatstore 332 dc240d06e81447724e098d9b0bcd916dd609be185142eebcc1b7d0c9ccd57c32
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
-internal/config 515 dbe75836d37d1217abb1b922ca24e5a1b8582af71b0c2148457ed3fa8292a896
+internal/config 527 d77675bf164163ea259e140e696e32f116274243fb04d4ae68c718e427f1aacd
 internal/connections 84 982e5080c6427f1de988fa8bd3c231e348a1d190419f72502dcf3bd055307d6b
 internal/context 100 630c467c5b73748f6683de731158a2fe506c91696a7c10de1069de13932710ad
 internal/credential 410 49e38840e72a4b69adb136a61bb16338b569b6d57f65e58178a20b8cfe75fc9a
@@ -213,7 +217,7 @@ internal/delivery 55 f89a66b1c416b3db429b988e238201c481183d637ddf5dd27b988035f7c
 internal/detection 6 c2a82ae799fa47be818bed546f9e963f3fc79ee9e39d592406f5fc25e66d3a12
 internal/direct 217 f5ef21626109ab2a83fae0d4732550c03c03d15c0ce3c9920d4cc4c8b9c20939
 internal/entra 65 ec300f9b1e4bb7b90135ed56fb13a3d789b3c5aac41245d6dc1fee3cfca1eb59
-internal/events 462 3c862ee0cf18ed5b5c0023708c2d7623ec64b6ed75f7bf72eae490f6cfc1cd78
+internal/events 464 f274f7068afab02e209d957d42112cb128468501cc0999142a1890714f7ec06a
 internal/frame 217 d949b801b8069467f0e1008bcbec812ed529b36f59ee90bba3ed21d0bb3876a0
 internal/google 74 9d834dac894db78e50af72bdf42966540ea184c7adc4d3b8ca55391b8b3b9a55
 internal/hostplatform 126 cab2c76d3d48c0f20debb73a5da0f9f2a1ad5be9515c262dd944e65417366196
@@ -239,8 +243,8 @@ internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe10626
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 94 2c44e5b8883ea5217bfb20279bdf895dae89ff24c5971d23d887c737ae5bceb1
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 4052 cc868e9efadf2b2f20579d185c1fe1fc0a39dc1c9d75ec1860ba8fbce6ac40fa
+internal/tools 4062 0a290c0e91867358b49bdc19619e0bd4e1a985047214b0ec3c12c7e8850fc71a
 internal/updater 281 7a37b67e9d522d59d748b171a10c6f98fcfe042948de68117b14a28542587c8b
-internal/web 3617 e0aaaac83e741e9f083be21dd73f78f473c60d5ff9ac30f278a62f5352d18f54
+internal/web 3727 0c7658ba74be1d113c25d818ce678072bcb26bd664958283c83962c840bfaa88
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

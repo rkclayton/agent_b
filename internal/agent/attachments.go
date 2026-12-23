@@ -41,6 +41,9 @@ func renderedUserTextAt(connection *config.Connection, s *session.Session, messa
 	// item 37y: a schedule runs in its owner chat (37g), so the swap is by message, not by the
 	// chat's origin; only the scheduled message itself is replaced by its full instructions
 	content := s.ScheduledPrompt(message)
+	if mail := message.AgentMail; mail != nil {
+		lines = append(lines, mail.Heading())
+	}
 	if content != "" {
 		lines = append(lines, content)
 	}

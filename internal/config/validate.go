@@ -321,6 +321,9 @@ func (c Config) validateRun() error {
 	if c.Context.MergeSummariesAfter < 0 {
 		return fmt.Errorf("context.merge_summaries_after: must be 0 (off) or a number of summaries")
 	}
+	if err := c.AgentNetwork.validate(); err != nil {
+		return err
+	}
 	if !oneOf(c.Context.Accounting, "auto", "exact", "estimated") {
 		return fmt.Errorf("context.accounting: invalid")
 	}

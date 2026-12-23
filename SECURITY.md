@@ -263,6 +263,9 @@ Only machine configuration can define a hook; repository files, project instruct
 
 In `boundary-only` a detected tool loop follows the existing continuation rule.
 
+**Agent network** (off as shipped; item 3cj). While it is on, an agent can send another agent on this install a job. The card for it is the one attended card a timer can answer: after 5 minutes it allows the job unless the setting is Ask, wait for me. A job from a chat that read content from outside never runs on that timer or through a standing Always allow, and the receiving chat is marked as having read that content. A new chat starts with no more permission than the chat that asked; every tool call in it is still decided by that chat's own approvals. Whether the network may run at all is read from the account service, not from local settings.
+
+
 **Unattended.** A scheduled job can be created or updated with `unattended:true`; false is the default. A delegated run inherits its parent's choice.
 Nothing infers unattended behavior from the agent role, the scheduler, or the hour. In an unattended run, a policy approval, identity escalation,
 cycle decision or question is declined instead of waiting for a person. Attended cards wait until answered or the run is stopped.

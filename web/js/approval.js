@@ -92,6 +92,7 @@ export function approvalText(data = {}) {
 		return {title:"Run as you",request:"Run as you: "+command,reason:"",detail:""};
 	}
 	if (data.args?.instruction_edit) return { title: "Agent instructions", request: "Apply these instructions?", reason: "", detail: `Before\n${data.args.before || "—"}\n\nAfter\n${data.args.after}` };
+	if (data.kind === "agent_job") return { title: `Job from ${data.args?.from || "another agent"}`, request: data.args?.task || "", reason: "", detail: "" };
 	if (data.kind === "credential") return { title: "", request: "Use stored login?", reason: "", detail: "" };
 	if (data.name === "worktree.change" && data.args?.worktree_mutation) {
 		return { title: "Worktree change", request: "Replace this file from the index?", reason: data.args.reason,
@@ -281,6 +282,27 @@ function createCommandCard(document, data, parts, options) {
 	return content;
 }
 
+// item 3cj: a job another agent sent, who from and to, what it asks, and when it runs unanswered
+function createJobCard(document, data, options) {
+	const args = data.args || {};
+	const facts = [args.files ? `${args.files} file${args.files === 1 ? "" : "s"} attached` : "", `hop ${args.hop} of ${args.limit}`, args.from_title ? `from the chat "${args.from_title}"` : ""].filter(Boolean).join(" · ");
+	const card = createCommandCard(document, data, { who: `From ${args.from} to ${args.to}`, purpose: args.task, command: facts, where: [], why: args.outside ? askingBecause(args.outside).replace("this chat", `${args.from}'s chat`) : "" }, options);
+	const ends = Date.parse(data.runs_at || "");
+	if (!ends || options.replay) return card;
+	const timer = document.createElement("span");
+	timer.className = "job-timer";
+	const tick = () => {
+		const left = Math.max(0, Math.ceil((ends - Date.now()) / 1000));
+		timer.textContent = `runs in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+		// a card that has left the page takes its clock with it
+		if (left && (timer.isConnected || !timer.shown)) setTimeout(tick, 1000);
+		timer.shown ||= timer.isConnected;
+	};
+	tick();
+	(card.querySelector(".approval-actions") || card).append(timer);
+	return card;
+}
+
 function confirmationParts(data, wording) {
 	const where = [`Runs in ${wording.folder}`];
 	if (wording.detail) where.push(wording.detail);
@@ -338,6 +360,7 @@ export function approvalDecisionText(decision) {
 		deny: "denied",
 		superseded: "superseded",
 		dismissed: "dismissed",
+		timeout: "ran without your answer",
 		continue: "continued",
 		stop: "stopped",
 	})[decision] || String(decision || "decided").replaceAll("_", " ");
@@ -377,6 +400,7 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 	}
 	if (data.args?.untrusted_operator_confirmation) return createCommandCard(document, data, confirmationParts(data, wording), options);
 	if (commandApproval(data)) return createCommandCard(document, data, approvalParts(data), options);
+	if (data.kind === "agent_job") return createJobCard(document, data, options);
 	if (data.kind !== "question") return createCommandCard(document, data, permissionParts(data, wording), options);
 	const content = document.createElement("section");
 	content.className = "approval-card chat-approval command-card question";

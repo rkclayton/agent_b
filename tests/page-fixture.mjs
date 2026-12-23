@@ -17,7 +17,7 @@ const browsers = process.platform === "win32"
 export const chat = (id, extra = {}) => ({ id, label: id, name: id, role: "b", agent_id: "agent_b", connection_id: "one", workspace: "C:/work/scratch", permissions: "", run: { status: "idle" }, chat: [], messages: [], timeline: [], history_start: 0, history_end: 0, history_total: 0, cursor: { generation: 1, offset: 1 }, last_activity: "2026-01-01T00:00:00Z", runnable: true, ...extra });
 
 // servePage answers /chat on `state`; `web` is the tree to serve, so a check can be pointed at an older one.
-export async function servePage({ state = {}, tree = { folders: [], chats: [] }, storage = {}, selected = "", measure = () => null, argument = null, web = process.env.AGENTB_WEB || path.join(root, "web") }) {
+export async function servePage({ state = {}, tree = { folders: [], chats: [] }, storage = {}, selected = "", api = {}, measure = () => null, argument = null, web = process.env.AGENTB_WEB || path.join(root, "web") }) {
   const snapshot = { sessions: {}, active: "", connections: [], tools: [], flow: { stages: [], edges: [] }, config: { agents: [], connections: [] }, profiles: { active: "", names: [] }, ...state };
   let finish;
   const answer = new Promise((resolve, reject) => { finish = { resolve, reject }; });
@@ -54,7 +54,7 @@ export async function servePage({ state = {}, tree = { folders: [], chats: [] },
     if (request.method !== "GET") calls.push({ path: url.pathname, body: body ? JSON.parse(body) : null });
     if (url.pathname === "/api/state") return json(snapshot);
     if (url.pathname === "/api/chats/tree") return json(tree);
-    json({});
+    json(api[url.pathname] ?? {});
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   return {

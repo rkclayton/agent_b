@@ -62,6 +62,7 @@ type Scheduler struct {
 	bus            *events.Bus
 	cfg            func() config.Config
 	active         map[string]*activeRun
+	runEnded       func(chat *session.Session, runID, reason, detail string)
 	queue          []queuedRun
 	pending        map[string][]queuedRun
 	unreachable    map[string]bool
@@ -230,11 +231,16 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 			message.Content = shown
 			message.ScheduleName, _, _ = strings.Cut(shown, "\n\n")
 		}
+		message.AgentMail = agentMailFrom(ctx)
 		if active := s.active[sessionID]; active != nil && active.owned {
 			item.ExcludeFromOwnedSchedule(message.ID)
 		}
 		s.runner.AppendUser(item, message)
 		return message, nil
+	}
+	if _, active := s.active[sessionID]; agentMailFrom(ctx) != nil && (active || item.IsRunning() || s.unreachable[sessionID] || len(s.pending[sessionID]) > 0) {
+		// item 3cj: another agent's message has its own card, so it never joins a run under way
+		return SubmitResult{}, ErrChatBusy
 	}
 	if s.unreachable[sessionID] {
 		if position := identicalPendingPosition(s.pending[sessionID], text); requestID == "" && position > 0 {
@@ -439,6 +445,9 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 		releaseFolder()
 		s.finish(entry, reason, detail, turns)
 		close(active.done)
+		if s.runEnded != nil {
+			s.runEnded(entry.s, entry.runID, reason, detail)
+		}
 		if entry.owned != nil {
 			owned.Reason, owned.Detail = reason, detail
 			owned.ModelRetries = int(active.modelRetries.Load())

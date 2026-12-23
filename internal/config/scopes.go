@@ -74,6 +74,7 @@ var scopes = map[string]Scope{
 	"images":        ScopeProfile, // which existing connection makes this person's pictures
 	"memory":        ScopeProfile, // a profile already owns its memory directory
 	"skills":        ScopeProfile, // trusted procedures and their per-profile enablement
+	"agent_network": ScopeProfile, // experimental: whether this profile's agents talk to each other
 	"agents":        ScopeProfile, // already per-profile before this item
 	"deliver":       ScopeProfile, // already per-profile
 	"notifications": ScopeProfile, // already per-profile

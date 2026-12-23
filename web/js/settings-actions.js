@@ -3,6 +3,8 @@ import { api, reduce, store } from "./bus.js";
 import { connectionActions, connectionFailureSentence, setImageReadiness, setImageTestLine, setImageTiming, setImageTimeoutDraft, setImageTesting } from "./settings-connections.js";
 import { aboutActions } from "./settings-about.js";
 import { accountActions, runAccountAction } from "./settings-account.js";
+import { agentNetworkActions } from "./agent-network.js";
+import { runAgentNetworkAction } from "./settings-agent-network.js";
 import { speech } from "./response-actions.js";
 import { chatActions } from "./settings-chats.js";
 import { generalActions } from "./settings-general.js";
@@ -126,6 +128,7 @@ async function dispatchAction(event, button, action, id) {
 
 const settingsActions = {
 	...accountActions,
+	...agentNetworkActions,
 	...generalActions,
 	...connectionActions,
 	...profileActions,
@@ -150,6 +153,7 @@ export async function runAction(event, button, action, id) {
     render();
     return;
   }
+	if (Object.hasOwn(agentNetworkActions, action)) return runAgentNetworkAction(action, button, render);
 	if (Object.hasOwn(accountActions, action)) return runAccountAction(action, button, sheet, renderActiveAccount);
 	if (action === "add-child-folder" || action === "cancel-child-folder" || action === "create-child-folder") {
 		const id = store.selection?.session_id || "";

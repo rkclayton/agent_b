@@ -5,7 +5,7 @@ import { refreshAccount } from "./settings-account.js";
 import { agentKey } from "./panel-lifetime.js";
 import { chooseSettingsAgent, settingsAgentID } from "./app.js";
 import { listRegisteredFolders } from "./repositories.js";
-import { agentData, attr, errors, render, sectionAliases, sectionLabels, sectionLines, sheet } from "./settings.js";
+import { agentData, attr, errors, render, sectionAliases, sectionLabels, sectionLines, sheet, showAgentNetwork } from "./settings.js";
 import { confirmSettingsDeparture, html, pageChanged } from "./settings-save.js";
 import { errorMarkup } from "./settings-fields.js";
 import { cancelConfirmation } from "./settings-actions.js";
@@ -164,7 +164,7 @@ export async function showSettingsDestination(action, id, agentID) {
   if (settingsState.activeSection === "storage") void refreshStorage();
   if (settingsState.activeSection === "permissions") void refreshPermissionLists();
   if (agentMemoryVisible()) void refreshAgentMemory();
-  if (settingsState.activeSection === "about") refreshAbout();
+  if (settingsState.activeSection === "about") { refreshAbout(); showAgentNetwork(); }
   if (settingsState.activeSection === "devices") void refreshAccount(renderActiveAccount);
   if (imageSkillsVisible()) void refreshImageReadiness();
   if (imageTimingVisible()) void refreshImageTiming();

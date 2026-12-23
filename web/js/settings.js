@@ -20,6 +20,7 @@ import { agentKey } from "./panel-lifetime.js";
 import { chooseSettingsAgent, mountPanels, settingsAgentID, unmountPanels } from "./app.js";
 import { registerMenu } from "./menu-behavior.js";
 import { renderMergeSummariesRow } from "./settings-experimental.js";
+import { refreshAgentNetwork, renderAgentNetwork } from "./settings-agent-network.js";
 import { confirmSettingsDeparture, html, layOutSettings, pageChanged, pendingValue, refreshSaveStatus, stageAgentField } from "./settings-save.js";
 import { actionDrafts, appliedSettings, approvalChoices, choices, connectionReason, copyRow, currentValue, discardConnectionDrafts, errorMarkup, field, issue, menuSetting, number, numberControl, placeSettingTip, proposedFields, row, secret, selectSetting, subhead, switchContextDraft, text, textarea, toggle } from "./settings-fields.js";
 import { agentMemorySelection, agentMemoryVisible, controlKey, group, loadAgentPageData, navSections, probePhaseLine, refreshAgentMemory, refreshPermissionLists, renderActiveAccount, selectSettingsSection, showSettingsDestination, syncLanguageSetup, visibleAgentTab, writeSettingsAddress } from "./settings-navigation.js";
@@ -426,7 +427,7 @@ export function openSettings(section = "") {
   watchBrokerPairing();
   void refreshCredentials().then(() => { if (settingsState.open && ["agents", "credentials"].includes(settingsState.activeSection)) render(); });
   if (settingsState.activeSection === "storage") void refreshStorage();
-  if (settingsState.activeSection === "about") refreshAbout();
+  if (settingsState.activeSection === "about") { refreshAbout(); showAgentNetwork(); }
   if (settingsState.activeSection === "devices") void refreshAccount(renderActiveAccount);
   if (imageSkillsVisible()) void refreshImageReadiness();
   if (imageTimingVisible()) void refreshImageTiming();
@@ -554,7 +555,7 @@ export function render(force = false) {
     storage: () => renderWorkspacePage(settingsPageContext(active)),
     about: () => {
       const context = settingsPageContext(active);
-      return renderAboutPage(context) + renderEffectivePromptEntry() + renderSecurityPage("advanced", active, context) + renderMergeSummariesRow(context);
+      return renderAboutPage(context) + renderEffectivePromptEntry() + renderSecurityPage("advanced", active, context) + renderMergeSummariesRow(context) + renderAgentNetwork(context);
     },
     session: () => renderSecurityPage("session", active, settingsPageContext(active)),
   };
@@ -741,6 +742,10 @@ function adoptPanels() {
     agentPanel.querySelector("#panel-agent-memory").hidden = tab !== "memory";
   }
   void adopted;
+}
+
+export function showAgentNetwork() {
+  void refreshAgentNetwork(() => { if (settingsState.open && settingsState.activeSection === "about") render(); });
 }
 
 export function settingsPageContext(active) {

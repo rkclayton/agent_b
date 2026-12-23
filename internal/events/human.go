@@ -35,6 +35,14 @@ func HumanNoticeFor(eventType string, data map[string]any) HumanNotice {
 		if data["kind"] == "question" {
 			return HumanNotice{Happened: textValue(data["question"], "Agent_b asked a question.")}
 		}
+		if data["kind"] == "agent_job" {
+			actions := []string{}
+			choices, _ := data["approval_choices"].([][]string)
+			for _, choice := range choices {
+				actions = append(actions, choice[1])
+			}
+			return HumanNotice{Happened: textValue(args["from"], "Another agent") + " sent a job: " + textValue(args["task"], ""), HarnessAction: "Nothing has run yet.", Actions: actions}
+		}
 		if args["instruction_edit"] == true {
 			return HumanNotice{Happened: "Agent_b proposed a change to its instructions.", Actions: []string{"Apply", "Dismiss"}}
 		}

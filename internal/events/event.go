@@ -266,6 +266,19 @@ type Message struct {
 	ScheduleName    string       `json:"schedule_name,omitempty"`
 	ScheduledDraft  bool         `json:"scheduled_draft,omitempty"`
 	ScheduledReport string       `json:"scheduled_report,omitempty"`
+	AgentMail       *AgentMail   `json:"agent_mail,omitempty"`
+}
+
+// AgentMail marks a user-role message another agent on this install sent (item 3cj).
+type AgentMail struct {
+	From      string `json:"from"`
+	FromID    string `json:"from_id"`
+	FromChat  string `json:"from_chat"`
+	FromTitle string `json:"from_title,omitempty"`
+	Hop       int    `json:"hop"`
+	Limit     int    `json:"limit"`
+	Reply     bool   `json:"reply,omitempty"`   // the answer to what this chat sent
+	Outside   string `json:"outside,omitempty"` // what the sender's chat had read from outside
 }
 
 type MessageAppendData struct {

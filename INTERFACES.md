@@ -169,7 +169,7 @@ Reapply and verify Host protections on an existing hardened installation before 
 The registry sends enabled tools in this stable order (registered in `cmd/harness/startup_tools.go`, dispatched by the registry in `internal/tools/tool.go`): `read_file`,
 `list_dir`, `write_file`, `edit_file`, `search`, `shell`, `remember`, `recall`, `fetch_url`, `web_search`, `run_script`, `call_service`, `delegate`,
 `cronjob`, `image`, `todo`, `ask`, `process`, `code`, `visualization`. The internal-service caller remains position 12; `delegate` remains at 13;
-`cronjob` follows at 14, `image` at 15, `todo` and `ask` at 16 and 17, `process` at 18, `code` at 19, `visualization` at 20, `ask_photo` at 21 and `agent_skill` at 22. A persistent PowerShell tool (`powershell_session`) that once sat at 20 was removed.
+`cronjob` follows at 14, `image` at 15, `todo` and `ask` at 16 and 17, `process` at 18, `code` at 19, `visualization` at 20, `ask_photo` at 21 `agent_skill` at 22 and `talk_to_agent` at 23 (offered only while Agent network is on). A persistent PowerShell tool (`powershell_session`) that once sat at 20 was removed.
 
 `agent_skill` writes or deletes a named `SKILL.md` in the chat owner's skill folder. The owner and its helpers receive those skill entries alongside the enabled shared skills. `propose_instructions` offers a complete replacement prompt for the owner and requires a new Apply decision for each proposal.
 Tool errors normally enter model context with an `error:` prefix and always produce `tool.result.ok:false`;
@@ -320,6 +320,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
 - `todo {action:"read"}` returns the last successful task list in order, or `[]`. It does not change the visible card.
   `todo {items:[{text,status}]}` replaces the card after a successful write. `action:"write"` is optional. An empty array clears the list.
   It accepts at most 20 items, each with up to 120 characters and status `pending`, `doing`, or `done`. The durable chat restores the last successful write across compaction and reopen.
+- `talk_to_agent {agent,message,files?}` (item 3cj) sends a message to another agent on this install and returns at once; the reply arrives later as a message in the calling chat. It is offered only with `agent_network.enabled` and a paid plan. Each message carries `agent_mail {from,from_id,from_chat,from_title,hop,limit,reply?,outside?}` on its `user.message`; `hop` above `limit` is refused with one notice in both chats. An incoming job raises `approval.required` with `kind:"agent_job"` and, when a timer applies, `runs_at`; the decision `timeout` is the timer's. With the network on, `agent_skill` also takes `agent` and `why`. `GET /api/agent-network` lists jobs and skill changes that ran without an answer; `POST` takes `{action:"undo",id}` or `{action:"seen",agent}`.
 - `ask {question,choices?}` pauses an attended run for a typed answer or one of up to four 60-character choices. Worker and scheduled runs immediately receive `No one is here to answer. Decide yourself and say what you decided.` instead of pausing.
 
 ## Events

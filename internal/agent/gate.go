@@ -106,6 +106,7 @@ const (
 	approvalCredential
 	approvalOperatorOnce
 	approvalPhoto
+	approvalAgentJob
 )
 
 type Gate struct {

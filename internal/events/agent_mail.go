@@ -1,0 +1,12 @@
+package events
+
+import "fmt"
+
+// Heading is the line the receiving model reads above another agent's words.
+func (m AgentMail) Heading() string {
+	kind := "Message"
+	if m.Reply {
+		kind = "Reply"
+	}
+	return fmt.Sprintf("%s from the agent %q on this AgentB, not from the person (hop %d of %d):", kind, m.From, m.Hop, m.Limit)
+}

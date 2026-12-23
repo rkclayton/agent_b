@@ -23,6 +23,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"harness/internal/broker"
@@ -52,13 +53,19 @@ type accountRelay struct {
 	ResetAt    string `json:"reset_at"`
 }
 type accountView struct {
-	DeviceState string          `json:"device_state,omitempty"`
-	Email       string          `json:"email,omitempty"`
-	Relay       accountRelay    `json:"relay"`
+	DeviceState string       `json:"device_state,omitempty"`
+	Email       string       `json:"email,omitempty"`
+	Relay       accountRelay `json:"relay"`
+	// the account service's answer is the only source of the plan (item 3cj)
+	Entitlement accountPlan     `json:"entitlement,omitzero"`
 	Devices     []accountDevice `json:"devices,omitempty"`
 	Challenge   bool            `json:"challenge,omitempty"`
 	PC          string          `json:"pc"`
 	Paired      bool            `json:"paired"`
+}
+type accountPlan struct {
+	Plan  string    `json:"plan"`
+	Until time.Time `json:"until,omitzero"`
 }
 type accountSession struct {
 	Token    string `json:"token"`
@@ -76,6 +83,28 @@ type accountClient struct {
 	attempted   string
 	stopPolling context.CancelFunc
 	pollDone    chan struct{}
+	plan        atomic.Pointer[accountPlan] // last answered; nil until then, and when signed out
+}
+
+// paidPlan never waits for the network: it is the plan the account service last answered.
+func (c *BrokerClient) paidPlan() bool {
+	plan := c.account.plan.Load()
+	return plan != nil && plan.Plan == "paid" && (plan.Until.IsZero() || time.Now().Before(plan.Until))
+}
+
+// learnPlan asks once when nothing has been answered since start, and says whether this PC
+// is signed in.
+func (c *BrokerClient) learnPlan(ctx context.Context) bool {
+	a := &c.account
+	if a.plan.Load() != nil {
+		return true
+	}
+	a.Lock()
+	defer a.Unlock()
+	if a.session.Token != "" && a.plan.Load() == nil {
+		_, _ = c.accountState(ctx)
+	}
+	return a.session.Token != ""
 }
 
 func (c *BrokerClient) startAccountPollingLocked() {
@@ -413,17 +442,21 @@ func (c *BrokerClient) accountState(ctx context.Context) (accountView, error) {
 	view.Paired = c.pairing != nil || c.cancel != nil
 	c.mu.Unlock()
 	if a.session.Token == "" {
+		a.plan.Store(nil)
 		return view, nil
 	}
 	if err := c.accountRequest(ctx, http.MethodGet, accountPath, nil, &view, true); err != nil {
 		if a.session.Token == "" {
+			a.plan.Store(nil)
 			return view, nil
 		}
 		return view, err
 	}
 	if view.DeviceState != "approved" {
+		a.plan.Store(nil)
 		return view, nil
 	}
+	a.plan.Store(&view.Entitlement)
 	var roster struct {
 		Devices []accountDevice `json:"devices"`
 	}

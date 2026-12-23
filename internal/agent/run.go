@@ -116,6 +116,7 @@ type Runner struct {
 	containedMu        sync.Mutex
 	contained          map[string]*runner.ToolClient
 	scheduler          *Scheduler
+	admitMail          func(context.Context, *session.Session, string, events.Message) string
 	photoPairing       func() string
 	recordDirectory    func(string, string) (string, error)
 	stopping           stoppingStore // item 36n (i): a finished run's stopping-point counts

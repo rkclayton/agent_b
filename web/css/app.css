@@ -3076,3 +3076,14 @@
 
 .agent-model-table td.changed { outline:1px solid var(--trace); outline-offset:-2px; }
 .agent-model-table td small {color:var(--mute);display:block;}
+
+/* item 3cj: Ran without your answer */
+.settings-content .agent-network select[data-path="agent_network.hop_limit"] { width:auto; flex:none; }
+.agent-network .setting-value { overflow-wrap:anywhere; }
+.agent-network-list { list-style:none; margin:0; padding:0; display:grid; gap:var(--s2); max-width:100%; }
+.agent-network-list li { display:grid; grid-template-columns:max-content minmax(0,max-content) max-content; gap:var(--s2); align-items:start; }
+.agent-network-list time, .agent-network-list li > span { color:var(--mute); white-space:nowrap; }
+.agent-network-list div { overflow-wrap:anywhere; }
+.agent-network-skill { color:var(--trace); }
+.agent-network-list pre { margin:var(--s1) 0 0; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--mute); }
+@media (max-width:560px) { .agent-network-list li { grid-template-columns:minmax(0,1fr) max-content; } .agent-network-list time { grid-column:1 / -1; } }

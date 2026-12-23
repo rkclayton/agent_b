@@ -37,9 +37,10 @@ type Config struct {
 	// ONE KEY. Empty is off and nothing dials; a URL is the broker this
 	// AgentB reaches its phone through. Everything else about the broker — the
 	// identity, the pairing, the device — is state, not configuration.
-	Broker      Broker   `json:"broker,omitempty"`
-	Signing     Signing  `json:"signing"`
-	LoadNotices []string `json:"-"`
+	Broker       Broker       `json:"broker,omitempty"`
+	AgentNetwork AgentNetwork `json:"agent_network"`
+	Signing      Signing      `json:"signing"`
+	LoadNotices  []string     `json:"-"`
 }
 
 type CredentialApproval struct {

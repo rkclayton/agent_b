@@ -91,6 +91,7 @@ type Server struct {
 	browserData         func(bool) (int64, error)
 	openFolder          func(string) error
 	openFile            func(string) error
+	agentNet            agentNetwork
 	attachmentState     attachmentState
 	phone               phoneaccess.Phone
 	captures            capturing.Captures
@@ -311,6 +312,9 @@ func (s *Server) SetRuntime(scheduler *agent.Scheduler, runner *agent.Runner, pr
 			s.applyPendingChatModels()
 		})
 		s.tryAgentIdle = scheduler.TryAgentIdle
+	}
+	if runner != nil && scheduler != nil {
+		s.startAgentNetwork()
 	}
 	if runner != nil {
 		runner.SetPhotoPairing(s.photoPairing)
@@ -544,6 +548,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/credentials", s.credentialsEndpoint)
 	mux.HandleFunc("/api/browser-data", s.replayGuard(s.browserDataEndpoint))
 	mux.HandleFunc("/api/broker", s.replayGuard(s.brokerAction))
+	mux.HandleFunc("/api/agent-network", s.replayGuard(s.agentNetworkEndpoint))
 	mux.HandleFunc("/api/broker/account", s.replayGuard(s.accountEndpoint))
 	mux.HandleFunc("/api/phone-access", s.replayGuard(s.localPhoneAccess))
 	mux.HandleFunc("/api/local-detection", s.localDetection)

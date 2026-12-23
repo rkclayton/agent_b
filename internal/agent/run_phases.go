@@ -184,7 +184,7 @@ var runAgainOutcome = runOutcome{again: true}
 // test reads them here and refuses an x.stop("…") whose reason is not in the table. Reasons
 // that arrive computed — the aborted_mid_ ones from contextStop, the reply_empty
 // ones, announced_action_and_stopped — the test reads from their own returns.
-var runStopReasons = []string{"workspace_not_runnable", "connection_not_runnable", "skills_disabled", "done", "model_unreachable", "model_error", "model_stream_exhausted", "context_exhausted", "length", "malformed_turn", "cycle", "tasks_stuck"}
+var runStopReasons = []string{"aborted_mid_run", "workspace_not_runnable", "connection_not_runnable", "skills_disabled", "done", "model_unreachable", "model_error", "model_stream_exhausted", "context_exhausted", "length", "malformed_turn", "cycle", "tasks_stuck"}
 
 func (x *runState) stop(reason, detail string, turns int) runOutcome {
 	return runOutcome{stop: true, reason: reason, detail: detail, turns: turns}
@@ -214,6 +214,9 @@ func (x *runState) start() runOutcome {
 	}
 	if !workspaceOK {
 		return x.stop("workspace_not_runnable", workspaceReason, 0)
+	}
+	if refused := x.admitAgentMail(messages); refused.stop {
+		return refused
 	}
 	x.s.ResetRunTouches()
 	instructions, initialized, err := x.s.PrepareProject()

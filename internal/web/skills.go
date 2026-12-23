@@ -117,6 +117,13 @@ func (s *Server) ChangeAgentSkill(ctx context.Context, chat *session.Session, ac
 		result, err := s.proposeAgentInstructions(ctx, chat, *profile, text)
 		return result, "", err
 	}
+	return s.changeOwnedSkill(ctx, owner, chat.ID, action, name, text)
+}
+
+func (s *Server) changeOwnedSkill(ctx context.Context, owner, chatID, action, name, text string) (string, string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", "", err
+	}
 	root := skills.OwnerRoot(s.agentSkillsBase(), owner)
 	s.mu.Lock()
 	if _, ok := s.cfg.AgentByOwnerID(owner); !ok {
@@ -143,7 +150,7 @@ func (s *Server) ChangeAgentSkill(ctx context.Context, chat *session.Session, ac
 	if err != nil {
 		return "", "", err
 	}
-	s.Learned(owner, learned, name, chat.ID)
+	s.Learned(owner, learned, name, chatID)
 	s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": s.ConfigSnapshot().Masked()}))
 	return result, path, nil
 }

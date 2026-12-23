@@ -265,7 +265,7 @@ function groupResponses(entries, activeID) {
     // A server-authored notice may carry only its words. At a response boundary
     // it is a transcript notice in its own right; between response steps it
     // stays with those steps and uses the same renderer there.
-    if (entry.type === "notice" && !entry.event && entry.key?.startsWith("task-nudge:")) {
+    if (entry.type === "notice" && !entry.event && /^(task-nudge|agent-network):/.test(entry.key || "")) {
       grouped.push(entry);
       response = null;
       boundary = entry.key;
@@ -396,6 +396,13 @@ function renderEntry(session, entry) {
       }
       nodes.push(view.schedule);
     } else if (entry.text) {
+      if (entry.agent_mail) {
+        // item 3cj: another agent wrote this one
+        setAttribute(view.row, "aria-label", entry.agent_mail.from);
+        if (!view.mail) { view.mail = document.createElement("header"); view.mail.className = "chat-agent-mail"; }
+        view.mail.textContent = `from ${entry.agent_mail.from} · hop ${entry.agent_mail.hop} of ${entry.agent_mail.limit}`;
+        nodes.push(view.mail);
+      }
       if (!view.userText) { view.userText = document.createElement("div"); view.userText.className = "chat-user-text"; }
       if (view.text !== entry.text) view.userText.textContent = entry.text;
       nodes.push(view.userText);
@@ -453,7 +460,7 @@ function renderEntry(session, entry) {
   }
   else throw new Error(`unsupported top-level entry type ${String(entry.type || "(missing)")}`);
   setTranscriptCopyRecord(view.row, entry.type === "user"
-    ? `you: ${entry.text || ""}`
+    ? `${entry.agent_mail?.from || "you"}: ${entry.text || ""}`
     : `— summary —\n${entry.text || ""}`);
   return view.row;
 }

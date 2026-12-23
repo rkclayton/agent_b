@@ -1692,3 +1692,8 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-folder-choices #chat-agent-choice{padding:0}
 }
 .chat-access-contained b{color:var(--blue)}.chat-permission-contained #chat-log{box-shadow:inset 0 2px 0 color-mix(in srgb,var(--blue) 35%,transparent)}.chat-permission-contained .chat-input-wrap{--raised-edge:color-mix(in srgb,var(--blue) 28%,transparent)}
+
+/* item 3cj: who sent a message another agent wrote, the job card's clock, and the badge */
+.chat-agent-mail { color:var(--trace); font:500 calc(var(--ct) * 11 / 12)/var(--lead-tight) var(--mono); overflow-wrap:anywhere; }
+.command-card .job-timer { align-self:center; color:var(--mute); white-space:nowrap; font-variant-numeric:tabular-nums; }
+.agent-ran-badge { color:var(--trace); margin-inline-start:4px; font-variant-numeric:tabular-nums; }

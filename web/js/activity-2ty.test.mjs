@@ -22,6 +22,11 @@ test("lifetime figures preserve every former figure under the four required grou
 test("Activity owns a profile picker, headed tables and a single clear action", () => {
   const markup = fs.readFileSync(new URL("../index.html", import.meta.url), "utf8");
   assert.match(markup, /id="activity-profile"/);
+  const navigation = fs.readFileSync(new URL("./settings-navigation.js", import.meta.url), "utf8");
+  const header = navigation.match(/if \(section === "activity"\) return ([^\n]+)/)?.[1];
+  assert.match(header, /settings-pattern-header[^]*data-activity-picker/);
+  assert.doesNotMatch(header, /settings-save|settings-discard|patternHeader/);
+  assert.match(markup, /id="activity-ends" class="settings-pattern-card"/);
   for (const heading of ["Average run", "Overall"]) assert.match(markup, new RegExp(`<h3[^>]*>${heading}<`));
   assert.equal([...markup.matchAll(/id="clear-stats"/g)].length, 1);
   assert.doesNotMatch(markup, /id="panel-tool-counters"/);

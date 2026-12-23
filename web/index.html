@@ -62,34 +62,38 @@
   <div id="activity-panel">
     <div class="activity-profile-picker"><label for="activity-profile">Agent</label><select id="activity-profile"></select></div>
     <div id="panel-stats" hidden>
+      <section class="activity-detail" aria-labelledby="activity-ends-title">
+        <h3 id="activity-ends-title">How runs ended</h3><dl id="activity-ends" class="settings-pattern-card"></dl>
+      </section>
       <div class="activity-figures">
-        <section aria-labelledby="activity-average-title"><h3 id="activity-average-title">Average run</h3><table aria-labelledby="activity-average-title"><tbody id="activity-average"></tbody></table></section>
-        <section aria-labelledby="activity-overall-title"><h3 id="activity-overall-title">Overall</h3><table aria-labelledby="activity-overall-title"><tbody id="activity-overall"></tbody></table></section>
+        <section aria-labelledby="activity-average-title"><h3 id="activity-average-title">Average run</h3><div class="settings-pattern-card"><table aria-labelledby="activity-average-title"><tbody id="activity-average"></tbody></table></div></section>
+        <section aria-labelledby="activity-overall-title"><h3 id="activity-overall-title">Overall</h3><div class="settings-pattern-card"><table aria-labelledby="activity-overall-title"><tbody id="activity-overall"></tbody></table></div></section>
       </div>
       <section id="activity-top" class="activity-top" aria-labelledby="activity-top-title" hidden><h3 id="activity-top-title">Most used</h3><div class="activity-top-head" aria-hidden="true"><span></span><span>chats</span><span>runs</span><span>time working</span></div><div id="activity-top-rows" role="list"></div></section>
-      <section class="activity-detail" aria-labelledby="activity-ends-title">
-        <h3 id="activity-ends-title">How runs ended</h3><dl id="activity-ends"></dl>
-      </section>
       <section id="activity-time" class="activity-detail" aria-labelledby="activity-time-title" hidden>
-        <h3 id="activity-time-title">Where the time went</h3><div id="activity-time-bar" aria-hidden="true"></div><dl id="activity-time-labels"></dl>
+        <h3 id="activity-time-title">Where the time went</h3><div class="settings-pattern-card activity-time-card"><div id="activity-time-bar" aria-hidden="true"></div><dl id="activity-time-labels"></dl></div>
       </section>
       <section class="activity-detail" aria-labelledby="activity-tools-title">
         <h3 id="activity-tools-title">Tools</h3>
+        <div class="settings-pattern-card">
         <table class="activity-tools" aria-labelledby="activity-tools-title">
           <thead><tr><th scope="col">tool</th><th scope="col">calls</th><th scope="col">failed</th><th scope="col" aria-label="Relative calls"></th><th scope="col">last used</th></tr></thead>
           <tbody id="activity-tools"></tbody>
         </table>
         <div id="activity-unused" hidden>Never used <span></span></div>
+        </div>
       </section>
     </div>
     <section id="activity-learning" class="activity-detail" aria-labelledby="activity-learning-title" hidden>
       <h3 id="activity-learning-title" title="Only this agent's own learning. Notes and skills you wrote or imported are counted apart and not listed. Clear stats keeps this list.">Learning</h3>
+      <div class="settings-pattern-card">
       <div id="activity-role" hidden>Instructions <span></span></div>
       <dl id="activity-learned"></dl>
       <table class="activity-tools activity-learning-list" aria-labelledby="activity-learning-title" hidden>
         <thead><tr><th scope="col">when</th><th scope="col">change</th><th scope="col">what</th><th scope="col">chat</th></tr></thead>
         <tbody id="activity-learning-rows"></tbody>
       </table>
+      </div>
     </section>
     <div id="activity-footer" class="activity-footer" hidden>
         <span id="activity-since"></span>

@@ -3101,6 +3101,27 @@
 .settings-pattern-page .settings-pattern-actions [data-action="settings-save"] { background: color-mix(in srgb, var(--signal) 14%, transparent); color: var(--signal); border-color: color-mix(in srgb, var(--signal) 45%, transparent); }
 .settings-pattern-actions button:disabled { opacity: .45; }
 .settings-pattern-group { margin-top: 24px; min-width: 0; }
+.settings-pattern-page #activity-panel { max-width: none; padding: 0; border: 0; background: transparent; gap: 0; --activity-line: var(--hairline); }
+.settings-pattern-page [data-activity-picker] { flex: 0 1 auto; min-width: 0; }
+.settings-pattern-page .activity-profile-picker select { min-width: 100px; height: 30px; border-color: var(--hairline); }
+.settings-pattern-page .activity-figures { margin-top: 24px; gap: 16px; }
+.settings-pattern-page .activity-figures section { padding: 0; border: 0; background: transparent; }
+.settings-pattern-page .activity-figures h3, .settings-pattern-page .activity-detail h3, .settings-pattern-page .activity-top h3 { margin: 0 0 12px; font: 500 10px/16px var(--sans); text-transform: uppercase; letter-spacing: .12em; color: var(--mute); }
+.settings-pattern-page .activity-figures th, .settings-pattern-page .activity-figures td { padding: 9px 12px; }
+.settings-pattern-page .activity-figures tr:first-child th, .settings-pattern-page .activity-figures tr:first-child td { border-top: 0; }
+.settings-pattern-page .activity-detail { margin-top: 24px; }
+.settings-pattern-page #activity-ends, .settings-pattern-page #activity-learned { display: grid; grid-template-columns: repeat(auto-fit,minmax(115px,1fr)); gap: 0; padding: 12px; }
+.settings-pattern-page #activity-ends > div, .settings-pattern-page #activity-learned > div { display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 5px; padding: 8px; }
+.settings-pattern-page #activity-ends dd, .settings-pattern-page #activity-learned dd { margin: 0; font: 500 22px/28px var(--mono); overflow-wrap: anywhere; }
+.settings-pattern-page .activity-time-card { padding: 12px; }
+.settings-pattern-page .activity-tools th, .settings-pattern-page .activity-tools td { padding: 9px 12px; overflow-wrap: anywhere; }
+.settings-pattern-page #activity-unused, .settings-pattern-page #activity-role { padding: 10px 12px; overflow-wrap: anywhere; }
+.settings-pattern-page .activity-learning-list { width: 100%; }
+.settings-pattern-page .activity-footer { margin-top: 24px; }
+@container (max-width: 420px) {
+  .settings-pattern-page .activity-tools th, .settings-pattern-page .activity-tools td { padding: 7px 4px; }
+  .settings-pattern-page .activity-tools thead { white-space: normal; }
+}
 .agent-settings-card { margin: 0; border: 0; }
 .agent-settings-card + .agent-settings-card { border-top: 1px solid var(--hairline); }
 .agent-settings-header, .model-detail-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 12px; border-bottom: 1px solid var(--hairline); }

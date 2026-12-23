@@ -721,6 +721,8 @@ function setSheetStyles(on) {
 function returnAdoptedPanels() {
   const sources = document.getElementById("panel-sources");
   if (!sources) return;
+  const activity = sheet.querySelector("#activity-panel"), picker = sheet.querySelector(".activity-profile-picker");
+  if (activity && picker) activity.prepend(picker);
   for (const panel of sheet.querySelectorAll("#agents-panel, #activity-panel")) sources.append(panel);
 }
 
@@ -731,6 +733,7 @@ function adoptPanels() {
     if (!panel) continue;
     panel.inert = false;
     slot.append(panel);
+    if (panel.id === "activity-panel") sheet.querySelector("[data-activity-picker]")?.append(panel.querySelector(".activity-profile-picker"));
     adopted = true;
   }
   // The renderers run only while a panel is on screen; off it they would draw

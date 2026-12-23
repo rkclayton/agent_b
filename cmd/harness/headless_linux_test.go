@@ -80,7 +80,7 @@ func TestHeadlessLinuxBrowserSessionAndShell361(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 18*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, "--data-root", dir)
-	cmd.Env = append(os.Environ(), "DISPLAY=", "WAYLAND_DISPLAY=", "AGENTB_CONFIG=")
+	cmd.Env = append(os.Environ(), "DISPLAY=", "WAYLAND_DISPLAY=", "AGENTB_CONFIG=", "AGENTB_FIXTURE_TELEMETRY=1")
 	cmd.Dir = dir
 	stderr, err := os.Create(filepath.Join(dir, "fixture-stderr.log"))
 	if err != nil {

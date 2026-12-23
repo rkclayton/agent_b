@@ -6,6 +6,7 @@ grows an event type this document has not classified.
 
 **The receiver is the VPS, not this repository** (item 2lr). Agent_b ships the
 sender and the off switch. Nothing here receives anything.
+Desktop and headless hosts use the same sender, saved install identity and opt-out switch.
 
 Capture counts use only the source and outcome vocabulary in the `feature.use` section of [the trace schema](telemetry-trace.md). Content, coordinates, place names, file names and capture IDs are excluded.
 

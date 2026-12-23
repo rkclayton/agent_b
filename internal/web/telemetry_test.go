@@ -210,9 +210,14 @@ func TestTelemetryActivationPersistsAnInstallID35m(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := &Server{cfg: &cfg, bus: events.NewBus(), configPath: path, roots: RuntimeRoots{Data: root, Profile: root}}
-		s.telemetry.transport = func([]byte) error { return nil }
+		s.SetHeadless()
+		var received atomic.Int32
+		s.telemetry.transport = func([]byte) error { received.Add(1); return nil }
 		s.ApplyTelemetry()
 		first := cfg.Telemetry.InstallID
+		if !s.QueueStartupTelemetry(events.AppStart, time.Now().Format(time.RFC3339Nano), map[string]any{"listen_ms": 10}) || received.Load() == 0 {
+			t.Fatal("headless telemetry did not deliver a batch")
+		}
 		cfg.Telemetry.Enabled = false
 		s.ApplyTelemetry()
 		if !telemetry.ValidInstallID(first) || (telemetry.ValidInstallID(id) && id != first) {

@@ -28,7 +28,7 @@ function about() {
     return `${subhead("This install")}${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit} · experimental Linux`)}</code>`)}
       ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer" data-release-history>GitHub Releases</a>')}
       ${subhead("Updates")}${row("Update", "Download a new Linux archive to update.")}
-      ${subhead("Diagnostics")}${row("Anonymous diagnostics", "Unavailable on Linux until the intake supports it.")}
+      ${subhead("Diagnostics")}${telemetry()}
       ${row("", '<button type="button" data-action="export-diagnostics">Export diagnostics</button>')}`;
   }
   const signatureFiles = Array.isArray(store.signature?.files) ? store.signature.files : [];

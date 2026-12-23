@@ -38,6 +38,13 @@ test("About reads the persisted diagnostics preference in both states", async ()
   context.store.config.telemetry = { enabled: false, endpoint: "https://collector.example.test:8443/intake" };
   assert.doesNotMatch(renderAboutPage(context), /collector\.example\.test/);
   assert.deepEqual(toggles.find(([key]) => key === "telemetry.enabled"), ["telemetry.enabled", "Anonymous diagnostics", false]);
+  context.store.headless = true;
+  for (const enabled of [true, false]) {
+    toggles.length = 0;
+    context.store.config.telemetry.enabled = enabled;
+    renderAboutPage(context);
+    assert.deepEqual(toggles.filter(([key]) => key === "telemetry.enabled"), [["telemetry.enabled", "Anonymous diagnostics", enabled]]);
+  }
 });
 
 test("the unused telemetry styles go with the rows", () => {

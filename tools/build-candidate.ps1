@@ -161,42 +161,17 @@ function Build-WindowsBinaries {
     try {
         $arch = (& $go env GOARCH).Trim()
         if ($LASTEXITCODE -ne 0 -or $arch -notmatch '^(386|amd64|arm64)$') { throw 'Unsupported Windows resource architecture.' }
-        $company = ''
-        if ($Artifact) {
-            $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $sourceRoot 'scripts\launch-hidden.vbs')
-            if ($signature.Status -ne 'Valid' -or (Get-ArtifactProfile).EKU -notin $signature.SignerCertificate.EnhancedKeyUsageList.ObjectId) {
-                throw 'The signed launcher must verify before stamping the product publisher.'
-            }
-            $company = $signature.SignerCertificate.GetNameInfo('SimpleName', $false)
-        } elseif ($SignForTest) {
-            $company = 'Agent_b Disposable Test Signing'
-        } elseif ($SigningThumbprint) {
-            $certificate = Get-Item -LiteralPath "Cert:\CurrentUser\My\$SigningThumbprint"
-            $company = $certificate.GetNameInfo('SimpleName', $false)
-        }
-        if (($Artifact -or $SigningThumbprint) -and !$company) { throw 'Signing certificate has no publisher name.' }
-        if ($company) {
-            $oldEncoding = $OutputEncoding
-            try {
-                $OutputEncoding = [Text.UTF8Encoding]::new($false)
-                $company | & node (Join-Path $sourceRoot 'tools\privacy-gate.mjs') @($privacyScope) --version-resource-company
-                $publisherCheck = $LASTEXITCODE
-            } finally {
-                $OutputEncoding = $oldEncoding
-            }
-            if ($publisherCheck -eq 3) {
-                $company = ''
-            } elseif ($publisherCheck -ne 0) {
-                throw "Version resource privacy check exited $publisherCheck."
-            }
-        }
+        # item 3cw: the company the product names; the signer's own name is the certificate's to say
+        $company = 'Cutlass LLC'
+        $company | & node (Join-Path $sourceRoot 'tools\privacy-gate.mjs') @($privacyScope) --version-resource-company
+        if ($LASTEXITCODE -ne 0) { throw "Version resource privacy check exited $LASTEXITCODE." }
 
         $resourceDirectory = Join-Path ([IO.Path]::GetTempPath()) ('Agent_b-resource-' + [Guid]::NewGuid().ToString('N'))
         $null = New-Item -ItemType Directory -Path $resourceDirectory
         Copy-Item -LiteralPath (Join-Path $sourceRoot 'cmd\harness\Agent_b.ico') -Destination (Join-Path $resourceDirectory 'Agent_b.ico')
         $version = $sourceTag.TrimStart('v')
         $details = @{ProductName='Agent_b'; FileDescription='Agent_b'; FileVersion=$version; ProductVersion=$version}
-        if ($company) { $details.CompanyName = $company; $details.LegalCopyright = "Copyright (c) $company" }
+        $details.CompanyName = $company; $details.LegalCopyright = "Copyright (c) 2026 $company"
         $resource = @{
             RT_GROUP_ICON = @{'#1' = @{'0000' = 'Agent_b.ico'}}
             RT_VERSION = @{'#1' = @{'0000' = @{fixed = @{file_version=$version; product_version=$version}; info = @{'0409' = $details}}}}

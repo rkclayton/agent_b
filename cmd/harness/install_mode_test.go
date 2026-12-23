@@ -587,7 +587,7 @@ func TestPerUserInstallIsNativeAndComplete2or(t *testing.T) {
 			t.Fatalf("missing %s: %v", relative, err)
 		}
 	}
-	if links != 2 || iconRefreshes != 1 || registration["DisplayVersion"] != "1.50.0" || registration["OperatorSid"] != plan.OperatorSID {
+	if links != 2 || iconRefreshes != 1 || registration["DisplayVersion"] != "1.50.0" || registration["Publisher"] != "Cutlass LLC" || registration["OperatorSid"] != plan.OperatorSID {
 		t.Fatalf("links=%d icon refreshes=%d registration=%v", links, iconRefreshes, registration)
 	}
 	config, err := os.ReadFile(filepath.Join(data, "harness.json"))

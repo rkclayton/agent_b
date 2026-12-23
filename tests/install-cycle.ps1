@@ -178,9 +178,7 @@ try {
     # folder and says so once; the program folder goes.
     Write-Config -Version 15
     $entry = Get-ItemProperty -LiteralPath $registry
-    $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $application 'Agent_b.exe')
-    $publisher = if ($signature.Status -eq 'Valid') { $signature.SignerCertificate.GetNameInfo('SimpleName', $false) } else { 'Agent_b' }
-    Assert-Step '396 Installed apps shows the publisher and product site' ($entry.Publisher -ceq $publisher -and $entry.URLInfoAbout -ceq 'https://agentb.app')
+    Assert-Step '396/3cw Installed apps shows the company and product site' ($entry.Publisher -ceq 'Cutlass LLC' -and $entry.URLInfoAbout -ceq 'https://agentb.app')
     $quietUninstall = (Get-ItemProperty -LiteralPath $registry -Name QuietUninstallString).QuietUninstallString
     $ErrorActionPreference = 'Continue'
     $uninstall = & cmd.exe /d /s /c $quietUninstall 2>&1 | Out-String

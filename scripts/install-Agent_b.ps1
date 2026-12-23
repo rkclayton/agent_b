@@ -1020,8 +1020,7 @@ $null = New-Item -Path $UninstallRegistryPath -Force
 $properties = [ordered]@{
 	DisplayName = 'Agent_b'
     DisplayVersion = $displayVersion
-    Publisher = $( $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $applicationRoot 'Agent_b.exe')
-        if ($signature.Status -eq 'Valid') { $signature.SignerCertificate.GetNameInfo('SimpleName', $false) } else { 'Agent_b' } )
+    Publisher = 'Cutlass LLC'
     DisplayIcon = $iconPath
     InstallLocation = $applicationRoot
     UninstallString = $uninstallCommand

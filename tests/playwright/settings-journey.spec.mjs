@@ -1822,7 +1822,7 @@ test("30v Settings places each control once and acts from its owning page", asyn
   const openSkills = async () => { await go("agents"); await page.locator('[data-agent-skills]').first().click(); };
   try {
     await page.goto(`${f.base}/chat?setup=skip`); await toggleSettings(page);
-    expect(await page.locator(".settings-nav > *").evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()))).toEqual(["Agent", "Agents & models", "Safety", "Permissions", "Credentials", "App", "Look & voice", "Notifications", "Devices", "Storage", "System", "Activity", "About"]);
+    expect(await page.locator(".settings-nav > *").evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()))).toEqual(["Agent", "Agents & models", "Safety", "Permissions", "Keys and sign-ins", "App", "Look & voice", "Notifications", "Devices", "Storage", "System", "Activity", "About"]);
     await go("permissions");
     const control = page.locator('[data-action="untrusted-operator-toggle"]');
     for (const [width, height] of [[304, 720], [1280, 860], [1920, 1080]]) {

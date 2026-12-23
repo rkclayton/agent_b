@@ -96,15 +96,15 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Fetch domains | A fetch target is outside the configured allow list or on the deny list. | `is not in tools.fetch.allow_domains`, `is in tools.fetch.deny_domains` | tools → fetch | not asked for; found 2026-11-29 |
 | Fetch redirects | A redirect exceeds the configured maximum or its new URL fails the fetch checks. | `redirect limit exceeded` or the same target refusal | tools → fetch → max_redirects | not asked for; found 2026-11-29 |
 | **Services and credentials** |  |  |  |  |
-| Credential over plain HTTP | A stored credential's address, or a service holding one, is not https. | `a credential goes only to https` | Security, Credentials | planner, item 30s |
-| Credential origin | A request or redirect goes to another origin than the credential's. | `so it was not attached`, `the redirect was not followed` | Security, Credentials | not asked for; found 2026-11-29 |
+| Credential over plain HTTP | A stored credential's address, or a service holding one, is not https. | `a credential goes only to https` | Settings › Keys and sign-ins | planner, item 30s |
+| Credential origin | A request or redirect goes to another origin than the credential's. | `so it was not attached`, `the redirect was not followed` | Settings › Keys and sign-ins | not asked for; found 2026-11-29 |
 | Service methods | A request names a method the connector does not allow. | `refused by the allowed methods rule` | Settings → connectors | not asked for; found 2026-11-29 |
 | Service path | The request path would escape the connector’s base URL. | `path escape outside configured base_url refused` | Settings → connectors | not asked for; found 2026-11-29 |
 | Service Authorization | A tool call tries to provide its own Authorization header. | `Authorization is always configured by the service` | Settings → connectors | not asked for; found 2026-11-29 |
 | Changed service document | The approved imported document is unreadable or has changed since approval. | `so its operations are refused` | Settings → connectors | not asked for; found 2026-11-29 |
 | Undeclared service input | The call names an operation or passes a parameter the approved document does not offer. | `the document declares no operation named`, `takes no parameter` | Settings → connectors | not asked for; found 2026-11-29 |
-| Stored credential consent | Ask before use is on and a model tool would acquire or reuse a stored key, signed-in account or login without a current approval. No answer or No reads no secret; unattended jobs use their existing refusal. An explicit Always keeps the credential revision at the exact destination until revoked, except when outside content has been read. Chat grants expire after the saved idle hours (0 never), close or restart. Up to 4096 grants per chat are retained; at capacity the error offers Just once and preserves all existing grants. | Use a stored credential?; credential name not approved | Security, Credentials: ask before use / ask again after idle | planner, item 2ye |
-| Credential setup | A call needs a key, login or sign-in that cannot be used. You can complete setup in Settings. | Credential needed | Security, Credentials | planner, item 2zh, 2zi |
+| Stored credential consent | Ask before use is on and a model tool would acquire or reuse a stored key, signed-in account or login without a current approval. No answer or No reads no secret; unattended jobs use their existing refusal. An explicit Always keeps the credential revision at the exact destination until revoked, except when outside content has been read. Chat grants expire after the saved idle hours (0 never), close or restart. Up to 4096 grants per chat are retained; at capacity the error offers Just once and preserves all existing grants. | Use a stored credential?; credential name not approved | Settings › Keys and sign-ins: ask before use / ask again after idle | planner, item 2ye |
+| Credential setup | A call needs a key, login or sign-in that cannot be used. You can complete setup in Settings. | Credential needed | Settings › Keys and sign-ins | planner, item 2zh, 2zi |
 | Credential lookup scope | Lookup must be its own call in the main desktop chat. Delegated, scheduled, phone and restricted read runs cannot enumerate the vault. | credential lookup is available in the main chat | Tool credential lookup | planner, item 3aq |
 | **The model's context** |  |  |  |  |
 | Busy model server | Another chat's run holds the same model server and the server refuses this chat's request as busy (503 naming a slot or busy, or 529). The turn waits until that run ends, up to 10 minutes, at most 3 times in one call, and is sent again; Stop ends the wait. A refusal it cannot wait out ends the run with the sentence. | `The model server refused the request because it was busy.` | the connection's runs at once | planner, item 345 |
@@ -217,7 +217,7 @@ internal/cron 304 216f34b96ca0c75161f10d879819aa9736947bb2cc48ea395e67ac4f0bcf23
 internal/delivery 55 f89a66b1c416b3db429b988e238201c481183d637ddf5dd27b988035f7c236a5
 internal/detection 6 c2a82ae799fa47be818bed546f9e963f3fc79ee9e39d592406f5fc25e66d3a12
 internal/direct 217 f5ef21626109ab2a83fae0d4732550c03c03d15c0ce3c9920d4cc4c8b9c20939
-internal/entra 65 ec300f9b1e4bb7b90135ed56fb13a3d789b3c5aac41245d6dc1fee3cfca1eb59
+internal/entra 65 40d9cc9e322cf13fc30a313035102b9100bc970f1f4da46832399729608e922b
 internal/events 464 f274f7068afab02e209d957d42112cb128468501cc0999142a1890714f7ec06a
 internal/frame 217 d949b801b8069467f0e1008bcbec812ed529b36f59ee90bba3ed21d0bb3876a0
 internal/google 74 9d834dac894db78e50af72bdf42966540ea184c7adc4d3b8ca55391b8b3b9a55
@@ -244,7 +244,7 @@ internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe10626
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 94 2c44e5b8883ea5217bfb20279bdf895dae89ff24c5971d23d887c737ae5bceb1
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 3970 911ffd046a5284b39d3856ed39f33195311a9d8b8970346513957e072beaf18d
+internal/tools 3970 91e2adc7a24de4101b568bca989da9b5485da7cf482de1a7bba19427ce297e7f
 internal/updater 281 7a37b67e9d522d59d748b171a10c6f98fcfe042948de68117b14a28542587c8b
 internal/web 3729 b055b36a006b8d2fb98b7f93f8571ebe7fad31c5e97538468d0b97af7423e093
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b

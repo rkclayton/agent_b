@@ -220,7 +220,7 @@ func TestAgentHelpRebuildReadsTheShippedDocs(t *testing.T) {
 	if value, err := os.ReadFile(personal); err != nil || string(value) != "User-authored fixture" {
 		t.Fatal("upgrading bundled help changed a user-authored skill")
 	}
-	for _, link := range []string{"File → Settings", "Agents → Skills & Tools", "Settings → Credentials", "Advanced → View effective prompt"} {
+	for _, link := range []string{"File → Settings", "Agents → Skills & Tools", "Settings › Keys and sign-ins", "Advanced → View effective prompt"} {
 		if !strings.Contains(original, link) {
 			t.Fatalf("generated help omitted %s", link)
 		}
@@ -231,7 +231,7 @@ func TestAgentHelpRebuildReadsTheShippedDocs(t *testing.T) {
 		}
 	}
 	source := docs["docs/CONNECTORS.md"]
-	source.Data = []byte(strings.Replace(string(source.Data), "enter each approved origin on its own line", "use the example origin format", 1))
+	source.Data = []byte(strings.Replace(string(source.Data), "enter each website it works on, one per line", "use the example origin format", 1))
 	revised, err := productdocs.AgentHelp(docs)
 	if err != nil || revised == original || !strings.Contains(revised, "use the example origin format") {
 		t.Fatalf("changed documentation did not change generated help: %v", err)

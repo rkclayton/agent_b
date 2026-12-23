@@ -128,7 +128,7 @@ export const connectionList = () => Array.isArray(store.connections) ? store.con
 // Settings sections in navigation order. Product help reads this same table.
 export const sectionLabels = [
   ["agents", "Agents & models", "Agent"],
-  ["permissions", "Permissions", "Safety"], ["credentials", "Credentials"],
+  ["permissions", "Permissions", "Safety"], ["credentials", "Keys and sign-ins"],
   ["appearance", "Look & voice", "App"], ["notifications", "Notifications"], ["devices", "Devices"], ["storage", "Storage"],
   ["activity", "Activity", "System"], ["about", "About"]
 ];
@@ -136,7 +136,7 @@ export const sectionLabels = [
 // The one line a page carries under its title, where the design gives one.
 export const sectionLines = {
   permissions: "What the agent may do without asking.",
-  credentials: "The agent uses these by name and never sees the secret.",
+  credentials: "Saved on this PC only. Agents use them without seeing them.",
 };
 // Addresses and callers that still name a page by its earlier id.
 export const sectionAliases = { connections: "agents", models: "agents", profiles: "agents", users: "agents", chats: "appearance", shell: "permissions", security: "permissions", repos: "storage", phone: "devices", account: "devices", advanced: "about" };

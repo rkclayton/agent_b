@@ -73,7 +73,7 @@ func TestAgentHelpAnswersAfterOneFileRead(t *testing.T) {
 	registry.SetSkillsRoot(skillsRoot)
 	path := filepath.ToSlash(filepath.Join(skillsRoot, ".included", "agent_b", "SKILL.md"))
 	requests := make(chan struct{}, 2)
-	const answer = "Open Settings, Security, Credentials, then Add and Key."
+	const answer = "Open Settings, Keys and sign-ins, then Add a key or sign-in."
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.URL.Path != "/v1/chat/completions" {
 			http.NotFound(w, req)

@@ -1875,19 +1875,24 @@
 .setting-row > div:has(> [data-action="check-update"]) { flex-wrap: wrap; }
 .setting-row > div > [data-action="check-update"] { white-space: nowrap; }
 .credential-table button, .credential-form button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
-.credential-form { display: grid; gap: var(--s2); width: min(30rem, 100%); margin: var(--s2) 0; }
-.credential-form label { display: grid; grid-template-columns: minmax(8ch, max-content) minmax(0, 1fr); align-items: center; gap: var(--s2); color: var(--mute); min-width: 0; }
+/* one label column for the whole form, as wide as its longest label */
+.credential-form { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s2); width: min(30rem, 100%); margin: var(--s2) 0; }
+.credential-form > * { grid-column: 1 / -1; min-width: 0; }
+.credential-form .settings-advanced { display: grid; grid-template-columns: subgrid; row-gap: var(--s2); }
+.credential-form .settings-advanced > * { grid-column: 1 / -1; }
+.credential-form h4 { margin: var(--s2) 0 0; }
+.credential-form label { display: grid; grid-template-columns: subgrid; align-items: center; gap: var(--s2); color: var(--mute); min-width: 0; }
 .credential-form :is(input, textarea, select) { width: 100%; min-width: 0; padding: var(--s1); color: var(--ink); background: var(--well); border: 1px solid var(--raised-edge); color-scheme: dark; }
 .credential-form textarea { resize: vertical; }
 .credential-form [data-credential-last] { scroll-margin-bottom: calc(2rem + var(--s2)); }
 .credential-field-note { grid-column: 1 / -1; overflow-wrap: anywhere; }
-.credential-form details > label { margin-top: var(--s2); }
 @media (max-width: 620px) {
   .credential-table, .credential-table tbody { display: block; }
   .credential-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .credential-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--raised-edge); }
   .credential-table td { border-top: 0; }
   .credential-table td:last-child { grid-column: 1 / -1; }
+  .credential-form, .credential-form .settings-advanced { grid-template-columns: minmax(0, 1fr); }
   .credential-form label { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
 }
 .setting-row > .profile-user-actions, .setting-row > .profile-create-actions, .setting-row > .profile-skill-import-actions {

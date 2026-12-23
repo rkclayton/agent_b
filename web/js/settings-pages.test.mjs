@@ -147,7 +147,7 @@ test("Settings navigation follows the design's order 30v", () => {
   const controller = splitSource("settings.js");
   const block = /const sectionLabels = \[([\s\S]*?)\];/.exec(controller)[1];
   const entries = [...block.matchAll(/\["([a-z]+)", "([^"]+)"(?:, "([^"]+)")?\]/g)].map(([, , name, group]) => group ? `${group}: ${name}` : name);
-  assert.deepEqual(entries, ["Agent: Agents & models", "Safety: Permissions", "Credentials", "App: Look & voice", "Notifications", "Devices", "Storage", "System: Activity", "About"]);
+  assert.deepEqual(entries, ["Agent: Agents & models", "Safety: Permissions", "Keys and sign-ins", "App: Look & voice", "Notifications", "Devices", "Storage", "System: Activity", "About"]);
 });
 
 test("Delivery has no Settings page while file configuration remains supported", () => {

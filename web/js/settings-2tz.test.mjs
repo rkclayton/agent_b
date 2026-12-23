@@ -40,7 +40,7 @@ test("Security removes unattended and standing grants, tables Allowed Directorie
   assert.doesNotMatch(page, /Unattended|Standing grants/);
   assert.match(page, /Folder access \(includes subfolders\)[\s\S]*<th>Folder<\/th>[\s\S]*<th>Added<\/th>/);
   const heads = [...page.matchAll(/settings-subhead[^>]*>([^<]+)</g)].map((match) => match[1]);
-  assert.deepEqual(heads, ["Folder access (includes subfolders)", "Always allowed", "Credentials", "Connectors", "Paired phone", "Experimental"]);
+  assert.deepEqual(heads, ["Folder access (includes subfolders)", "Always allowed", "Keys and sign-ins", "Connectors", "Paired phone", "Experimental"]);
   assert.equal(heads.at(-1), "Experimental");
 });
 
@@ -58,6 +58,6 @@ test("Credentials filters saved names without changing stored entries", () => {
   const page = query => renderSecurityPage("credentials", null, { ...view, credentialQuery: query });
   assert.match(page("orTH"), /data-credential-name="North"/);
   assert.doesNotMatch(page("orTH"), /data-credential-name="South"/);
-  assert.match(page("absent"), /No matching credentials/);
+  assert.match(page("absent"), /No matching keys or sign-ins/);
   assert.match(page(""), /data-credential-name="South"/);
 });

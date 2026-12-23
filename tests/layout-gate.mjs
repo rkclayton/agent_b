@@ -147,7 +147,7 @@ async function capture(exe, evidence, only = "") {
       };
       assert.equal(await page.locator('.settings-nav [data-id="repos"], #settings-section-picker option[value="repos"]').count(), 0, "the retired Repos tab is absent");
       assert.equal((await page.request.get(`${harness.base}/plan`)).status(), 404, "the retired Plan route is absent");
-      for (const [id, label] of [["activity","Activity"], ["agents","Agents"], ["credentials","Credentials"], ["appearance","Look & voice"], ["notifications","Notifications"], ["permissions","Permissions"], ["devices","Devices"], ["storage","Storage"], ["about","About"]]) {
+      for (const [id, label] of [["activity","Activity"], ["agents","Agents"], ["credentials","Keys and sign-ins"], ["appearance","Look & voice"], ["notifications","Notifications"], ["permissions","Permissions"], ["devices","Devices"], ["storage","Storage"], ["about","About"]]) {
         await nav(id);
         await captureState(page, label, "rest", size, true);
       }

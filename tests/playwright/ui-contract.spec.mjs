@@ -55,12 +55,12 @@ test("agent learning lists owned skills and offers Apply and Dismiss", async ({ 
   await expect(page.locator("#fixture")).toHaveAttribute("data-choice", "once");
 });
 
-async function thinkingFixture(browser, width = 1280, apiResponse = null, scale = 1) {
+async function thinkingFixture(browser, width = 1280, apiResponse = null, scale = 1, config = {}) {
   const height = width === 304 ? 254 : width === 1920 ? 1080 : 860;
   const context = await browser.newContext({
     viewport: { width: Math.round(width / scale), height: Math.round(height / scale) }, deviceScaleFactor: scale,
   });
-  const state = { sessions: { thought: { schema_version: 1, complete: true, id: "thought", agent_id: "agent_b", role: "b", runnable: true, run: { status: "running", run_id: "run" }, activity: {}, chat: [], cursor: { generation: "thought", offset: 0 } } }, connections: [], config: { agents: [{ name: "agent_b", b: "fixture" }], connections: [] }, profiles: { names: [] }, flow: { stages: [], edges: [] }, tools: [], plans: [], build: {} };
+  const state = { sessions: { thought: { schema_version: 1, complete: true, id: "thought", agent_id: "agent_b", role: "b", runnable: true, run: { status: "running", run_id: "run" }, activity: {}, chat: [], cursor: { generation: "thought", offset: 0 } } }, connections: [], config: { agents: [{ name: "agent_b", b: "fixture" }], connections: [], ...config }, profiles: { names: [] }, flow: { stages: [], edges: [] }, tools: [], plans: [], build: {} };
   await context.addInitScript(state => {
     sessionStorage.setItem("agentb.selection", JSON.stringify({ agent_id: "agent_b", session_id: "thought", surface: { kind: "chat", key: "thought" } }));
     globalThis.EventSource = class { constructor() { this.listeners = {}; globalThis.thoughtEvents = this; setTimeout(() => this.emit(state)); } addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); } emit(data) { for (const fn of this.listeners.snapshot || []) fn({ data: JSON.stringify({ type: "snapshot", data }) }); } close() {} };
@@ -1543,7 +1543,7 @@ test("credential needed opens the prefilled operator form and the table shows ea
     if (path !== "/api/credentials") return {};
     if (request.method() === "POST") requests.push(request.postDataJSON());
     return { credentials };
-  });
+  }, 1, { services: { "fixture-tickets": { kind: "http", base_url: "https://api.example.test", auth: "stored:fixture-key", allowed_methods: ["GET"], allowed_headers: [] } } });
   const { page } = fixture;
   const origin = "https://graph.microsoft.com:443";
   await fixture.emit([{ type: "notice", key: "credential", run_id: "run", event: { type: "credential.needed", data: { kind: "microsoft", origin, name: "microsoft" } } }], false, { run: { status: "paused", run_id: "run" }, activity: { stage: "wait_user", stage_state: "enter" } });
@@ -1556,7 +1556,7 @@ test("credential needed opens the prefilled operator form and the table shows ea
   await expect(section.locator("#credential-entra-origin")).toHaveValue(origin);
   await expect(section.locator("#credential-entra-name")).toHaveValue("microsoft");
   await expect(section.locator("tbody tr")).toHaveCount(2);
-  await expect(section.locator("tbody tr td:nth-child(2)")).toHaveText(["Web API key", "Sign-in · Google"]);
+  await expect(section.locator("tbody tr td:nth-child(2)")).toHaveText(["Key", "Sign-in · Google"]);
   const search = section.getByRole("searchbox", { name: "Find by name" });
   await search.fill("GoOgLe");
   await search.press("Enter");
@@ -1566,18 +1566,27 @@ test("credential needed opens the prefilled operator form and the table shows ea
   await search.press("Enter");
   await expect(section.locator("tbody tr")).toHaveCount(2);
   await section.screenshot({ path: testInfo.outputPath("signin.png") });
-  await section.locator("summary").click();
+  await expect(section.locator("summary")).toHaveCount(0); // every setting is on the page, none folded
   await expect(section.locator("#credential-client-id")).toBeVisible();
   await section.screenshot({ path: testInfo.outputPath("signin-advanced.png") });
   await section.locator('[data-action="credential-entra-add"]').click();
   await expect.poll(() => requests).toEqual([{ action: "sign_in", name: "microsoft", origin, tenant: "", client_id: "", scopes: "" }]);
   await section.locator('[data-action="credential-open-add"]').click();
-  await expect(section.locator("#credential-kind option")).toHaveText(["Choose…", "Account sign-in", "Web API key"]);
+  await expect(section.locator("#credential-kind option")).toHaveText(["Choose…", "Sign in with an account (Microsoft, Google)", "Paste a key from a website"]);
   for (const kind of ["key"]) {
     await section.locator("#credential-kind").selectOption(kind);
     await expect(section.locator('input[type="password"]')).toHaveCount(1);
+    await expect(section.locator("#credential-scheme option")).toHaveText(["Standard (Bearer)", "Username and password", "Custom header"]);
+    await expect(section.locator("#credential-origin")).toHaveAttribute("placeholder", "https://api.github.com");
     await section.screenshot({ path: testInfo.outputPath(`${kind}.png`) });
   }
+  await expect(section.locator('[data-credential-name="fixture-key"]')).toContainText("Used by: fixture-tickets");
+  await expect(section.locator('[data-credential-name="fixture-google"]')).not.toContainText("Used by");
+  await page.locator('[data-action="connector-edit"]').click();
+  await expect(page.locator("#connector-kind option")).toHaveText(["Connector (MCP)", "Web API"]);
+  await page.locator("#connector-headers").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: testInfo.outputPath("connector.png") });
+  await page.locator('[data-action="connector-cancel"]').click();
   for (const width of [304, 1280, 1920]) {
     await page.setViewportSize({ width, height: width === 304 ? 254 : width === 1280 ? 860 : 1080 });
     for (const zoom of [1, 2]) {

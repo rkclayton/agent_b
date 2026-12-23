@@ -46,7 +46,7 @@ function boundCredential(data) {
 			`Tenant: ${data.args.connector_entra_tenant || "missing"}`,
 			`Public client: ${data.args.connector_entra_client_id || "missing"}`,
 			`Scopes: ${scopes.join(" ") || "missing"}`,
-			"After approval, complete sign-in in Settings → Security → Credentials.",
+			"After approval, complete sign-in in Settings › Keys and sign-ins.",
 			"",
 			"",
 		].join("\n");

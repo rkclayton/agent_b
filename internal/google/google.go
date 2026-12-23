@@ -21,7 +21,7 @@ import (
 	"harness/internal/identity"
 )
 
-const signedOut = "auth_error: not signed in; sign in in Settings → Security → Credentials"
+const signedOut = "auth_error: not signed in; sign in in Settings › Keys and sign-ins"
 
 type cachedToken struct {
 	Value   string

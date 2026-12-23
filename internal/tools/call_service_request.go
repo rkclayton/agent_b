@@ -88,7 +88,7 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 		}
 		detail.Content = fmt.Sprintf("connector %s %s; configuration reloaded", change.Name, change.Operation)
 		if change.Entra != nil {
-			detail.Content += "; its Entra definition was stored—ask the user to complete sign-in in Settings → Security → Credentials"
+			detail.Content += "; its Entra definition was stored—ask the user to complete sign-in in Settings › Keys and sign-ins"
 		}
 		return detail
 	}

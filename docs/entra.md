@@ -1,6 +1,6 @@
 # Microsoft Entra credentials
 
-Sign in from **Settings → Security → Credentials → Add → Sign-in → Microsoft**. The built-in sign-in is confirmed for Microsoft Graph and Azure management, while Exchange Online remains unconfirmed and may require its own sign-in. The form supplies the Microsoft Azure CLI public client and the resource scope for known addresses. Open **Advanced** to override the tenant, public client ID, or scopes. Microsoft and the tenant determine which delegated permissions the client can obtain.
+Sign in from **Settings › Keys and sign-ins → Add a key or sign-in → Sign in with an account → Microsoft**. The built-in sign-in is confirmed for Microsoft Graph and Azure management, while Exchange Online remains unconfirmed and may require its own sign-in. The form supplies the Microsoft Azure CLI public client and the resource scope for known addresses. Open **Advanced** to override the tenant, public client ID, or scopes. Microsoft and the tenant determine which delegated permissions the client can obtain.
 
 A chat that shows **Credential needed** opens the relevant Settings form. The same service call continues after the operator signs in. The chat and the tool cannot start or complete sign-in.
 
@@ -29,9 +29,9 @@ client ID, scopes, credential name, and destination origin. Approval stores the 
 definition and connector binding together; it never signs in or grants consent. Continue
 with **Sign in with browser** in Settings as below.
 
-In **Settings → Security → Credentials**:
+In **Settings › Keys and sign-ins**:
 
-1. Open **Add → Sign-in → Microsoft**.
+1. Open **Add a key or sign-in → Sign in with an account → Microsoft**.
 2. Enter a credential name such as `<credential-name>`.
 3. Enter the target API origin, for example `https://<api-host>:<port>`. Tokens are attached only to this exact HTTPS scheme, host, and port.
 4. Under **Advanced**, enter `<tenant-id>`, `<public-client-id>`, and the space-separated delegated scopes, such as `<api-scope-read> <api-scope-write>`.

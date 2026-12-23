@@ -203,7 +203,7 @@ func (m *Manager) Token(ctx context.Context, name string) (string, error) {
 func (m *Manager) TokenForOrigin(ctx context.Context, name, origin string) (string, error) {
 	definition, entry, err := m.vault.Entra(name)
 	if err != nil {
-		return "", fmt.Errorf("auth_error: sign in in Settings → Security → Credentials")
+		return "", fmt.Errorf("auth_error: sign in in Settings › Keys and sign-ins")
 	}
 	scopes := definition.Scopes
 	if origin != "" && origin != entry.Origin {
@@ -215,11 +215,11 @@ func (m *Manager) TokenForOrigin(ctx context.Context, name, origin string) (stri
 	}
 	client, err := m.client(name)
 	if err != nil {
-		return "", fmt.Errorf("auth_error: sign in in Settings → Security → Credentials")
+		return "", fmt.Errorf("auth_error: sign in in Settings › Keys and sign-ins")
 	}
 	accounts, err := client.Accounts(ctx)
 	if err != nil || len(accounts) != 1 {
-		return "", fmt.Errorf("auth_error: sign in in Settings → Security → Credentials")
+		return "", fmt.Errorf("auth_error: sign in in Settings › Keys and sign-ins")
 	}
 	options := []public.AcquireSilentOption{public.WithSilentAccount(accounts[0])}
 	if definition.Tenant == "organizations" && accounts[0].Realm != "" {
@@ -230,7 +230,7 @@ func (m *Manager) TokenForOrigin(ctx context.Context, name, origin string) (stri
 		if !entry.Microsoft {
 			_ = m.clear(name)
 		}
-		return "", fmt.Errorf("auth_error: sign in in Settings → Security → Credentials")
+		return "", fmt.Errorf("auth_error: sign in in Settings › Keys and sign-ins")
 	}
 	return strings.TrimSpace(result.AccessToken), nil
 }

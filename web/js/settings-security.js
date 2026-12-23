@@ -95,26 +95,28 @@ function credentialRows(query) {
   const entries = Array.isArray(credentialList) ? credentialList : [];
   const term = query.trim().toLowerCase();
   const matches = term ? entries.filter(entry => entry.name.toLowerCase().includes(term)) : entries;
-  const listed = matches.length ? `<table class="credential-table"><thead><tr><th>Name</th><th>Use</th><th>Destination</th><th>State</th><th>Actions</th></tr></thead><tbody>${matches.map((entry) => {
+  const listed = matches.length ? `<table class="credential-table"><thead><tr><th>Name</th><th>Type</th><th>Works on</th><th>Status</th><th>Actions</th></tr></thead><tbody>${matches.map((entry) => {
     const signIn = entry.kind === "entra" || entry.kind === "google";
-    const kind = signIn ? "Sign-in" : "Web API key";
+    const kind = signIn ? "Sign-in" : "Key";
+    const usedBy = Object.entries(store.config?.services || {}).filter(([, item]) => item.auth === `${entry.kind === "key" ? "stored" : entry.kind}:${entry.name}`).map(([name]) => name).sort();
     const provider = entry.kind === "google" ? "Google" : "Microsoft";
     const origins = entry.microsoft ? "Graph · Azure · Exchange Online" : (entry.origins || [entry.origin]).join(" · ");
-    const state = signIn ? entry.account ? "Signed in" : "Sign-in needed" : "Stored";
+    const state = signIn ? entry.account ? "Signed in" : "Sign-in needed" : "Saved";
     const action = (verb, label) => `<button type="button" data-action="credential-${verb}" data-id="${attr(entry.name)}">${label}</button>`;
     const device = entry.kind === "entra" && credentialDevice.name === entry.name && credentialDevice.user_code
       ? `<a href="${attr(credentialDevice.verification_url)}" target="_blank" rel="noreferrer">${html(credentialDevice.user_code)}</a>` : "";
-    return `<tr data-credential-name="${attr(entry.name)}"><td>${html(entry.name)}</td><td>${html(kind)}${signIn ? ` · ${provider}` : ""}</td><td>${html(origins)}</td><td title="${attr(entry.account || "")}">${state}</td><td><span class="settings-actions">${signIn ? action("sign-in", entry.account ? "Switch account" : "Sign in with browser") : ""}${entry.kind === "entra" ? action("device-code", "Use a device code") : ""}${entry.account ? action("sign-out", "Sign out") : ""}${credentialKind ? "" : action("edit", "Edit")}${action("remove", "Remove")}${device}</span></td></tr>`;
+    return `<tr data-credential-name="${attr(entry.name)}"><td>${html(entry.name)}${usedBy.length ? `<div class="settings-note">Used by: ${html(usedBy.join(", "))}</div>` : ""}</td><td>${html(kind)}${signIn ? ` · ${provider}` : ""}</td><td>${html(origins)}</td><td title="${attr(entry.account || "")}">${state}</td><td><span class="settings-actions">${signIn ? action("sign-in", entry.account ? "Switch account" : "Sign in with browser") : ""}${entry.kind === "entra" ? action("device-code", "Use a device code") : ""}${entry.account ? action("sign-out", "Sign out") : ""}${credentialKind ? "" : action("edit", "Edit")}${action("remove", "Remove")}${device}</span></td></tr>`;
   }).join("")}</tbody></table>` : "";
-  return `<section id="credential-settings">${subhead("Credentials")}
+  return `<section id="credential-settings">${subhead("Keys and sign-ins")}
   ${entries.length ? `<form data-credential-search><label>Find by name <input id="credential-search" type="search" maxlength="128" value="${attr(query)}"></label><button type="submit">Search</button></form>` : ""}
-  ${listed || (term ? '<p role="status">No matching credentials.</p>' : "")}
-  ${credentialKind ? credentialForm() : '<button type="button" data-action="credential-open-add">Add credential</button>'}
+  ${listed || (term ? '<p role="status">No matching keys or sign-ins.</p>' : "")}
+  ${credentialKind ? credentialForm() : '<button type="button" data-action="credential-open-add">Add a key or sign-in</button>'}
   ${credentialDevice.authorization_url ? `<a href="${attr(credentialDevice.authorization_url)}" target="_blank" rel="noopener noreferrer">Open sign-in</a>` : ""}
   ${credentialErrorField ? "" : feedback(credentialMessage, credentialAlarm)}
   </section>`;
 }
 
+const connectorKinds = { mcp: "Connector (MCP)", http: "Web API" };
 function connectors({ connectorEditor, connectorBusy, actionDrafts }) {
   const services = store.config?.services || {};
   const form = connectorEditor;
@@ -127,11 +129,11 @@ function connectors({ connectorEditor, connectorBusy, actionDrafts }) {
     return named ? named[1] : auth && auth !== "none" ? "Configured" : "None";
   };
   const rows = Object.entries(services).sort(([left], [right]) => left.localeCompare(right)).map(([name, item]) => `<tr>
-    <td>${html(name)}</td><td>${html(item.kind || "http")}</td><td><span class="connection-url">${html(item.base_url)}</span></td>
+    <td>${html(name)}</td><td>${connectorKinds[item.kind || "http"] || html(item.kind)}</td><td><span class="connection-url">${html(item.base_url)}</span></td>
     <td>${html(authLabel(item.auth))}</td>
     <td><span class="settings-actions"><button type="button" data-action="connector-edit" data-id="${attr(name)}" ${editorOpen}>Edit</button><button type="button" data-action="connector-remove" data-id="${attr(name)}" data-confirm="connector ${attr(name)}" ${editorOpen}>Remove</button></span></td>
   </tr>`).join("");
-  const table = rows ? `<table class="credential-table"><thead><tr><th>Name</th><th>Kind</th><th>Address</th><th>Credential</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
+  const table = rows ? `<table class="credential-table"><thead><tr><th>Name</th><th>Kind</th><th>Address</th><th>Signs in with</th><th></th></tr></thead><tbody>${rows}</tbody></table>`
     : '<p class="settings-note inline">No connectors configured.</p>';
   const list = subhead("Connectors") + table;
   if (!form) return list + `<button type="button" data-action="connector-add" ${disabled}>Add</button>${feedback(errors.get("services"), true)}`;
@@ -144,15 +146,15 @@ function connectors({ connectorEditor, connectorBusy, actionDrafts }) {
   }
   if (!authOptions.has(selectedAuth)) {
     selectedAuth = "current";
-    authOptions.set(selectedAuth, "Current credential");
+    authOptions.set(selectedAuth, "(keep current)");
   }
   const option = (value, label, selected) => `<option value="${attr(value)}" ${value === selected ? "selected" : ""}>${html(label)}</option>`;
   return list + `<div class="credential-form">
     ${field("name", "Name", form.name, !!form.name)}
-    <label>Kind<select id="connector-kind">${["mcp", "http"].map((kind) => option(kind, kind, selectedKind)).join("")}</select></label>
+    <label>Kind<select id="connector-kind">${["mcp", "http"].map((kind) => option(kind, connectorKinds[kind], selectedKind)).join("")}</select></label>
     ${field("url", "Address", service.base_url || "")}
-    <label>Credential<select id="connector-auth">${[...authOptions].map(([value, label]) => option(value, label, selectedAuth)).join("")}</select></label>
-    ${selectedKind === "http" ? field("methods", "HTTP methods", (service.allowed_methods || []).join(", ")) + field("headers", "Extra request headers", (service.allowed_headers || []).join(", ")) : ""}
+    <label>Signs in with<select id="connector-auth">${[...authOptions].map(([value, label]) => option(value, label, selectedAuth)).join("")}</select></label>
+    ${selectedKind === "http" ? `<h4>Advanced</h4>` + field("methods", "HTTP methods", (service.allowed_methods || []).join(", ")) + field("headers", "Extra request headers", (service.allowed_headers || []).join(", ")) : ""}
     <div class="settings-actions"><button type="button" data-action="connector-save" ${disabled}>Save</button><button type="button" data-action="connector-cancel" ${disabled}>Cancel</button></div>
     ${feedback(form.error, true)}
   </div>`;
@@ -162,18 +164,19 @@ function credentialForm() {
   const invalid = (field) => credentialErrorField === field ? ' aria-invalid="true" aria-describedby="credential-input-error"' : "";
   const error = (field) => credentialErrorField === field ? `<span class="alarm credential-field-note" role="alert" id="credential-input-error">${html(credentialMessage)}</span>` : "";
   const input = (id, label, field, type = "text", value = "", last = false) => `<label>${label}<input id="${id}" type="${type}" autocomplete="${type === "password" ? "new-password" : "off"}" spellcheck="false" value="${attr(value)}"${field === "name" && credentialEditName && credentialKind !== "key" ? " readonly" : ""}${invalid(field)}${last ? " data-credential-last" : ""}>${error(field)}</label>`;
-  const addresses = (id, placeholder) => `<label>Addresses<textarea rows="2" id="${id}" placeholder="${placeholder}" spellcheck="false"${invalid("origin")}></textarea>${error("origin")}</label>`;
+  const addresses = (id, placeholder) => `<label>Websites it works on<textarea rows="2" id="${id}" placeholder="${placeholder}" spellcheck="false"${invalid("origin")}></textarea>${error("origin")}</label>`;
   const save = (action, words = "Save") => `<div class="settings-actions"><button type="button" data-action="${action}">${words}</button><button type="button" data-action="credential-cancel-add">Cancel</button></div>`;
   const advance = (content) => `<details class="settings-advanced" data-settings-advanced="credential" ${["header", "tenant", "client_id", "scopes"].includes(credentialErrorField) || credentialAdvanced ? "open" : ""}><summary>Microsoft application details</summary>${content}</details>`;
   const option = (value, label) => `<option value="${value}"${credentialKind === value ? " selected" : ""}>${label}</option>`;
   let fields = "";
   if (credentialKind === "key") {
-    const schemes = [["bearer", "Bearer"], ["basic", "HTTP Basic"], ["header", "Custom header"]];
-    const select = `<label>Scheme<select id="credential-scheme">${schemes.map(([value, label]) => `<option value="${value}"${value === credentialScheme ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
-    fields = input("credential-name", "Name", "name") + addresses("credential-origin", "https://api.example.test") + select +
+    const schemes = [["bearer", "Standard (Bearer)"], ["basic", "Username and password"], ["header", "Custom header"]];
+    const select = `<label>How the site expects it<select id="credential-scheme">${schemes.map(([value, label]) => `<option value="${value}"${value === credentialScheme ? " selected" : ""}>${label}</option>`).join("")}</select></label>`;
+    fields = input("credential-name", "Name", "name") + addresses("credential-origin", "https://api.github.com") +
       (credentialScheme === "basic"
         ? input("credential-secret", "Username", "secret", "password") + input("credential-password", "Password", "password", "password", "", true)
         : input("credential-secret", "Key", "secret", "password", "", true)) +
+      `<h4>Advanced</h4>` + select +
       (credentialScheme === "header" ? input("credential-header", "Header", "header") : "") + save("credential-add");
   } else if (credentialKind === "sign-in") {
     const provider = `<label>Provider<select id="credential-provider" ${credentialEditName ? "disabled" : ""}><option value="entra"${credentialProvider === "entra" ? " selected" : ""}>Microsoft</option><option value="google"${credentialProvider === "google" ? " selected" : ""}>Google</option></select></label>`;
@@ -183,7 +186,7 @@ function credentialForm() {
       : provider + input("credential-google-name", "Name", "name") + input("credential-google-origin", "Address", "origin") +
       input("credential-google-client-id", "Client ID", "client_id") + input("credential-google-client-secret", "Client secret", "secret", "password") + input("credential-google-scopes", "Scopes", "scopes", "text", "", true) + save("credential-google-add");
   }
-  return `<div class="credential-form"><label>Use<select id="credential-kind" ${credentialEditName ? "disabled" : ""}>${option("choose", "Choose…")}${option("sign-in", "Account sign-in")}${option("key", "Web API key")}</select></label>${fields || '<button type="button" data-action="credential-cancel-add">Cancel</button>'}</div>`;
+  return `<div class="credential-form"><label>Type<select id="credential-kind" ${credentialEditName ? "disabled" : ""}>${option("choose", "Choose…")}${option("sign-in", "Sign in with an account (Microsoft, Google)")}${option("key", "Paste a key from a website")}</select></label>${fields || '<button type="button" data-action="credential-cancel-add">Cancel</button>'}</div>`;
 }
 
 // PAIRING AND STATUS WHERE THE OPERATOR LOOKS. Away from home the

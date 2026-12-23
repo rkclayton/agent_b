@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"time"
 
 	"harness/internal/events"
 )
@@ -15,10 +16,16 @@ type pocketSwitches struct {
 	Look      bool   `json:"look"`
 }
 
-// pocketPartForRoute is the single place to join the phone's Pocket routes to
-// plan entitlements once the published plan names which parts require them.
+// pocketPartForRoute names the Pro-only routes. An ordinary in-chat photo
+// request or attachment uses the shared upload route and is checked separately.
 func pocketPartForRoute(route string) string {
 	switch route {
+	case "capture.list", "capture.send", "capture.remove", "capture.flows", "capture.status":
+		return "capture"
+	case "capture.routes", "capture.batch.deliver", "capture.batch.status":
+		return "scan"
+	case "phone.folder.list", "phone.file.pull", "phone.file.send":
+		return "files"
 	case "task.list", "task.save", "task.remove", "task.run":
 		return "tasks"
 	case "place.event":
@@ -32,6 +39,26 @@ func pocketPartForRoute(route string) string {
 	default:
 		return ""
 	}
+}
+
+// pocketPaidPlan uses the pairing's signed plan token. A missing or expired token cannot authorize a Pocket tool.
+// The service issues the development pairing's paid plan too.
+func (c *BrokerClient) pocketPaidPlan() bool {
+	c.mu.Lock()
+	plan := c.lan.plan
+	c.mu.Unlock()
+	return plan.Plan == "paid" && !plan.Expired(time.Now())
+}
+
+func (s *Server) pocketPlanAllows(live *phoneStreamState) bool {
+	if live != nil && live.pocketPaid != nil {
+		return live.pocketPaid()
+	}
+	if client, ok := s.brokerHost().(*BrokerClient); ok {
+		return client.pocketPaidPlan()
+	}
+	// The local dispatcher has no account when exercised with a stand-in link.
+	return true
 }
 
 func pocketPeer(device string) string {

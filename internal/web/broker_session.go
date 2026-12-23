@@ -80,6 +80,7 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 	var client *broker.Client
 	live := newPhoneStreamState()
 	live.device = device
+	live.pocketPaid = c.pocketPaidPlan
 	client = broker.NewClient(c.identity, pairing, c.dial, func(_ []byte, plaintext []byte) []byte {
 		if c.deliverMirrorResponse(plaintext) {
 			return nil
@@ -592,17 +593,18 @@ func deliverPhoneAnswer(client deviceSink, server *Server, requestID string, ans
 }
 
 type phoneStreamState struct {
-	mu       sync.Mutex
-	units    sync.Mutex // held across one unit's parts
-	epoch    uint64
-	mode     byte // zero: released phone; one: answer in progress; two: one live chat
-	session  string
-	cursor   projection.Cursor
-	prepared bool
-	held     []projection.Patch
-	changed  chan struct{}
-	listed   deviceListed
-	device   string
+	mu         sync.Mutex
+	units      sync.Mutex // held across one unit's parts
+	epoch      uint64
+	mode       byte // zero: released phone; one: answer in progress; two: one live chat
+	session    string
+	cursor     projection.Cursor
+	prepared   bool
+	held       []projection.Patch
+	changed    chan struct{}
+	listed     deviceListed
+	device     string
+	pocketPaid func() bool
 	// permissions: the phone's last chat.open listed "permissions" in accepts (item 3bq)
 	permissions bool
 }

@@ -11,11 +11,43 @@ import (
 	"time"
 
 	"harness/internal/agent"
+	"harness/internal/broker"
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/hostplatform"
 	"harness/internal/tools"
 )
+
+func TestPocketPlanRefusesOnlyPocketTools3d9(t *testing.T) {
+	f := newPhoneAccessFixture(t)
+	client := &BrokerClient{}
+	client.lan.plan = broker.PlanToken{Plan: "free", Expires: time.Now().Add(time.Hour)}
+	f.stream.pocketPaid = client.pocketPaidPlan
+	for _, route := range []string{"capture.list", "capture.send", "capture.remove", "capture.flows", "capture.status", "capture.routes", "capture.batch.deliver", "capture.batch.status", "phone.folder.list", "phone.file.pull", "phone.file.send", "task.list", "task.save", "task.remove", "task.run", "place.event", "clipboard.get", "clipboard.set", "screen.look", "network.answer"} {
+		if result := f.request(route, map[string]any{}, 403); result["error"] != "needs_pro" {
+			t.Fatalf("%s: %v", route, result)
+		}
+	}
+	if result := f.request("chat.attachment.upload", map[string]any{"capture_id": "fixture"}, 403); result["error"] != "needs_pro" {
+		t.Fatal(result)
+	}
+	// These shared chat operations proceed to their ordinary validation.
+	f.request("chat.attachment.upload", map[string]any{}, 400)
+	f.request("chat.attachment.upload", map[string]any{"capture_id": "fixture", "photo_request": "fixture"}, 400)
+	f.request("pocket.state", map[string]any{}, 200)
+	created := f.request("chat.create", map[string]any{}, 201)
+	chat := created["session"].(map[string]any)["id"].(string)
+	f.request("chat.attachment.upload", map[string]any{"session_id": chat, "name": "note.txt", "content": "Zml4dHVyZQ"}, 200)
+	client.lan.plan.Plan = "paid"
+	f.requestID("repeat", "task.list", map[string]any{}, 200)
+	client.lan.plan.Plan = "free"
+	if result := f.requestID("repeat", "task.list", map[string]any{}, 403); result["error"] != "needs_pro" {
+		t.Fatal(result)
+	}
+	client.lan.plan.Plan = "paid"
+	client.lan.plan.Expires = time.Now().Add(-time.Hour)
+	f.request("task.list", map[string]any{}, 403)
+}
 
 func TestPocketTasksAndDesktop3d9(t *testing.T) {
 	f := newPhoneAccessFixture(t)
@@ -113,6 +145,9 @@ func TestPocketApprovalConfirmation3d9(t *testing.T) {
 	s, registry, writers, _, _, _ := consoleServer(t)
 	defer writers.Close()
 	s.cfg.Approval.ConfirmOnPhone = true
+	client := &BrokerClient{}
+	client.lan.plan = broker.PlanToken{Plan: "free", Expires: time.Now().Add(time.Hour)}
+	s.broker = client
 	chat, err := registry.Create("Confirmation", s.ConfigSnapshot().DefaultAgentID(), "")
 	if err != nil {
 		t.Fatal(err)

@@ -142,6 +142,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Phone photo request | The agent calls `ask_photo`. The linked phone can send a photo, say it is queued, or decline. Stop or two minutes without an answer ends the wait. | No phone linked. / Photo is on its way. / Photo declined. / No photo answer arrived. | the agent's configured toolset | planner, item 35p |
 | Phone transfer size | A phone declares an upload above 500 MB or requests a delivered file above 500 MB. | 413 file_too_large | phone transfer | not asked for; found 2026-12-17 |
 | Pocket clipboard | A paired phone can read or set the clipboard when the local switch for that pairing is on. A private clipboard is not shared. | `clipboard_off`, `clipboard_busy`, `private` | Settings → Devices → Clipboard | you 2026-12-23 “i want most of what you say”, item 3d9 |
+| Pocket plan | A Free pairing requests a Pocket tool: Capture, Files, Scan, Clipboard, Tasks, Places, Look, Network or the Share-menu target. Ordinary chat and approving by fingerprint remain available. | `needs_pro` | account plan | you 2026-12-23 “anything that is not considered a normal chat function”, item 3d9 |
 | Pocket Look | A paired phone can request one current screenshot on a direct route when the local switch for that pairing is on. | `look_off`, `direct_route_required`, `screen_locked`, `no_screen` | Settings → Devices → Look | you 2026-12-23 “i want most of what you say”, item 3d9 |
 | Phone network reading | The agent asks the paired phone for its network reading. The person chooses Send or Don't send; two minutes ends the request. | The phone network request expired. | the agent's configured toolset | you 2026-12-23 “a network option could pull whatever network info we can glean”, item 3d9 |
 | Confirm on phone | A policy approval sent from the paired phone requires its confirmation flag when the local switch is on. Denials stay available. | `confirmation_required` | Settings → Permissions | you 2026-12-23 “i want most of what you say”, item 3d9 |
@@ -252,6 +253,6 @@ internal/telemetry 139 32f4d21143ca22f57c77ee622d08544d7ee79ac9baa27759ec4c10305
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 4004 940e8e079377aa974f0e2bf25f9da902aa7d98a2e0270ac44c84686ff8de0316
 internal/updater 284 dfe0734e3dffe3253594ee93e300fa19f975b60d6a1a508249dff0a1ff4ca1ee
-internal/web 3913 a8cc8b74561926b12ce0edb9c9eedffc75d7988afb569513cacf66ad40d51227
+internal/web 3922 28dabed10af63f26e008a2ac87340c05103991d1c5b640779521b1eb22489991
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

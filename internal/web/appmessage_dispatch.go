@@ -170,6 +170,9 @@ func (s *Server) dispatchAppMessage(deviceID string, unit []byte, live *phoneStr
 	if request.V != 1 || request.Kind != "request" || request.ID == "" {
 		return s.appProblem(request.ID, http.StatusBadRequest, "the unit is not an app-message v1 request")
 	}
+	if pocketPartForRoute(request.Route) != "" && !s.pocketPlanAllows(live) {
+		return s.appProblem(request.ID, http.StatusForbidden, "needs_pro")
+	}
 	if phoneaccess.Route(request.Route) {
 		// The scope is checked on every part, including retries after revocation.
 		return responseUnit(request.ID)(s.phone.Access.Scoped(deviceID, phoneaccess.Request{ID: request.ID, Route: request.Route, Body: request.Body}))
@@ -186,8 +189,12 @@ func (s *Server) dispatchAppMessage(deviceID string, unit []byte, live *phoneStr
 	if request.Route == "chat.attachment.upload" {
 		var upload struct {
 			CaptureID string `json:"capture_id"`
+			Photo     string `json:"photo_request"`
 		}
 		if json.Unmarshal(request.Body, &upload) == nil && upload.CaptureID != "" {
+			if upload.Photo == "" && !s.pocketPlanAllows(live) {
+				return s.appProblem(request.ID, http.StatusForbidden, "needs_pro")
+			}
 			digest := sha256.Sum256(request.Body)
 			cacheID = fmt.Sprintf("%s:%x", request.ID, digest)
 		}

@@ -231,6 +231,8 @@ type Job struct {
 	LastDuration int64     `json:"last_duration_ms,omitempty"`
 	LastOutcome  string    `json:"last_outcome,omitempty"`
 	Occurrence   string    `json:"occurrence,omitempty"`
+	Check        *Check    `json:"check,omitempty"`
+	Recent       []Due     `json:"recent,omitempty"`
 }
 
 type ChatRef struct {
@@ -244,6 +246,7 @@ type Args struct {
 	Repeat                                                int
 	Unattended                                            *bool
 	Owner                                                 *ChatRef
+	Check                                                 *Check // set on the page only; an empty service removes it
 }
 type Reply struct {
 	Job     Job    `json:"job,omitempty"`
@@ -278,6 +281,7 @@ type Manager struct {
 	root         string
 	now          func() time.Time
 	run          Runner
+	check        Checker
 	jobs         []Job
 	storeInfo    os.FileInfo
 	runContext   context.Context
@@ -527,6 +531,15 @@ func (m *Manager) Apply(ctx context.Context, a Args) (Reply, error) {
 		if a.Unattended != nil {
 			j.Unattended = *a.Unattended
 		}
+		if a.Check != nil {
+			if j.Check, err = validCheck(*a.Check); err != nil {
+				m.mu.Unlock()
+				return Reply{}, err
+			}
+			if j.Check == nil {
+				j.Recent = nil
+			}
+		}
 		m.jobs[i] = j
 		err = m.saveLocked()
 		m.mu.Unlock()
@@ -661,6 +674,18 @@ func (m *Manager) runOne(ctx context.Context, j Job, manual bool) error {
 	if err != nil || (!manual && (!m.jobs[i].Next.Equal(j.Next) || m.jobs[i].Occurrence != j.Occurrence)) {
 		m.mu.Unlock()
 		return nil
+	}
+	if m.jobs[i].Check != nil {
+		m.mu.Unlock()
+		var goOn bool
+		if ctx, goOn, err = m.checkDue(ctx, j.ID, j.Next, manual); !goOn {
+			return err
+		}
+		m.mu.Lock()
+		if i, err = m.findLocked(j.ID); err != nil {
+			m.mu.Unlock()
+			return nil
+		}
 	}
 	j = m.jobs[i]
 	pausedRecovery := !manual && j.Paused

@@ -124,8 +124,10 @@ func (a *harnessApp) wireTools() {
 		return deliveryManager.Deliver(item, runID, files)
 	})
 	a.scheduler = agent.NewScheduler(a.runner, a.registry, a.bus, a.web.ConfigSnapshot)
-	a.scheduled = &scheduledRuns{profile: a.profileRoot, cfg: a.web.ConfigSnapshot, registry: a.registry, scheduler: a.scheduler, bus: a.bus, web: a.web, manager: a.cronManager, deliver: deliveryManager.Deliver}
+	a.scheduled = &scheduledRuns{profile: a.profileRoot, cfg: a.web.ConfigSnapshot, registry: a.registry, scheduler: a.scheduler, bus: a.bus, web: a.web, manager: a.cronManager, service: callServiceTool, gate: a.runner.Gate(), deliver: deliveryManager.Deliver}
 	a.cronManager.SetRunner(a.scheduled.run)
+	a.cronManager.SetChecker(a.scheduled.check)
+	a.web.SetScheduleChecks(callServiceTool)
 	a.cronManager.SetHooks(nil, a.scheduled.finish)
 	a.cronManager.SetReportPublisher(a.web.PublishOwnedScheduleReport)
 	a.web.SetSchedules(a.cronManager)

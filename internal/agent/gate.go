@@ -229,10 +229,10 @@ func (g *Gate) WaitCredential(ctx context.Context, s *session.Session, runID, ca
 		g.refuseUnattended(s, runID, callID, boundaryPolicy, "credential", args)
 		return denied
 	}
-	grantKey := entry.Name + "\x00" + entry.Kind + "\x00" + entry.Origin + "\x00" + entry.StoredAt
+	grantKey := credentialGrantKey(entry)
 	grant := StandingGrant{}
 	if g.standingPath != "" && !s.ExternalContentSeen() && destination != "" {
-		grant = StandingGrant{ID: fmt.Sprintf("credential|%x", sha256.Sum256([]byte(grantKey+"\x00"+destination))), Kind: "key", Subject: entry.Name + " -> " + destination, Tool: "credential", Card: "policy"}
+		grant = StandingGrant{ID: credentialGrantID(entry, destination), Kind: "key", Subject: entry.Name + " -> " + destination, Tool: "credential", Card: "policy"}
 		if g.hasStandingGrant(grant.ID) {
 			return nil
 		}
@@ -282,6 +282,31 @@ func (g *Gate) WaitCredential(ctx context.Context, s *session.Session, runID, ca
 		}
 	}
 	return nil
+}
+
+// CredentialGranted answers for a check made before a run, when nobody can be asked. It
+// follows WaitCredential: with "ask before use" on, an unattended job has no credential, and
+// any other only one already allowed for its chat or for this destination.
+func (g *Gate) CredentialGranted(s *session.Session, unattended bool, entry credential.Entry, destination string) error {
+	cfg := g.cfg().Credentials
+	if !cfg.AskBeforeUse {
+		return nil
+	}
+	if s != nil && !unattended {
+		standing := g.standingPath != "" && !s.ExternalContentSeen() && destination != "" && g.hasStandingGrant(credentialGrantID(entry, destination))
+		if standing || s.Permissions() == "skip" || s.CredentialApproved(credentialGrantKey(entry), time.Now(), cfg.Hours()) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s asks before it is used, and nobody was there to answer", entry.Name)
+}
+
+func credentialGrantKey(entry credential.Entry) string {
+	return entry.Name + "\x00" + entry.Kind + "\x00" + entry.Origin + "\x00" + entry.StoredAt
+}
+
+func credentialGrantID(entry credential.Entry, destination string) string {
+	return fmt.Sprintf("credential|%x", sha256.Sum256([]byte(credentialGrantKey(entry)+"\x00"+destination)))
 }
 
 func NewGate(bus *events.Bus, cfg func() config.Config) *Gate {

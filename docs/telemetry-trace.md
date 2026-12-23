@@ -193,6 +193,16 @@ The client begins sending after the intake admits this event.
 {"type":"scheduled.outcome","at":"2026-10-04T21:00:05Z","outcome":"failed","reason":"model_unavailable","tries":4,"waited_seconds":3030,"worked_seconds":0}
 ```
 
+### `schedule.check`
+
+Counts for the hour of the reads made before a scheduled run (item 3dd): `ran`, `nothing` and
+`failed`, nonnegative whole numbers saturated at 2147483647. No service, path, job or reply is
+in it. The client begins sending after the intake admits this event.
+
+```json proposed-vector:schedule.check
+{"type":"schedule.check","at":"2026-12-23T18:00:00Z","ran":2,"nothing":9,"failed":1}
+```
+
 ### `model_retry`
 
 One record per transport retry, emitted at the end of its run so `answered`
@@ -1150,6 +1160,7 @@ awaiting the intake; the PC's allow-list does not send them:
 | Type | Fields |
 |---|---|
 | `scheduled.outcome` | `outcome`, `reason`, `tries`, `waited_seconds`, `worked_seconds` |
+| `schedule.check` | `ran`, `nothing`, `failed` |
 | `chat.resync` | `cause` |
 | `link.replaced` | `role`, `age_s`, `second` |
 | `model.install` | `step`, `outcome`, `error`, `elapsed_s`, `bytes_done`, `bytes_total`, `backend`, `ram_bytes`, `gpu_bytes` |

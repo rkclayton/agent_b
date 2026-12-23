@@ -280,6 +280,10 @@ Nothing that was said, its length or its language is in it.
 {"type":"dictation.use","at":"2026-12-23T00:00:00Z","outcome":"sent"}
 ```
 
+## Checks before a scheduled run (item 3dd)
+
+`schedule.check` counts, for the hour, how many of these checks started a run, found nothing or failed: `ran`, `nothing`, `failed`. It names no service, job or path. Its form is in [the trace schema](telemetry-trace.md); this PC sends it once the receiver accepts it.
+
 ## Pocket on a phone (item 3d9)
 
 `pocket.use` is sent by the phone apps, never by this PC: one event when a use of a Pocket part ends.

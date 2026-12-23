@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"harness/internal/chats"
@@ -9,6 +10,7 @@ import (
 	"harness/internal/events"
 	"harness/internal/projection"
 	"harness/internal/session"
+	"harness/internal/tools"
 )
 
 func (s *Server) SetSchedules(manager *cron.Manager) {
@@ -16,6 +18,22 @@ func (s *Server) SetSchedules(manager *cron.Manager) {
 	manager.RequireOwners(func() {
 		s.bus.PublishTransient(events.New(events.SchedulesChanged, "", "", nil))
 	})
+}
+
+// SetScheduleChecks gives the page the services a job can check before it runs.
+func (s *Server) SetScheduleChecks(service scheduleChecks) { s.scheduleChecks = service }
+
+type scheduleChecks interface {
+	CheckOptions() []tools.ServiceReads
+	CheckArguments(service, operation string) (map[string]any, error)
+}
+
+func (s *Server) schedulePage() map[string]any {
+	page := map[string]any{"jobs": s.scheduleViews()}
+	if s.scheduleChecks != nil {
+		page["checks"] = s.scheduleChecks.CheckOptions()
+	}
+	return page
 }
 
 func (s *Server) WithScheduleOwner(owner cron.ChatRef, action func(*session.Session)) {
@@ -76,13 +94,16 @@ type scheduleView struct {
 	Failure   string    `json:"last_failure,omitempty"`
 	Paused    bool      `json:"paused"`
 	Executing bool      `json:"executing"`
+	// item 3dd: what is read before a run, and how the last due times went
+	Check  *cron.Check `json:"check,omitempty"`
+	Recent []cron.Due  `json:"recent,omitempty"`
 }
 
 func (s *Server) scheduleViews() []scheduleView {
 	views := []scheduleView{}
 	for _, job := range s.schedules.Views() {
 		row := scheduleView{ID: job.ID, Name: job.Name, Schedule: job.Schedule, Next: job.Next, Last: job.LastRun, RunID: job.LastRunID,
-			Duration: job.LastDuration, Outcome: job.LastOutcome, Failure: job.LastFailure, Paused: job.Paused, Executing: job.Executing}
+			Duration: job.LastDuration, Outcome: job.LastOutcome, Failure: job.LastFailure, Paused: job.Paused, Executing: job.Executing, Check: job.Check, Recent: job.Recent}
 		if job.RetryCount > 0 {
 			row.Retry = job.Next
 		}
@@ -107,7 +128,7 @@ func (s *Server) scheduleRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		writeJSON(w, http.StatusOK, map[string]any{"jobs": s.scheduleViews()})
+		writeJSON(w, http.StatusOK, s.schedulePage())
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -115,9 +136,10 @@ func (s *Server) scheduleRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Action   string `json:"action"`
-		ID       string `json:"id"`
-		Schedule string `json:"schedule"`
+		Action   string      `json:"action"`
+		ID       string      `json:"id"`
+		Schedule string      `json:"schedule"`
+		Check    *cron.Check `json:"check"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -141,14 +163,19 @@ func (s *Server) scheduleRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "update", "pause", "resume", "remove":
-		_, err = s.schedules.Apply(r.Context(), cron.Args{Action: body.Action, JobID: body.ID, Schedule: body.Schedule})
+		if body.Check != nil && strings.TrimSpace(body.Check.Service) != "" && s.scheduleChecks != nil {
+			_, err = s.scheduleChecks.CheckArguments(strings.TrimSpace(body.Check.Service), strings.TrimSpace(body.Check.Operation))
+		}
+		if err == nil {
+			_, err = s.schedules.Apply(r.Context(), cron.Args{Action: body.Action, JobID: body.ID, Schedule: body.Schedule, Check: body.Check})
+		}
 	case "attach":
 		for _, job := range s.schedules.Views() {
 			if job.ID == body.ID && job.Owner == nil && job.RetainedChat != nil {
 				if item, ok := s.registry.Get(job.RetainedChat.ID); ok {
 					_, err = s.schedules.AttachLegacy(body.ID, chats.ScheduleOwner(item))
 					if err == nil {
-						writeJSON(w, http.StatusOK, map[string]any{"jobs": s.scheduleViews()})
+						writeJSON(w, http.StatusOK, s.schedulePage())
 						return
 					}
 				}
@@ -164,7 +191,7 @@ func (s *Server) scheduleRequest(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, err.Error(), "schedule")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"jobs": s.scheduleViews()})
+	writeJSON(w, http.StatusOK, s.schedulePage())
 }
 
 func (s *Server) decorateSchedules(chats map[string]projection.Snapshot) {

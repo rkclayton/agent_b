@@ -12,11 +12,13 @@ import (
 
 	"harness/internal/agent"
 	"harness/internal/config"
+	"harness/internal/credential"
 	"harness/internal/cron"
 	"harness/internal/delivery"
 	"harness/internal/events"
 	"harness/internal/session"
 	"harness/internal/skills"
+	"harness/internal/tools"
 	webserver "harness/internal/web"
 )
 
@@ -28,6 +30,8 @@ type scheduledRuns struct {
 	bus       *events.Bus
 	web       *webserver.Server
 	manager   *cron.Manager
+	service   *tools.CallService
+	gate      *agent.Gate
 	deliver   func(*session.Session, string, []delivery.Source) delivery.Result
 	timer     func(time.Duration) scheduledAlarm
 	mu        sync.Mutex
@@ -66,7 +70,7 @@ func (r *scheduledRuns) run(ctx context.Context, job cron.Job) cron.Result {
 	if err != nil {
 		return cron.Result{Failed: true, Failure: err.Error()}
 	}
-	return r.runLegacy(ctx, job, item, prompt)
+	return r.runLegacy(ctx, job, item, withCheckReply(prompt, job, cron.CheckReplyFrom(ctx)))
 }
 
 func scheduledPrompt(profile string, job cron.Job) (string, error) {
@@ -87,6 +91,31 @@ func scheduledPrompt(profile string, job cron.Job) (string, error) {
 	}
 	prompt.WriteString(job.Prompt)
 	return prompt.String(), nil
+}
+
+// withCheckReply hands the run what its check already read (item 3dd).
+func withCheckReply(prompt string, job cron.Job, reply string) string {
+	if reply == "" || job.Check == nil {
+		return prompt
+	}
+	return fmt.Sprintf("%s\n\nRead just before this run with call_service, service %s, GET %s. The reply:\n%s", prompt, job.Check.Service, job.Check.Operation, reply)
+}
+
+// check makes a job's check with no model, under the owner chat's own credential grants.
+func (r *scheduledRuns) check(ctx context.Context, job cron.Job) cron.CheckReply {
+	var owner *session.Session
+	if job.Owner != nil {
+		owner, _ = r.registry.Get(job.Owner.ID)
+	}
+	ctx = tools.WithCredentialApproval(ctx, func(_ context.Context, entry credential.Entry, destination string) error {
+		return r.gate.CredentialGranted(owner, job.Unattended, entry, destination)
+	})
+	body, err := r.service.CheckService(ctx, job.Check.Service, job.Check.Operation)
+	if err != nil {
+		reason := []rune(err.Error())
+		return cron.CheckReply{Failure: string(reason[:min(len(reason), 200)])}
+	}
+	return cron.CheckReply{Body: body}
 }
 
 func (r *scheduledRuns) runLegacy(ctx context.Context, job cron.Job, item *session.Session, prompt string) cron.Result {
@@ -244,7 +273,8 @@ func (r *scheduledRuns) runOwned(ctx context.Context, job cron.Job) cron.Result 
 			r.mu.Lock()
 			profile := r.profile
 			r.mu.Unlock()
-			return scheduledPrompt(profile, job)
+			prompt, err := scheduledPrompt(profile, job)
+			return withCheckReply(prompt, job, cron.CheckReplyFrom(ctx)), err
 		},
 		Executing: func() {
 			if r.manager != nil {

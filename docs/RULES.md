@@ -184,6 +184,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Initial server capacity | After a new server's first completed chat answer, short background requests measure one through eight at once, up to a twelve-second deadline. A typed value or manual evaluation takes precedence. If the baseline fails, the server keeps its prior capacity behavior. | `automatic model capacity:` | Models → server → Runs at once | planner, item 3aa |
 | **Schedules** |  |  |  |  |
 | Later try when the model never answered | A scheduled run ends before any model answer because its model server refused or dropped the connection on each of the run's own tries. It is not the job's run for its period: the job is tried again 5, 15 and 30 minutes later while the period lasts, and only the last failure is counted and notified, once. A run you stop, or one that reached the model, is counted as before. | `The model server did not answer` | always | planner, item 355 |
+| Only run when | A scheduled job on which you set "Only run when" comes due, and the read of the service you chose returns nothing (204, or 200 with an empty body) or fails. That run is not started and no model is used. The list on the job shows the time as checked or failed, a new failure is notified once, and a one-time job is paused so you can start it yourself. Run now always runs. Nothing else may skip a scheduled run. | `Checked, nothing pending`, `Check failed` | The job › Edit schedule › Only run when | you 2026-12-23 “yes how does this get presented though?”; item 3dd |
 
 ## RELEASE SIGNING
 
@@ -202,13 +203,13 @@ Existing program outcomes have a structural inventory. A new deliberate refusal 
 
 <!-- inventory
 cmd/agentb 67 4b360826d3da59e185bfe1fad26afb2612e839aaf863c0a00b4e5aa7a2fc04c4
-cmd/harness 1736 8ba8a111d6bc58317f2b14ccf8d318e9b7a563a5c40dc5fba1ee515b2e72eb5e
+cmd/harness 1743 dff2aab9209a2e980aa2bb6598f1c52419adc41e8edc81dd24aae37451f630c9
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1890 9efd79845dce73afe13c3fda990df44d92b08181760803adebc7e0fc9956318b
+internal/agent 1895 9d1067f28280bf2538e84dda9eb0c907d9ef8389ae0a8702b5f9f9a9b434f004
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
-internal/broker 1321 f020b98e09f88bc8300f2e0e3137cc299f01439b9a81d5deb381879754f9089b
+internal/broker 1322 b6e2deed9b47c233ba9a0303bd5c4337925308cbd0e93792a116ef024331b880
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/capturing 352 87f38c6ada7f9a8f6e47aa6ae597ed49fcc4687bf3d69a7f2596213384034ce8
@@ -219,7 +220,7 @@ internal/config 527 d34805a060e9f9121ae422659cea99e6f02428c02f542c6bd09e38830cb9
 internal/connections 84 982e5080c6427f1de988fa8bd3c231e348a1d190419f72502dcf3bd055307d6b
 internal/context 100 630c467c5b73748f6683de731158a2fe506c91696a7c10de1069de13932710ad
 internal/credential 382 56f4dc861248f3e2d42663c8ee2d5f5d063d46ec8faa18f1951c59f80c000e6c
-internal/cron 304 216f34b96ca0c75161f10d879819aa9736947bb2cc48ea395e67ac4f0bcf2367
+internal/cron 337 3a5ee69e2ed3f31c8aeab2017645300ac6515b40b219588e48f710c0ae4c9fc3
 internal/delivery 55 f89a66b1c416b3db429b988e238201c481183d637ddf5dd27b988035f7c236a5
 internal/detection 7 5a5f07e86e6c2c519a95689453ddde5bcd636b3529d009667328cad96ab69b16
 internal/direct 217 f5ef21626109ab2a83fae0d4732550c03c03d15c0ce3c9920d4cc4c8b9c20939
@@ -249,8 +250,8 @@ internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe10626
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 139 32f4d21143ca22f57c77ee622d08544d7ee79ac9baa27759ec4c103054eb283b
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 3980 1f6b58e68f32cf9f5660dac6b13daf295924858dbedb81b83b10f353373b946b
+internal/tools 4004 940e8e079377aa974f0e2bf25f9da902aa7d98a2e0270ac44c84686ff8de0316
 internal/updater 284 dfe0734e3dffe3253594ee93e300fa19f975b60d6a1a508249dff0a1ff4ca1ee
-internal/web 3911 314ff21603a578392288841cf88ac6b4009b998c705d276bb1435bfd0c17b5e3
+internal/web 3913 a8cc8b74561926b12ce0edb9c9eedffc75d7988afb569513cacf66ad40d51227
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

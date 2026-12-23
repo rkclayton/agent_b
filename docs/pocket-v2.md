@@ -46,12 +46,27 @@ the person at the PC turns them on, they belong to that pairing, and a phone can
 | 400 | `invalid_body` | a field is missing, unknown, too long or of the wrong type |
 | 403 | `clipboard_off`, `look_off` | that switch is off for this phone |
 | 404 | `task_not_found`, `agent_not_found`, `request_not_found` | it is gone; ask for the list again |
+| 403 | `needs_pro` | this pairing is Free; see "Plan" |
 | 409 | `task_changed` | someone edited the task since this phone read it |
 | 409 | `task_limit` | the PC already keeps 100 tasks |
 | 409 | `direct_route_required` | Look needs the LAN or a direct route |
 | 409 | `screen_locked`, `no_screen`, `clipboard_busy` | the PC cannot do it now; try again later |
 | 409 | `confirmation_required` | see "Confirm on the phone"; the card stays open |
 | 501 | | this PC is older than this page |
+
+## Plan
+
+Free: everything in a chat. Messages, dictation in the composer, attachments added inside a chat,
+approvals, confirming an approval on the phone, the chat list, folders, and the home-screen
+widget, which shows chats.
+
+Pro: every Pocket tool. Capture, Files, Scan, Clipboard, Tasks, Places, Look and Network, and the
+Share-menu target, which starts on the phone outside a chat.
+
+On a Free pairing the PC answers a request for a Pro tool 403 `needs_pro` and does nothing.
+`pocket.state` and `approve` are answered on both plans. The phone still lists the tool: opening it
+shows its own screen with the Pro line and the upgrade action, never an empty or missing entry.
+The plan is the one in the pairing's plan token. In development every pairing counts as Pro.
 
 ## What this PC offers: `pocket.state`
 

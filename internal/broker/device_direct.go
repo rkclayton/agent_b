@@ -127,11 +127,16 @@ func (d *DeviceClient) sayHello(ctx context.Context, t Transport) {
 	d.mu.Unlock()
 	time.AfterFunc(direct.SetupBudget+handshakeLimit, func() {
 		d.mu.Lock()
-		same := d.session == session
+		same, offered, changed := d.session == session, d.directNow != nil, d.routeChanged
 		d.mu.Unlock()
-		if same && !route.Pinned() { // the PC offered no direct route at all
-			d.refuseRelay(route)
+		if !same || route.Pinned() {
+			return
 		}
+		// the PC offered no direct route at all: the relay is the route that stays
+		if plan, known := d.planToken(); known && plan.Plan == "paid" && !offered && changed != nil {
+			changed(RouteRelay)
+		}
+		d.refuseRelay(route)
 	})
 	go func() { _ = d.sendNow(ctx, DirectHello) }()
 }

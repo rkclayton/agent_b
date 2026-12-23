@@ -71,6 +71,7 @@ type Server struct {
 	nativeDesktop     bool
 	scheduler         *agent.Scheduler
 	schedules         *cron.Manager
+	scheduleChecks    scheduleChecks
 	runner            *agent.Runner
 	prompt            *agent.PromptRenderer
 	skillIndexes      [16]cachedSkillIndex

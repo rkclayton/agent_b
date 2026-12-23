@@ -3,6 +3,8 @@ package broker
 import (
 	"testing"
 	"time"
+
+	"harness/internal/direct"
 )
 
 // Operator, 2026-12-23: the indicator is sampled through a whole connect. A link that settles
@@ -68,4 +70,32 @@ func TestAPhoneOnTheRelayStaysNamedWhileALaterAttemptRuns(t *testing.T) {
 	client.setState("holding", nil)
 	client.setState("phone connected", nil)
 	shown("")
+}
+
+// A PC that offers no direct route: a paid phone is told once that the relay is its route, and
+// a free one is not told so.
+func TestAPhoneIsToldTheRelayWhenNoDirectRouteIsOffered(t *testing.T) {
+	for _, plan := range []string{"paid", "free"} {
+		t.Run(plan, func(t *testing.T) {
+			t.Parallel()
+			b := newStandIn(t)
+			b.deadline = time.Minute
+			p := newLANPair(t, Dial(b.address))
+			p.agent.mu.Lock()
+			p.agent.directOn = false
+			p.agent.mu.Unlock()
+			routes := make(chan string, 8)
+			p.device.OnRoute(func(route string) { routes <- route })
+			p.plan(t, plan, time.Now().Add(time.Hour))
+			p.connect(t, Dial(b.address))
+			time.Sleep(direct.SetupBudget + handshakeLimit + 2*time.Second)
+			told := []string{}
+			for len(routes) > 0 {
+				told = append(told, <-routes)
+			}
+			if plan == "paid" && (len(told) != 1 || told[0] != RouteRelay) || plan == "free" && len(told) != 0 {
+				t.Fatalf("told %v", told)
+			}
+		})
+	}
 }

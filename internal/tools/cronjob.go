@@ -84,9 +84,14 @@ func (c *Cronjob) Call(ctx context.Context, item *session.Session, raw map[strin
 	if err != nil {
 		return "", err
 	}
+	reply.Job.Recent = nil
 	var result any = reply
 	if a.Action == "list" {
-		result = append([]cron.Job{}, reply.Jobs...)
+		jobs := append([]cron.Job{}, reply.Jobs...)
+		for i := range jobs {
+			jobs[i].Recent = nil // the page's list
+		}
+		result = jobs
 	}
 	data, err := json.Marshal(result)
 	if err != nil {

@@ -1,6 +1,6 @@
 import { registerMenu, requestConfirmation } from "./menu-behavior.js";
 
-let byChat = new Map(), legacy = [], refreshPending, refreshAgain;
+let byChat = new Map(), legacy = [], checks = [], refreshPending, refreshAgain;
 let api;
 export function createTimerIcon() {
   const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -20,7 +20,15 @@ const node = (tag, text, className) => {
   return value;
 };
 
-function update(jobs) {
+const option = (text, value) => {
+  const choice = node("option", text);
+  choice.value = value;
+  return choice;
+};
+const CHECKED = { ran: "Ran", nothing: "Checked, nothing pending", check_failed: "Check failed" };
+
+function update({jobs, checks: offered}) {
+  checks = offered || [];
   byChat = new Map();
   legacy = [];
   for (const job of jobs || []) {
@@ -35,7 +43,7 @@ function update(jobs) {
 
 function refresh() {
   if (refreshPending) { refreshAgain = true; return; }
-  refreshPending = api("/api/schedules", undefined, "GET").then(({jobs}) => update(jobs)).catch(() => {}).finally(() => {
+  refreshPending = api("/api/schedules", undefined, "GET").then(update).catch(() => {}).finally(() => {
     refreshPending = null;
     if (refreshAgain) { refreshAgain = false; refresh(); }
   });
@@ -85,9 +93,9 @@ function openSchedules(anchor, jobs, { openRun, title = "Schedules" } = {}) {
     button.onclick = perform;
     return button;
   };
-  const save = async (job, actionName, schedule) => {
+  const save = async (job, actionName, schedule, check) => {
     try {
-      const { jobs: result } = await api("/api/schedules", { action: actionName, id: job.id, schedule });
+      const result = await api("/api/schedules", { action: actionName, id: job.id, schedule, check });
       controller.close();
       update(result);
       anchor.focus({ preventScroll: true });
@@ -100,15 +108,46 @@ function openSchedules(anchor, jobs, { openRun, title = "Schedules" } = {}) {
     input.value = job.schedule;
     input.placeholder = "daily at 09:00";
     label.append(input);
+    const only = checkRow(job);
     status.textContent = "";
-    menu.append(node("strong", job.name), label, action("Preview next run", async () => {
+    menu.append(node("strong", job.name), label, only.row, action("Preview next run", async () => {
       try {
         const {next_run} = await api("/api/schedules", { action: "preview", schedule: input.value });
         status.textContent = `Next ${local(next_run)}`;
       } catch (error) { status.textContent = error.message; }
-    }), action("Save", () => save(job, "update", input.value)), action("Cancel", render), status);
+    }), action("Save", () => save(job, "update", input.value === job.schedule ? "" : input.value, only.value())), action("Cancel", render), status);
     controller.reposition();
     input.focus({ preventScroll: true });
+  }
+  // item 3dd: what is read, with no model, before each run
+  function checkRow(job) {
+    const row = node("div", "", "chat-schedule-check");
+    const service = node("select"), read = node("select"), path = node("input");
+    service.setAttribute("aria-label", "Only run when: service");
+    read.setAttribute("aria-label", "Only run when: what to read");
+    path.setAttribute("aria-label", "Only run when: path to read");
+    path.placeholder = "agent/pending";
+    const names = checks.map(({service: name}) => name);
+    if (job.check && !names.includes(job.check.service)) names.push(job.check.service);
+    service.append(option("Always", ""), ...names.map(name => option(name, name)));
+    service.value = job.check?.service || "";
+    const words = node("span", "returns something");
+    const show = () => {
+      const offered = checks.find(({service: name}) => name === service.value);
+      const saved = job.check?.service === service.value ? job.check.operation : "";
+      const typed = !offered || Boolean(offered.path);
+      read.replaceChildren(...(offered?.operations || []).map(name => option(name, name)));
+      if (saved && !typed) read.value = saved;
+      path.value = typed ? saved : "";
+      read.hidden = !service.value || typed;
+      path.hidden = !service.value || !typed;
+      words.hidden = !service.value;
+      controller.reposition();
+    };
+    service.addEventListener("change", show);
+    row.append(node("span", "Only run when"), service, read, path, words);
+    show();
+    return { row, value: () => ({ service: service.value, operation: read.hidden ? path.value : read.value }) };
   }
   async function showState(job, operation = "state") {
     try {
@@ -141,6 +180,16 @@ function openSchedules(anchor, jobs, { openRun, title = "Schedules" } = {}) {
       group.append(node("span", last ? `Last ${last} · ${Math.round(job.last_duration_ms / 1000) || 0}s · ${(job.last_outcome || "").replaceAll("_", " ")}` : "Never run"));
       if (job.retry_at) group.append(node("span", `Retry ${local(job.retry_at)}`));
       if (job.last_failure) group.append(node("span", job.last_failure));
+      if (job.check) {
+        group.append(node("span", `Only run when ${job.check.service} · ${job.check.operation} returns something`));
+        const recent = node("ul", "", "chat-schedule-recent");
+        for (const due of job.recent || []) {
+          const line = node("li");
+          line.append(node("time", local(due.at)), node("span", [CHECKED[due.outcome], due.reason].filter(Boolean).join(" · "), due.outcome === "check_failed" ? "alarm" : ""));
+          recent.append(line);
+        }
+        if (recent.children.length) group.append(node("span", "Recent"), recent);
+      }
       if (job.last_run_id && openRun) group.append(action("Open last run", () => { controller.close(); openRun(job.last_run_id); }));
       if (job.owner) {
         group.append(action("Edit schedule", () => edit(job)), action("Run now", () => save(job, "run")), action(job.paused ? "Resume" : "Pause", () => save(job, job.paused ? "resume" : "pause")));

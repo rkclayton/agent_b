@@ -158,6 +158,8 @@ export function renderResponse(session, entry) {
     }
     const cards = responseSourceCards(view, finalBlock, session.id, entry.sources);
     reconcileChildren(view.finished, [answer, cards].filter(Boolean));
+    // a class, not :has(): that rule restyled the whole page on every streamed change (item 3ci)
+    view.finished.classList.toggle("has-block", !!view.finished.querySelector("table,pre"));
     nodes.push(view.finished);
   }
   const rated = finalBlock?.prose.text ? finalBlock.prose : media;

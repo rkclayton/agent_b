@@ -16,6 +16,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -283,21 +285,41 @@ func readRetainedProjections(writers *events.Writers, paths []string, reportFail
 	cacheDir := writers.ProjectionCacheDir()
 	sessions := make(map[string]projection.Snapshot, len(paths))
 	hits := 0
-	for _, path := range paths {
-		if projection.UnchangedRestoreFailure(cacheDir, path) {
-			continue
+	snapshots, failures := make([]projection.Snapshot, len(paths)), make([]error, len(paths))
+	eachJournal(paths, func(index int, path string) {
+		if !projection.UnchangedRestoreFailure(cacheDir, path) {
+			snapshots[index], failures[index] = readRetainedProjection(path)
 		}
-		snapshot, err := readRetainedProjection(path)
-		if err != nil {
+	})
+	for index, path := range paths {
+		if err := failures[index]; err != nil {
 			if len(reportFailure) > 0 {
 				reportFailure[0](path, err)
 				continue
 			}
 			return nil, cacheDir, hits, fmt.Errorf("load retained chats: %w", err)
 		}
-		sessions[snapshot.ID] = snapshot
+		if snapshots[index].ID != "" {
+			sessions[snapshots[index].ID] = snapshots[index]
+		}
 	}
 	return sessions, cacheDir, hits, nil
+}
+
+// eachJournal runs work for every journal, three at a time: each is read whole into memory,
+// so the cap bounds what a start holds (item 3ci: one after another, three took 15 s).
+func eachJournal(paths []string, work func(int, string)) {
+	var running sync.WaitGroup
+	slots := make(chan struct{}, 3)
+	for index, path := range paths {
+		slots <- struct{}{}
+		running.Add(1)
+		go func() {
+			defer func() { <-slots; running.Done() }()
+			work(index, path)
+		}()
+	}
+	running.Wait()
 }
 
 func readRetainedProjection(path string) (projection.Snapshot, error) {
@@ -690,31 +712,34 @@ func writeNewFile(path string, data []byte) error {
 }
 
 func slimRetainedChats(writers *events.Writers, paths []string, eligible ...func(projection.Snapshot) bool) int {
-	processed := 0
-	for _, path := range paths {
+	var processed atomic.Int32
+	eachJournal(paths, func(_ int, path string) {
 		if projection.UnchangedRestoreFailure(writers.ProjectionCacheDir(), path) {
-			continue
+			return
 		}
 		id := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 		pending := events.PendingChatPath(writers.ChatDir(), id)
 		marker := projection.CacheEntryPath(writers.ProjectionCacheDir(), path) + ".slim"
 		if _, markerErr := os.Stat(marker); markerErr == nil {
 			if _, pendingErr := os.Stat(pending); os.IsNotExist(pendingErr) {
-				continue
+				return
 			}
 			// A slim journal and a stream the last process left unfinished: append it
 			// rather than rewrite the journal, so its stored projection still holds (30k).
 			if _, err := projection.AppendFlight(path, pending); err == nil {
-				continue
+				return
 			} else {
 				log.Printf("startup journal %s: the unfinished stream was not appended (%v); slimming it", filepath.Base(path), err)
 			}
 		}
-		processed++
+		processed.Add(1)
 		changed, err := projection.SlimJournal(path, pending, eligible...)
 		if err != nil {
 			log.Printf("startup journal kept %s byte for byte: %v", filepath.Base(path), err)
-			continue
+			// kept for good: the same attempt at the next start would end the same way (item 3ci)
+			if !errors.Is(err, projection.ErrSlimDiffers) {
+				return
+			}
 		}
 		markerErr := os.MkdirAll(filepath.Dir(marker), 0o700)
 		if markerErr == nil {
@@ -732,8 +757,8 @@ func slimRetainedChats(writers *events.Writers, paths []string, eligible ...func
 		if changed {
 			log.Printf("startup journal slimmed %s", filepath.Base(path))
 		}
-	}
-	return processed
+	})
+	return int(processed.Load())
 }
 
 func retainedSink(writers *events.Writers) func(events.Event) (events.LogCursor, error) {

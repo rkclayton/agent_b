@@ -43,7 +43,7 @@ function operatorFilesFolder() {
   const browserError = browserMessage ? errorMarkup(browserMessage, "storage:browser-data") : "";
   const browserAction = browserDataBytes > 0 ? '<button type="button" data-action="browser-data-clear" data-confirm="browser data">Clear</button>' : "";
   const retained = Number.isSafeInteger(storageUsage?.retained_install_limit_bytes) ? `
-        <tr><th scope="row">Retained results</th><td>${bytes(storageUsage.retained_result_bytes)} / ${bytes(storageUsage.retained_install_limit_bytes)}<details><summary>Limits</summary><div>Per result · ${bytes(storageUsage.retained_result_limit_bytes)}</div><div>Per chat · ${bytes(storageUsage.retained_chat_limit_bytes)}</div><div>Keep · ${storageUsage.retained_result_days} days</div></details></td><td></td><td></td></tr>` : "";
+        <tr class="retained-row"><th scope="row">Retained results</th><td>${bytes(storageUsage.retained_result_bytes)} / ${bytes(storageUsage.retained_install_limit_bytes)}<details><summary>Limits</summary><div>Per result · ${bytes(storageUsage.retained_result_limit_bytes)}</div><div>Per chat · ${bytes(storageUsage.retained_chat_limit_bytes)}</div><div>Keep · ${storageUsage.retained_result_days} days</div></details></td><td></td><td></td></tr>` : "";
   return `${subhead("On this PC")}${errorsShown}${storageDeleteResult ? `<p role="status">${html(storageDeleteResult)}</p>` : ""}
     <table class="storage-table">
       <thead><tr><th>What</th><th>Size</th><th>Keep</th><th></th></tr></thead>

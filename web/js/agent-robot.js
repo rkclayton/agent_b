@@ -44,5 +44,5 @@ export function syncHelperRobots(container, helpers) {
     updateAgentRobot(robot, {state:"running",label:short + (short.length < task.length ? "…" : "")});
   }
   for (const robot of existing.values()) robot.remove();
-  container.hidden = !helpers.length;
+  if (container.hidden !== !helpers.length) container.hidden = !helpers.length;
 }

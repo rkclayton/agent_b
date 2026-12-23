@@ -71,7 +71,7 @@ function shell(page, context) {
 	${row(untrustedOperatorLabel, `<button type="button" role="switch" aria-label="${attr(untrustedOperatorLabel)}" aria-checked="${askUntrustedOperator}" class="switch ${askUntrustedOperator ? "on" : ""}" data-action="untrusted-operator-toggle"></button>`)}
 	${errors.get("shell.ask_untrusted_operator") ? `<p role="status" class="settings-feedback alarm">${html(errors.get("shell.ask_untrusted_operator"))}</p>` : ""}
 	${toggle("credentials.ask_before_use", "Ask before using a stored login", askLogin)}
-	${askLogin ? row("Ask again after", `<input class="setting-input number" type="number" min="0" step="1" aria-label="Ask again after hours" data-path="credentials.idle_hours" data-kind="number" value="${attr(store.config.credentials?.idle_hours ?? 4)}"><span class="control-note">hours · 0 = never</span>`) : ""}
+	${askLogin ? row("Ask again after", `<input class="setting-input number" type="number" min="0" step="1" aria-label="Ask again after hours" data-path="credentials.idle_hours" data-kind="number" value="${attr(store.config.credentials?.idle_hours ?? 4)}"><span class="control-note">hours · 0 = never</span>`, "ask-again") : ""}
 	<div class="settings-table-title">${subhead("Folder access (includes subfolders)")}<button type="button" data-action="trusted-folder-add" ${context.trustedFolderEditor != null ? "disabled" : ""}>Add folder</button></div>
 	<table class="allowed-directories"><thead><tr><th>Folder</th><th>Use</th><th>Added</th><th></th></tr></thead><tbody>${accessRows}${newFolder}</tbody></table>
 	${!accessRows && !newFolder ? '<p class="settings-chip-empty">No folders</p>' : ""}
@@ -235,7 +235,7 @@ function brokerRows() {
 		// is this row's own button, reading differently while a pairing is under way.
 		? `<span class="pairing-offer"><span>AgentB for <a href="https://play.google.com/apps/testing/app.agentb.android" target="_blank" rel="noopener noreferrer">Android</a> or iPhone</span>${offer.qr ? `<img class="pairing-qr" src="${attr(offer.qr)}" width="220" height="220" alt="Pairing QR code">` : ""}<span class="account-status mono pairing-code">${html(offer.code)}</span><button type="button" data-action="broker-cancel">Cancel</button></span>`
 		: `<span class="account-status">${status.paired_device ? "paired" : "not paired"}</span><button type="button" data-action="broker-pair">Pair a phone</button>`,
-		)}
+		offer.code ? "" : "pair-start")}
 	${offer.fingerprint ? row("Fingerprint", `<span class="account-status mono">${html(offer.fingerprint)}</span><button type="button" data-action="broker-confirm">They match</button>`) : ""}
 	${row("Device", `<span class="account-status">${paired}</span>`)}
 	${status.log_path ? `<details class="account-status pairing-log"><summary>Pairing log</summary><a href="${attr(pairingLogHref)}">Open pairing log</a> · ${html(status.log_path)}</details>` : ""}

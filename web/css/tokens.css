@@ -14,7 +14,7 @@ body::after{content:"";position:fixed;z-index:100;inset:0;pointer-events:none;bo
 /* The etching uses window coordinates even when a native dialog occupies the top layer. */
 body:not(:has(dialog:modal))::before,dialog:modal::after{content:"";position:fixed;z-index:1002;inset:0;pointer-events:none;background:url("../assets/etching.png") 0 0/3782px 1736px repeat;opacity:var(--etch-fade)}
 .etch-current{position:fixed;z-index:2;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent 0 38%,var(--signal) 50%,transparent 62%);background-size:200% 100%;opacity:0;-webkit-mask-image:url("../assets/etching.png");mask-image:url("../assets/etching.png");-webkit-mask-size:3782px 1736px;mask-size:3782px 1736px}
-.run-active .etch-current{opacity:.05;animation:etch-current 6s linear infinite}
+.run-active .etch-current{opacity:.05;animation:etch-current 6s steps(90) infinite}/* 15 moves a second: at every frame this glow was two thirds of the GPU time of a run (item 3ci) */
 @keyframes etch-current{from{background-position:100% 0}to{background-position:-100% 0}}
 @media (prefers-reduced-motion:reduce){.etch-current{display:none}}
 #chat-budget[hidden],#chat-log[hidden],#chat-composer[hidden],.read-only-chat #chat-composer,#panel-surface[hidden]{display:none}

@@ -1022,7 +1022,8 @@ function createShell(options = {}) {
     // which the header beside the tab strip already says.
     const title = session ? `Agent_b - ${displayedName(session)}` : "Agent_b";
     document.title = title;
-    chatTitle.textContent = session ? displayedName(session) : "";
+    const name = session ? displayedName(session) : "";
+    if (chatTitle.textContent !== name) chatTitle.textContent = name;
     if (title !== nativeWindowTitle && globalThis.chrome?.webview) {
       nativeWindowTitle = title;
       void api("/api/host-window", { action: "title", title }).catch(() => {});

@@ -30,12 +30,14 @@ const copyRecords = new WeakMap();
 
 // item 36g: Edit → Copy last response copies what copying that row copies
 export function transcriptCopyRecord(node) {
-  return copyRecords.get(node) || "";
+  const record = copyRecords.get(node);
+  return (typeof record === "function" ? record() : record) || "";
 }
 
 export function setTranscriptCopyRecord(node, record) {
   if (!node || (typeof node !== "object" && typeof node !== "function")) return;
-  if (typeof record === "string" && record.length) copyRecords.set(node, record);
+  // a function is asked when the row is copied: reading innerText on every render forced a layout each (item 3ci)
+  if (typeof record === "function" || typeof record === "string" && record.length) copyRecords.set(node, record);
   else copyRecords.delete(node);
 }
 

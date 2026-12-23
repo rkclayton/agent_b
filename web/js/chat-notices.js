@@ -102,7 +102,7 @@ export function renderNotice(session, entry) {
       session.run?.status === "idle" && session.run.last_run_id === entry.event.run_id;
     setProperty(view.continueStream, "hidden", !available);
   }
-  setTranscriptCopyRecord(view.row, entry.event?.type === "run.stopped"
+  setTranscriptCopyRecord(view.row, () => entry.event?.type === "run.stopped"
     ? malformedReplyStop(entry.event.data) || reason === "model_stream_exhausted" || reason === "tasks_stuck" ? view.content.textContent : stopLine(entry.event.data || {})
     : `— harness —\n${view.content.innerText || view.content.textContent || entry.text || ""}`);
   return view.row;

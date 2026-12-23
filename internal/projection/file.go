@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -28,6 +29,9 @@ func ReadFile(path string, through int64) ([]Record, int64, error) {
 	}
 	return read(filepath.Base(path), source, through)
 }
+
+// ErrSlimDiffers says the slimmed journal would not project to the same chat, so it was kept as it is.
+var ErrSlimDiffers = errors.New("slim projection differs")
 
 func SlimJournal(path, pending string, eligible ...func(Snapshot) bool) (bool, error) {
 	return slimJournal(path, pending, nil, tools.AtomicReplace, eligible...)
@@ -98,7 +102,7 @@ func slimJournal(path, pending string, alter func([]Record), replace func(string
 	}
 	full.Cursor, reduced.Cursor = Cursor{}, Cursor{}
 	if !reflect.DeepEqual(full, reduced) {
-		return false, fmt.Errorf("slim projection differs")
+		return false, ErrSlimDiffers
 	}
 	temporary := path + ".slim.tmp"
 	if err = os.WriteFile(temporary, encoded, 0o600); err == nil {

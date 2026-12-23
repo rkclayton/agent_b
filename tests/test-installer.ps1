@@ -1682,6 +1682,14 @@ Write-MatrixProof 'PROOF the check catches it: a shortcut aimed straight at Agen
                     }
                 }
             }
+            # Every start writes its own step over the last one's: here, the restarted build's.
+            if ($entry.Path -ieq (Join-Path $testData 'startup-step.json')) {
+                $step = Get-Content -Raw -LiteralPath $entry.Path | ConvertFrom-Json
+                if ($step.step -ceq 'ready' -and -not $step.failure -and $step.pid -eq $afterProcesses[0].Id) {
+                    Write-MatrixProof "PROOF startup step: rewritten by the restarted PID $($step.pid), ready"
+                    continue
+                }
+            }
             throw "Upgrade changed an existing production-data prefix: $($entry.Path)"
         }
     }

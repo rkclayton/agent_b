@@ -430,7 +430,7 @@ test("Chat preferences, permissions, model context and storage have their own pa
   assert.match(settingsMain, /api\("\/api\/profiles", \{ action: "switch", name: event\.target\.value \}\)/);
   assert.match(settings, /function navSections\(\) \{ return sectionLabels; \}/);
   assert.doesNotMatch(chatsPage, /root path|show Plan|repeat limit|queue depth|max concurrent|reflection floor/i);
-  assert.ok(chatsPage.indexOf('subhead("Chat text")') >= 0 && chatsPage.indexOf('subhead("Window")') > chatsPage.indexOf('subhead("Chat text")'));
+  assert.ok(chatsPage.indexOf('patternGroup("Chat text"') >= 0 && chatsPage.indexOf('patternGroup("Window"') > chatsPage.indexOf('patternGroup("Chat text"'));
   assert.doesNotMatch(chatsPage, /renderRunPage|renderContextPage|data-action="delete-all-chats"/);
   assert.match(settings, /permissions: \(\) => renderSecurityPage\("permissions"[^\n]*renderRunPage\(/);
   assert.match(settings, /agents: \(\) => \{[^]*?renderContextPage\(active, context\)/);

@@ -1,4 +1,5 @@
 import { speech } from "./response-actions.js";
+import { patternGroup } from "./settings-pattern.js";
 
 const SHIPPED_FACES = ["IBM Plex Sans", "Atkinson Hyperlegible", "OpenDyslexic"];
 const NAMED_PIXELS = { small: 11, normal: 12, large: 14, larger: 16, largest: 18 };
@@ -63,14 +64,13 @@ export function renderChatsPage(context) {
   const faces = installed.map((family) => ({ value: family, label: family, face: safeFace(family) }));
   if (!installed.includes(chosen)) faces.unshift({ value: chosen, label: chosen, missing: true, face: "IBM Plex Sans" });
   const colors = TEXT_COLORS.map(([value, label, color]) => ({ value, label, color }));
-  return `${context.subhead("Chat text")}<div class="settings-field-grid">
+  return patternGroup("Chat text",`
     ${context.field("chat.text_size", "Text size", `<input class="setting-input number" type="number" min="9" max="32" step="1" data-path="chat.text_size" data-kind="number" value="${context.attr(context.currentValue("chat.text_size", size))}">`)}
     ${context.menuSetting("chat.typeface", "Typeface", faces, chosen, "font-menu")}
     ${voiceSetting(context)}
     ${context.store.headless ? "" : kokoroControls(context)}
     ${context.menuSetting("chat.text_color", "Text colour", colors, chat.text_color || "default", "colour-menu")}
-    </div>${context.subhead("Window")}
-    ${context.menuSetting("background_color", "Background colour", BACKGROUND_COLORS.map(([value,label])=>({value,label})), context.store.config.background_color || "graphite", "colour-menu")}`;
+    `) + patternGroup("Window", context.menuSetting("background_color", "Background colour", BACKGROUND_COLORS.map(([value,label,color])=>({value,label,color})), context.store.config.background_color || "graphite", "colour-menu"));
 }
 import { actionTable } from "./settings-action-table.js";
 

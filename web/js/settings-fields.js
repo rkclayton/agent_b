@@ -234,7 +234,10 @@ export function menuSetting(path, label, options, selected, extra = "") {
   selected = currentValue(path, selected);
   const appearance = (option) => `${option.face ? ` data-setting-face="${attr(option.face)}"` : ""}${option.color ? ` data-setting-colour="${attr(option.color)}"` : ""}`;
   if (!options.some(option => option.value === selected)) options = [...options, { value: selected, label: selected }];
-  return field(path, label, `<select aria-label="${attr(label)}" class="setting-input ${extra}" data-path="${attr(path)}" data-kind="text">${options.map(option => `<option value="${attr(option.value)}" ${option.value === selected ? "selected" : ""}${appearance(option)}>${html(option.label)}${option.missing ? " · missing" : ""}</option>`).join("")}</select>`);
+  const color = options.find(option => option.value === selected)?.color;
+  const swatch = color ? `<span class="setting-colour-swatch" data-colour-swatch="${attr(path)}" style="background-color:${attr(color)}" aria-hidden="true"></span>` : "";
+  const select = `<select aria-label="${attr(label)}" class="setting-input ${extra}" data-path="${attr(path)}" data-kind="text">${options.map(option => `<option value="${attr(option.value)}" ${option.value === selected ? "selected" : ""}${appearance(option)}>${html(option.label)}${option.missing ? " · missing" : ""}</option>`).join("")}</select>`;
+  return field(path,label,swatch ? `<span class="setting-colour-control">${swatch}${select}</span>` : select);
 }
 
 export function selectSetting(path, label, options, selected) {

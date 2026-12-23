@@ -565,8 +565,8 @@ test("2ym browser data reads once, confirms inline, clears and captures", async 
     const browserRoot = join(fresh.dataRoot, ...(active ? ["profiles", active] : []), "browser");
     const state = JSON.parse(await readFile(join(browserRoot, "state.json"), "utf8"));
     await toggleSettings(page); await page.locator('.settings-nav [data-id="storage"]').click();
-    const row = page.locator(".storage-table tbody tr").filter({ has: page.getByRole("rowheader", { name: "Browser data" }) });
-    await expect(row).toContainText(/[\d,]+ bytes/);
+    const row = page.locator(".settings-pattern-card .setting-row").filter({ has: page.getByText("Browser data",{exact:true}) });
+    await expect(row).toContainText(/[\d,.]+ (?:KB|MB|GB)/);
     const captures = join(repo, "logs/evidence/rel-1.62.224/captures"); await mkdir(captures, { recursive: true });
     const capture = async state => { for (const [width,height] of [[304,720],[1280,860],[1920,1080]]) { await page.setViewportSize({width,height}); await expect(async () => { await row.scrollIntoViewIfNeeded(); }).toPass(); expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".settings-content"))).toEqual([]); expect(await row.evaluate(el => { const r=el.getBoundingClientRect(); return [...el.querySelectorAll("button, .browser-data-actions > span")].every(child => { const c=child.getBoundingClientRect(); return c.left>=r.left && c.right<=r.right+1; }); })).toBe(true); await expect(async () => { await row.screenshot({path:join(captures,`${state}-${width}.png`)}); }).toPass(); } };
     await capture("size"); const size = await row.textContent();
@@ -2154,14 +2154,14 @@ test("30z Storage measures on entry and Agents restores automatic limits on clea
     await expect.poll(async () => (await f.getState()).config.tools.grep.max_line_chars).toBe(200);
     await expect(fieldRow.locator(".control-note")).toHaveText("200");
     await section("storage");
-    const row = (label) => page.locator(".storage-table tbody tr").filter({ has: page.getByRole("rowheader", { name: label, exact: true }) });
-    await expect(row("Attachments")).toContainText("5 bytes");
-    await expect(row("Chats")).toContainText(/[\d,]+ bytes/);
-    await expect(row("Logs")).toContainText(/[\d,]+ bytes/);
+    const row = (label) => page.locator(".settings-pattern-card .setting-row").filter({ has: page.getByText(label,{exact:true}) });
+    await expect(row("Attachments")).toContainText("0.1 KB");
+    await expect(row("Chats")).toContainText(/[\d,.]+ (?:KB|MB|GB)/);
+    await expect(row("Logs")).toContainText(/[\d,.]+ (?:KB|MB|GB)/);
     expect(usage).toEqual(["GET"]);
     await row("Attachments").getByRole("button", { name: "Empty" }).click();
     await page.locator(".confirm-popover").getByRole("button", { name: "Empty" }).click();
-    await expect(row("Attachments")).toContainText("0 bytes");
+    await expect(row("Attachments")).toContainText("0 KB");
     await expect(access(join(attachmentRoot, "fixture.txt"))).rejects.toThrow();
   } finally { await f.stop(); }
 });
@@ -2287,7 +2287,7 @@ test("Always allowed lists exact target types and revoke one or all", async ({},
     await page.screenshot({ path: join(evidence, "permissions-empty-1280.png") });
     await page.locator('.settings-nav [data-id="storage"]').click();
     await expect(page.getByText("Workspace history", { exact: true })).toHaveCount(1);
-    await expect(page.locator(".workspace-row")).toContainText("2 memory entries");
+    await expect(page.locator("[data-workspace-row]")).toContainText("2 memory entries");
     await expect(page.locator(".allowed-directories")).toHaveCount(0);
     for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
       await page.setViewportSize({ width, height });

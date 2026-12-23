@@ -18,7 +18,9 @@ test("Settings has no Workspace tab and Storage retains ordinary folder informat
 });
 
 test("Settings Storage owns operator attachments retention and Adopt 30v", () => {
-	assert.match(settings, /<th scope="row">Attachments<\/th>/);
+	assert.match(settings, /row\("Attachments"/);
+	assert.match(settings, /patternGroup\("On this PC"/);
+	assert.match(settings, /Per result[^]*Per chat[^]*Keep/);
 	assert.match(settings, /data-action="empty-operator-attachments"/);
 	// Item 2l4: the label stays "Empty"; the popover names what will be emptied.
 	assert.match(settings, /data-action="empty-operator-attachments"[^>]*data-confirm=/);

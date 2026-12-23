@@ -9,7 +9,7 @@ import { chatName, isRunning } from "./chat-lifecycle.js";
 import { renderSendStop } from "./stop-state.js";
 import { liveActivityLook, liveActivityText, runningHelpers } from "./chat-activity.js";
 import { createAgentRobot, syncHelperRobots, updateAgentRobot } from "./agent-robot.js";
-import { attachmentQueues, cancelledUploads, composerApprovalViews, composerFileViews, folderChoices, input, log, mic, notice, pendingApproval, pendingFiles, queuedDrafts, render, resize, retryModel, selectedID, send, showsLatest, statusLine, syncJumpAfterLayout, withdrawing } from "./chat.js";
+import { attachmentQueues, cancelledUploads, composerApprovalViews, composerFileViews, folderChoices, followNewest, input, log, mic, notice, pendingApproval, pendingFiles, queuedDrafts, render, resize, retryModel, selectedID, send, showsLatest, statusLine, syncJumpAfterLayout, withdrawing } from "./chat.js";
 import { attachmentBubblePresentation, setAttribute, setProperty, setText, toggleClass } from "./chat-work.js";
 import { renderCompactionAdvice } from "./chat-notices.js";
 import { reconcileChildren, showsChatWelcome } from "./chat-transcript.js";
@@ -260,11 +260,7 @@ export async function submit() {
 
 async function sendDraft(session, draft, text) {
   if (!session || store.replay || session.read_only_history) return;
-  // item 389: sending is one of the three things that return him to the newest row
-  chatState.readingDetail = false;
-  chatState.readingAnchor = null;
-  chatState.follow = true;
-  chatState.scrollInputUntil = 0;
+  followNewest();
   if (!showsLatest(session)) void loadSessionHistory(session.id, false);
   input.value = "";
   chatState.queuedAttachments = [];

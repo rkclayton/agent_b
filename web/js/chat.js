@@ -105,11 +105,15 @@ export const queuedDrafts = new Map();
 const returningQueues = new Set();
 subscribeBeforePatch((state, event) => cacheQueuedDraft(state.sessions[event.data?.session_id]));
 export const jumpButton = document.getElementById("chat-jump");
-jumpButton.onclick = () => {
+// item 389: what he sends returns him to the newest row, and so does the arrow
+export function followNewest() {
   chatState.readingDetail = false;
   chatState.follow = true;
-  chatState.scrollInputUntil = 0; // item 389: its own scroll to the end is not his scroll up
+  chatState.scrollInputUntil = 0; // its own scroll to the end is not his scroll up
   chatState.readingAnchor = null;
+}
+jumpButton.onclick = () => {
+  followNewest();
   cancelMessageSearch();
 	const session = store.sessions[selectedID()];
 	if (session && !showsLatest(session)) void loadSessionHistory(session.id, false);
@@ -169,6 +173,13 @@ subscribe((_state, event) => {
   // snapshot that set it, and clearing it there is what made the first attempt
   // at this bounce straight back off the closed chat.
   if (!askedFor && store.selection.agent_id === "agent_b" && store.sessions[selectedID()]?.closed) changeBound(newestOpenSessions()[0]?.id || "");
+  // item 3df: his message sent from the phone is his sending too (request_id marks it)
+  if (event.type === "projection.patch" && event.data.session_id === selectedID() &&
+      event.data.operations.some(({ op, path, value }) => op === "append" && path === "/chat" && value?.type === "user" && value.request_id)) {
+    followNewest();
+    const session = store.sessions[selectedID()];
+    if (!showsLatest(session)) void loadSessionHistory(session.id, false);
+  }
   if (event.session_id && selectedID() && event.session_id !== selectedID()) return;
   schedule();
 });

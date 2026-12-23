@@ -161,6 +161,13 @@ func (a *harnessApp) wireServices() {
 	} else if !errors.Is(readErr, credential.ErrNotStored) {
 		log.Printf("load Discord notification credential: %v", readErr)
 	}
+	a.notificationManager.SetLineWriter(func(ctx context.Context, chatID, about string) (string, error) {
+		chat, ok := a.registry.Get(chatID)
+		if !ok || a.runner == nil {
+			return "", errors.New("chat unavailable")
+		}
+		return a.runner.PhoneLine(ctx, chat, about)
+	})
 	a.notificationManager.Start(context.Background())
 	a.cleanup(a.notificationManager.Close)
 	a.web.SetNotifications(a.notificationManager, a.notificationStore)

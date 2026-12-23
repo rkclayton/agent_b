@@ -98,6 +98,8 @@ type Manager struct {
 	sentAlerts  map[string]bool
 	sentOrder   []string
 	alertTarget map[string]Alert
+
+	away awayState // item 3cm
 }
 
 func (m *Manager) SetChannels(desktop Desktop, phone Phone, enabled func(string) bool) {
@@ -138,12 +140,14 @@ func (m *Manager) SetChatMode(id, mode string) error {
 	return nil
 }
 func (m *Manager) SetViewing(session string) {
-	m.mu.RLock()
+	m.mu.Lock()
 	desktop := m.desktop
-	m.mu.RUnlock()
+	m.away.viewing = session
+	m.mu.Unlock()
 	if desktop != nil {
 		desktop.Select(session)
 	}
+	m.look()
 }
 func New(bus *events.Bus, label func(string) string, baseURL string) *Manager {
 	client := &http.Client{
@@ -244,6 +248,7 @@ func (m *Manager) Start(ctx context.Context) {
 	stream := m.bus.Listen(workerContext, "notifications")
 	m.started, m.unsub, m.cancel = true, nil, cancel
 	m.mu.Unlock()
+	m.startAway(workerContext)
 	jobs := make(chan events.Event, 128)
 	go func() {
 		defer close(jobs)
@@ -257,6 +262,10 @@ func (m *Manager) Start(ctx context.Context) {
 				}
 				m.observe(event)
 				data, _ := event.Data.(map[string]any)
+				if event.Type == events.ApprovalDecided {
+					callID, _ := data["call_id"].(string)
+					m.answered(event.SessionID, callID)
+				}
 				if data["notification_suppressed"] == true || !notifiable(event.Type) {
 					continue
 				}
@@ -352,23 +361,26 @@ func (m *Manager) deliverEvent(ctx context.Context, event events.Event) {
 	if webhook {
 		_ = m.deliver(ctx, event.Type, m.message(event))
 	}
-	if phone != nil && m.phoneAlertDue(desktop, event, data) {
-		message := strings.ReplaceAll(body, "\n", " ")
+	if phone == nil {
+		return
+	}
+	inSight := m.look()[event.SessionID] && event.SessionID != ""
+	// a run that ended in front of the person needs no alert; one that waits on them may
+	// still be unanswered when they leave
+	if (!inSight || event.Type == events.ApprovalRequired) && m.phoneAlertDue(event, data) {
+		alert := heldAlert{kind: pushKind(event.Type), chatID: event.SessionID, runID: event.RunID, line: cardLine(event.Type, data), about: body, inSight: inSight}
+		alert.callID, _ = data["call_id"].(string)
 		if job, _ := data["scheduled_job"].(string); strings.TrimSpace(job) != "" {
-			message = events.HumanNoticeFor(events.ScheduledFinished, map[string]any{"scheduled_job": job, "reason": data["reason"]}).Happened
+			// a scheduled job names itself and never its report (item 2zc)
+			alert.line, alert.about = events.HumanNoticeFor(events.ScheduledFinished, map[string]any{"scheduled_job": job, "reason": data["reason"]}).Happened, ""
 		}
-		_, _ = phone.Notify(ctx, pushKind(event.Type), event.SessionID, message)
+		m.hold(ctx, alert)
 	}
 }
 
-// phoneAlertDue decides on this PC, before anything is sealed for the phone,
-// whether this alert goes out (item 344): not while the desktop is attending to
-// the same chat, and once per logical alert — a retry or a repeated event for the
-// same approval or the same run's end is not a second alert.
-func (m *Manager) phoneAlertDue(desktop Desktop, event events.Event, data map[string]any) bool {
-	if present, ok := desktop.(Attending); ok && event.SessionID != "" && present.Attending(event.SessionID) {
-		return false
-	}
+// phoneAlertDue lets one logical alert through once (item 344): a retry or a
+// repeated event for the same approval or the same run's end is not a second alert.
+func (m *Manager) phoneAlertDue(event events.Event, data map[string]any) bool {
 	kind := pushKind(event.Type)
 	callID, _ := data["call_id"].(string)
 	key := kind + "\x00" + event.SessionID + "\x00" + event.RunID

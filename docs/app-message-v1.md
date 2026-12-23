@@ -585,6 +585,18 @@ behind that passcode. The desktop currently has only a folder access
 switch, which remains local. The phone passcode is enforced by the phone app.
 The PC enforces pairing, the closed route set and the existing request checks.
 
+## The line a push carries (item 3cm)
+
+A sealed push opens to `{kind, chat_id, notice}`. `notice` is one line of at most 80 characters that
+says what the agent needs or what happened, written by the chat's own model, or built from the card
+when the model fails or its line cannot be shown. A phone opens it with its own key and can show it
+without connecting; the broker and the push services see only the ciphertext. Older desktops send
+up to 200 bytes here, so a client still cuts what it shows.
+
+A desktop sends the push only once the chat has been out of sight for five minutes. It learns what
+the phone has open from `chat.open`: a phone that leaves a chat for its list sends `chat.open` with
+an empty `session_id`, and one that goes to the background closes its link.
+
 ## What the desktop does today (item 2o7)
 
 While a pairing exists, the desktop holds one broker session and answers every `request` through

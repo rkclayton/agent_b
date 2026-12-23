@@ -43,7 +43,7 @@
 | A phone is paired and the local network is allowed | The app listens for that phone on the local network and tells it this PC's local addresses inside the encrypted session. Nothing is announced. | Phone → Local network. |
 | A phone is paired | Once a day the app asks the server for this PC's signed plan token, sending its public keys and a signature. An expired token pauses the pairing until it is renewed. | Phone → Connection. |
 | A phone is paired | The broker connection carries paired requests, chat updates and keepalives. It reconnects and retries delivery within bounds. When the phone's app can, the two set up a direct route through the broker for up to five seconds; on it each end sends a keepalive every 15 seconds and ends the route after 45 seconds of silence. If the server connection drops while the route is healthy, the route keeps the session for up to two minutes while the computer reconnects. A message the server holds back is sent again after one second, then at doubling waits up to 30 seconds, and given up after two minutes. Messages written while one is held back wait behind it. On a direct route a large transfer sends its next part only when less than a quarter of a part is still waiting, so a stop goes out behind at most one part. Unpairing ends it at once. | Link status and pairing controls. |
-| A notification is due | Agent_b delivers it to the selected Windows, paired-device or configured notification destination, after the set delay. A paired phone is not alerted for a chat while this PC's window is in front, unlocked, showing that chat and used in the last two minutes; nothing held back is sent later, and one approval or one run's end alerts once. | Notifications. |
+| A notification is due | Agent_b delivers it to the selected Windows, paired-device or configured notification destination, after the set delay. A paired phone is alerted only once the chat has been out of sight for five minutes: neither open on the phone nor shown by this PC's window in front, unlocked and used in the last two minutes. A run that ends in sight, or a chat opened again before then, sends nothing; a card raised in sight and still unanswered alerts five minutes after the person leaves. One approval or one run's end alerts once. The alert carries one line of at most 80 characters written by the chat's own model, or built from the card when that fails. | Notifications. |
 | You grant a paired phone access to a folder or setting | The grant expires locally after one hour. A folder listing or staged transfer expires after five minutes without use. | Phone → Phone access. |
 | Diagnostics or maintenance is due | Local health and resource samples are recorded. Enabled anonymous diagnostics go to the configured receiver in bounded batches or during shutdown. Local log retention and temporary file cleanup run on their own schedules. | Diagnostics and log retention. |
 | The desktop view is open | The browser refreshes status and the loopback event stream sends keepalives. Window placement, chat lists and notification status settle after changes. | Visible status. No refresh interval setting. |
@@ -90,6 +90,7 @@ model internal/agent/budget.go 3
 model internal/agent/chat_first_name.go 1
 model internal/agent/command_check.go 1
 model internal/agent/one_rule_compaction.go 1
+model internal/agent/phone_line.go 1
 model internal/agent/run.go 3
 model internal/agent/run_phases.go 1
 model internal/agent/summary_merge.go 1
@@ -134,6 +135,7 @@ timer internal/llm/comfyui.go 1
 timer internal/modelinstall/install.go 1
 timer internal/modelinstall/lifecycle.go 3
 timer internal/modelinstall/start_other.go 1
+timer internal/notifications/away.go 1
 timer internal/notifications/manager.go 1
 timer internal/operatorfiles/manager.go 1
 timer internal/phoneaccess/access.go 1

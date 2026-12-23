@@ -1043,14 +1043,20 @@ func phoneChatListPatch(current projection.Snapshot, patch projection.Patch, lis
 	}}
 }
 
-func (c *BrokerClient) phoneHasChat(id string) bool {
+func (c *BrokerClient) phoneHasChat(id string) bool { return id != "" && c.OpenChat() == id }
+
+// OpenChat is the chat the linked phone has open, or "" (item 3cm).
+func (c *BrokerClient) OpenChat() string {
 	c.mu.Lock()
 	live := c.openChat
 	c.mu.Unlock()
 	if live == nil {
-		return false
+		return ""
 	}
 	live.mu.Lock()
 	defer live.mu.Unlock()
-	return live.mode != 0 && live.session == id
+	if live.mode == 0 {
+		return ""
+	}
+	return live.session
 }

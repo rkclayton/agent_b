@@ -137,6 +137,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Capture ID reused for different bytes | A paired upload repeats a capture ID with different contents. | 409 capture id already holds different content | always | planner, item 354 |
 | One run per capture and flow | A paired upload repeats the same capture and selected PC flow. | The first job's status is returned. | always | planner, item 35o |
 | Capture flow folder watch | A settled file in an enabled flow's watched folder matches the flow's kinds and the watch is active. | A capture job opens a chat, asks under Permissions → Ask about, and files the original in `done` or `failed`. | Agents → Skills & Tools and Permissions → Ask about | planner, item 395 |
+| Phone alert waits | An alert for the paired phone is held until its chat has been out of sight for 5 minutes, on the phone and on this PC. Opening the chat again first, or answering the card, ends it. After Agent_b starts, the wait counts from the start. | none; the alert comes later or not at all | always | you 2026-12-22 “make it after chat has been closed for 5 minutes”; item 3cm |
 | Phone photo request | The agent calls `ask_photo`. The linked phone can send a photo, say it is queued, or decline. Stop or two minutes without an answer ends the wait. | No phone linked. / Photo is on its way. / Photo declined. / No photo answer arrived. | the agent's configured toolset | planner, item 35p |
 | Phone transfer size | A phone declares an upload above 500 MB or requests a delivered file above 500 MB. | 413 file_too_large | phone transfer | not asked for; found 2026-12-17 |
 | Paired file size | An inline download exceeds 4 MiB or an inline upload exceeds the lower of 4 MiB and the desktop attachment limit. | 413 | attachment settings and broker framing | not asked for; found 2026-12-17 |
@@ -195,11 +196,11 @@ Existing program outcomes have a structural inventory. A new deliberate refusal 
 
 <!-- inventory
 cmd/agentb 67 4b360826d3da59e185bfe1fad26afb2612e839aaf863c0a00b4e5aa7a2fc04c4
-cmd/harness 1744 7e28b8b6e6bb25b1e39c6d642d5a37502c1f615c7422f05cda803460ccef8f57
+cmd/harness 1746 73a03ae3eb33a386ee02526846bc617e1e47eb37ba3efad79004d4eebd96c5a0
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1867 dd588084bedc843a8a45c9d7138057a22b4634da12755e4afcc55a542f8232cb
+internal/agent 1872 1113b2a7fe102e7be14f87723148fe1c5da353b048b633ef7a040bb473011c3e
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1294 078b1e6a56339740322f895e453443813ac6769222151e08a16b48074f9520a4
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -225,7 +226,7 @@ internal/llm 348 42e2326f2d94f4c15b7e4f2ca66bf03988617db048744d9e719c36da8135333
 internal/mcp 54 a522edeaf928e9f40a849c2e46f7cbb1f4121604ab42ab97523ace42bd3a1e00
 internal/memory 582 6f1bd94efd28694a391005db273bf74d90e739321182047633097d06d7079351
 internal/modelinstall 513 f644f2dcb806f4cabc89953a27390fedef57c8cf3b6fea13dc0c82c1f7672f43
-internal/notifications 82 f1f30bf5ca259737a2e96c95890f9b05cc1289b15805d7110625e92666cc9386
+internal/notifications 105 4bbc075e5d03c24f4f02b22750baf642090405b19802abd02519f3e94998a284
 internal/ocr 101 99fe6e125fc5bd866ddd80611514fdffe579246f67f6ba302aef6bae4870b7de
 internal/operatorfiles 89 7abfd7dbe07ef102ace2268c8e444941ebe16418181543df72a84e1e80dfadcd
 internal/permissionpolicy 16 e428529c4d97ff1d3c88d702bd1e6a9fa3467304aeb8568839a209a6159ac8ef
@@ -245,6 +246,6 @@ internal/telemetry 94 2c44e5b8883ea5217bfb20279bdf895dae89ff24c5971d23d887c737ae
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 3970 911ffd046a5284b39d3856ed39f33195311a9d8b8970346513957e072beaf18d
 internal/updater 281 7a37b67e9d522d59d748b171a10c6f98fcfe042948de68117b14a28542587c8b
-internal/web 3727 8aa04a7072b47e9240c903255a2a9594a48abaed279f8b584d39095c62419a69
+internal/web 3729 b055b36a006b8d2fb98b7f93f8571ebe7fad31c5e97538468d0b97af7423e093
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

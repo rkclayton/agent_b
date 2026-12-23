@@ -553,6 +553,9 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 	if live != nil {
 		epoch = live.begin(sessionID)
 		defer live.abortUnlessPrepared(epoch)
+		if watcher, ok := s.notifications.(interface{ PhoneOpened(string) }); ok {
+			defer watcher.PhoneOpened(sessionID)
+		}
 	}
 	answer := map[string]any{"session_id": sessionID}
 	if sessionID == "" {

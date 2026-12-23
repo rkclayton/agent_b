@@ -3,6 +3,7 @@ package notifications
 import (
 	"context"
 	"testing"
+	"time"
 
 	"harness/internal/events"
 )
@@ -43,6 +44,9 @@ func TestThePhoneStaysQuietOnlyForTheChatTheDesktopIsAttending344(t *testing.T) 
 	desktop := &attendingStandIn{shown: "a", front: true, recentInput: true}
 	phone := &countingPhone{}
 	manager := presenceManager(desktop, phone)
+	now := time.Now()
+	manager.away.now = func() time.Time { return now }
+	manager.SetViewing("a")
 	finish := func(chat, run string) {
 		manager.deliverEvent(context.Background(), events.New(events.RunStopped, chat, run, map[string]any{"reason": "done"}))
 	}
@@ -55,11 +59,13 @@ func TestThePhoneStaysQuietOnlyForTheChatTheDesktopIsAttending344(t *testing.T) 
 		t.Fatalf("another chat lost its alert: %v", phone.alerts)
 	}
 	for _, away := range []func(){
-		func() { desktop.front = false },                           // focus lost, minimized or locked
-		func() { desktop.front, desktop.shown = true, "b" },        // switched chats
-		func() { desktop.shown, desktop.recentInput = "a", false }, // idle expiry
+		func() { desktop.front = false },                                                    // focus lost, minimized or locked
+		func() { desktop.front, desktop.shown = true, "b"; manager.SetViewing("b") },        // switched chats
+		func() { desktop.shown, desktop.recentInput = "a", false; manager.SetViewing("a") }, // idle expiry
 	} {
 		away()
+		manager.look()
+		now = now.Add(awayWait) // item 3cm: the alert goes once the chat has been left this long
 		before := len(phone.alerts)
 		finish("a", "r-"+string(rune('a'+before)))
 		if len(phone.alerts) != before+1 {
@@ -106,6 +112,7 @@ func TestOneLogicalAlertReachesThePhoneOnce344(t *testing.T) {
 func TestTwoPCsWithTheSameChatIDDecideIndependently344(t *testing.T) {
 	phone := &countingPhone{}
 	here := presenceManager(&attendingStandIn{shown: "s1", front: true, recentInput: true}, phone)
+	here.SetViewing("s1")
 	there := presenceManager(&attendingStandIn{}, phone)
 	event := events.New(events.RunStopped, "s1", "r1", map[string]any{"reason": "done"})
 	here.deliverEvent(context.Background(), event)

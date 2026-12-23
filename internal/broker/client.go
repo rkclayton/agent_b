@@ -181,9 +181,9 @@ type Client struct {
 	routes     routeTally // under mu
 	// establishing is when the handshake under way began; the read loop alone uses it
 	establishing time.Time
-	connection context.Context
-	directLoop bool     // tests: loopback candidates only
-	held       heldList // item 352: units of a waiting kind, until a direct route is pinned
+	connection   context.Context
+	directLoop   bool     // tests: loopback candidates only
+	held         heldList // item 352: units of a waiting kind, until a direct route is pinned
 	// directMax is the largest message the phone stated it accepts on its last pinned
 	// direct route; zero until one is pinned (item 35s)
 	directMax int
@@ -479,6 +479,10 @@ func formatEndedReason(code, detail string) string {
 	}
 	return code + ": " + detail
 }
+
+// PairingReplaced is the broker's word for a pairing that a new one took the place of on
+// the Free plan (item 3cy). A revoked Problem carries it as its detail.
+const PairingReplaced = "pairing_replaced"
 
 // Problem preserves an ERROR frame for the host that reports it.
 type Problem struct {
@@ -1071,6 +1075,7 @@ func (c *Client) startConnected(ctx context.Context) context.CancelFunc {
 
 // serve handles one documented behaviour per frame and rejects unknown frames.
 func (c *Client) serve(ctx context.Context, transport Transport, work chan<- func()) error {
+	ended := "pairing revoked"
 	var stopSession context.CancelFunc
 	defer func() {
 		if stopSession != nil {
@@ -1379,6 +1384,9 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 			}
 			c.recordEvent("ERROR code=" + problem.Code + " detail=" + problem.Detail)
 			log.Printf("broker: %s (%s)", problem.Code, problem.Detail)
+			if problem.Code == PairingReplaced {
+				ended = PairingReplaced // the REVOKED behind this notice
+			}
 			if problem.Code == "queue_full" {
 				c.mu.Lock()
 				c.queueRefused = true
@@ -1389,7 +1397,7 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 			if err := DecodeInto(frame.Payload, &revoked); err != nil {
 				return err
 			}
-			return &Problem{Code: "revoked", Detail: "pairing revoked", Fatal: true}
+			return &Problem{Code: "revoked", Detail: ended, Fatal: true}
 		case FramePCTombstoned:
 			var notice tombstoneReceipt
 			if err := DecodeInto(frame.Payload, &notice); err != nil {

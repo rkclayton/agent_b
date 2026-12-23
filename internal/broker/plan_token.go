@@ -104,28 +104,39 @@ func FetchPlanToken(ctx context.Context, base string, identity Identity) (string
 		Token string `json:"token"`
 	}
 	issued := time.Now().UTC().Format("2006-01-02T15:04:05Z")
-	_, err := askTicketServer(ctx, base+"/v1/pairing/plan", identity, map[string]string{"issued_at": issued},
+	_, err := askTicketServer(ctx, base+"/v1/pairing/plan", identity, map[string]any{"issued_at": issued},
 		&answer, "agentb/plan-token-request/v1", hexID(identity.KeyID()), issued)
 	return answer.Token, err
 }
 
-// FetchPairTicket asks for the ticket of a pair, as "agent" (the PC) or "device" (the
-// phone), and asks again every two seconds while the server waits for the other end.
-func FetchPairTicket(ctx context.Context, base string, identity Identity, role string, peerKeyID []byte) (string, error) {
+// AskPairTicket asks once for the ticket of a pair, as "agent" (the PC) or "device" (the
+// phone); it is empty while the server waits for the other end. An end asks between
+// PAIR_PEER and its PAIR_CONFIRM: only then may the new pairing replace the one that
+// fills a Free plan (item 3cy). `completes` promises that PAIR_CONFIRM follows.
+func AskPairTicket(ctx context.Context, base string, identity Identity, role string, peerKeyID []byte) (string, error) {
 	agent, device := hexID(identity.KeyID()), hexID(peerKeyID)
 	if role == "device" {
 		agent, device = device, agent
 	}
+	var answer struct {
+		Ticket string `json:"ticket"`
+	}
+	issued := time.Now().UTC().Format("2006-01-02T15:04:05Z")
+	status, err := askTicketServer(ctx, base+"/v1/pairing/ticket", identity,
+		map[string]any{"role": role, "peer_key_id": hexID(peerKeyID), "issued_at": issued, "completes": true},
+		&answer, "agentb/pair-ticket-request/v1", role, agent, device, issued)
+	if err == nil && status == http.StatusOK && answer.Ticket == "" {
+		err = errors.New("the pairing service sent no ticket")
+	}
+	return answer.Ticket, err
+}
+
+// FetchPairTicket asks every two seconds until the server gives the ticket.
+func FetchPairTicket(ctx context.Context, base string, identity Identity, role string, peerKeyID []byte) (string, error) {
 	for {
-		var answer struct {
-			Ticket string `json:"ticket"`
-		}
-		issued := time.Now().UTC().Format("2006-01-02T15:04:05Z")
-		status, err := askTicketServer(ctx, base+"/v1/pairing/ticket", identity,
-			map[string]string{"role": role, "peer_key_id": hexID(peerKeyID), "issued_at": issued},
-			&answer, "agentb/pair-ticket-request/v1", role, agent, device, issued)
-		if err != nil || status == http.StatusOK {
-			return answer.Ticket, err
+		ticket, err := AskPairTicket(ctx, base, identity, role, peerKeyID)
+		if err != nil || ticket != "" {
+			return ticket, err
 		}
 		select {
 		case <-ctx.Done():
@@ -135,7 +146,7 @@ func FetchPairTicket(ctx context.Context, base string, identity Identity, role s
 	}
 }
 
-func askTicketServer(ctx context.Context, address string, identity Identity, body map[string]string, into any, signed ...string) (int, error) {
+func askTicketServer(ctx context.Context, address string, identity Identity, body map[string]any, into any, signed ...string) (int, error) {
 	digest := sha256.Sum256([]byte(strings.Join(signed, "\x00")))
 	body["ed25519_public"] = base64.RawURLEncoding.EncodeToString(identity.SigningPublic())
 	body["x25519_public"] = base64.RawURLEncoding.EncodeToString(identity.AgreementPublic())

@@ -57,7 +57,8 @@ type brokerStatusResponse struct {
 	broker.Status
 	Offer          *broker.PairingOffer `json:"offer,omitempty"`
 	RelayAllowance string               `json:"relay_allowance,omitempty"`
-	LAN            string               `json:"lan,omitempty"` // "on" or "blocked" (item 3ct)
+	Replaces       bool                 `json:"replaces,omitempty"` // a new pairing takes the phone's place (item 3cy)
+	LAN            string               `json:"lan,omitempty"`      // "on" or "blocked" (item 3ct)
 }
 
 func (s *Server) brokerStatus(w http.ResponseWriter, r *http.Request) {
@@ -73,6 +74,7 @@ func (s *Server) brokerStatus(w http.ResponseWriter, r *http.Request) {
 	if client, ok := host.(*BrokerClient); ok {
 		response.RelayAllowance = client.relayAllowance()
 		response.LAN = client.lanStatus()
+		response.Replaces = client.replacesPhone()
 	}
 	if offer, ok := host.PairingOffer(); ok {
 		// while a code is LIVE the page gets the link as a QR code. It is

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -24,6 +25,8 @@ type ticketServer struct {
 	mu      sync.Mutex
 	refuse  string
 	expires time.Duration
+	plan    string               // "paid" when empty
+	asked   func(completes bool) // each ticket request
 	key     ed25519.PrivateKey
 }
 
@@ -35,8 +38,15 @@ func newTicketServer(t *testing.T) *ticketServer {
 	}
 	s := &ticketServer{key: key, expires: 7 * 24 * time.Hour}
 	s.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]string
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		var sent map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		body := map[string]string{}
+		for name, value := range sent {
+			body[name], _ = value.(string)
+		}
+		if s.asked != nil && strings.HasSuffix(r.URL.Path, "/ticket") {
+			s.asked(sent["completes"] == true)
+		}
 		s.mu.Lock()
 		refuse, expires := s.refuse, s.expires
 		s.mu.Unlock()
@@ -54,7 +64,7 @@ func newTicketServer(t *testing.T) *ticketServer {
 			domain, name = "agentb/pair-ticket/v1", "ticket"
 			payload["agent_key_id"], payload["device_key_id"] = own, body["peer_key_id"]
 		} else {
-			payload["key_id"], payload["plan"] = own, "paid"
+			payload["key_id"], payload["plan"] = own, cmp.Or(s.plan, "paid")
 		}
 		kid := sha256.Sum256(s.key.Public().(ed25519.PublicKey))
 		payload["v"], payload["kid"] = 1, hex.EncodeToString(kid[:4])

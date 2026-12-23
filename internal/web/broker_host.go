@@ -577,6 +577,9 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 			c.mu.Unlock()
 			select {
 			case answer := <-confirm:
+				if answer {
+					c.askTicket(offer.DeviceKeyID)
+				}
 				return answer
 			case <-cancel:
 				return false
@@ -595,8 +598,9 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 		}
 
 		if pairErr == nil {
+			// one step under the lock: the old pairing's end must not clear the new one's file
+			c.mu.Lock()
 			if storeErr := c.savePairing(pairing); storeErr != nil {
-				c.mu.Lock()
 				c.offer = nil
 				c.cancel = nil
 				c.status = broker.Status{State: "not paired", LastError: storeErr.Error()}
@@ -604,7 +608,6 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 				c.recordPairing("outcome failed: " + storeErr.Error())
 				return
 			}
-			c.mu.Lock()
 			c.offer = nil
 			c.pairing = &pairing
 			c.device = "phone"

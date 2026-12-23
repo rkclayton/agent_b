@@ -1303,3 +1303,38 @@ func TestASendOnTheSessionEventFollowsSessionReady2wp(t *testing.T) {
 		t.Fatalf("no reply; agent %+v; stand-in: %s", agent.Status(), strings.Join(b.closes, "; "))
 	}
 }
+
+// Item 3cy: both ends of a replaced pairing read why it ended, and neither tries again.
+func TestAReplacedPairingEndsWithItsReason3cy(t *testing.T) {
+	b, agent, device := linkThroughStandIn(t, echo, func([]byte) {})
+	closed := make(chan error, 1)
+	device.OnClosed(func(err error) { closed <- err })
+	waitFor := func(state string) {
+		t.Helper()
+		for limit := time.Now().Add(5 * time.Second); agent.Status().State != state; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(limit) {
+				t.Fatalf("the PC's link is not %q: %+v", state, agent.Status())
+			}
+		}
+	}
+	waitFor("phone connected")
+	notice := ErrorPayload{Code: PairingReplaced, Detail: "the Free plan holds one phone and PC connection; a new one replaced this"}
+	revoked := revokePayload{PairingID: hexID(device.Pairing().PairingID)}
+	for _, end := range []string{"device", "agent"} {
+		b.sendTo(end, FrameError, notice)
+		b.sendTo(end, FrameRevoked, revoked)
+	}
+	waitFor("not paired")
+	if reason := agent.Status().EndedReason; reason != "revoked: "+PairingReplaced {
+		t.Fatalf("the PC read %q", reason)
+	}
+	select {
+	case err := <-closed:
+		var problem *Problem
+		if !errors.As(err, &problem) || problem.Code != "revoked" || problem.Detail != PairingReplaced {
+			t.Fatalf("the phone read %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the phone was not told")
+	}
+}

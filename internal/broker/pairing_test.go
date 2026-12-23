@@ -245,7 +245,7 @@ func TestAccountPairingChecksApprovedDeviceBeforeConfirm399(t *testing.T) {
 			{Type: FramePairPeer, Payload: mustEncodePayload(t, PairPeerPayload{PairingID: hex.EncodeToString(pairingID), PeerKeyID: hex.EncodeToString(device.KeyID()), Ed25519: base64.RawURLEncoding.EncodeToString(device.SigningPublic()), X25519: base64.RawURLEncoding.EncodeToString(device.AgreementPublic())})},
 			{Type: FramePairComplete, Payload: mustEncodePayload(t, pairCompletePayload{PairingID: hex.EncodeToString(pairingID)})},
 		}
-		answer, err := BeginPairingForDevice(transport, agent, code, expected, func() (Frame, error) { next := frames[0]; frames = frames[1:]; return next, nil })
+		answer, err := BeginPairingForDevice(transport, agent, code, expected, func() (Frame, error) { next := frames[0]; frames = frames[1:]; return next, nil }, nil)
 		var begin pairBeginPayload
 		sent := transport.next(t)
 		if sent.Type != FramePairBegin || DecodeInto(sent.Payload, &begin) != nil || begin.CodeHash != hex.EncodeToString(CodeHash(code)) {

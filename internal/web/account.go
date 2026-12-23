@@ -72,6 +72,7 @@ type accountSession struct {
 	Expires  string `json:"expires_at"`
 	Sequence uint64 `json:"sequence"`
 	Origin   string `json:"origin"`
+	Replaced string `json:"replaced,omitempty"` // a phone a newer pairing took (item 3cy)
 }
 type accountClient struct {
 	sync.Mutex
@@ -429,6 +430,10 @@ func (c *BrokerClient) accountChange(ctx context.Context, action, device string,
 		c.reconcileAccountPairing(ctx, &view, false)
 		for _, peer := range view.Devices {
 			if peer.Identity.ID == device && peer.Approved != "" && mobileAccountDevice(peer) {
+				if a.session.Replaced == device { // his own Pair button
+					a.session.Replaced = ""
+					_ = a.save()
+				}
 				return c.offerAccountPairing(ctx, peer)
 			}
 		}
@@ -496,7 +501,7 @@ func (c *BrokerClient) reconcileAccountPairing(ctx context.Context, view *accoun
 	}
 	if autoLink && !view.Paired {
 		for _, peer := range view.Devices {
-			if peer.Approved != "" && mobileAccountDevice(peer) && a.attempted != peer.Identity.ID {
+			if peer.Approved != "" && mobileAccountDevice(peer) && a.attempted != peer.Identity.ID && a.session.Replaced != peer.Identity.ID {
 				a.attempted = peer.Identity.ID
 				if c.offerAccountPairing(ctx, peer) == nil {
 					view.Paired = true
@@ -617,7 +622,10 @@ func (c *BrokerClient) joinAccountPhone(code, peer []byte, offerID, token string
 		}
 		return broker.Decode(raw)
 	}
-	pairing, err := broker.BeginPairingForDevice(transport, c.identity, code, peer, receive)
+	pairing, err := broker.BeginPairingForDevice(transport, c.identity, code, peer, receive, func(offer broker.PairingOffer) bool {
+		c.askTicket(offer.DeviceKeyID)
+		return true
+	})
 	if err != nil {
 		return
 	}

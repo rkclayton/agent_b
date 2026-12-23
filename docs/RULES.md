@@ -130,6 +130,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Replay is read only | A write reaches a read-only replay endpoint. | 409 replay mode | Replay window | not asked for; found 2026-12-17 |
 | Approval interrupted | The approval wait ends before a choice can be applied. | Call canceled. | Pending approval card | not asked for; found 2026-12-17 |
 | **Paired chat requests** |  |  |  |  |
+| Pairing replaced on Free | THIS RULE REMOVES A PAIRING. The Free plan holds one phone and one PC. A new pairing that a person confirmed and the server signed takes the old one's place as it completes, on whichever end was full; both old devices are told. Pro is not touched, and a run in progress goes on. The account does not link the replaced phone to this PC again by itself. | Free plan: pairing a new phone replaces the paired one / Replaced by a newer pairing | your plan | you 2026-12-22 “how about we just replace it for them and handle that logic ourselves?”; item 3cy |
 | PC removal | Uninstall gives the installed client a short window to retire its broker identity before cleanup. Devices settings removes the selected pairing. A broker tombstone for a saved pairing clears its local copy and ends the link. | `PC removal:` | Uninstall and Devices | planner, item 3a5 |
 | Archive external chats | Archiving a chat that works in an external folder stores the archive state in the app's chat directory. The external folder and its files stay in place. | `archive` | Chats | planner, item 3ab |
 | Chat action fields | A paired chat action contains an unexpected field, a path, invalid encoding or lacks its required confirmation or identifiers. | 400 | app-message v1 | not asked for; found 2026-12-17 |
@@ -202,7 +203,7 @@ cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
 internal/agent 1870 a025d07a14aa66c45de27e2d7cf4788b3c14a91ffeb8933a5473ede80e54e065
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
-internal/broker 1296 186cb78c6c12b1e4e67c084597725580546d9fd75fbdce9919094244b54470a0
+internal/broker 1299 00ebb75303b4b26782e5e23c1b796efb9d65c27b721d831801828f3288c1dab9
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/capturing 352 87f38c6ada7f9a8f6e47aa6ae597ed49fcc4687bf3d69a7f2596213384034ce8
@@ -246,6 +247,6 @@ internal/telemetry 139 32f4d21143ca22f57c77ee622d08544d7ee79ac9baa27759ec4c10305
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 3972 55052157a94d01ab964b69b56bb2649caf9867b87b67bed96a4e911767302b3c
 internal/updater 284 dfe0734e3dffe3253594ee93e300fa19f975b60d6a1a508249dff0a1ff4ca1ee
-internal/web 3740 f948388eae236a1476060574f5830b0601607ac492b4e5ddf8e1b33fccea3807
+internal/web 3747 dd87f0618f30438b3ab46245f397cddaf107b406469156faabe34d20770073b0
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

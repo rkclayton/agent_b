@@ -411,6 +411,7 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 	var accepted deliveryReceipts
 	var opening *Session
 	var openedAt time.Time
+	ended := "pairing revoked"
 	defer func() {
 		if !openedAt.IsZero() && serveErr != nil {
 			d.reportHandshake("peer", openedAt, serveErr)
@@ -646,7 +647,7 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 			if err := DecodeInto(frame.Payload, &revoked); err != nil {
 				return err
 			}
-			return &Problem{Code: "revoked", Detail: "pairing revoked", Fatal: true}
+			return &Problem{Code: "revoked", Detail: ended, Fatal: true}
 		case FrameError:
 			var in ErrorPayload
 			_ = DecodeInto(frame.Payload, &in)
@@ -659,6 +660,9 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 				event("error rate_limited " + d.rateCounts.add(in.Detail))
 				d.retryRateLimited(t)
 				continue
+			}
+			if in.Code == PairingReplaced {
+				ended = PairingReplaced // the REVOKED behind this notice
 			}
 			event("error " + in.Code + " " + in.Detail)
 		case direct.FrameOffer, direct.FrameAnswer, direct.FrameCandidate, direct.FrameEnd, direct.FrameRefused:

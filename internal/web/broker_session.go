@@ -111,6 +111,11 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		server.streamUnitsToDeviceOpening(connection, client, resume, live)
 	})
 	client.OnRefused(func(code, detail string) {
+		if code == "revoked" && detail == broker.PairingReplaced {
+			c.keepUnlinked(pairing.DeviceKeyID) // before the account sees this PC unpaired
+			c.pairingReplaced(pairing)
+			return
+		}
 		outcome := "refused by the broker — " + code + ": " + detail
 		c.recordPairing("session refusal " + code + ": " + detail)
 		c.recordPairing("session outcome " + outcome)

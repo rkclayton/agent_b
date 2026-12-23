@@ -1,7 +1,9 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"net"
 	"sort"
@@ -121,6 +123,61 @@ func (c *BrokerClient) AllowLAN() error {
 		return errors.New("Windows Firewall still blocks Agent_b")
 	}
 	return nil
+}
+
+// askTicket tells the server of the new pair before PAIR_CONFIRM, so that on the Free plan
+// it replaces the old pairing (item 3cy). It never holds the pairing up: a phone that asks
+// for no ticket still pairs, and acceptPairing decides.
+func (c *BrokerClient) askTicket(peer []byte) {
+	if c.lan.ticketURL == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := broker.AskPairTicket(ctx, c.lan.ticketURL, c.identity, "agent", peer); err != nil {
+		c.recordPairing("pairing ticket not asked before the confirm: " + refusalText(err))
+	}
+}
+
+// replacesPhone says that this PC's plan holds one phone and it has one.
+func (c *BrokerClient) replacesPhone() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pairing != nil && c.lan.plan.Plan == "free"
+}
+
+// pairingReplaced forgets a pairing that a newer one took the place of.
+func (c *BrokerClient) pairingReplaced(old broker.Pairing) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pairing == nil || !bytes.Equal(c.pairing.PairingID, old.PairingID) {
+		return // the newer one is this PC's own
+	}
+	c.stopSessionLocked()
+	c.pairing, c.device = nil, ""
+	c.status = broker.Status{State: "not paired", LastError: "Replaced by a newer pairing. Free holds one phone and one PC; Pro holds more"}
+	if c.server != nil {
+		c.server.phone.Access.SetPeer("")
+	}
+	if c.pairingStore != nil && c.pairingStore.Clear() != nil {
+		c.recordPairing("replaced: the saved pairing could not be cleared")
+	}
+	c.recordPairing("outcome replaced by a newer pairing")
+}
+
+// keepUnlinked stops the account from linking this phone again by itself, across restarts:
+// two PCs of one account would take it from each other forever.
+func (c *BrokerClient) keepUnlinked(phone []byte) {
+	a := &c.account
+	a.Lock()
+	defer a.Unlock()
+	if a.session.Token == "" {
+		return
+	}
+	a.session.Replaced = hex.EncodeToString(phone)
+	if a.save() != nil {
+		c.recordPairing("replaced: the account session could not be saved")
+	}
 }
 
 // acceptPairing keeps a new pairing only with the server's signed ticket for this pair

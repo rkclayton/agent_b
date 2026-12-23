@@ -152,6 +152,7 @@ type PairingOffer struct {
 	ExpiresAt   string `json:"expires_at,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
 	PairingID   string `json:"pairing_id,omitempty"`
+	DeviceKeyID []byte `json:"-"`
 	Complete    bool   `json:"complete"`
 }
 
@@ -167,11 +168,12 @@ func BeginPairing(transport Transport, identity Identity, code string, receive f
 	return beginPairing(transport, identity, code, raw, nil, receive, confirm)
 }
 
-func BeginPairingForDevice(transport Transport, identity Identity, code, peer []byte, receive func() (Frame, error)) (Pairing, error) {
+// BeginPairingForDevice pairs with one known device; confirm runs before PAIR_CONFIRM.
+func BeginPairingForDevice(transport Transport, identity Identity, code, peer []byte, receive func() (Frame, error), confirm func(PairingOffer) bool) (Pairing, error) {
 	if len(code) != 20 || len(peer) != 16 {
 		return Pairing{}, errors.New("invalid account pairing offer")
 	}
-	return beginPairing(transport, identity, "", code, peer, receive, nil)
+	return beginPairing(transport, identity, "", code, peer, receive, confirm)
 }
 
 func beginPairing(transport Transport, identity Identity, code string, raw, expectedPeer []byte, receive func() (Frame, error), confirm func(PairingOffer) bool) (Pairing, error) {
@@ -235,7 +237,7 @@ func beginPairing(transport Transport, identity Identity, code string, raw, expe
 				return Pairing{}, errors.New("pairing: unexpected account device")
 			}
 			pairing = Pairing{PairingID: pairingID, DeviceKeyID: derived, DeviceSigning: deviceSigning, DeviceAgreement: deviceAgreement}
-			offer.PairingID = peer.PairingID
+			offer.PairingID, offer.DeviceKeyID = peer.PairingID, derived
 			offer.Fingerprint = Fingerprint(identity.SigningPublic(), identity.AgreementPublic(), deviceSigning, deviceAgreement)
 
 			// THE OPERATOR'S COMPARISON. Nothing is confirmed until he says the two

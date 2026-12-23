@@ -385,10 +385,17 @@ func TestTheServersTicketsAndPlanTokens3ct(t *testing.T) {
 func TestAPairTicketIsAskedForUntilBothEndsHaveAsked3ct(t *testing.T) {
 	pc, phone, asked := newIdentity(t), newIdentity(t), 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]string
+		var body struct {
+			IssuedAt  string `json:"issued_at"`
+			Signature string `json:"signature"`
+			Completes bool   `json:"completes"`
+		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		digest := sha256.Sum256([]byte(strings.Join([]string{"agentb/pair-ticket-request/v1", "agent", hexID(pc.KeyID()), hexID(phone.KeyID()), body["issued_at"]}, "\x00")))
-		signature, _ := base64.RawURLEncoding.DecodeString(body["signature"])
+		if !body.Completes {
+			t.Error("a ticket was asked for without completes: Free would refuse it (item 3cy)")
+		}
+		digest := sha256.Sum256([]byte(strings.Join([]string{"agentb/pair-ticket-request/v1", "agent", hexID(pc.KeyID()), hexID(phone.KeyID()), body.IssuedAt}, "\x00")))
+		signature, _ := base64.RawURLEncoding.DecodeString(body.Signature)
 		if r.URL.Path != "/v1/pairing/ticket" || !ed25519.Verify(pc.SigningPublic(), digest[:], signature) {
 			http.Error(w, `{"error":"invalid_signature"}`, http.StatusUnauthorized)
 			return

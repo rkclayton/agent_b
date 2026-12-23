@@ -182,7 +182,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 
 ## RELEASE SIGNING
 
-Read-aloud uses a local Windows voice by default. You can download and select Kokoro in Settings → Look & voice. Its files must match their pinned size and hash before use. Selecting Kokoro starts the local engine in advance without reading any text. Removing the pack returns read-aloud to the Windows default. You requested this on 2026-12-16 (39a); see item 39l for the speech flow.
+Read-aloud uses a local system or browser voice by default. On Windows x64 and Linux amd64/arm64 you can download and select Kokoro in Settings → Look & voice. Its files must match their pinned size and hash before use. Selecting Kokoro starts the local engine in advance without reading any text. Removing the pack returns read-aloud to the platform default. You requested this on 2026-12-16 (39a) and requested platform parity on 2026-12-23 (L6); see item 39l for the speech flow.
 
 The project owner authorized Artifact Signing on 2026-12-15 (38z). Deployment requires the pinned Azure sign-in, the release profile and a valid timestamp for every shipped executable and script, including catalog coverage for the batch launcher. A missing signature or timestamp refuses deployment and identifies the file. The installer verifies the embedded CLI by durable profile EKU. Expired subscriptions prevent new signing. Previously timestamped releases remain valid unless revoked.
 
@@ -210,23 +210,23 @@ internal/capturing 352 87f38c6ada7f9a8f6e47aa6ae597ed49fcc4687bf3d69a7f259621338
 internal/chats 211 3aea01e9c2a84d1be7f831f6e3cd2ff4584a295dec5019a48ba3e82f6f26771c
 internal/chatstore 332 dc240d06e81447724e098d9b0bcd916dd609be185142eebcc1b7d0c9ccd57c32
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
-internal/config 526 f945df313c6251e04408de26eb2df613cccb6bd84890ea42d28b1c7741d8e767
+internal/config 526 645aec8cf52d196be6119c35e163939596469aeb4e563dc525b0bc1e8738a96c
 internal/connections 84 982e5080c6427f1de988fa8bd3c231e348a1d190419f72502dcf3bd055307d6b
 internal/context 100 630c467c5b73748f6683de731158a2fe506c91696a7c10de1069de13932710ad
 internal/credential 382 56f4dc861248f3e2d42663c8ee2d5f5d063d46ec8faa18f1951c59f80c000e6c
 internal/cron 304 216f34b96ca0c75161f10d879819aa9736947bb2cc48ea395e67ac4f0bcf2367
 internal/delivery 55 f89a66b1c416b3db429b988e238201c481183d637ddf5dd27b988035f7c236a5
-internal/detection 6 c2a82ae799fa47be818bed546f9e963f3fc79ee9e39d592406f5fc25e66d3a12
+internal/detection 7 5a5f07e86e6c2c519a95689453ddde5bcd636b3529d009667328cad96ab69b16
 internal/direct 217 f5ef21626109ab2a83fae0d4732550c03c03d15c0ce3c9920d4cc4c8b9c20939
 internal/entra 65 40d9cc9e322cf13fc30a313035102b9100bc970f1f4da46832399729608e922b
 internal/events 464 f274f7068afab02e209d957d42112cb128468501cc0999142a1890714f7ec06a
 internal/frame 217 d949b801b8069467f0e1008bcbec812ed529b36f59ee90bba3ed21d0bb3876a0
 internal/google 76 89183382ec5aff817f541d98c54e2656fb87493d1723fd6e032e0cf1fc9f92af
-internal/hostplatform 145 fa321c1fcf3da5baf9f01d740ea0f93c003f62c612995a1a1cae06041efcadf5
+internal/hostplatform 175 5be005df912796b917258a342182bf8ee4de1e84a2dd3b9264faeb607531ea20
 internal/llm 348 42e2326f2d94f4c15b7e4f2ca66bf03988617db048744d9e719c36da8135333f
 internal/mcp 54 a522edeaf928e9f40a849c2e46f7cbb1f4121604ab42ab97523ace42bd3a1e00
 internal/memory 582 6f1bd94efd28694a391005db273bf74d90e739321182047633097d06d7079351
-internal/modelinstall 513 f644f2dcb806f4cabc89953a27390fedef57c8cf3b6fea13dc0c82c1f7672f43
+internal/modelinstall 578 ebd11790a469614ae688d619a8d33cddee98aa4005ed22da99242465b1ba8d1f
 internal/notifications 105 4bbc075e5d03c24f4f02b22750baf642090405b19802abd02519f3e94998a284
 internal/ocr 101 99fe6e125fc5bd866ddd80611514fdffe579246f67f6ba302aef6bae4870b7de
 internal/operatorfiles 89 7abfd7dbe07ef102ace2268c8e444941ebe16418181543df72a84e1e80dfadcd
@@ -244,8 +244,8 @@ internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe10626
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 139 32f4d21143ca22f57c77ee622d08544d7ee79ac9baa27759ec4c103054eb283b
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 3972 55052157a94d01ab964b69b56bb2649caf9867b87b67bed96a4e911767302b3c
+internal/tools 3972 92f693737f5f770beaf36fdea63f84bd2120bf5b2c5c29d3d80d9ec291c24851
 internal/updater 284 dfe0734e3dffe3253594ee93e300fa19f975b60d6a1a508249dff0a1ff4ca1ee
-internal/web 3751 8317d4e815a7a0f45c3741b057985824abdd87fc309aca37d701d6f7ec46bf22
+internal/web 3763 44e6b91034e6c71096266fd58078e60ddf0532dd744c0b1c19f367195807204f
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

@@ -30,7 +30,7 @@
 | --- | --- | --- |
 | Agent_b starts | It opens the active local profile, restores chats and unfinished records, checks for an unclean exit, and opens its loopback server. | Profiles and launch diagnostics. No restore interval setting. |
 | A registered Windows installation starts or closes with Contained enabled | The dedicated runner service starts or stops. Folder entries and Git safe.directory entries that a crashed run left behind are taken away at start. An update that fails puts the earlier runner back. Pipe operations wait for a bounded startup transition and authenticate the service process. | Settings → Permissions. |
-| Windows signs in or you start Agent_b by hand | The Windows startup entry launches in the background. A native Close can leave a local marker that skips sign-in launch until a manual start or enabling Start when I sign in clears it. | About shows the Windows startup entry. It does not currently show the marker. |
+| You sign in to Windows or Linux, or start Agent_b by hand | The Windows startup entry launches in the background. A native Close can leave a local marker that skips Windows sign-in launch until a manual start or enabling Start when I sign in clears it. The Linux desktop's per-user XDG autostart entry opens the native desktop window with its configured data root. | About shows the current platform's startup entry. It does not currently show the Windows marker. |
 | A model health check runs | It refreshes availability and server capacity from the configured connection. Queued runs can start when slots open. | Runs at once and connection status. No health interval setting. |
 | A managed server starts, becomes idle or Agent_b closes | Agent_b checks readiness at its local server or configured host. It can stop a managed server it started and close its managed processes on shutdown. | Stop when idle and the connection's start and stop controls. |
 | A schedule becomes due | A minute check can dispatch the saved job. It waits for a model, enforces the job time limit and records the result. | Schedules and scheduled run time. |
@@ -58,7 +58,7 @@
 | You save Contained mode on | An elevated installation copies the signed runner into Program Files, registers its service, service account, event source and restricted access control, and records the local enablement preference. A contained run grants its working and approved folders to the service SID and releases those grants when the run ends. It also keeps exact Git safe.directory entries for the approved folder during use, preserving entries already present. | Settings → Permissions; Windows Application event log. |
 | A supported migration runs | Updates older preference formats, agent model assignments, profile locations, credential references and supported tool names. Credentials stay in their protected local store. | Agents Overview and credential Settings. |
 | Test or Eval completes | Can save the chosen route and server findings. Health checks update live availability and slot counts without changing the saved connection. | Connections, Test and Eval. |
-| A managed model is installed | Saves its local model connection and the records that identify the files and process it owns. | Connections and the local model installer. |
+| A managed model is installed | Saves its local model connection and the records that identify the files and process it owns. Linux verifies the CPU runtime and model archives and uses the kernel process handle for adoption and stop. | Connections and the local model installer. |
 | A job runs | Updates next run, outcome and its retained chat. The exact sent text is stored locally with the retained turn and opened from Chat. Paired routes omit the text. | Schedules and Sent to the model. |
 | A chat is created, named or reopens | Records its title, folder, transcript and activity. Restoring old records can rebuild disposable indexes and repair conflicting IDs. | Chats, Storage and manual naming. |
 | You add, move or remove a chat or a working folder in a category, or name, rename or delete a category | Writes the chat store's category list. Old pins and chat-list folders become categories once; chats that no longer exist leave it. No chat, file or folder moves and no chat's activity changes. | The chat list's menus and View all. |
@@ -227,6 +227,7 @@ write internal/events/jsonl.go 12
 write internal/events/retained.go 10
 write internal/hostplatform/atomic_unix.go 1
 write internal/hostplatform/desktop_unix.go 3
+write internal/hostplatform/signin_linux.go 4
 write internal/memory/memory.go 18
 write internal/memory/note_layers.go 2
 write internal/memory/records.go 9

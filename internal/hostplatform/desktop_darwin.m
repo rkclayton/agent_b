@@ -41,7 +41,7 @@ static AgentBApplicationDelegate *applicationDelegate;
     dispatch_semaphore_signal(closed);
 }
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
-    [webView evaluateJavaScript:@"Boolean(document.querySelector('#settings-page'))" completionHandler:^(id result, NSError *error) {
+    [webView callAsyncJavaScript:@"return await new Promise(resolve => { const ready = () => Boolean(document.querySelector('#app-shell button') && !document.querySelector('#chat-composer')?.hidden); if (ready()) { resolve(true); return; } const observer = new MutationObserver(() => { if (ready()) { observer.disconnect(); resolve(true); } }); observer.observe(document.body, {subtree:true, childList:true, attributes:true}); })" arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:^(id result, NSError *error) {
         if (!error && [result respondsToSelector:@selector(boolValue)] && [result boolValue]) agentbWindowPageLoaded();
     }];
 }

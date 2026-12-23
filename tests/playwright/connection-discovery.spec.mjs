@@ -626,7 +626,7 @@ test("Eval and Recommended stay adjacent under Advanced at wide and narrow sizes
   expect(measured.boxes.find((x) => x.path?.endsWith(".label")).width).toBeLessThanOrEqual(260);
   await expect(page.locator('[data-action="probe"]')).toHaveText(["Test"]);
   const actions = page.locator('.model-settings-actions [data-action="measure-connection"], .model-settings-actions [data-action="recommended-connection"]');
-  await expect(actions.locator("button")).toHaveText(["Eval", "Recommended"]);
+  await expect(actions.locator("button")).toHaveText(["Eval"]);
   const geometry = await actions.evaluate((node) => ({
     tops: [...node.querySelectorAll("button")].map((button) => Math.round(button.getBoundingClientRect().top)),
     inside: [...node.querySelectorAll("button")].every((button) => button.getBoundingClientRect().right <= document.documentElement.clientWidth + 1),
@@ -650,7 +650,7 @@ test("Eval and Recommended stay adjacent under Advanced at wide and narrow sizes
   await openModelEditor(small);
   await expect(small.locator('[data-action="probe"]')).toHaveText(["Test"]);
   const narrowActions = small.locator('.model-settings-actions [data-action="measure-connection"], .model-settings-actions [data-action="recommended-connection"]');
-  await expect(narrowActions.locator("button")).toHaveText(["Eval", "Recommended"]);
+  await expect(narrowActions.locator("button")).toHaveText(["Eval"]);
   const narrowGeometry = await narrowActions.evaluate((node) => ({
     tops: [...node.querySelectorAll("button")].map((button) => Math.round(button.getBoundingClientRect().top)),
     inside: [...node.querySelectorAll("button")].every((button) => button.getBoundingClientRect().right <= document.documentElement.clientWidth + 1),

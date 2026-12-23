@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -68,6 +69,19 @@ func modelArtifact(repo, file, hash string, size int64) modelinstall.Artifact {
 	return modelinstall.Artifact{Name: file, Bytes: size, SHA256: hash, URL: "https://huggingface.co/" + repo + "/resolve/main/" + file + "?download=true"}
 }
 
+// item 3cx: the Mac has no pinned llama.cpp here, so there a model is
+// installed through Ollama, by the same sizes.
+func modelsFor(system string) []modelinstall.Model {
+	if system != "darwin" {
+		return pinnedModels
+	}
+	models := slices.Clone(pinnedModels)
+	for i, tag := range []string{"qwen3.5:0.8b", "qwen3.5:2b", "qwen3.5:4b", "qwen3.5:9b"} {
+		models[i].ID, models[i].Ollama, models[i].Source = tag, true, "https://ollama.com/library/"+tag
+	}
+	return models
+}
+
 var pinnedModels = []modelinstall.Model{
 	{ID: "qwen3.5-0.8b-q4km", Label: "Qwen3.5 0.8B Q4_K_M", MinGiB: 0, MaxGiB: 3, Source: "https://huggingface.co/bartowski/Qwen_Qwen3.5-0.8B-GGUF", Artifact: modelArtifact("bartowski/Qwen_Qwen3.5-0.8B-GGUF", "Qwen_Qwen3.5-0.8B-Q4_K_M.gguf", "fb044e93939a70469c905781334f5de1e6c8b608ced6cbc8c9249bd4127d9526", 579615840)},
 	{ID: "qwen3.5-2b-q4km", Label: "Qwen3.5 2B Q4_K_M", MinGiB: 4, MaxGiB: 5, Source: "https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF", Artifact: modelArtifact("bartowski/Qwen_Qwen3.5-2B-GGUF", "Qwen_Qwen3.5-2B-Q4_K_M.gguf", "57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8", 1396198496)},
@@ -82,7 +96,7 @@ func (s *Server) initModelInstaller() {
 	if roaming := os.Getenv("APPDATA"); roaming != "" {
 		startup = filepath.Join(roaming, "Microsoft", "Windows", "Start Menu", "Programs", "Startup")
 	}
-	s.modelInstaller = modelinstall.New(s.roots.Data, startup, nil, pinnedLlamaRuntime, pinnedModels, s.installedModelReady)
+	s.modelInstaller = modelinstall.New(s.roots.Data, startup, nil, pinnedLlamaRuntime, modelsFor(runtime.GOOS), s.installedModelReady)
 	s.models = modelinstall.NewController(func(state modelinstall.ModelState) { s.bus.Publish(events.New("model.state", "", "", state)) })
 	for _, connection := range s.cfg.Connections {
 		if connection.ID == "installed-local" {
@@ -246,6 +260,7 @@ func (s *Server) modelInstall(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var body struct {
 			ModelID      string `json:"model_id"`
+			ModelPath    string `json:"model_path"`
 			Backend      string `json:"backend"`
 			Action       string `json:"action"`
 			Confirmation string `json:"confirmation"`
@@ -271,6 +286,13 @@ func (s *Server) modelInstall(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				writeJSON(w, 200, map[string]string{"confirmation": token})
+				return
+			case "model-file": // the desktop only: it starts a server on a file he names
+				if err := s.startModelFile(r.Context(), body.ModelPath, body.Backend); err != nil {
+					writeError(w, http.StatusConflict, err.Error(), "model_install")
+					return
+				}
+				writeJSON(w, http.StatusAccepted, s.modelInstaller.Snapshot())
 				return
 			case "dependency-install":
 				if err := s.modelInstaller.InstallDependency(context.Background(), body.Confirmation); err != nil {

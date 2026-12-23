@@ -994,7 +994,7 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 			startHostWindow(listener.Addr().String(), applicationRoot, browserBootstrap, closeRequests)
 		}
 		address := listener.Addr().String()
-		fmt.Printf("Agent_b listening on http://%s. Forward this port over SSH and open this URL in your browser: http://%s/setup#agentb-bootstrap=%s\n", address, address, browserBootstrap)
+		fmt.Printf("Agent_b listening on http://%s. Forward this port over SSH and open this URL in your browser: http://%s/chat#agentb-bootstrap=%s\n", address, address, browserBootstrap)
 	}
 	errors := make(chan error, 1)
 	go func() {

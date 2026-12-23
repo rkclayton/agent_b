@@ -17,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -727,5 +728,62 @@ func TestContextSizingSixCases(t *testing.T) {
 	}
 	if refusals != 1 {
 		t.Fatalf("refusals=%d, want 1", refusals)
+	}
+}
+
+// item 3cx: a model file he already had is run where it is, never downloaded,
+// and never on the list that removing the model deletes.
+func TestAModelFileAlreadyHereIsUsedInPlaceAndNeverOwned3cx(t *testing.T) {
+	runtimeBytes := runtimeZip(t, "bin/llama-server.exe")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/runtime" {
+			t.Errorf("downloaded %s", r.URL.Path)
+		}
+		_, _ = w.Write(runtimeBytes)
+	}))
+	defer server.Close()
+	runtime := Runtime{Version: "fixture", Source: server.URL, Backend: map[string][]Artifact{"cpu": {{URL: server.URL + "/runtime", Name: "runtime.zip", Bytes: int64(len(runtimeBytes)), SHA256: digest(runtimeBytes)}}}}
+	root, own := t.TempDir(), filepath.Join(t.TempDir(), "my-model.gguf")
+	if err := os.WriteFile(own, ggufFixture(t, "fixture", 32768, 8, 2, 64, 64), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ready := make(chan State, 1)
+	manager := fixtureManager(root, t.TempDir(), server.Client(), runtime, nil, func(_ context.Context, state State) error { ready <- state; return nil })
+	var health *http.Server
+	manager.start = func(_ string, args []string, _ string) (int, error) {
+		listener, err := net.Listen("tcp", "127.0.0.1:"+args[slices.Index(args, "--port")+1])
+		if err != nil {
+			return 0, err
+		}
+		health = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })}
+		go health.Serve(listener)
+		return 321, nil
+	}
+	for _, wrong := range []string{filepath.Join(filepath.Dir(own), "missing.gguf"), "my-model.gguf", filepath.Dir(own)} {
+		if err := manager.Start(context.Background(), Request{ModelPath: wrong, Backend: "cpu", AvailableBytes: 4 << 30}); err == nil {
+			t.Fatalf("%s was accepted as a model file", wrong)
+		}
+	}
+	if err := manager.Start(context.Background(), Request{ModelPath: own, Backend: "cpu", AvailableBytes: 4 << 30}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case state := <-ready:
+		if state.Model != own {
+			t.Fatalf("the model is %q", state.Model)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("did not start: %+v", manager.Snapshot())
+	}
+	manager.mu.RLock()
+	done := manager.done
+	manager.mu.RUnlock()
+	if done != nil {
+		<-done
+	}
+	defer health.Close()
+	spec, err := LoadSpec(filepath.Join(root, "models"), "", "")
+	if err != nil || len(spec.Files) == 0 || slices.Contains(spec.Files, own) {
+		t.Fatalf("files removed with the model: %v %v", spec.Files, err)
 	}
 }

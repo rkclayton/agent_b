@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"harness/internal/score"
 )
 
 type Config struct {
@@ -388,6 +390,10 @@ type Measurement struct {
 	Grade         string `json:"grade,omitempty"`
 	RunsAtOnce    int    `json:"runs_at_once,omitempty"`
 	ContextWindow int    `json:"context_window,omitempty"`
+	// item 3cx: a local model's five measurements, and the score when all five were taken
+	Score   *score.Result `json:"score,omitempty"`
+	Scored  bool          `json:"scored,omitempty"`
+	NoScore string        `json:"no_score,omitempty"`
 }
 
 type Service struct {

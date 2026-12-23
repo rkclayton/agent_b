@@ -1898,7 +1898,7 @@ if (realModel) {
   await captureWithMasks(page, join(baselineDirectory, "profile-header.png"));
   await page.locator(".shell-session-title").click();
   const wizard = await edgeContext.newPage();
-  await wizard.goto(`http://127.0.0.1:${appPort}/setup`);
+  await wizard.goto(`http://127.0.0.1:${appPort}/setup?from=settings`);
   await wizard.screenshot({ path: join(args.evidence, "setup-before-check.png") });
   await wizard.locator('[data-action="connect"]').waitFor({ state: "visible" });
   // v1.7.0b/W1: the wizard selects the acceptance connection, whose fake

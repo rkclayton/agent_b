@@ -389,7 +389,7 @@ test("38n install offer while reading, detected, unknown and failed",async()=>{
     let resolve;
     const hold=new Promise(done=>resolve=done);
     await page.route("**/api/local-detection",async r=>{await hold;await r.fulfill({status:mode==="failed"?500:200,json:{system_memory_bytes:mode==="done"?8*2**30:0}})});
-    await page.goto(harness.base+"/setup");
+    await page.goto(harness.base+"/setup?from=settings");
     const offer=page.locator(".setup-option").first();
     await expect(offer).toContainText("Checking this computer");
     if(mode==="done") await inspect38n(page,"reading",".setup-main");
@@ -483,7 +483,7 @@ test("390 close setup survives restart at every step and shows HTTP details", as
       await expect(after.locator("#chat-task")).toBeVisible();
       await after.goto(fresh.base+"/chat?from=setup#settings/models");
       await after.locator('[data-action="run-first-setup"]').first().click();
-      await expect(after).toHaveURL(/\/setup/);
+      await expect(after.getByRole("button", { name: "Help me start" })).toBeVisible();
     } finally {await fresh.stop()}
   }
 });

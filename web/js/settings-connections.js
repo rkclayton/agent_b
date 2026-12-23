@@ -1,3 +1,4 @@
+import { scoreView } from "./score-view.js";
 import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 
 // drawn to the sheet's weight and metrics — 13px, currentColor, no
@@ -420,7 +421,7 @@ function connectionFields(connection, reason, discovery) {
 	const contextControl = row("context size", `<input class="setting-input number" type="number" step="1" data-path="${attr(contextPath)}" data-kind="number" value="${attr(contextValue)}">${contextNote}`, "connection-context", false);
 	const probing = !!discovery?.walking;
 	const primaryAction = `<button type="button" class="connection-test ${probing ? "has-wait" : ""}" data-action="probe" data-id="${attr(id)}" ${probing ? "disabled" : ""}>${probing ? `<span class="probe-wait" data-probe-wait="${attr(id)}"></span>` : "Test"}</button>`;
-	const evaluationActions = `<button type="button" class="${discovery?.measureRunning ? "has-wait" : ""}" data-action="measure-connection" data-id="${attr(id)}">${discovery?.measureRunning ? `Stop<span class="probe-wait" data-harness-wait="${attr(id)}"></span>` : "Eval"}</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button>`;
+	const evaluationActions = `<button type="button" class="${discovery?.measureRunning ? "has-wait" : ""}" data-action="measure-connection" data-id="${attr(id)}">${discovery?.measureRunning ? `Stop<span class="probe-wait" data-harness-wait="${attr(id)}"></span>` : "Eval"}</button>${measurementResult ? `<button type="button" data-action="recommended-connection" data-id="${attr(id)}">Use recommended</button>` : ""}`;
   return `<div class="settings-field-grid connection-fields">
     ${text(`${p}.label`, "Name", connection.label, "text", false)}
     ${modelControl}${contextControl}${imageControl}
@@ -552,7 +553,7 @@ export function renderConnectionsPage(context) {
       ${cell(sw("reasoning.enabled",reasoning.enabled,"Thinking"),"Thinking & input")}${cell(sw("reasoning.preserve",reasoning.preserve,"Keep thinking"))}${cell(num("reasoning.max_tokens",reasoning.max_tokens || ""))}${cell(sw("reads_images",connection.reads_images,"Reads images"))}${cell(sel("attachment_handling",connection.attachment_handling || "auto",["auto","native","extract"]))}
       ${cell(num("context.n_ctx",ctx.n_ctx || "")+`<small>${serverContext ? "server "+serverContext.toLocaleString():"auto"}</small>`,"Context")}${cell(html(reserve ? reserve.toLocaleString()+" auto" : "auto"))}${cell(num("context.compact_at_pct",ctx.compact_at_pct || "",".01"))}${cell(num("context.compact_when_done_pct",ctx.compact_when_done_pct ?? "",".01"))}${cell(num("context.answer_ceiling_seconds",ctx.answer_ceiling_seconds || ""))}${cell(sel("context.accounting",ctx.accounting || "",[["","Installation default"],"auto","exact","estimated"]))}
       ${samples.join("")}${cell(txt("system_prompt_override",connection.system_prompt_override),"Extras")}${cell(txt("extract_url",connection.extract_url))}${cell(txt("start_command",connection.start_command))}${cell(txt("stop_command",connection.stop_command))}${cell(num("stop_when_idle_minutes",connection.stop_when_idle_minutes ?? 0))}${cell(sel("probe_mode",connection.probe_mode || "full",["full","minimal","off"]))}
-      ${cell(`<button type="button" data-action="probe" data-id="${attr(id)}">Test</button><button type="button" data-action="detect-connection-models" data-id="${attr(id)}">Detect</button><button type="button" data-action="measure-connection" data-id="${attr(id)}">Eval</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button>`)}</tr>`;
+      ${cell(`<button type="button" data-action="probe" data-id="${attr(id)}">Test</button><button type="button" data-action="detect-connection-models" data-id="${attr(id)}">Detect</button><button type="button" data-action="measure-connection" data-id="${attr(id)}">Eval</button>${connection.measurement ? `<button type="button" data-action="recommended-connection" data-id="${attr(id)}">Use recommended</button>` : ""}`)}</tr>`;
   }).join("");
   const headers = ["Model","In use by",...groups.flatMap(group=>group[1]),""];
   return `<header class="settings-table-title"><h3>Models</h3><button type="button" data-action="open-setup">Add model</button></header><div class="model-jumps">Jump to: ${groups.map(([label])=>`<button type="button" data-action="model-table-jump" data-id="${attr(label)}">${html(label)}</button>`).join("")}</div><div class="agent-model-table-wrap"><table class="agent-model-table model-table"><thead><tr>${headers.map(label=>`<th>${html(label)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -596,6 +597,8 @@ export function evaluationGrade(measurement) {
 
 export function renderMeasurement(measurement) {
   if (measurement.provenance?.startsWith("first-reply-capacity")) return "";
+  // item 3cx: a model on this PC shows its score and the five numbers behind it
+  if (measurement.score || measurement.no_score) return `<div class="settings-score">${scoreView(measurement, "", "p")}</div>`;
   return `<p class="settings-note evaluation-grade" title="${attr(measurement.measured_at || "")}">grade ${html(evaluationGrade(measurement))}</p>`;
 }
 import { actionTable } from "./settings-action-table.js";

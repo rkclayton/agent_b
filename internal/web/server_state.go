@@ -816,20 +816,11 @@ func (s *Server) pageContent(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if r.URL.Path != "/setup" && s.replay == nil && r.URL.Query().Get("setup") != "skip" {
-		s.mu.RLock()
-		firstRun := len(s.cfg.Connections) == 0
-		s.mu.RUnlock()
-		if installModelStore(s.roots.Data).Status().Stored {
-			http.Redirect(w, r, "/setup", http.StatusTemporaryRedirect)
-			return
-		}
-		if firstRun {
-			if _, err := os.Stat(filepath.Join(s.profileRoot(), ".setup-dismissed")); os.IsNotExist(err) {
-				http.Redirect(w, r, "/setup", http.StatusTemporaryRedirect)
-				return
-			}
-		}
+	// item 3cx: the window itself offers setup while no model is set up, so
+	// /setup is only Settings' Add model page now
+	if r.URL.Path == "/setup" && r.URL.Query().Get("from") != "settings" {
+		http.Redirect(w, r, "/chat", http.StatusTemporaryRedirect)
+		return
 	}
 	path := filepath.Join(s.webDir, name)
 	w.Header().Set("Cache-Control", "no-store")

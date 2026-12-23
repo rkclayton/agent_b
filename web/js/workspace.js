@@ -4,6 +4,7 @@ import { closeSettings, initSettings, openSettings } from "./settings.js";
 import { mountChat, showSearchMessage } from "./chat.js";
 import { recordViewMount } from "./navigation-telemetry.js";
 import "./release-notes.js";
+import "./first-run.js";
 
 // there is one surface in this document now. The page that
 // stood beside the chat is gone; its six groups are two sections of Settings,

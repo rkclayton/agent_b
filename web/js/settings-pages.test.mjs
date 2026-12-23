@@ -460,7 +460,7 @@ test("the connection form is whole before a Test and its models come from the se
   context.expanded.add(`server:${connection.base_url}\u0000`);
   context.store.connection_health = { acme: { lamp: "amber", word: "no model chosen" } };
   const typed = renderConnectionsPage(context);
-  for (const label of ["Model", "Usable context", "Reads images", "Eval", "Recommended", "Sampling", "Reply room"]) {
+  for (const label of ["Model", "Usable context", "Reads images", "Eval", "Sampling", "Reply room"]) {
     assert.ok(typed.includes(label), `${label} is not on the form before a Test`);
   }
 	assert.doesNotMatch(typed, /credential ref/);

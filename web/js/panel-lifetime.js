@@ -1,4 +1,6 @@
 import { activeRunMS } from "./run-summary.js";
+// the first agent, made with the first model
+export const firstAgentTools = ["read_file", "list_dir", "write_file", "edit_file", "search", "shell", "remember", "recall", "fetch_url", "web_search", "run_script", "call_service", "delegate"];
 export function agentKey(agent) {
   if (agent?.id) return agent.id;
   const name = String(agent?.name || "").trim().toLowerCase();

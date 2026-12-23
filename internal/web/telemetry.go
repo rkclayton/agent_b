@@ -128,13 +128,16 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 					continue
 				}
 			}
-			if event.Type == events.MessageAppended && s.setupFirstChat.Load() {
+			if event.Type == events.MessageAppended && (s.setupFirstChat.Load() || s.firstRunChat.Load() != nil) {
 				role := ""
 				switch msg := data["message"].(type) {
 				case events.Message:
 					role = msg.Role
 				case map[string]any:
 					role, _ = msg["role"].(string)
+				}
+				if role == "user" {
+					s.noteFirstRunChat()
 				}
 				if role == "user" && s.setupFirstChat.Swap(false) {
 					updater.RecordSetup(s.roots.Data, "first_chat_sent", "unknown", "none", "")

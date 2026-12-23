@@ -1,5 +1,5 @@
 // Item 38m (0): a stranger's first run on the API path. A fresh install is pointed, through the
-// setup wizard, at an OpenAI-compatible server shaped like vLLM — a key required, no /props,
+// first-run screens, at an OpenAI-compatible server shaped like vLLM — a key required, no /props,
 // /tokenize or /apply-template, its window published as max_model_len in the model list — and
 // must reach a first answered chat with no help. Each step leaves a capture in --evidence.
 //
@@ -74,7 +74,7 @@ let browser, page;
 const audit = async (name) => {
   for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
     await page.setViewportSize({ width, height });
-    const failures = auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".setup-wizard"));
+    const failures = auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".first-run"));
     assert.deepEqual(failures, [], `${name} at ${width}x${height}`);
     if (args.evidence) await page.screenshot({ path: join(args.evidence, `layout-${name}-${width}.png`) });
   }
@@ -95,63 +95,31 @@ try {
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(String(error.stack || error)));
 
-  // The first screen, and Dan's first stop: it can be passed without a model.
+  // the server is on this PC but is typed as another machine's address would be, so it
+  // is taken for a remote one: no score, straight to the chat
+  const remoteURL = `[::ffff:127.0.0.1]:${standIn.address().port}`;
   await page.goto(`${baseURL}/chat`);
-  await page.waitForURL(/\/setup$/);
-  await page.locator("h1").waitFor();
-  // the local-install offer reads this PC's hardware first: say how long the button stays grey
-  const install = page.locator('[data-action="install"]');
-  const offered = Date.now();
-  await page.waitForFunction(() => !document.querySelector('[data-action="install"]')?.disabled, undefined, { timeout: 30000 }).catch(() => {});
-  const installNote = (await install.count()) ? `Install ${await install.isDisabled() ? "still disabled after 30 s" : `enabled after ${((Date.now() - offered) / 1000).toFixed(1)} s`}: ${(await page.locator(".setup-option .setup-fact").first().textContent()).trim() || "no model named"}` : "no install button";
-  await capture("first-screen", installNote);
-  await page.getByRole("button", { name: "Close setup" }).click();
-  await page.waitForURL(/\/chat/);
-  await sleep(500);
-  await capture("closed-without-a-model", page.url().replace(baseURL, ""));
-
-  // Her first try uses only what the first screen shows: an address typed without its scheme, no key.
-  await page.goto(`${baseURL}/setup`);
-  await page.getByLabel("Address").fill(standInURL.replace("http://", ""));
-  await page.getByRole("button", { name: "Connect" }).click();
-  await page.locator(".setup-check.bad").waitFor({ timeout: 60000 });
-  const firstTry = (await page.locator(".setup-check.bad .setup-failure-line").textContent()).trim();
-  assert.ok(await page.getByLabel("API key").isVisible(), "the check that needs the key shows its input");
-  assert.ok(await page.getByRole("button", { name: "Continue", exact: true }).isVisible());
+  await page.getByRole("button", { name: "Help me start" }).click();
+  await page.getByRole("button", { name: /Remote or API/ }).click();
+  await page.getByLabel("Address").fill(remoteURL);
+  await page.getByLabel("Address").press("Enter");
+  const key = page.getByLabel("API key");
+  await key.waitFor({ timeout: 60000 });
   await audit("key-asked");
-  await capture("first-try-no-key", firstTry);
-  await page.getByRole("button", { name: "Back" }).click();
-  const keyShown = await page.getByLabel("API key").isVisible();
-  await capture("back-after-refused-key", `API key field ${keyShown ? "shown" : "hidden behind More options"}`);
-  await audit("key-field-after-back");
-  assert.equal(firstTry, "The server asks for an API key.", "a host:port address reaches the server, which asks for its key");
-  assert.ok(keyShown, "Back from a key refusal shows the key field");
-
-  // Her path: the address as vLLM prints it, a wrong key first.
-  await page.goto(`${baseURL}/setup`);
-  await page.getByRole("button", { name: /More options/ }).click();
-  await page.getByLabel("Address").fill(`${standInURL}/v1`);
-  await page.getByLabel("API key").fill("wrong-key");
-  await page.getByRole("button", { name: "Connect" }).click();
-  await page.locator(".setup-check.bad").waitFor({ timeout: 60000 });
-  const refusal = (await page.locator(".setup-check.bad .setup-failure-line").textContent()).trim();
+  await capture("key-asked", "This server asks for a key.");
+  await key.fill("wrong-key");
+  await key.press("Enter");
+  await page.locator(".first-run-problem").waitFor({ timeout: 60000 });
+  const refusal = (await page.locator(".first-run-problem b").textContent()).trim();
+  await audit("wrong-key");
   await capture("wrong-key", refusal);
-  assert.equal(refusal, "The server refused the key.");
-
-  assert.equal(await page.getByLabel("API key").inputValue(), "wrong-key");
-  await page.getByLabel("API key").fill(KEY);
-  await page.getByLabel("API key").press("Enter");
-  await page.getByRole("button", { name: "Next" }).waitFor({ timeout: 60000 });
-  await page.waitForFunction(() => !document.querySelector('[data-action="next"]')?.disabled, undefined, { timeout: 60000 });
-  const checks = await page.locator(".setup-check").allInnerTexts();
-  await capture("checked", checks.map((text) => text.replace(/\s+/g, " ").trim()).join(" | "));
-  assert.equal(await page.locator('[data-field="context-pick"]').count(), 0, "the window the server publishes is used, not a guess to type");
-  assert.ok(checks.some((text) => text.includes(WINDOW.toLocaleString("en-US"))), `context row shows ${WINDOW}`);
-
-  await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("heading", { name: "Agent_b is ready", exact: true }).waitFor();
-  await capture("ready", (await page.locator(".setup-check").first().innerText()).replace(/\s+/g, " "));
-  await page.getByRole("button", { name: "Finish" }).click();
+  assert.equal(refusal, "The server refused that key.");
+  assert.equal(await key.inputValue(), "wrong-key");
+  await key.fill(KEY);
+  await key.press("Enter");
+  await page.getByText("connected · 1 model found").waitFor({ timeout: 60000 });
+  await capture("found", "one model listed");
+  await page.locator(".first-run-option").click();
   await page.waitForURL(/\/chat\?session=/);
   assert.equal(probeRequests, 0, "setup does not run the capacity measurement");
   await page.locator("#chat-task").fill("hello");
@@ -170,15 +138,8 @@ try {
   }
   assert.equal(measured?.runs_at_once, 3);
   assert.equal(probeRequests, 10, "the probe visits 1, 2, 3, 4 once");
-  await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "connections" } })));
-  await page.getByText("3 · measured", { exact: true }).waitFor();
+  // Settings' models table (2026-12-18) has no words for a measured number; the file holds it
   await capture("first-reply-capacity", `3 measured in ${measured.duration_ms} ms over 4 levels`);
-  for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
-    await page.setViewportSize({ width, height });
-    await page.getByText("3 · measured", { exact: true }).scrollIntoViewIfNeeded();
-    assert.deepEqual(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".server-card")), []);
-    if (args.evidence) await page.screenshot({ path: join(args.evidence, `capacity-${width}.png`) });
-  }
   const parallel = await page.evaluate(async () => {
     const { api } = await import(new URL("bus.js", document.querySelector("script[src*='/js/build-check.js']").src).href);
     const second = await api("/api/sessions", { agent_id: "agent_b" });

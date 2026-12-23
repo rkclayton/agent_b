@@ -138,24 +138,25 @@ try {
   });
   page.on("pageerror", (error) => pageErrors.push(String(error.stack || error)));
   await page.goto(`${baseURL}/chat`);
-  await page.waitForURL(/\/setup$/);
+  // item 3cx: the window itself asks for a model; nothing opens a wizard
+  await page.getByRole("button", { name: "Help me start" }).waitFor();
   if (args.evidence) {
     await mkdir(args.evidence, { recursive: true });
-    await page.screenshot({ path: join(args.evidence, "setup-1-where-is-your-model.png") });
+    await page.screenshot({ path: join(args.evidence, "setup-1-which-model.png") });
   }
-  await page.getByRole("button", { name: /More options/ }).click();
-  await page.getByLabel("Address").fill(`http://127.0.0.1:${fakePort}`);
-  await page.getByLabel("Model").fill("onboarding-fake");
-  await page.getByRole("button", { name: "Connect" }).click();
-  await page.getByRole("button", { name: "Next" }).waitFor({ timeout: 60000 });
-  if (args.evidence) await page.screenshot({ path: join(args.evidence, "setup-2-checking.png") });
-  await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("heading", { name: "Agent_b is ready", exact: true }).waitFor();
-  assert.equal(await page.locator("h1").textContent(), "Agent_b is ready");
-  assert.equal(await page.getByRole("switch").getAttribute("aria-checked"), "true");
-  if (args.evidence) await page.screenshot({ path: join(args.evidence, "setup-3-ready.png") });
-  await page.getByRole("button", { name: "Finish" }).click();
-  await page.waitForURL(/\/chat\?session=main$/);
+  await page.getByRole("button", { name: "Help me start" }).click();
+  await page.getByText("Anonymous diagnostics are on").waitFor();
+  await page.getByRole("button", { name: /Remote or API/ }).click();
+  await page.getByLabel("Address").fill(`127.0.0.1:${fakePort}`);
+  await page.getByLabel("Address").press("Enter");
+  const listed = page.locator(".first-run-option").filter({ has: page.getByText("onboarding-fake", { exact: true }) });
+  await listed.waitFor({ timeout: 60000 });
+  if (args.evidence) await page.screenshot({ path: join(args.evidence, "setup-2-found.png") });
+  await listed.click();
+  await page.getByRole("button", { name: "Start chatting" }).waitFor({ timeout: 180000 });
+  if (args.evidence) await page.screenshot({ path: join(args.evidence, "setup-3-score.png") });
+  await page.getByRole("button", { name: "Start chatting" }).click();
+  await page.waitForURL(/\/chat\?session=/);
   await page.locator("#chat-task").fill("acceptance: first-run API-only chat");
   await page.locator("#chat-send").click();
   await page.waitForFunction(() => document.querySelector("#chat-log")?.innerText.includes("onboarding fake response"), undefined, { timeout: 15000 });
@@ -165,6 +166,7 @@ try {
   assert.equal(state.config.agents?.[0]?.c || "", "");
   assert.equal(state.config.agents?.[0]?.d || "", "");
   assert.equal(state.config.connections?.[0]?.context?.n_ctx, 32768);
+  assert.notEqual(state.config.telemetry?.enabled, false, "anonymous diagnostics stay as they were");
 
   await page.goto(`${baseURL}/setup?from=settings`);
   await page.getByRole("button", { name: /More options/ }).click();
@@ -188,7 +190,7 @@ try {
   assert.equal(state.config.agents?.[0]?.d || "", "");
   assert.equal(Object.keys(state.sessions || {}).length, 1);
   assert.deepEqual(pageErrors, []);
-  process.stdout.write(`PASS: three-screen Setup saved the server window, kept both tested connections with the first as b, and reached a working chat (${requestCount} fake requests)\n`);
+  process.stdout.write(`PASS: the first run saved the server window, kept both tested connections with the first as b, and reached a working chat (${requestCount} fake requests)\n`);
 } catch (error) {
   if (args.evidence && browser) {
     for (const page of browser.contexts().flatMap((context) => context.pages())) {

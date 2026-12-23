@@ -79,6 +79,7 @@ type Server struct {
 	notificationStore *credential.Store
 	updater           *updater.Manager
 	setupFirstChat    atomic.Bool
+	firstRunChat      atomic.Pointer[firstRunChat]
 	signature         signatureCheck
 	mutationToken     string
 	// submissions already answered, so a phone's retry does not start a
@@ -95,6 +96,7 @@ type Server struct {
 	phone               phoneaccess.Phone
 	captures            capturing.Captures
 	detectLocal         func(context.Context) (any, error)
+	memoryLeft          func(context.Context, int) (int64, error)
 	workspaceState      *workspaceinfo.Manager
 	memoryState         *memory.Manager
 	speech              speechProbe
@@ -155,6 +157,9 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 		attachmentState:    newAttachmentState(),
 		detectLocal: func(ctx context.Context) (any, error) {
 			return detection.Local(ctx, filepath.Join(roots.Application, "scripts", "detect-local-capabilities.ps1"))
+		},
+		memoryLeft: func(ctx context.Context, port int) (int64, error) {
+			return detection.MemoryLeft(ctx, filepath.Join(roots.Application, "scripts", "detect-local-capabilities.ps1"), port)
 		},
 	}
 	server.chats.Use(server.chatDeps)
@@ -567,6 +572,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/ui-errors", s.replayGuard(s.uiError))
 	mux.HandleFunc("/api/page-health", s.replayGuard(s.pageHealth))
 	mux.HandleFunc("/api/diagnostics/setup-step", s.replayGuard(s.setupStep))
+	mux.HandleFunc("/api/first-run/step", s.replayGuard(s.firstRunStep))
+	mux.HandleFunc("/api/first-run/find", s.replayGuard(s.findAddress))
 	mux.HandleFunc("/api/header-state", s.replayGuard(s.headerState))
 	mux.HandleFunc("/api/navigation-starts", s.replayGuard(s.navigationStart))
 	mux.HandleFunc("/api/navigation-measurements", s.replayGuard(s.navigationMeasurement))

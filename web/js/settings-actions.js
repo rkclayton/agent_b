@@ -538,7 +538,7 @@ export async function runAction(event, button, action, id) {
     return render();
   }
 
-  if(action==="run-first-setup"){location.href="/setup";return}
+  if(action==="run-first-setup"){location.href="/chat";return}
   if(action==="install-local-model"){ location.href="/setup?from=settings";return }
   if (action === "open-setup") {
     if(settingsState.activeSection!=="models" && settingsState.activeSection!=="agents") selectSettingsSection("models");

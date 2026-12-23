@@ -148,7 +148,7 @@ fatal stderr without absolute program counters stays local and is not sent.
 `budget.drift`, `compaction`, `approval.wait`, `model.refused`,
 `connection.state`, `update`, `settings.shape`, `header.state`, `chat.restore_failed`,
 `app.start`, `app.lifecycle`, `page.health`, `link.health`, `link.session`, `link.handshake`,
-`direct.attempt`, `startup.stopped`, `route.use`, `install`, `resource`, `feature.use`, `model.retry`, `model_retry`, `run.not_sent` and
+`direct.attempt`, `startup.stopped`, `first_run.step`, `first_run.score`, `route.use`, `install`, `resource`, `feature.use`, `model.retry`, `model_retry`, `run.not_sent` and
 `credential.setup` (items 2pw, 2q6, 2q7, 2xl, 34d, 380) are
 specified in [`docs/telemetry-trace.md`](telemetry-trace.md), with their fields,
 their vectors and their allow-list. With the three above, these are every event
@@ -305,6 +305,36 @@ Each step is kept in `startup-step.json` in the data folder, one small file writ
 
 ```json vector:startup.stopped
 {"type":"startup.stopped","at":"2026-12-23T00:02:00Z","phase":"startup","step":"listen","failure_class":"port_busy"}
+```
+
+## The first run and the score (item 3cx)
+
+`first_run.step` is sent each time the first-run flow leaves a step.
+
+- `step`: `opened`, `way_chosen`, `detect`, `address`, `key`, `models_listed`, `model_chosen`, `download`, `test`, `score_shown`, `connected` (the connection is saved), `first_chat`.
+- `outcome`: `done`, `failed`, or `left` when the person closed the flow or went back.
+- `ms`: time on the step, 0 to 86400000.
+- `way`: `this_pc_detect`, `this_pc_enter`, `this_pc_install` or `remote`; on every step but `opened`, and `way_chosen` with `left`.
+- `failure_class`, with `failed` only: `unreachable`, `tls`, `auth`, `http_4xx`, `http_5xx`, `timeout`, `refused_params`, `model_missing`, `no_model`, `network`, `disk_full`, `access`, `low_memory`, `other`.
+- `found` on `detect` (servers, 0 to 50), `address_fixed` on `address`, `key_needed` on `models_listed`.
+
+`first_run.score` is sent once per finished quick test of a local model, from the first run or from Settings; never for a remote or API model. The factors are [`docs/SCORE.md`](SCORE.md)'s. Bands count from 0, higher is better, and a value on a border is in the higher band.
+
+- `formula`: the formula's version. `score`: 0 to 9, the score divided by ten, 100 in 9.
+- `speed`, tokens a second: borders 2, 5, 10, 15, 20, 30, 50, 80.
+- `first_answer`, seconds, less is better: borders 60, 30, 15, 8, 4, 2, 1, 0.5.
+- `context`, thousands of tokens (1024): borders 4, 8, 16, 32, 64, 128, 256.
+- `tools`: right calls of ten. `memory`, gigabytes left: borders 0.5, 1, 2, 4, 8, 16, 32.
+- `prompt`: `under_1k`, `1k_4k`, `4k_16k` or `over_16k`. `load`: `cold` when the test had to load the model, else `warm`.
+
+No address, model name, file name, key or text is sent.
+
+```json vector:first_run.step
+{"type":"first_run.step","at":"2026-12-23T00:00:05Z","step":"address","outcome":"failed","ms":8000,"way":"remote","address_fixed":true,"failure_class":"unreachable"}
+```
+
+```json vector:first_run.score
+{"type":"first_run.score","at":"2026-12-23T00:01:00Z","formula":1,"score":7,"speed":5,"first_answer":6,"context":4,"tools":9,"memory":3,"prompt":"1k_4k","load":"warm"}
 ```
 
 ## Install and setup diagnostics (397, local until receiver admission)

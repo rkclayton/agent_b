@@ -1138,6 +1138,8 @@ field the allow-list does not keep is dropped in `internal/telemetry` before it 
 | `header.state` | `state`, `reason_code` |
 | `route.use` | `route`, `count`, `ms` |
 | `startup.stopped` | `phase`, `step`, `failure_class` |
+| `first_run.step` | `step`, `outcome`, `ms`, `way`, `failure_class`, `found`, `address_fixed`, `key_needed` |
+| `first_run.score` | `formula`, `score`, `speed`, `first_answer`, `context`, `tools`, `memory`, `prompt`, `load` |
 | `direct.attempt` | `stage`, `class`, `nat`, `cand_host`, `cand_srflx`, `family`, `net`, `ms`, `fell_back`, `client` |
 | `model.retry` | `cause`, `wait_ms`, `reused`, `idle_ms` |
 | `model_retry` | `cause`, `attempt`, `answered` |

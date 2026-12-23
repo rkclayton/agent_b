@@ -124,6 +124,8 @@ var allowList = map[string]Classification{
 	// per hour, from the recorder only.
 	"app.start":           sent("listen_ms", "window_ms", "first_answer_ms", "previous_exit"),
 	"startup.stopped":     sent("phase", "step", "failure_class"),
+	"first_run.step":      sent("step", "outcome", "ms", "way", "failure_class", "found", "address_fixed", "key_needed"),
+	"first_run.score":     sent("formula", "score", "speed", "first_answer", "context", "tools", "memory", "prompt", "load"),
 	"app.lifecycle":       sent("phase", "cause", "uptime_s", "previous_exit"),
 	"page.health":         sent("state_bytes", "state_ms", "page_load_ms", "longest_freeze_ms", "js_errors"),
 	"link.health":         sent("connects", "drops", "reconnect_ms", "refused", "pushes", "join_bytes", "join_parts", "silence_s", "queue_full", "rate_limited"),
@@ -281,6 +283,10 @@ func Pick(class Classification, data map[string]any) map[string]any {
 				return nil
 			}
 			out[field] = value
+			continue
+		}
+		// first_run.score's prompt is a size, so anything but the four sizes is dropped
+		if field == "prompt" && value != "under_1k" && value != "1k_4k" && value != "4k_16k" && value != "over_16k" {
 			continue
 		}
 		if text, ok := value.(string); ok {

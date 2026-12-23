@@ -163,6 +163,8 @@ const (
 
 	// item 3cx: where the last start or install stopped
 	StartupStopped = "startup.stopped"
+	FirstRunStep   = "first_run.step"
+	FirstRunScore  = "first_run.score"
 
 	DirectAttempt = "direct.attempt" // item 34d: one per direct-route attempt
 	Install       = "install"

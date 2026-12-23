@@ -49,12 +49,13 @@ test("the page owns Save and keeps Duplicate and Remove on the row", () => {
 	assert.match(editor, /data-action="measure-connection"/, "Eval lost its home in the editor");
 });
 
-test("Test, Eval and Recommended are on the model without opening Sampling", () => {
+// item 3cx: one test, Eval; what it recommends is offered once there is a result
+test("Test and Eval are on the model without opening Sampling, and Use recommended follows a result", () => {
   const source = sources["settings-connections.js"];
   const primary = source.match(/const primaryAction = .*$/m)?.[0];
   const evaluation = source.match(/const evaluationActions = .*$/m)?.[0];
   assert.match(primary, /data-action="probe"[^]*"Test"/);
-  assert.match(evaluation, /"Eval"[^]*>Recommended</);
+  assert.match(evaluation, /"Eval"[^]*measurementResult \?[^]*>Use recommended</);
   assert.equal((evaluation.match(/<button/g) || []).length, 2);
   assert.match(source, /class="settings-actions model-settings-actions"[^]*\$\{evaluationActions\}[^]*<section class="connection-sampling"/);
 });

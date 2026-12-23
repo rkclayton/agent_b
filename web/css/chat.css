@@ -1706,3 +1706,55 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-agent-mail { color:var(--trace); font:500 calc(var(--ct) * 11 / 12)/var(--lead-tight) var(--mono); overflow-wrap:anywhere; }
 .command-card .job-timer { align-self:center; color:var(--mute); white-space:nowrap; font-variant-numeric:tabular-nums; }
 .agent-ran-badge { color:var(--trace); margin-inline-start:4px; font-variant-numeric:tabular-nums; }
+
+/* item 3cx: the first run, in the chat's place while no model is set up */
+.first-run{grid-area:2 / 1 / span 3;z-index:1;display:grid;grid-template-rows:auto minmax(0,1fr);width:calc(100% - var(--chat-pane-start));min-width:0;min-height:0;margin-left:var(--chat-pane-start);padding:var(--s2) var(--s3) var(--s4);overflow:auto;font:400 calc(var(--ct) * 13 / 12)/1.5 var(--sans)}
+.first-run[hidden]{display:none}
+.first-run-open :is(#chat-log,#chat-composer,#chat-budget){display:none}
+.first-run-head-row{display:flex;justify-content:space-between;min-height:24px}
+.first-run-body{display:flex;flex-direction:column;align-items:center;gap:var(--s3);width:min(360px,100%);margin:auto;text-align:center;overflow-wrap:anywhere}
+.first-run-body > :is(form,.first-run-options,.first-run-problem,.score-rows,progress){width:100%}
+.first-run :is(h1,p){margin:0}
+.first-run h1{font:500 calc(var(--ct) * 19 / 12)/1.4 var(--sans);text-wrap:balance}
+.first-run-body[data-screen=ask]{width:min(560px,100%)}
+.first-run p,.first-run-steps,.first-run-back,.first-run details{color:var(--mute);font-size:var(--ct)}
+.first-run-steps{font-family:var(--mono);letter-spacing:.14em}
+.chat-page .first-run button:is(.first-run-link,.first-run-plain,.first-run-back,.first-run-close){min-height:24px;padding:0;background:transparent;font:inherit}
+.chat-page .first-run .first-run-link{color:var(--signal);font-weight:500;box-shadow:inset 0 -1px rgba(60,240,138,.4)}
+.chat-page .first-run .first-run-plain{color:var(--ink);box-shadow:inset 0 -1px var(--hairline)}
+.chat-page .first-run .first-run-back{color:var(--mute);font-family:var(--mono)}
+.chat-page .first-run .first-run-close{width:24px;color:var(--mute);font-size:calc(var(--ct) * 4 / 3)}
+.first-run-options{display:grid;gap:var(--s2);max-height:min(320px,50vh);overflow:auto}
+.chat-page .first-run .first-run-option{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);width:100%;padding:var(--s2) var(--s3);border:1px solid var(--hairline);border-radius:var(--raised-radius-tight);background:var(--well);box-shadow:var(--sunk-shadow);font:inherit;text-align:left}
+.chat-page .first-run .first-run-option:is(:hover,:focus-visible){border-color:rgba(60,240,138,.55)}
+.first-run-option b{font-weight:500}
+.first-run-option small{display:block;color:var(--mute);font:400 calc(var(--ct) * 11 / 12)/1.4 var(--mono)}
+.first-run-option i{flex:none;color:var(--mute);font-style:normal}
+.first-run-form{display:grid;gap:var(--s2);justify-items:center}
+.first-run .first-run-field{width:100%;padding:var(--s2) var(--s3);border:1px solid var(--hairline);border-radius:var(--raised-radius-tight);background:var(--well);color:var(--ink);font:400 calc(var(--ct) * 13 / 12)/1.5 var(--mono);}
+.chat-page .first-run .first-run-main{min-height:28px;padding:var(--s1) var(--s4);border:1px solid rgba(60,240,138,.45);border-radius:var(--raised-radius-tight);background:rgba(60,240,138,.14);color:var(--signal);font:500 var(--ct)/1.5 var(--sans)}
+.first-run :is(.first-run-good,small.good){color:var(--signal);font-family:var(--mono)}
+.first-run .first-run-warn{color:var(--trace)}
+.first-run :is(.first-run-wait,.first-run-note){font-family:var(--mono)}
+.first-run-problem{display:grid;gap:var(--s1);justify-items:center;padding:var(--s2) var(--s3);border:1px solid var(--hairline);border-radius:var(--raised-radius-tight)}
+.first-run-problem b{color:var(--alarm);font-weight:500}
+.first-run-acts > button{flex:none;white-space:nowrap}
+.first-run-acts{display:flex;flex-wrap:wrap;gap:var(--s2) var(--s3);align-items:center;justify-content:center}
+.first-run a{color:var(--signal)}
+.first-run-progress{appearance:none;height:4px;border:0;background:rgba(112,125,139,.15)}
+.first-run-progress::-webkit-progress-bar{background:rgba(112,125,139,.15)}
+.first-run-progress::-webkit-progress-value{background:var(--signal)}
+.first-run-robot{width:92px;height:92px;flex:none;overflow:visible}
+.first-run-robot .line{fill:none;stroke:var(--mute);stroke-width:1.2;stroke-linecap:round}
+.first-run-robot .face{fill:var(--well);stroke:var(--mute);stroke-width:1.2}
+.first-run-robot .on{fill:var(--signal)}
+.first-run-robot text{fill:var(--trace);font-family:var(--mono);animation:first-run-wonder 1.9s ease-in-out infinite}
+.first-run-head{transform-origin:50% 100%;animation:first-run-tilt 3.8s ease-in-out infinite}
+.first-run-robot .eye{transform-box:fill-box;transform-origin:center;animation:first-run-blink 4.3s linear infinite}
+@keyframes first-run-tilt{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}
+@keyframes first-run-blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes first-run-wonder{0%,100%{opacity:.35}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.first-run-robot :is(text,.eye),.first-run-head{animation:none}}
+@media (max-height:400px){.first-run-robot{width:48px;height:48px}}
+/* beside the chat list there is no room for it in a window this narrow */
+@media (max-width:520px){.first-run{position:fixed;inset:var(--app-header-height) 0 0;z-index:25;width:auto;margin:0;background:var(--bezel)}}

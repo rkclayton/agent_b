@@ -69,6 +69,7 @@ type State struct {
 
 type Request struct {
 	ModelID            string
+	ModelPath          string // a model file already on this PC, used where it is
 	Backend            string
 	AvailableBytes     uint64
 	RAMBytes, GPUBytes uint64
@@ -166,6 +167,15 @@ func (m *Manager) Start(ctx context.Context, request Request) error {
 		return errors.New("a model install is already running")
 	}
 	model, ok := m.model(request.ModelID)
+	if request.ModelPath != "" {
+		info, err := os.Stat(request.ModelPath)
+		if err != nil || !info.Mode().IsRegular() || !filepath.IsAbs(request.ModelPath) || !strings.EqualFold(filepath.Ext(request.ModelPath), ".gguf") {
+			m.mu.Unlock()
+			return m.Reject(request, coded("model_file", errors.New("no .gguf model file at that path")))
+		}
+		name := filepath.Base(request.ModelPath)
+		model, ok = Model{ID: "own-file", Label: strings.TrimSuffix(name, filepath.Ext(name)), Artifact: Artifact{Name: name, Bytes: info.Size()}}, true
+	}
 	if ok && model.Ollama {
 		if request.AvailableBytes < uint64(model.MinGiB)<<30 {
 			m.mu.Unlock()
@@ -188,6 +198,9 @@ func (m *Manager) Start(ctx context.Context, request Request) error {
 		return m.Reject(request, coded("catalog", errors.New("model or backend is not in the pinned catalog")))
 	}
 	total := model.Artifact.Bytes
+	if request.ModelPath != "" {
+		total = 0
+	}
 	for _, asset := range assets {
 		total += asset.Bytes
 	}
@@ -679,7 +692,9 @@ func (m *Manager) run(ctx context.Context, model Model, request Request, runtime
 		fail(err)
 		return
 	}
-	if err := m.download(ctx, "model", model.Artifact, modelPath); err != nil {
+	if request.ModelPath != "" {
+		modelPath = request.ModelPath
+	} else if err := m.download(ctx, "model", model.Artifact, modelPath); err != nil {
 		fail(err)
 		return
 	}
@@ -734,7 +749,10 @@ func (m *Manager) run(ctx context.Context, model Model, request Request, runtime
 	// llama-server reports the loaded GGUF path as its model id. Persist that
 	// exact id so the connection created by the wizard agrees with /v1/models.
 	ready := State{Running: false, Phase: "ready", Text: "Model installed and ready", Total: m.Snapshot().Total, Downloaded: m.Snapshot().Downloaded, ConnectionID: "installed-local", BaseURL: baseURL, Model: modelPath, Context: &sizing}
-	ownedFiles = append(ownedFiles, modelPath, sizingPath)
+	ownedFiles = append(ownedFiles, sizingPath)
+	if request.ModelPath == "" { // a file he already had is never ours to remove
+		ownedFiles = append(ownedFiles, modelPath)
+	}
 	var installedBytes int64
 	for _, path := range ownedFiles {
 		if info, err := os.Stat(path); err == nil {
@@ -875,7 +893,7 @@ func failureCode(err error) string {
 }
 
 var installSteps = map[string]string{"preflight": "Install checks", "prepare": "Prepare folders", "runtime_download": "Runtime download", "runtime_unpack": "Runtime unpack", "model_download": "Model download", "metadata": "Model metadata", "context": "Model memory", "server_find": "Find server", "port": "Reserve port", "server_start": "Start server", "health": "Server readiness", "startup": "Save launcher", "manifest": "Save model record", "connection": "Save connection", "done": "Install"}
-var installActions = map[string]string{"network": "Check the connection, then Retry with Install.", "http_status": "Retry with Install later.", "disk_space": "Free disk space, then Retry with Install.", "hash_mismatch": "Retry with Install to download again.", "unpack": "Retry with Install to download again.", "size": "Retry with Install to download again.", "metadata": "Retry with Install to download again.", "permission": "Check folder access, then Retry with Install.", "gpu": "Check the GPU driver, then Retry with Install.", "memory": "Free memory, then Retry with Install.", "catalog": "Update the app, then Retry with Install.", "port_in_use": "Free the local port, then Retry with Install."}
+var installActions = map[string]string{"network": "Check the connection, then Retry with Install.", "http_status": "Retry with Install later.", "disk_space": "Free disk space, then Retry with Install.", "hash_mismatch": "Retry with Install to download again.", "unpack": "Retry with Install to download again.", "size": "Retry with Install to download again.", "metadata": "Retry with Install to download again.", "permission": "Check folder access, then Retry with Install.", "gpu": "Check the GPU driver, then Retry with Install.", "memory": "Free memory, then Retry with Install.", "catalog": "Update the app, then Retry with Install.", "model_file": "Give the full path of a .gguf model file.", "port_in_use": "Free the local port, then Retry with Install."}
 
 func FailureLine(step, code string) string {
 	label := installSteps[step]

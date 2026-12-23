@@ -14,7 +14,9 @@ import (
 	"harness/internal/events"
 )
 
-func TestFirstRunRoutesToSetupAndSkipRemainsAvailable(t *testing.T) {
+// item 3cx: the window itself asks for a model, so no page sends anyone to a wizard;
+// /setup is only Settings' Add model page.
+func TestFirstRunOpensTheChatAndSetupIsOnlyFromSettings3cx(t *testing.T) {
 	webDir := t.TempDir()
 	for name, body := range map[string]string{"index.html": "workspace", "setup.html": "setup"} {
 		if err := os.WriteFile(filepath.Join(webDir, name), []byte(body), 0o600); err != nil {
@@ -26,13 +28,18 @@ func TestFirstRunRoutesToSetupAndSkipRemainsAvailable(t *testing.T) {
 	cfg.Agents = []config.Agent{}
 	server := newTestServer(t, &cfg, filepath.Join(t.TempDir(), "harness.json"), webDir, RuntimeRoots{Application: t.TempDir()}, events.NewBus())
 
+	chat := httptest.NewRecorder()
+	server.Handler().ServeHTTP(chat, httptest.NewRequest(http.MethodGet, "/chat", nil))
+	if chat.Code != http.StatusOK || strings.TrimSpace(chat.Body.String()) != "workspace" {
+		t.Fatalf("first-run response=%d %q", chat.Code, chat.Body.String())
+	}
 	redirect := httptest.NewRecorder()
-	server.Handler().ServeHTTP(redirect, httptest.NewRequest(http.MethodGet, "/chat", nil))
-	if redirect.Code != http.StatusTemporaryRedirect || redirect.Header().Get("Location") != "/setup" {
-		t.Fatalf("first-run response=%d location=%q", redirect.Code, redirect.Header().Get("Location"))
+	server.Handler().ServeHTTP(redirect, httptest.NewRequest(http.MethodGet, "/setup", nil))
+	if redirect.Code != http.StatusTemporaryRedirect || redirect.Header().Get("Location") != "/chat" {
+		t.Fatalf("setup response=%d location=%q", redirect.Code, redirect.Header().Get("Location"))
 	}
 	setup := httptest.NewRecorder()
-	server.Handler().ServeHTTP(setup, httptest.NewRequest(http.MethodGet, "/setup", nil))
+	server.Handler().ServeHTTP(setup, httptest.NewRequest(http.MethodGet, "/setup?from=settings", nil))
 	if setup.Code != http.StatusOK || strings.TrimSpace(setup.Body.String()) != "setup" {
 		t.Fatalf("setup response=%d %q", setup.Code, setup.Body.String())
 	}

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"harness/internal/events"
 	"harness/internal/llm"
 	"harness/internal/probe"
+	"harness/internal/score"
 )
 
 const measurementProvenance = "setup-wizard-ten-briefs-n1"
@@ -112,6 +114,7 @@ func (s *Server) measureConnection(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) runEvaluation(ctx context.Context, connectionID string, connection config.Connection) {
+	cold := config.LocalServerAddress(connection.BaseURL) && !modelLoaded(ctx, connection) // before the checks load it
 	caps, findings, err := probe.Eval(ctx, &connection)
 	if err != nil {
 		s.pageMeasurements.clearCancel(connectionID)
@@ -136,10 +139,10 @@ func (s *Server) runEvaluation(ctx context.Context, connectionID string, connect
 		}
 	}
 	s.mu.Unlock()
-	s.runMeasurement(ctx, connectionID, connection)
+	s.runMeasurement(ctx, connectionID, connection, cold)
 }
 
-func (s *Server) runMeasurement(ctx context.Context, connectionID string, connection config.Connection) {
+func (s *Server) runMeasurement(ctx context.Context, connectionID string, connection config.Connection, cold ...bool) {
 	started := time.Now()
 	defer func() {
 		s.pageMeasurements.clearCancel(connectionID)
@@ -150,6 +153,19 @@ func (s *Server) runMeasurement(ctx context.Context, connectionID string, connec
 		detail = append(detail, "check: "+finding)
 	}
 	measured, runErr := s.measureArm(ctx, connectionID, connection, &detail)
+	// item 3cx: a model on this PC is timed too, once the ten calls have loaded it
+	local := config.LocalServerAddress(connection.BaseURL)
+	var facts score.Facts
+	var timeErr error
+	if local && ctx.Err() == nil && measured.BriefsRun == len(measurementBriefs) {
+		s.setMeasurement(connectionID, measureState{Running: true, Text: "speed", Processed: len(measurementBriefs), Total: len(measurementBriefs)})
+		facts, timeErr = quickTest(ctx, connection)
+		facts.Cold = len(cold) > 0 && cold[0]
+		measured.Stopped = measured.Stopped || ctx.Err() == context.Canceled
+		if timeErr != nil {
+			detail = append(detail, "speed: "+timeErr.Error())
+		}
+	}
 	runsAtOnce, steps := 0, []probe.ConcurrencyStep(nil)
 	if ctx.Err() == nil && measured.BriefsRun > 0 && measured.Passed+measured.ToolErrors+measured.EmptyReplies > 0 {
 		s.setMeasurement(connectionID, measureState{Running: true, Text: "runs at once", Processed: len(measurementBriefs), Total: len(measurementBriefs)})
@@ -173,6 +189,16 @@ func (s *Server) runMeasurement(ctx context.Context, connectionID string, connec
 		Capped:       measured.Capped, Stopped: measured.Stopped,
 		NCtx: connection.Context.NCtx, WindowTokens: connection.Context.NCtx - connection.Context.OutputReserve(),
 		Grade: evaluationGrade(measured.Passed, len(measurementBriefs), measured.BriefsRun), RunsAtOnce: runsAtOnce, ContextWindow: window,
+	}
+	if local && timeErr == nil && measured.BriefsRun == len(measurementBriefs) && !measured.Stopped && !measured.Capped {
+		result.Score, result.Scored = s.scoreConnection(ctx, connection, facts, measured.Passed, window)
+	} else if local && runErr == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		runErr = errors.New("This model is too slow here: the test did not finish in five minutes.")
+	} else if local && timeErr != nil {
+		result.NoScore = timeErr.Error()
+	}
+	if result.Score != nil && !result.Scored {
+		result.NoScore = "the memory left could not be measured"
 	}
 	detail = append(detail, fmt.Sprintf("tool-call test: %d of %d passed, %d tool errors, %d empty replies; grade %s", measured.Passed, len(measurementBriefs), measured.ToolErrors, measured.EmptyReplies, result.Grade))
 	s.writeEvaluationLog(connectionID, detail)

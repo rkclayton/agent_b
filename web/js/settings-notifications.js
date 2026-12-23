@@ -8,7 +8,7 @@ export function renderNotificationsPage(pageContext) {
 	const phone = notificationStatus?.phone || "not paired";
 	const config = store.config?.notifications || {};
 	const switchFor = (path, on) => { on = context.currentValue(path, on); return `<button type="button" class="switch ${on ? "on" : ""}" role="switch" aria-checked="${on ? "true" : "false"}" data-action="config-toggle" data-path="${path}" data-value="${!on}"><span></span></button>`; };
-	const desktop = store.headless ? `${subhead("This PC")}${row("Desktop notifications", "Unavailable on a headless Linux host.")}` : `<div class="settings-table-title">${subhead("This PC")}<button type="button" data-action="test-notification" data-id="desktop" ${notificationBusy ? "disabled" : ""}>Send test</button></div><div class="settings-field-grid">
+	const desktop = store.headless ? "" : `<div class="settings-table-title">${subhead("This PC")}<button type="button" data-action="test-notification" data-id="desktop" ${notificationBusy ? "disabled" : ""}>Send test</button></div><div class="settings-field-grid">
 		${row("On", switchFor("notifications.desktop", config.desktop ?? !!notificationStatus?.desktop))}
 		${row("Needs you", switchFor("notifications.desktop_needs_you", config.desktop_needs_you !== false))}
 		${row("Finished", switchFor("notifications.desktop_finished", config.desktop_finished !== false))}

@@ -731,3 +731,36 @@ func TestSignInStartIsWindowsOwnSwitch2o9(t *testing.T) {
 		t.Fatal("the Run entry survived turning it off")
 	}
 }
+
+type streamingIdentityFixture struct{ recordedIdentityProvider }
+
+func (p *streamingIdentityFixture) Interactive(ctx context.Context, name string, openURL func(string) error) (string, error) {
+	if err := openURL("https://identity.example.test/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A43210%2Fcallback"); err != nil {
+		return "", err
+	}
+	return p.SignIn(ctx, name)
+}
+
+func TestHeadlessCredentialSignInStreamsLinkAndResult(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		t.Skip("credential storage unavailable")
+	}
+	vault := credential.NewVault(t.TempDir())
+	if err := vault.PutEntra("fixture", "https://identity.example.test", "tenant", "client", []string{"fixture.read"}); err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/credentials", nil)
+	provider := &streamingIdentityFixture{}
+	server := &Server{}
+	server.headlessCredentialSignIn(response, req, provider, vault, "fixture")
+	decoder := json.NewDecoder(response.Body)
+	var first map[string]string
+	if err := decoder.Decode(&first); err != nil || first["callback_port"] != "43210" || !strings.HasPrefix(first["authorization_url"], "https://identity.example.test/") || !response.Flushed {
+		t.Fatalf("missing sign-in URL: %v", err)
+	}
+	var last map[string]json.RawMessage
+	if err := decoder.Decode(&last); err != nil || last["credentials"] == nil || provider.signIns != 1 {
+		t.Fatalf("missing completed listing: %v", err)
+	}
+}

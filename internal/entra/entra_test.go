@@ -65,8 +65,8 @@ func (r *identityRecording) handler(w http.ResponseWriter, req *http.Request) {
 }
 
 func TestInteractiveDeviceRefreshRevocationSwitchAndSignOut2nw(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("the protected credential cache uses Windows DPAPI")
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+		t.Skip("credential storage unavailable on this platform")
 	}
 	recording := &identityRecording{account: "someone@example.org"}
 	idp := httptest.NewTLSServer(http.HandlerFunc(recording.handler))

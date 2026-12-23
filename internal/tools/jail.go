@@ -3,22 +3,16 @@ package tools
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
 	"harness/internal/credential"
+	"harness/internal/hostplatform"
 	"harness/internal/session"
 )
 
-var knownFolderPath = func(name string) (string, bool) {
-	base, err := os.UserHomeDir()
-	if err != nil {
-		return "", false
-	}
-	return filepath.Join(base, strings.Title(name)), true
-}
+var knownFolderPath = hostplatform.KnownFolderPath
 var driveName = regexp.MustCompile(`(?i)^(?:my |the )?([a-z])(?::| drive(?: root)?)$`)
 
 // ResolveNamedPath turns the operator's ordinary Windows folder names into paths.

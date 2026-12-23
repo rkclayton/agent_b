@@ -10,7 +10,7 @@ import (
 const (
 	Desktop         = false
 	ShellFolderHint = "Use cd to change folders. "
-	BrowserHint     = ""
+	BrowserHint     = " Run `\"$AGENTB_EXE\" browser` with no further arguments to read its browser verbs."
 	ScriptLanguage  = "sh"
 )
 

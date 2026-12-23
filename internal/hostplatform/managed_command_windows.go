@@ -1,4 +1,4 @@
-package tools
+package hostplatform
 
 import (
 	"fmt"
@@ -11,12 +11,12 @@ import (
 
 // Keep ownership of managed descendants when their direct parent finishes.
 // A job handle identifies the tree even after its original PID is recycled.
-type managedCommandTree struct {
+type ManagedCommandTree struct {
 	mu  sync.Mutex
 	job windows.Handle
 }
 
-func (tree *managedCommandTree) active() bool {
+func (tree *ManagedCommandTree) Active() bool {
 	tree.mu.Lock()
 	defer tree.mu.Unlock()
 	if tree.job == 0 {
@@ -35,7 +35,7 @@ func (tree *managedCommandTree) active() bool {
 	return false
 }
 
-func (tree *managedCommandTree) stop() {
+func (tree *ManagedCommandTree) Stop() {
 	tree.mu.Lock()
 	defer tree.mu.Unlock()
 	if tree.job != 0 {
@@ -45,7 +45,7 @@ func (tree *managedCommandTree) stop() {
 	}
 }
 
-func startManagedCommand(cmd *exec.Cmd) (*managedCommandTree, error) {
+func StartManagedCommand(cmd *exec.Cmd) (*ManagedCommandTree, error) {
 	job, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return nil, err
@@ -63,7 +63,7 @@ func startManagedCommand(cmd *exec.Cmd) (*managedCommandTree, error) {
 		windows.CloseHandle(job)
 		return nil, err
 	}
-	return &managedCommandTree{job: job}, nil
+	return &ManagedCommandTree{job: job}, nil
 }
 
 func resumeInJob(cmd *exec.Cmd, job windows.Handle) error {

@@ -11,13 +11,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"harness/internal/hostplatform"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -189,7 +189,7 @@ func startKeptBrowser(statePath, profile, cwd string) (browserState, *browserPip
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if _, err := pipe.call(ctx, "", "Browser.getVersion", nil); err != nil {
-		return fail(fmt.Errorf("Edge did not answer on its debugging pipe: %w", err))
+		return fail(fmt.Errorf("Browser did not answer on its debugging pipe: %w", err))
 	}
 	if startsHelpers {
 		watchPID, err := startBrowserDetached(os.Args[0], []string{"browser", "watch-owned", statePath, strconv.Itoa(os.Getpid()), strconv.FormatInt(processCreated(os.Getpid()), 10)}, cwd)
@@ -249,7 +249,7 @@ func startBrowser(statePath, profile, cwd string) error {
 		time.Sleep(100 * time.Millisecond)
 	}
 	killBrowserProcess(pid)
-	return errors.New("Edge did not open its debugging endpoint")
+	return errors.New("Browser did not open its debugging endpoint")
 }
 
 func browserWatch(statePath string) {
@@ -283,14 +283,7 @@ func readBrowserState(path string) (browserState, error) {
 	return state, err
 }
 
-func findEdge() (string, error) {
-	for _, candidate := range []string{filepath.Join(os.Getenv("ProgramFiles(x86)"), "Microsoft", "Edge", "Application", "msedge.exe"), filepath.Join(os.Getenv("ProgramFiles"), "Microsoft", "Edge", "Application", "msedge.exe"), "msedge.exe"} {
-		if resolved, err := exec.LookPath(candidate); err == nil {
-			return resolved, nil
-		}
-	}
-	return "", errors.New("Microsoft Edge is not installed")
-}
+func findEdge() (string, error) { return hostplatform.FindBrowser() }
 
 func browserPageURL(ctx context.Context, port int) (string, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/json/list", port), nil)
@@ -866,7 +859,11 @@ func browserLaunchArgs(port int, profile string) []string {
 // keptBrowserArgs opens no port. The kept profile needs website cookies, with no
 // Edge sync confirmation page.
 func keptBrowserArgs(pipes, profile string) []string {
-	return []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-pipe", "--remote-debugging-io-pipes=" + pipes, "--user-data-dir=" + profile, "--window-size=1280,800", "--disk-cache-size=67108864", "--media-cache-size=16777216", "--disable-sync", "about:blank"}
+	args := []string{"--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--remote-debugging-pipe", "--user-data-dir=" + profile, "--window-size=1280,800", "--disk-cache-size=67108864", "--media-cache-size=16777216", "--disable-sync", "about:blank"}
+	if pipes != "" {
+		args = append([]string{"--remote-debugging-io-pipes=" + pipes}, args...)
+	}
+	return args
 }
 
 func removeLegacyBrowserProfiles(dataRoot, legacyRoot string) error {

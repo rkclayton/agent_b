@@ -228,14 +228,14 @@ func sshHostMatches(name string, conditions [][]string) bool {
 }
 
 // STORAGE, and only storage. A vault credential is kept exactly the way
-// this package already keeps a model connection's key — one DPAPI blob per name under the
+// this package already keeps a model connection's key — one platform-protected credential per name under the
 // operator data root, user scope, written through the same Store — and the vault adds
 // only the plain record of what each one is for: its origin, the header it is sent as,
 // and when it was stored. The record never holds a value; the value never leaves this
 // package except through Secret(), which the auth provider calls and nothing else.
 //
-// (j) is the honest part: DPAPI at user scope protects these at rest and from other users
-// of this machine. It does NOT isolate them from code running as the same Windows user.
+// Windows uses user-scope DPAPI; Linux uses account-only file permissions.
+// Code running as the same account can access these secrets.
 // SECURITY.md says so in those words.
 
 const (

@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"harness/internal/hostplatform"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -170,9 +170,7 @@ func resolveDirectPath(workspace, value string) string {
 }
 
 func ambiguousDrivePath(value string) bool {
-	return runtime.GOOS == "windows" && !filepath.IsAbs(value) &&
-		(filepath.VolumeName(value) != "" || strings.HasPrefix(value, "\\") ||
-			strings.HasPrefix(value, "/") && strings.ContainsAny(value[1:], "/\\"))
+	return hostplatform.AmbiguousDrivePath(value)
 }
 
 func directPathArgument(value string) bool {
@@ -180,7 +178,7 @@ func directPathArgument(value string) bool {
 		return true
 	}
 	return strings.ContainsAny(value, "/\\") && !strings.Contains(value, "://") &&
-		!(runtime.GOOS == "windows" && strings.HasPrefix(value, "/") && !strings.ContainsAny(value[1:], "/\\"))
+		!hostplatform.SlashSwitch(value)
 }
 
 func directProgramPath(value string) bool {
@@ -192,8 +190,7 @@ func (l *directLaunch) checkFolders(s *session.Session, cfg config.Shell, worksp
 		return outsideDecision{}, failuref(FailureInvalidArgs, "open a chat folder before starting an executable")
 	}
 	if ambiguousDrivePath(l.directory) || ambiguousDrivePath(l.program) ||
-		runtime.GOOS == "windows" && (strings.HasPrefix(l.directory, "/") && !filepath.IsAbs(l.directory) ||
-			strings.HasPrefix(l.program, "/") && !filepath.IsAbs(l.program)) {
+		hostplatform.RootRelativePath(l.directory) || hostplatform.RootRelativePath(l.program) {
 		return outsideDecision{}, failuref(FailureInvalidArgs, "executable or working_directory uses a drive-relative path; supply a full path or a path relative to the chat folder")
 	}
 	if l.directory == "" {
@@ -209,7 +206,7 @@ func (l *directLaunch) checkFolders(s *session.Session, cfg config.Shell, worksp
 		if option, value, found := strings.Cut(arg, "="); found && strings.HasPrefix(option, "-") {
 			arg = value
 		}
-		if runtime.GOOS == "windows" && dosDevicePath(filepath.FromSlash(arg)) {
+		if hostplatform.ArgumentIsDevice(arg, dosDevicePath) {
 			continue
 		}
 		if ambiguousDrivePath(arg) {
@@ -382,28 +379,20 @@ func (l *directLaunch) verificationTarget() string {
 }
 
 func directExecutable(file string) string {
-	if runtime.GOOS == "windows" {
-		ext := strings.ToLower(filepath.Ext(file))
-		if ext == "" {
-			return directExecutable(file + ".exe")
-		}
-		if ext != ".exe" && ext != ".com" {
-			return ""
-		}
+	file = hostplatform.ExecutableCandidate(file)
+	if !hostplatform.ExecutableExtension(file) {
+		return ""
 	}
 	info, err := os.Stat(file)
-	if err != nil || !info.Mode().IsRegular() || runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0 {
+	if err != nil || !hostplatform.ExecutableMode(info.Mode()) {
 		return ""
 	}
 	resolved, err := session.RealPath(file)
 	if err != nil {
 		return ""
 	}
-	if runtime.GOOS == "windows" {
-		ext := strings.ToLower(filepath.Ext(resolved))
-		if ext != ".exe" && ext != ".com" {
-			return ""
-		}
+	if !hostplatform.ExecutableExtension(resolved) {
+		return ""
 	}
 	return resolved
 }
@@ -419,10 +408,7 @@ func commandEnvironmentValue(environment []string, name string) string {
 }
 
 func sameEnvironmentName(left, right string) bool {
-	if runtime.GOOS == "windows" {
-		return strings.EqualFold(left, right)
-	}
-	return left == right
+	return hostplatform.SameEnvironmentName(left, right)
 }
 
 func childCommandEnvironment(base []string, overrides map[string]string) []string {
@@ -432,10 +418,7 @@ func childCommandEnvironment(base []string, overrides map[string]string) []strin
 	result := make([]string, 0, len(base)+len(overrides))
 	for _, entry := range base {
 		name, _, _ := strings.Cut(entry, "=")
-		key := name
-		if runtime.GOOS == "windows" {
-			key = strings.ToUpper(name)
-		}
+		key := hostplatform.EnvironmentName(name)
 		if _, replaced := overrides[key]; !replaced {
 			result = append(result, entry)
 		}

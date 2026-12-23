@@ -9,10 +9,11 @@ import (
 )
 
 const (
-	Desktop         = true
-	ShellFolderHint = "When changing folders use Set-Location (PowerShell syntax, not cmd.exe's `cd /d`). "
-	BrowserHint     = " Run `& $env:AGENTB_EXE browser` with no further arguments to read its page-rendering and driving verbs on demand."
-	ScriptLanguage  = "powershell"
+	Desktop             = true
+	SupportsKeptBrowser = true
+	ShellFolderHint     = "When changing folders use Set-Location (PowerShell syntax, not cmd.exe's `cd /d`). "
+	BrowserHint         = " Run `& $env:AGENTB_EXE browser` with no further arguments to read its page-rendering and driving verbs on demand."
+	ScriptLanguage      = "powershell"
 )
 
 func DefaultCommand() []string {

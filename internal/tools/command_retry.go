@@ -4,11 +4,11 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"harness/internal/hostplatform"
 	"os"
 	"os/user"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -85,7 +85,8 @@ func retryTargetName(value string) string {
 
 var commandMachine = sync.OnceValue(func() string {
 	name, _ := os.Hostname()
-	return retryDigest(name, runtime.GOOS, runtime.GOARCH)
+	osName, architecture := hostplatform.Identity()
+	return retryDigest(name, osName, architecture)
 })
 
 func commandExecutionScope(workspace, executable, actor string) string {
@@ -134,9 +135,7 @@ func retryOperation(command, workspace, scope string) (key, target string) {
 	if invocation.localPath {
 		name = filepath.Clean(name)
 	}
-	if runtime.GOOS == "windows" {
-		name = strings.ToLower(name)
-	}
+	name = hostplatform.IgnoreCase(name)
 	values := []string{scope, name}
 	if invocation.localPath {
 		values = append(values, "local", retryFileStamp(workspace, invocation.target))

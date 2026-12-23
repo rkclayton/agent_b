@@ -102,8 +102,8 @@ func TestCredentialConsentDefaults2ye(t *testing.T) {
 }
 
 func TestModelCredentialResolvesWithConsentEnabled2ye(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("DPAPI")
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+		t.Skip("credential storage unavailable")
 	}
 	root := t.TempDir()
 	cfg := Defaults(root)
@@ -1313,9 +1313,8 @@ func TestGlobalSkillChoicesMigrateOnceToEveryAgentProfile2u7(t *testing.T) {
 	}
 }
 
-// Item 2x0: a file below the floor is kept aside byte for byte and the load
-// starts again from the template, with one notice naming the kept file.
-func TestConfigurationBelowCompatibilityFloorIsSetAsideAndStartsFresh2x0(t *testing.T) {
+// A file below the floor is migrated with its valid values and backed up byte for byte.
+func TestConfigurationBelowCompatibilityFloorMigratesAndPreservesSettings2x0(t *testing.T) {
 	for _, version := range []string{`"config_version": 13,`, "", `"config_version": 12, "profiles": {"active": "stand-in", "names": ["stand-in"]},`} {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "harness.json")
@@ -1326,14 +1325,17 @@ func TestConfigurationBelowCompatibilityFloorIsSetAsideAndStartsFresh2x0(t *test
 		if err := os.WriteFile(filepath.Join(dir, "harness.example.json"), template, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		before := []byte("{" + version + "\n  \"listen\": \"127.0.0.1:8790\"\n}\n")
+		before := []byte("{" + version + "\n  \"listen\": \"127.0.0.1:8790\", \"broker\": {\"url\": \"wss://broker.example.test/v1/connect\"}\n}\n")
 		if err := os.WriteFile(path, before, 0o600); err != nil {
 			t.Fatal(err)
 		}
 
-		loaded, _, created, err := Load(path)
-		if err != nil || loaded == nil || !created {
-			t.Fatalf("load = (%v, created %t, %v), want a fresh configuration", loaded != nil, created, err)
+		loaded, migrated, created, err := Load(path)
+		if err != nil || loaded == nil || created || !migrated {
+			t.Fatalf("load = (%v, migrated %t, created %t, %v), want a migrated configuration", loaded != nil, migrated, created, err)
+		}
+		if loaded.Broker.URL != "wss://broker.example.test/v1/connect" {
+			t.Fatal("saved broker URL was lost")
 		}
 		kept, _ := filepath.Glob(filepath.Join(dir, "harness.json.*"))
 		if len(kept) != 1 {
@@ -1468,5 +1470,29 @@ func TestRetiredIdentitySettingsAreDroppedOnce3ba(t *testing.T) {
 	}
 	if _, migrated, _, err = Load(path); err != nil || migrated {
 		t.Fatalf("second migration=%v err=%v", migrated, err)
+	}
+}
+
+func TestOldConfigurationImportsInlineConnectionKey(t *testing.T) {
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+		t.Skip("credential storage unavailable")
+	}
+	root := t.TempDir()
+	path := filepath.Join(root, "harness.json")
+	old := []byte(`{"connections":[{"id":"fixture","label":"Fixture","base_url":"http://127.0.0.1:8080","model":"fixture-model","api_key":"fixture-value"}],"agents":[{"name":"agent_b","toolset":["read_file"]}]}`)
+	if err := os.WriteFile(path, old, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, migrated, _, err := Load(path)
+	if err != nil || !migrated || cfg.Connections[0].APIKey != "fixture-value" {
+		t.Fatalf("legacy key migration failed: %v", err)
+	}
+	saved, err := os.ReadFile(path)
+	if err != nil || bytes.Contains(saved, []byte("fixture-value")) {
+		t.Fatal("inline key survived migration")
+	}
+	cfg, _, _, err = Load(path)
+	if err != nil || cfg.Connections[0].APIKey != "fixture-value" {
+		t.Fatalf("reloaded key missing: %v", err)
 	}
 }

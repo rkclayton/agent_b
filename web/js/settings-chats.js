@@ -67,7 +67,7 @@ export function renderChatsPage(context) {
     ${context.field("chat.text_size", "Text size", `<input class="setting-input number" type="number" min="9" max="32" step="1" data-path="chat.text_size" data-kind="number" value="${context.attr(context.currentValue("chat.text_size", size))}">`)}
     ${context.menuSetting("chat.typeface", "Typeface", faces, chosen, "font-menu")}
     ${voiceSetting(context)}
-    ${context.store.headless ? context.row("Kokoro", "The bundled runtime is available on Windows.") : kokoroControls(context)}
+    ${context.store.headless ? "" : kokoroControls(context)}
     ${context.menuSetting("chat.text_color", "Text colour", colors, chat.text_color || "default", "colour-menu")}
     </div>${context.subhead("Window")}
     ${context.menuSetting("background_color", "Background colour", BACKGROUND_COLORS.map(([value,label])=>({value,label})), context.store.config.background_color || "graphite", "colour-menu")}`;

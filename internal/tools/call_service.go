@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"harness/internal/hostplatform"
 	"io"
 	"mime"
 	"net"
@@ -16,12 +17,10 @@ import (
 	"net/http/httptrace"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"harness/internal/attachment"
@@ -281,7 +280,7 @@ func serviceNetworkFailure(err error) (label, class string) {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
 		return "connection timed out", "timeout"
-	case errors.Is(err, syscall.ECONNREFUSED), runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(10061)):
+	case hostplatform.ConnectionRefused(err):
 		return "connection refused", "not_found"
 	case errors.As(err, &dns):
 		return "name not resolved", "not_found"

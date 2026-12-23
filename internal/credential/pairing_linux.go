@@ -44,13 +44,20 @@ func tightenPairingFile(file *os.File, mode os.FileMode, directory bool) error {
 		return err
 	}
 	if (directory && !info.IsDir()) || (!directory && !info.Mode().IsRegular()) {
-		return errors.New("pairing key storage has an unexpected file type")
+		return errors.New("private credential storage has an unexpected file type")
 	}
 	if info.Mode().Perm() != mode {
 		if err := file.Chmod(mode); err != nil {
-			return fmt.Errorf("tighten pairing key permissions: %w", err)
+			return fmt.Errorf("tighten private credential permissions: %w", err)
 		}
-		log.Print("tightened pairing key storage permissions")
+		verified, err := file.Stat()
+		if err != nil {
+			return err
+		}
+		if verified.Mode().Perm() != mode {
+			return errors.New("filesystem did not enforce private credential permissions")
+		}
+		log.Print("tightened private credential storage permissions")
 	}
 	return nil
 }
@@ -73,4 +80,27 @@ func readPairingKey(path string) ([]byte, error) {
 		return nil, errors.New("stored pairing key exceeds 32 KiB")
 	}
 	return data, err
+}
+
+const privateCredentialFiles = true
+
+func readPrivateCredential(path string) ([]byte, error) {
+	if err := tightenPairingMode(filepath.Dir(path), 0700, true); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrNotStored
+		}
+		return nil, err
+	}
+	file, err := openPairingPath(path, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNotStored
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if err := tightenPairingFile(file, 0600, false); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(file)
 }

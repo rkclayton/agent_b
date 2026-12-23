@@ -24,11 +24,8 @@ const (
 	DefaultMemoryMaxTokens = 4000
 )
 
-// ConfigurationSetAsideNotice is said once when a file below the floor was kept
-// aside and the load began again from the template. Item 2x0: refusing it told
-// the operator to install a release he could not get, and every later install met
-// the same file, because an uninstall keeps the data folder.
-const ConfigurationSetAsideNotice = "Settings from a release too old to read were kept as %s; Agent_b started with new settings. Chats and memory are unchanged."
+// ConfigurationSetAsideNotice names the original file retained after migration.
+const ConfigurationSetAsideNotice = "Older settings were migrated; the original settings were kept as %s."
 
 func Load(path string) (*Config, bool, bool, error) {
 	return LoadWithTemplate(path, filepath.Join(filepath.Dir(path), "harness.example.json"))
@@ -61,6 +58,7 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	if err != nil {
 		return nil, false, false, err
 	}
+	original := data
 	data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
 	var legacy struct {
 		Shell map[string]json.RawMessage `json:"shell"`
@@ -92,19 +90,24 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	if err := json.Unmarshal(data, &metadata); err != nil {
 		return nil, false, created, err
 	}
-	if metadata.ConfigVersion == nil || *metadata.ConfigVersion < MinimumConfigVersion {
+	oldVersion := metadata.ConfigVersion == nil || *metadata.ConfigVersion < MinimumConfigVersion
+	version := MinimumConfigVersion
+	if oldVersion {
 		if created {
 			return nil, false, created, errors.New("the configuration template is below the supported schema")
 		}
-		return loadAfterSettingAside(path, examplePath, dataRoot, metadata.ConfigVersion, data)
+	} else {
+		version = *metadata.ConfigVersion
+		if version != MinimumConfigVersion && version != CurrentConfigVersion {
+			return nil, false, created, fmt.Errorf("config_version: unsupported value %d (current %d)", version, CurrentConfigVersion)
+		}
 	}
-	if *metadata.ConfigVersion != MinimumConfigVersion && *metadata.ConfigVersion != CurrentConfigVersion {
-		return nil, false, created, fmt.Errorf("config_version: unsupported value %d (current %d)", *metadata.ConfigVersion, CurrentConfigVersion)
-	}
-	version := *metadata.ConfigVersion
-	connectionKeyMigrated, data, err := migrateConnectionAPIKeys(data)
-	if err != nil {
-		return nil, false, created, err
+	connectionKeyMigrated := false
+	if !oldVersion {
+		connectionKeyMigrated, data, err = migrateConnectionAPIKeys(data)
+		if err != nil {
+			return nil, false, created, err
+		}
 	}
 	schemaMigrated, data, err := migrateSchemaVersion(data, version)
 	if err != nil {
@@ -143,6 +146,17 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 			textSizeMigrated = true
 		}
 	}
+	if oldVersion && cfg.Profiles.Active == "" {
+		entries, _ := os.ReadDir(filepath.Join(dataRoot, "profiles"))
+		for _, entry := range entries {
+			if entry.IsDir() {
+				cfg.Profiles.Names = append(cfg.Profiles.Names, entry.Name())
+			}
+		}
+		if len(cfg.Profiles.Names) > 0 {
+			cfg.Profiles.Active = cfg.Profiles.Names[0]
+		}
+	}
 	applyDefaults(&cfg)
 	ownersMigrated, err := EnsureAgentOwnerIDs(cfg.Agents)
 	if err != nil {
@@ -171,60 +185,48 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	if err := cfg.Validate(); err != nil {
 		return nil, false, created, err
 	}
+	if oldVersion {
+		// A stored key takes precedence over an obsolete inline copy. An older
+		// file with only an inline key is imported by ResolveConnectionCredentials.
+		for i := range cfg.Connections {
+			connection := &cfg.Connections[i]
+			if connection.APIKey == "" {
+				continue
+			}
+			name := connection.Credential
+			if name == "" {
+				name = connection.ID
+			}
+			store, err := credential.NewNamed(dataRoot, name)
+			if err != nil {
+				return nil, false, created, err
+			}
+			if store.Status().Stored {
+				connection.Credential, connection.APIKey = name, ""
+			}
+		}
+	}
 	if err := ResolveConnectionCredentials(&cfg, dataRoot); err != nil {
 		return nil, false, created, err
 	}
-	migrated := retired || ownersMigrated || connectionKeyMigrated || schemaMigrated || profilesMigrated || skillsMigrated || textSizeMigrated || commandLimitsMigrated || memoryLimitMigrated
+	migrated := oldVersion || retired || ownersMigrated || connectionKeyMigrated || schemaMigrated || profilesMigrated || skillsMigrated || textSizeMigrated || commandLimitsMigrated || memoryLimitMigrated
+	if oldVersion {
+		schema := "unversioned"
+		if metadata.ConfigVersion != nil {
+			schema = fmt.Sprintf("schema%d", *metadata.ConfigVersion)
+		}
+		kept := fmt.Sprintf("%s.%s-%s", filepath.Base(path), schema, time.Now().Format("20060102-150405.000000000"))
+		if err := WriteSettingsFile(filepath.Join(filepath.Dir(path), kept), original); err != nil {
+			return nil, false, created, err
+		}
+		cfg.LoadNotices = append(cfg.LoadNotices, fmt.Sprintf(ConfigurationSetAsideNotice, kept))
+	}
 	if migrated {
 		if err := cfg.Save(path); err != nil {
 			return nil, false, created, err
 		}
 	}
 	return &cfg, migrated, created, nil
-}
-
-// loadAfterSettingAside renames a file below the floor, byte for byte, beside
-// itself and loads again from the template, with one notice naming the kept file.
-// The profile catalog is carried over: it is the index to the chats and memory
-// in the data folder, and without it the first start would migrate over them.
-func loadAfterSettingAside(path, examplePath, dataRoot string, version *int, old []byte) (*Config, bool, bool, error) {
-	var carried struct {
-		Profiles ProfileCatalog `json:"profiles"`
-	}
-	_ = json.Unmarshal(old, &carried)
-	if carried.Profiles.Active == "" {
-		// A file without a catalog beside profile folders already made: name them,
-		// rather than migrate the data root over the first one.
-		entries, _ := os.ReadDir(filepath.Join(dataRoot, "profiles"))
-		for _, entry := range entries {
-			if entry.IsDir() {
-				carried.Profiles.Names = append(carried.Profiles.Names, entry.Name())
-			}
-		}
-		if len(carried.Profiles.Names) > 0 {
-			carried.Profiles.Active = carried.Profiles.Names[0]
-		}
-	}
-	schema := "unversioned"
-	if version != nil {
-		schema = fmt.Sprintf("schema%d", *version)
-	}
-	kept := fmt.Sprintf("%s.%s-%s", filepath.Base(path), schema, time.Now().Format("20060102-150405"))
-	if err := os.Rename(path, filepath.Join(filepath.Dir(path), kept)); err != nil {
-		return nil, false, false, fmt.Errorf("set aside a configuration too old to read: %w", err)
-	}
-	cfg, migrated, created, err := LoadWithRoots(path, examplePath, dataRoot)
-	if err != nil {
-		return nil, false, created, err
-	}
-	if carried.Profiles.Active != "" {
-		cfg.Profiles = carried.Profiles
-		if err := cfg.Save(path); err != nil {
-			return nil, false, created, err
-		}
-	}
-	cfg.LoadNotices = append(cfg.LoadNotices, fmt.Sprintf(ConfigurationSetAsideNotice, kept))
-	return cfg, migrated, created, nil
 }
 
 func cloneSkillSettings(source map[string]SkillSetting) map[string]SkillSetting {

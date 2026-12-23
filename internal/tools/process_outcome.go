@@ -3,7 +3,7 @@ package tools
 import (
 	"crypto/sha256"
 	"fmt"
-	"runtime"
+	"harness/internal/hostplatform"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -77,12 +77,8 @@ func CommandOperation(command string) string {
 }
 
 func commandExit(out *CommandOutcome, exit int) {
-	code := int64(exit)
-	if runtime.GOOS == "windows" {
-		native := uint32(exit)
-		out.NativeExit = &native
-		code = int64(int32(native))
-	}
+	code, native := hostplatform.ExitCode(exit)
+	out.NativeExit = native
 	out.Exit = &code
 }
 

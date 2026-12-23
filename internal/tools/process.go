@@ -34,7 +34,7 @@ type managedProcess struct {
 
 func (item *managedProcess) treeActive() bool {
 	owner, ok := item.process.(interface{ managedTree() *managedCommandTree })
-	return ok && owner.managedTree() != nil && owner.managedTree().active()
+	return ok && owner.managedTree() != nil && owner.managedTree().Active()
 }
 
 type Process struct {

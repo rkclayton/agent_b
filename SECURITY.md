@@ -93,11 +93,11 @@ an unelevated isolated probe then signed and timestamped successfully. This wide
 not to another host.
 
 Model-connection API keys are not stored in `harness.json`. A connection keeps a lowercase credential reference;
-the corresponding value is protected with Windows DPAPI under the launching user's scope and decrypted into the in-memory connection when configuration loads.
+the corresponding value is kept in the platform credential store (Windows user-scope DPAPI or Linux account-only file permissions) and read into the in-memory connection when configuration loads.
 Masked API responses and configuration events expose only `•••• set`, and request/event logs do not contain the key.
 
 The desktop broker identity and completed phone pairing are durable so an update or restart does not require pairing again.
-Each is a separate named user-scoped DPAPI blob under the operator data root, using the same credential-store write, replacement,
+Each is a separate named platform-protected credential under the operator data root, using the same credential-store write, replacement,
 and read-back path as connection credentials. The protected blobs are available to code running as the same Windows user;
 they are not exposed through configuration, logs, events, prompts, diagnostics, or tool results.
 The Linux build stores its pairing identity and pair record in key files with mode 0600 in a 0700 directory, and tightens loose permissions at startup.
@@ -107,7 +107,7 @@ and item-stuck events each send one sealed push even when the phone has no live 
 the pairing log records only the fixed push kind and the broker's accepted, refused, or no-token outcome.
 
 The Discord webhook follows the same credential rule: `harness.json` contains only `notifications.discord_credential`,
-while the URL is user-scoped DPAPI data and is never returned by APIs or written to events.
+while the URL is platform-protected credential data and is never returned by APIs or written to events.
 Notifications run in the non-elevated harness process as the operator.
 Their dedicated client accepts only an HTTPS Discord webhook path on an exact supported Discord host, refuses redirects, disables mention parsing,
 and cancels delivery when that configured destination changes; removing the credential removes that in-memory destination.
@@ -186,10 +186,10 @@ foreign request or redirect hosts are refused with a mismatch line. An `exec:` c
 Bearer values remain in process memory, model-supplied authorization values are redacted from durable/UI projections,
 and any reflected token is scrubbed from returned content. Registration grants credential authority for one host; it is no longer a network reach allow-list.
 
-**User-scope DPAPI protects a stored secret at rest and from other users of this machine.
-Any code running as the same Windows user can ask Windows to decrypt these blobs.** Connector credentials added in Settings are kept this way,
+**Windows user-scope DPAPI protects a stored secret at rest and from other users of this machine. Linux stores secrets in account-only files (0600) in a private data directory (0700), without encryption at rest.
+Code running as the same account can access these secrets.** Connector credentials added in Settings are kept this way,
 one blob per name beside the model-connection credentials, and a plain record beside them holds each credential's name, kind,
-approved addresses and date — never a secret. Entra definitions and MSAL refresh/account caches are separate DPAPI blobs;
+approved addresses and date — never a secret. Entra definitions and MSAL refresh/account caches are separate platform-protected credential files;
 MSAL access-token entries are removed before persistence and remain in process memory. A credential is attached only to a request whose origin (scheme,
 host and port) equals the approved one exactly; http, another port, another host,
 and any redirect that leaves the origin are refused before the credential is read, and a redirect is never followed carrying one. This holds for stored keys,
@@ -317,7 +317,7 @@ A verified operator browser receives an HttpOnly, SameSite=Strict session cookie
 the native WebView2 host carries its bootstrap capability in the URL fragment, removes it before making the exchange request,
 and receives the same HttpOnly cookie. `/api/state` and `/api/events` require the cookie and no longer return the mutation capability.
 Every mutation requires both the cookie and the `X-AgentB-Mutation-Token` header, and a missing or invalid capability returns an empty 401.
-Settings may read one connection's user-DPAPI API key through a mutation-protected connection route only after the operator presses Show;
+Settings may read one connection's platform-protected API key through a mutation-protected connection route only after the operator presses Show;
 the browser drops it after 30 seconds, and the route never publishes, logs, persists, or phone-projects the value.
 A phone is a full-authority operator surface only after the broker pairing described above;
 the broker carries ciphertext and the phone's in-process app-message requests receive only their paired-device context, never the browser capabilities.

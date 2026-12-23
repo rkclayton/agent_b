@@ -22,3 +22,7 @@ fragment. Keep that URL private. Add your model connection in Setup, then open
 **Settings → Devices** and scan the QR code from the phone app.
 
 Press Ctrl+C on the Linux host to stop. Download a new archive to update.
+
+Saved API keys and sign-in caches use private account-only files. For browser sign-in, Settings shows the authorization link and callback port. Forward that port over SSH (the same local and remote port) while signing in from your browser. Microsoft device-code sign-in can also be used.
+
+Install Chromium, Chrome or Edge on the Linux host to use Agent_b's headless browser tools. They keep a separate profile; no graphical desktop is required.

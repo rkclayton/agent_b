@@ -26,8 +26,8 @@ func TestNamedStoreUsesContainedDeterministicPath(t *testing.T) {
 }
 
 func TestNamedStoreReadsLegacyCredentialFileAndWritesCurrentName(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("DPAPI is Windows-only")
+	if runtime.GOOS != "windows" && runtime.GOOS != "linux" {
+		t.Skip("credential storage unavailable on this platform")
 	}
 	store, err := NewNamed(t.TempDir(), "acme")
 	if err != nil {

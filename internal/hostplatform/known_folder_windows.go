@@ -1,10 +1,8 @@
-package tools
+package hostplatform
 
 import "golang.org/x/sys/windows"
 
-func init() { knownFolderPath = windowsKnownFolderPath }
-
-func windowsKnownFolderPath(name string) (string, bool) {
+func KnownFolderPath(name string) (string, bool) {
 	folders := map[string]*windows.KNOWNFOLDERID{
 		"downloads": windows.FOLDERID_Downloads,
 		"documents": windows.FOLDERID_Documents,

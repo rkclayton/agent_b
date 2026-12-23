@@ -27,7 +27,7 @@ func TestManagedCommandKeepsItsDescendantInTheRun36z(t *testing.T) {
 		t.Fatal("missing inherited output notice")
 	}
 	owner := process.(*execShellProcess).managedTree()
-	if !owner.active() {
+	if !owner.Active() {
 		t.Fatal("background child lost at command exit")
 	}
 	var pid uint32

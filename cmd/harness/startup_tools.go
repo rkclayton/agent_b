@@ -69,8 +69,8 @@ func (a *harnessApp) wireTools() {
 	recallTool.SetConfig(a.web.ConfigSnapshot)
 	recallTool.SetRegistry(a.registry)
 	fetchTool := tools.NewFetch(a.cfg.Tools.Fetch)
-	if hostplatform.Desktop {
-		if startsHelpers {
+	if hostplatform.SupportsKeptBrowser {
+		if startsHelpers && hostplatform.Desktop {
 			if err := removeLegacyBrowserProfiles(a.paths.Data, filepath.Join(os.TempDir(), "agentb-browser")); err != nil {
 				log.Printf("browser migration: %v", err)
 			}

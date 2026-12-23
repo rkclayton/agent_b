@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"harness/internal/hostplatform"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -264,18 +264,7 @@ func (s *LanguageSetup) installCommand(language string) (string, []string, error
 		return "", nil, errors.New("Install Node.js and npm, then recheck")
 	}
 	args := []string{"install", "--no-audit", "--no-fund", "--ignore-scripts", "--no-save"}
-	if runtime.GOOS != "windows" {
-		npm, err := exec.LookPath("npm")
-		if err != nil {
-			return "", nil, errors.New("Install npm, then recheck")
-		}
-		return npm, append(args, recipe.packages...), nil
-	}
-	npmCLI := filepath.Join(filepath.Dir(node), "node_modules", "npm", "bin", "npm-cli.js")
-	if _, err := os.Stat(npmCLI); err != nil {
-		return "", nil, errors.New("Install npm beside Node.js, then recheck")
-	}
-	return node, append(append([]string{npmCLI}, args...), recipe.packages...), nil
+	return hostplatform.NPMCommand(node, append(args, recipe.packages...))
 }
 
 func (s *LanguageSetup) install(ctx context.Context, language string) error {

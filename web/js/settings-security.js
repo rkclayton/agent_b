@@ -110,6 +110,7 @@ function credentialRows(query) {
   ${entries.length ? `<form data-credential-search><label>Find by name <input id="credential-search" type="search" maxlength="128" value="${attr(query)}"></label><button type="submit">Search</button></form>` : ""}
   ${listed || (term ? '<p role="status">No matching credentials.</p>' : "")}
   ${credentialKind ? credentialForm() : '<button type="button" data-action="credential-open-add">Add credential</button>'}
+  ${credentialDevice.authorization_url ? `<a href="${attr(credentialDevice.authorization_url)}" target="_blank" rel="noopener noreferrer">Open sign-in</a>` : ""}
   ${credentialErrorField ? "" : feedback(credentialMessage, credentialAlarm)}
   </section>`;
 }
@@ -284,7 +285,7 @@ function sessionControls(active) {
 export function renderSecurityPage(page, active, context) {
   useSettingsContext(context);
   if (store.headless && page === "credentials") {
-    return row("Stored credentials", "Unavailable on Linux because this vault uses Windows DPAPI.") + connectors(context);
+    return row("Protection", "Linux account-only file permissions") + shell(page, context);
   }
   return page === "session" ? sessionControls(active) : shell(page, context);
 }

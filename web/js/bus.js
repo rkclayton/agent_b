@@ -474,7 +474,7 @@ export function ignoreStatus(...statuses) {
 }
 export async function api(path, body, method = "POST", requestOptions = {}) {
 	if (method === "GET" && path === "/api/state" && store.selection.session_id) path += `?session=${encodeURIComponent(store.selection.session_id)}`;
-  const { audio, ...fetchOptions } = requestOptions;
+  const { audio, onProgress, ...fetchOptions } = requestOptions;
   const options = { ...fetchOptions, method, headers: { ...(requestOptions.headers || {}) } };
   if ((method !== "GET" && method !== "HEAD") || ["/api/credentials", "/api/browser-data", "/api/phone-access"].includes(path)) options.headers["X-AgentB-Mutation-Token"] = store.mutation_token;
   if (body !== undefined) { options.headers["Content-Type"] = "application/json"; options.body = JSON.stringify(body); }
@@ -487,6 +487,28 @@ export async function api(path, body, method = "POST", requestOptions = {}) {
     const error = new Error((await response.text()).trim());
     error.status = response.status;
     throw error;
+  }
+  if (onProgress && response.ok && response.headers.get("Content-Type")?.startsWith("application/x-ndjson")) {
+    const reader = response.body.pipeThrough(new globalThis.TextDecoderStream()).getReader();
+    let pending = "", result;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        pending += value;
+        const lines = pending.split("\n");
+        pending = lines.pop();
+        for (const line of lines) {
+          if (!line) continue;
+          const item = JSON.parse(line);
+          if (item.error) throw new Error(item.error);
+          if (item.authorization_url) onProgress(item);
+          else result = item;
+        }
+      }
+      if (!result) throw new Error("Sign-in did not complete.");
+      return result;
+    } finally { await reader.cancel(); }
   }
   const data = await response.json().catch(() => ({}));
   // item 35e: a failed request names its path family and status, so a page error says which request failed

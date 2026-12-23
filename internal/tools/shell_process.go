@@ -179,7 +179,7 @@ func (p *execShellProcess) Wait() (int, error) {
 func (p *execShellProcess) managedTree() *managedCommandTree { return p.tree }
 func (p *execShellProcess) KillTree() {
 	if p.tree != nil {
-		p.tree.stop()
+		p.tree.Stop()
 		return
 	}
 	killProcessTree(p.cmd.Process.Pid)

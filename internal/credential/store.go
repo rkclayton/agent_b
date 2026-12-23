@@ -26,7 +26,7 @@ var credentialName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 var (
 	ErrNotStored   = errors.New("credential is not stored")
-	ErrUnsupported = errors.New("credential storage is supported only on Windows")
+	ErrUnsupported = errors.New("credential storage is unavailable on this platform")
 )
 
 type Status struct {
@@ -83,6 +83,9 @@ func (s *Store) Read() ([]byte, error) {
 	if s.localKey {
 		return readPairingKey(s.path)
 	}
+	if privateCredentialFiles {
+		return readPrivateCredential(s.readPath())
+	}
 	path := s.readPath()
 	protected, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -103,6 +106,15 @@ func (s *Store) Write(password []byte) error {
 		return errors.New("password is required")
 	}
 	if s.localKey {
+		if err := tightenPairingMode(filepath.Dir(s.path), 0700, true); err != nil {
+			return err
+		}
+		return s.writeProtected(s.path, password)
+	}
+	if privateCredentialFiles {
+		if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
+			return err
+		}
 		if err := tightenPairingMode(filepath.Dir(s.path), 0700, true); err != nil {
 			return err
 		}

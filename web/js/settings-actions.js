@@ -798,12 +798,13 @@ export async function runAction(event, button, action, id) {
 			settingsState.credentialList = (await api("/api/credentials", {
 				action: microsoft ? "sign_in" : "add_entra", name, origin,
 				tenant: field("#credential-tenant"), client_id: field("#credential-client-id"), scopes: field("#credential-scopes"),
-			})).credentials || [];
+			}, "POST", credentialSignInProgress(name))).credentials || [];
 			for (const selector of ["#credential-entra-name", "#credential-entra-origin", "#credential-tenant", "#credential-client-id", "#credential-scopes"]) {
 				const input = sheet.querySelector(selector);
 				if (input) input.value = "";
 				actionDrafts.delete(selector.slice(1));
 			}
+			settingsState.credentialDevice = {};
 			settingsState.credentialMessage = microsoft ? "Signed in" : "Entra credential added — sign in when ready";
 			settingsState.credentialKind = "";
 			settingsState.credentialEditName = "";
@@ -837,7 +838,7 @@ export async function runAction(event, button, action, id) {
 		settingsState.credentialAlarm = false;
 		render();
 		try {
-			const result = await api("/api/credentials", { action: verb, name: id });
+			const result = await api("/api/credentials", { action: verb, name: id }, "POST", credentialSignInProgress(id));
 			if (verb === "device_code") {
 				settingsState.credentialDevice = { name: id, ...result };
 				settingsState.credentialMessage = result.message || "Use the code shown above";
@@ -848,6 +849,7 @@ export async function runAction(event, button, action, id) {
 				settingsState.credentialMessage = verb === "sign_out" ? "signed out" : "signed in";
 			}
 		} catch (error) {
+			settingsState.credentialDevice = {};
 			settingsState.credentialMessage = error.message;
 			settingsState.credentialAlarm = true;
 		}
@@ -903,4 +905,13 @@ export async function runAction(event, button, action, id) {
   if (action === "copy") {
     if (button.dataset.value) await navigator.clipboard?.writeText(button.dataset.value);
   }
+}
+
+function credentialSignInProgress(name) {
+  return { onProgress: (progress) => {
+    settingsState.credentialDevice = { name, ...progress };
+    settingsState.credentialMessage = progress.callback_port ? `Forward localhost port ${progress.callback_port} to the same port on the Linux host, then open sign-in.` : "Open sign-in in your browser.";
+    settingsState.credentialAlarm = false;
+    render();
+  } };
 }

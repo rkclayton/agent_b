@@ -8,6 +8,7 @@ import (
 	"harness/internal/events"
 	"maps"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -345,6 +346,10 @@ func (s *Server) credentialsEndpoint(w http.ResponseWriter, r *http.Request) {
 			}
 			switch strings.TrimSpace(body.Action) {
 			case "sign_in":
+				if s.headless {
+					s.headlessCredentialSignIn(w, r, provider, vault, name)
+					return
+				}
 				if _, err := provider.SignIn(r.Context(), name); err != nil {
 					message := "sign-in did not complete: " + err.Error()
 					if entry.Microsoft && (strings.Contains(message, "AADSTS65002") || strings.Contains(message, "AADSTS53003") || strings.Contains(message, "AADSTS50105")) {
@@ -388,4 +393,46 @@ func (s *Server) credentialsEndpoint(w http.ResponseWriter, r *http.Request) {
 	default:
 		method(w)
 	}
+}
+
+// Keep the request open while the operator signs in in their own browser.
+// The callback listener belongs to the provider; the SSH-forwardable port is
+// shown to the operator alongside the authorization link.
+func (s *Server) headlessCredentialSignIn(w http.ResponseWriter, r *http.Request, provider identity.Provider, vault *credential.Vault, name string) {
+	interactive, ok := provider.(interface {
+		Interactive(context.Context, string, func(string) error) (string, error)
+	})
+	if !ok {
+		writeError(w, http.StatusBadRequest, "This sign-in provider has no browser flow.", "credentials")
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.Header().Set("Cache-Control", "no-store")
+	encoder := json.NewEncoder(w)
+	controller := http.NewResponseController(w)
+	_, err := interactive.Interactive(r.Context(), name, func(address string) error {
+		target, err := url.Parse(address)
+		if err != nil {
+			return err
+		}
+		callback, err := url.Parse(target.Query().Get("redirect_uri"))
+		if err != nil {
+			return err
+		}
+		if err := encoder.Encode(map[string]string{"authorization_url": address, "callback_port": callback.Port()}); err != nil {
+			return err
+		}
+		return controller.Flush()
+	})
+	if err != nil {
+		_ = encoder.Encode(map[string]string{"error": "Sign-in did not complete: " + err.Error()})
+		return
+	}
+	vault.NotifyChanged(name)
+	entries, err := vault.List()
+	if err != nil {
+		_ = encoder.Encode(map[string]string{"error": "Credentials could not be listed."})
+		return
+	}
+	_ = encoder.Encode(map[string]any{"credentials": credentialListing(r.Context(), entries)})
 }

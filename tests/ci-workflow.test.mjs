@@ -14,11 +14,13 @@ test("CI references no secret and never installs, signs, or contacts operator se
 });
 
 test("one completed branch run must cover every required job on the release commit", async () => {
-  const { verifiedRun, requiredJobs } = await import("../tools/release-ci.mjs");
+  const { greenRuns, verifiedRun, requiredJobs } = await import("../tools/release-ci.mjs");
   const sha = "a".repeat(40);
   const jobs = requiredJobs.map(name => ({ name, status: "completed", conclusion: "success" }));
   const run = { headSha: sha, status: "completed", conclusion: "success", jobs };
   assert.ok(verifiedRun(run, sha));
+  const rows = [["main", "in_progress", ""], ["main", "completed", "failure"], ["topic", "completed", "success"], ["v1.2.3", "completed", "success"]].map(([headBranch, status, conclusion]) => ({ headBranch, status, conclusion }));
+  assert.deepEqual(greenRuns(rows).map(row => row.headBranch), ["topic"]);
   assert.equal(verifiedRun(run, "b".repeat(40)), false);
   for (const job of jobs) {
     const remaining = jobs.filter(other => other !== job);

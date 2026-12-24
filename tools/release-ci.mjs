@@ -15,6 +15,8 @@ export function verifiedRun(run, sha) {
     job.name === name && job.status === "completed" && job.conclusion === "success"));
 }
 
+export const greenRuns = rows => rows.filter(row => !/^v\d+\.\d+\.\d+$/.test(row.headBranch) && row.status === "completed" && row.conclusion === "success");
+
 export function checkReleaseCI(sha, branch) {
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error("expected a full commit SHA");
   const gh = args => JSON.parse(execFileSync("gh", args, { encoding: "utf8" }));
@@ -22,11 +24,11 @@ export function checkReleaseCI(sha, branch) {
   const args = ["run", "list", "--workflow", "ci.yml", "--event", "push", "--commit", sha,
     "--json", "databaseId,headBranch," + fields, "--limit", "50"];
   if (branch) args.push("--branch", branch);
-  const run = gh(args).find(row => !/^v\d+\.\d+\.\d+$/.test(row.headBranch));
-  if (!run || run.status !== "completed" || run.conclusion !== "success") throw new Error("no completed green branch run on " + sha);
-  const result = gh(["run", "view", String(run.databaseId), "--json", fields + ",jobs"]);
-  if (!verifiedRun(result, sha)) throw new Error("required jobs did not all pass on " + sha);
-  return run.databaseId;
+  // One complete green run on this commit is enough, whichever branch it was pushed to.
+  for (const run of greenRuns(gh(args))) {
+    if (verifiedRun(gh(["run", "view", String(run.databaseId), "--json", fields + ",jobs"]), sha)) return run.databaseId;
+  }
+  throw new Error("no completed green branch run with every required job on " + sha);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === import.meta.filename) {

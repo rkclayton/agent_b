@@ -61,7 +61,7 @@ type Outcome struct {
 	ApplicationRoot string `json:"application_root,omitempty"`
 }
 
-var installedVersion = regexp.MustCompile(`Agent_b (v?[0-9][0-9A-Za-z.\-+]*) is installed`)
+var installedVersion = regexp.MustCompile(`(?i)agent_b (v?[0-9][0-9A-Za-z.\-+]*) is installed`)
 
 // readProgressPhases returns every line of the progress file in order. A file that
 // cannot be read is not a failure: the installer may not have written it yet.

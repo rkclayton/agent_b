@@ -50,7 +50,7 @@ func retryStartup() {
 func showStartupFailure(message, report string) {
 	hwnd := createStartupFailureWindow(message, report, true)
 	if hwnd == 0 {
-		showInstallBox("Agent_b", message+"\n\n"+report, messageBoxIconError)
+		showInstallBox("agent_b", message+"\n\n"+report, messageBoxIconError)
 		return
 	}
 	var next windowMessage
@@ -120,7 +120,7 @@ func createStartupFailureWindow(message, report string, shown bool) uintptr {
 	class.size = uint32(unsafe.Sizeof(class))
 	procUnregisterClass.Call(uintptr(unsafe.Pointer(className)), instance) // a second window needs its own procedure
 	procRegisterClassEx.Call(uintptr(unsafe.Pointer(&class)))
-	title, _ := syscall.UTF16PtrFromString("Agent_b could not start")
+	title, _ := syscall.UTF16PtrFromString("agent_b could not start")
 	hwnd, _, _ := procCreateWindowEx.Call(0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(title)),
 		wsOverlappedWindow, cwUseDefault, cwUseDefault, 640, startupFailureHeight, 0, 0, instance, 0)
 	if hwnd == 0 {

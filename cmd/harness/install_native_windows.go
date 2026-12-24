@@ -270,6 +270,10 @@ func writeShellLink(spec shortcutSpec) error {
 	if result, _, _ := syscall.SyscallN(comMethod(persist, 6), uintptr(unsafe.Pointer(persist)), uintptr(unsafe.Pointer(path)), 1); failedHRESULT(result) {
 		return fmt.Errorf("save shell link: HRESULT 0x%x", result)
 	}
+	// Windows keeps the letter case of a shortcut it overwrites, and the Start menu shows that name
+	if err := os.Rename(spec.Path, spec.Path); err != nil {
+		return fmt.Errorf("shell-link name: %w", err)
+	}
 	return nil
 }
 func stopNativeInstalledProcess(application, data string, log *installLog) (bool, error) {
@@ -292,11 +296,11 @@ func stopNativeInstalledProcess(application, data string, log *installLog) (bool
 	name, _ := windows.UTF16PtrFromString(stopEventName(application, marker.PID))
 	event, _, _ := procOpenEvent.Call(0x0002, 0, uintptr(unsafe.Pointer(name)))
 	if event == 0 {
-		return false, fmt.Errorf("Agent_b PID %d could not be stopped through its scoped event; installation was not changed", marker.PID)
+		return false, fmt.Errorf("agent_b PID %d could not be stopped through its scoped event; installation was not changed", marker.PID)
 	}
 	defer windows.CloseHandle(windows.Handle(event))
 	if ok, _, _ := procSetEvent.Call(event); ok == 0 {
-		return false, fmt.Errorf("signal Agent_b PID %d", marker.PID)
+		return false, fmt.Errorf("signal agent_b PID %d", marker.PID)
 	}
 	log.printf("STOP REQUESTED: Agent_b PID %d through the scoped event", marker.PID)
 	started := time.Now()
@@ -306,7 +310,7 @@ func stopNativeInstalledProcess(application, data string, log *installLog) (bool
 	}
 	if processRunning(marker.PID, marker.Created) {
 		if err := endNativeInstalledProcess(marker, application); err != nil {
-			return false, fmt.Errorf("Agent_b PID %d could not be ended after the graceful stop wait: %w; installation was not changed", marker.PID, err)
+			return false, fmt.Errorf("agent_b PID %d could not be ended after the graceful stop wait: %w; installation was not changed", marker.PID, err)
 		}
 		log.printf("STOP FORCED: Agent_b PID %d ended after the graceful stop signal; waited %s", marker.PID, time.Since(started).Round(time.Millisecond))
 	}
@@ -445,7 +449,7 @@ func runNativeUninstall(application, data, startMenu, sendTo, uninstallRegistry 
 	defer func() {
 		switch {
 		case err != nil && !quiet:
-			uninstallNotice("Agent_b could not be uninstalled", "Windows could not finish uninstalling Agent_b.", err.Error())
+			uninstallNotice("agent_b could not be uninstalled", "Windows could not finish uninstalling agent_b.", err.Error())
 		case err == nil && worker && purge && !quiet:
 			uninstallNotice(uninstallComplete, uninstallDeleted, "")
 		case err == nil && worker && !purge:
@@ -541,7 +545,7 @@ func runNativeUninstall(application, data, startMenu, sendTo, uninstallRegistry 
 		}
 	}
 	if processIsElevated() && canonicalInstallRoot(application) {
-		script := "$ErrorActionPreference='Stop'; $account=Get-LocalUser -Name 'agentb-svc' -ErrorAction SilentlyContinue; if($account -and $account.Description -eq 'Dedicated low-privilege account for AgentB'){Get-NetFirewallRule -DisplayName 'AgentB-Svc-*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; Remove-LocalUser -SID $account.SID}"
+		script := "$ErrorActionPreference='Stop'; $account=Get-LocalUser -Name 'agentb-svc' -ErrorAction SilentlyContinue; if($account -and $account.Description -eq 'Dedicated low-privilege account for Agent_b'){Get-NetFirewallRule -DisplayName 'AgentB-Svc-*' -ErrorAction SilentlyContinue | Remove-NetFirewallRule; Remove-LocalUser -SID $account.SID}"
 		command := exec.Command(filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", script)
 		quietproc.Quiet(command)
 		if cleanupErr := command.Run(); cleanupErr != nil {

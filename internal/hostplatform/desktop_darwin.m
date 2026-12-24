@@ -68,7 +68,7 @@ void agentb_desktop_main(void) {
         NSMenuItem *appItem = [NSMenuItem new];
         [menu addItem:appItem];
         NSMenu *appMenu = [NSMenu new];
-        [appMenu addItemWithTitle:@"Quit Agent_b" action:@selector(terminate:) keyEquivalent:@"q" ];
+        [appMenu addItemWithTitle:@"Quit agent_b" action:@selector(terminate:) keyEquivalent:@"q" ];
         appItem.submenu = appMenu;
         NSMenuItem *editItem = [menu addItemWithTitle:@"Edit" action:nil keyEquivalent:@"" ];
         NSMenu *edit = [[NSMenu alloc] initWithTitle:@"Edit" ];

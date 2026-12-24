@@ -40,12 +40,12 @@ func parseLaunchFlags() launchFlags {
 	// our own window. One process and one binary still:
 	// this is a mode of the server, not a second executable, and the browser
 	// path stays supported for every case where the runtime is absent.
-	f.window = flag.Bool("window", false, "host the page in Agent_b's own window (desktop build, system web view)")
+	f.window = flag.Bool("window", false, "host the page in agent_b's own window (desktop build, system web view)")
 	// install mode. Everything after --install is the installer's,
 	// so it is taken before flag.Parse and passed through untouched — the
 	// PowerShell installer's parameters stay its own and cannot drift from a
 	// second copy of them here.
-	f.install = flag.Bool("install", false, "install Agent_b from this folder; everything after it is passed to the installer")
+	f.install = flag.Bool("install", false, "install agent_b from this folder; everything after it is passed to the installer")
 	f.installModel = flag.String("model", "", "with --install: set up this model server")
 	f.installKey = flag.String("key", "", "with --install: optional model server key")
 	f.installQuiet = flag.Bool("quiet", false, "with --install: print the installer's output to this console (the suite's path)")
@@ -55,8 +55,8 @@ func parseLaunchFlags() launchFlags {
 	f.reopenSession = flag.String("reopen-session", "", "with --install: reopen this chat after the installed app starts")
 	f.reopenWindow = flag.Bool("reopen-window", false, "with --install: return an app-started update to its native window")
 	f.inspectInstallerPath = flag.String("inspect-installer", "", "report whether an installer file carries the pinned release signatures")
-	f.noStart = flag.Bool("NoStart", false, "with --install: install without starting Agent_b")
-	f.uninstall = flag.Bool("uninstall", false, "remove the per-user Agent_b installation")
+	f.noStart = flag.Bool("NoStart", false, "with --install: install without starting agent_b")
+	f.uninstall = flag.Bool("uninstall", false, "remove the per-user agent_b installation")
 	f.uninstallWorker = flag.Bool("uninstall-worker", false, "complete a native uninstall after the installed process exits")
 	f.uninstallParent = flag.Int("uninstall-parent", 0, "parent process to await before native uninstall")
 	f.uninstallRegistry = flag.String("uninstall-registry-path", "", "with --uninstall: exact per-user registration to remove")
@@ -201,7 +201,7 @@ func (a *harnessApp) prepareLaunch() bool {
 	// its window, writes one launcher line, and exits before config work or a bind.
 	if *a.flags.window && strings.TrimSpace(*a.flags.replayPaths) == "" {
 		if pid, activated := activateExistingInstance(a.paths.Data, a.paths.Application); activated {
-			message := fmt.Sprintf("Agent_b activated existing PID %d and exited; no new server started.", pid)
+			message := fmt.Sprintf("agent_b activated existing PID %d and exited; no new server started.", pid)
 			appendLauncherMessage(a.paths.Data, message)
 			log.Print(message)
 			return false

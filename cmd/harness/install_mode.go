@@ -101,7 +101,7 @@ func installStepText(phase string) string {
 	case "finishing":
 		return "Finishing the update"
 	case "restarting":
-		return "Opening Agent_b"
+		return "Opening agent_b"
 	default:
 		return "Preparing the update"
 	}
@@ -214,7 +214,7 @@ func runInstall(options installOptions, args []string) (result int) {
 	}
 	_ = os.Remove(installProgressPath(dataRoot))
 	from := currentDisplayVersion(application)
-	appendProgress(dataRoot, installProgress{Phase: "preflight", Text: "Installing Agent_b " + buildinfo.Current().Tag, From: from})
+	appendProgress(dataRoot, installProgress{Phase: "preflight", Text: "Installing agent_b " + buildinfo.Current().Tag, From: from})
 	if !whatIf {
 		defer func() {
 			action, phase, outcome := "install", "verify", "ok"
@@ -293,7 +293,7 @@ func runInstall(options installOptions, args []string) (result int) {
 	if err := writeInstallMarker(dataRoot, marker); err != nil {
 		return log.fail("could not record that the install began: %v", err)
 	}
-	appendProgress(dataRoot, installProgress{Phase: "starting", Text: "Installing Agent_b " + marker.Version})
+	appendProgress(dataRoot, installProgress{Phase: "starting", Text: "Installing agent_b " + marker.Version})
 
 	var waitInstaller func() error
 	nativeInstall := !options.allUsers && !installerFlagPresent(args, "WhatIf") && (!installerFlagPresent(args, "TestMode") || installerFlagPresent(args, "NativeTestMode"))
@@ -392,16 +392,16 @@ func runInstall(options installOptions, args []string) (result int) {
 			return 0
 		}
 		setStatus(installStepText("restarting"))
-		appendProgress(dataRoot, installProgress{Phase: "restarting", Text: "Starting Agent_b " + marker.Version})
+		appendProgress(dataRoot, installProgress{Phase: "restarting", Text: "Starting agent_b " + marker.Version})
 		if err := launchInstalledAgent(applicationRoot, operatorDataRoot, options.reopenSession, !testNoWindow, log); err != nil {
-			appendProgress(dataRoot, installProgress{Phase: "restarting", Text: fmt.Sprintf("Agent_b %s was installed but failed to start: %v. Transcript: %s", marker.Version, err, log.location()), Done: true})
-			return log.fail("Agent_b was installed but failed to start: %v", err)
+			appendProgress(dataRoot, installProgress{Phase: "restarting", Text: fmt.Sprintf("agent_b %s was installed but failed to start: %v. Transcript: %s", marker.Version, err, log.location()), Done: true})
+			return log.fail("agent_b was installed but failed to start: %v", err)
 		}
 		stopStatus()
 		leftInPlace, err := completeInstallMigration(applicationRoot, operatorDataRoot, installerFlagPresent(args, "TestMode"), log)
 		if err != nil {
-			appendProgress(dataRoot, installProgress{Phase: "finished", Text: fmt.Sprintf("Agent_b %s started, but legacy migration cleanup failed: %v. Transcript: %s", marker.Version, err, log.location()), Done: true})
-			return log.fail("Agent_b started, but legacy migration cleanup failed: %v", err)
+			appendProgress(dataRoot, installProgress{Phase: "finished", Text: fmt.Sprintf("agent_b %s started, but legacy migration cleanup failed: %v. Transcript: %s", marker.Version, err, log.location()), Done: true})
+			return log.fail("agent_b started, but legacy migration cleanup failed: %v", err)
 		}
 		if leftInPlace != "" {
 			log.printf("%s", leftInPlace)
@@ -575,7 +575,7 @@ func launchInstalledAgent(applicationRoot, dataRoot, sessionID string, reopenWin
 	if err := launchNativeInstalled(applicationRoot, dataRoot, configuration, sessionID, reopenWindow, false); err != nil {
 		return err
 	}
-	log.printf("Agent_b is ready at http://127.0.0.1:%s/chat", installedPort(configuration))
+	log.printf("agent_b is ready at http://127.0.0.1:%s/chat", installedPort(configuration))
 	return nil
 }
 
@@ -618,7 +618,7 @@ func launchNativeInstalled(application, data, configuration, sessionID string, w
 	if pid, ready := verifiedExistingInstance(data, application, false); ready {
 		if window {
 			if _, activated := activateExistingInstance(data, application); !activated {
-				return fmt.Errorf("Agent_b is running as PID %d, but its host window could not be activated", pid)
+				return fmt.Errorf("agent_b is running as PID %d, but its host window could not be activated", pid)
 			}
 		}
 		appendInstalledDecision(data, fmt.Sprintf("Agent_b is already running (PID %d answering on port %s); no new server was started.", pid, installedPort(configuration)))
@@ -649,7 +649,7 @@ func launchNativeInstalled(application, data, configuration, sessionID string, w
 	_ = probe.Close()
 	var marker runMarker
 	if raw, err := readMarker(filepath.Join(data, "agent_b-run.json")); err == nil && json.Unmarshal(raw, &marker) == nil && processRunning(marker.PID, marker.Created) {
-		return fmt.Errorf("Agent_b process %d is still running but not responding; it was not closed", marker.PID)
+		return fmt.Errorf("agent_b process %d is still running but not responding; it was not closed", marker.PID)
 	}
 	if err := os.MkdirAll(filepath.Join(data, "logs"), 0o700); err != nil {
 		return err
@@ -670,7 +670,7 @@ func launchNativeInstalled(application, data, configuration, sessionID string, w
 			appendInstalledDecision(data, fmt.Sprintf("Agent_b is ready (PID %d answering on port %s); started as process %d.", pid, installedPort(configuration), pid))
 			// 30k: when the window was asked for, answering is not done; the window is.
 			if window && !waitForVisibleWindow(pid, created, installedWindowTimeout) {
-				return fmt.Errorf("Agent_b started as process %d but its window did not open within %d seconds", pid, int(installedWindowTimeout/time.Second))
+				return fmt.Errorf("agent_b started as process %d but its window did not open within %d seconds", pid, int(installedWindowTimeout/time.Second))
 			}
 			return nil
 		}
@@ -683,7 +683,7 @@ func launchNativeInstalled(application, data, configuration, sessionID string, w
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return fmt.Errorf("Agent_b process %d did not answer within 300 seconds; left running for diagnosis", pid)
+	return fmt.Errorf("agent_b process %d did not answer within 300 seconds; left running for diagnosis", pid)
 }
 
 func installedPort(configuration string) string {

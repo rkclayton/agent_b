@@ -153,7 +153,7 @@ func Install(owner, account string, verify func(string) error) error {
 	}()
 	home := filepath.Join(root, "Home")
 	service, err := manager.CreateService(ServiceName, binary, mgr.Config{
-		DisplayName: "AgentB Runner", Description: "Runs contained chat tools under a Windows service identity.", StartType: mgr.StartManual,
+		DisplayName: "agent_b Runner", Description: "Runs contained chat tools under a Windows service identity.", StartType: mgr.StartManual,
 		ServiceStartName: account, SidType: windows.SERVICE_SID_TYPE_UNRESTRICTED,
 	}, "runner-service", owner, home)
 	if err != nil {

@@ -183,7 +183,7 @@ function Build-WindowsBinaries {
         $null = New-Item -ItemType Directory -Path $resourceDirectory
         Copy-Item -LiteralPath (Join-Path $sourceRoot 'cmd\harness\Agent_b.ico') -Destination (Join-Path $resourceDirectory 'Agent_b.ico')
         $version = $sourceTag.TrimStart('v')
-        $details = @{ProductName='Agent_b'; FileDescription='Agent_b'; FileVersion=$version; ProductVersion=$version}
+        $details = @{ProductName='agent_b'; FileDescription='agent_b'; FileVersion=$version; ProductVersion=$version}
         $details.CompanyName = $company; $details.LegalCopyright = "Copyright (c) 2026 $company"
         $resource = @{
             RT_GROUP_ICON = @{'#1' = @{'0000' = 'Agent_b.ico'}}
@@ -212,7 +212,7 @@ function Build-WindowsBinaries {
         } finally { $env:GOARCH = $previousArchitecture }
         foreach ($program in @($binary, $cliBinary)) {
             $info = (Get-Item -LiteralPath $program).VersionInfo
-            if ($info.ProductName -ne 'Agent_b' -or $info.FileDescription -ne 'Agent_b' -or $info.FileVersion -ne $version -or $info.ProductVersion -ne $version -or [string]$info.CompanyName -ne $company) {
+            if ($info.ProductName -cne 'agent_b' -or $info.FileDescription -cne 'agent_b' -or $info.FileVersion -ne $version -or $info.ProductVersion -ne $version -or [string]$info.CompanyName -ne $company) {
                 throw "Windows file details did not match the build for $([IO.Path]::GetFileName($program))."
             }
         }

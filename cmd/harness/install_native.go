@@ -133,14 +133,14 @@ func installPerUserNative(plan nativeInstallPlan, platform nativeInstallPlatform
 	}
 	executable := filepath.Join(application, "Agent_b.exe")
 	if platform.shortcut != nil {
-		start := shortcutSpec{Path: filepath.Join(plan.StartMenu, "Agent_b.lnk"), Target: executable,
+		start := shortcutSpec{Path: filepath.Join(plan.StartMenu, "agent_b.lnk"), Target: executable,
 			Arguments:        `-installed-launch -window -config "` + configPath + `" -app-root "` + application + `" -data-root "` + data + `"`,
-			WorkingDirectory: data, Icon: filepath.Join(application, "web", "assets", "Agent_b.ico") + ",0", Description: "Open Agent_b"}
+			WorkingDirectory: data, Icon: filepath.Join(application, "web", "assets", "Agent_b.ico") + ",0", Description: "Open agent_b"}
 		if err := platform.shortcut(start); err != nil {
 			return fmt.Errorf("Start-menu shortcut: %w", err)
 		}
-		send := shortcutSpec{Path: filepath.Join(plan.SendTo, "Agent_b.lnk"), Target: executable,
-			Arguments: `--send-to "` + filepath.Join(data, "exchange", "attachments") + `"`, WorkingDirectory: data, Icon: start.Icon, Description: "Copy the selected files into Agent_b"}
+		send := shortcutSpec{Path: filepath.Join(plan.SendTo, "agent_b.lnk"), Target: executable,
+			Arguments: `--send-to "` + filepath.Join(data, "exchange", "attachments") + `"`, WorkingDirectory: data, Icon: start.Icon, Description: "Copy the selected files into agent_b"}
 		if err := platform.shortcut(send); err != nil {
 			return fmt.Errorf("SendTo shortcut: %w", err)
 		}
@@ -151,7 +151,7 @@ func installPerUserNative(plan nativeInstallPlan, platform nativeInstallPlatform
 	}
 	if platform.register != nil {
 		uninstall := quoteWindowsArgument(executable) + " --uninstall --app-root " + quoteWindowsArgument(application) + " --data-root " + quoteWindowsArgument(data) + " --start-menu-root " + quoteWindowsArgument(plan.StartMenu) + " --send-to-root " + quoteWindowsArgument(plan.SendTo) + " --uninstall-registry-path " + quoteWindowsArgument(plan.Registry)
-		values := map[string]any{"DisplayName": "Agent_b", "DisplayVersion": plan.Version, "Publisher": "Cutlass LLC", "DisplayIcon": filepath.Join(application, "web", "assets", "Agent_b.ico"), "InstallLocation": application, "UninstallString": uninstall, "QuietUninstallString": uninstall + " --quiet", "URLInfoAbout": "https://agentb.app", "OperatorSid": plan.OperatorSID, "DataLocation": data, "WorkspaceLocation": plan.Workspace, "EstimatedSize": uint32((size + 1023) / 1024), "NoModify": uint32(1), "NoRepair": uint32(1)}
+		values := map[string]any{"DisplayName": "agent_b", "DisplayVersion": plan.Version, "Publisher": "Cutlass LLC", "DisplayIcon": filepath.Join(application, "web", "assets", "Agent_b.ico"), "InstallLocation": application, "UninstallString": uninstall, "QuietUninstallString": uninstall + " --quiet", "URLInfoAbout": "https://agentb.app", "OperatorSid": plan.OperatorSID, "DataLocation": data, "WorkspaceLocation": plan.Workspace, "EstimatedSize": uint32((size + 1023) / 1024), "NoModify": uint32(1), "NoRepair": uint32(1)}
 		if err := platform.register(values); err != nil {
 			return fmt.Errorf("Installed apps registration: %w", err)
 		}

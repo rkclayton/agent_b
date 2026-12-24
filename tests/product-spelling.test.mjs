@@ -8,6 +8,7 @@ const root = resolve(import.meta.dirname, "..");
 const spelling = /(?<![\w/\\.-])(?:Agent_b|AgentB|Agent B|agent_B|agentB|agent B|AGENT_B)(?![\w/\\-]|\.[A-Za-z0-9_])/g;
 const shared = [
   "cmd/harness/main.go", "cmd/harness/startup_stopped.go", "cmd/harness/desktop_notification_windows.go",
+  "cmd/harness/install_box_windows.go", "cmd/harness/startup_failure_windows.go",
   "internal/events/human.go", "internal/events/agent_mail.go", "internal/notifications/manager.go",
   "internal/hostplatform/desktop_notification_darwin.go", "internal/hostplatform/desktop_notification_linux.go",
   "internal/hostplatform/signin_linux.go", "internal/web/voice.go", "internal/web/account.go",
@@ -23,7 +24,7 @@ const shared = [
 // installer and its historical transcript are handled separately from the shared UI.
 const identifiers = [
   'filepath.Join(base, "Agent_b")', 'const signInValue = "Agent_b"',
-  'a window titled "Agent_b could not start"', 'records `Agent_b is already running',
+  'records `Agent_b is already running',
 ];
 
 function violations(file, source) {

@@ -180,7 +180,7 @@ if (Test-InstalledProcess $installedBinary) {
 
 if (-not $Quiet -and -not $WhatIfPreference) {
     Add-Type -AssemblyName System.Windows.Forms
-    $form = New-Object Windows.Forms.Form -Property @{Text='Uninstall Agent_b'; Width=530; Height=210; StartPosition='CenterScreen'; FormBorderStyle='FixedDialog'; MaximizeBox=$false}
+    $form = New-Object Windows.Forms.Form -Property @{Text='Uninstall agent_b'; Width=530; Height=210; StartPosition='CenterScreen'; FormBorderStyle='FixedDialog'; MaximizeBox=$false}
     $box = New-Object Windows.Forms.CheckBox -Property @{Text='Also delete all my data: chats, memory, settings and logs'; Left=16; Top=12; AutoSize=$true}
     $paths = New-Object Windows.Forms.Label -Property @{Text="$dataRoot  /  $workspaceRoot"; Left=16; Top=44; Width=478; Height=60}
     $remove = New-Object Windows.Forms.Button -Property @{Text='Uninstall'; Left=320; Top=120; DialogResult='OK'}

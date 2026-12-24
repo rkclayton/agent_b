@@ -61,7 +61,7 @@ func lockInstalledLaunch() (func(), error) {
 	if err != nil || (state != windows.WAIT_OBJECT_0 && state != windows.WAIT_ABANDONED) {
 		windows.CloseHandle(handle)
 		runtime.UnlockOSThread()
-		return nil, fmt.Errorf("another Agent_b launch is still being resolved: wait=%d error=%v", state, err)
+		return nil, fmt.Errorf("another agent_b launch is still being resolved: wait=%d error=%v", state, err)
 	}
 	return func() { windows.ReleaseMutex(handle); windows.CloseHandle(handle); runtime.UnlockOSThread() }, nil
 }

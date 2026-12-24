@@ -416,7 +416,7 @@
       "decided_by": "the answerer, from the offer's version and caps",
       "stage_reached": "offered",
       "owner": "user",
-      "user_sentence": "Update Agent_b on both devices to connect directly.",
+      "user_sentence": "Update agent_b on both devices to connect directly.",
       "record": {
         "type": "direct.attempt",
         "at": "2026-12-06T00:00:00Z",

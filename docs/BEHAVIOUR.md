@@ -194,7 +194,7 @@ write cmd/harness/install_log.go 4
 write cmd/harness/install_marker.go 4
 write cmd/harness/install_mode.go 10
 write cmd/harness/install_native.go 20
-write cmd/harness/install_native_windows.go 5
+write cmd/harness/install_native_windows.go 6
 write cmd/harness/lifetime.go 7
 write cmd/harness/main.go 7
 write cmd/harness/startup_launch.go 1

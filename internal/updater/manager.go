@@ -561,9 +561,9 @@ func (m *Manager) Install(ctx context.Context, sessionID string) (string, error)
 	if m.dataRoot != "" {
 		_ = os.Remove(filepath.Join(m.dataRoot, installProgressName))
 	}
-	appendOutcomePhase(m.dataRoot, progressPhase{At: time.Now().UTC().Format(time.RFC3339Nano), Phase: "preflight", Text: "Installing Agent_b " + release.Version, From: state.CurrentVersion})
+	appendOutcomePhase(m.dataRoot, progressPhase{At: time.Now().UTC().Format(time.RFC3339Nano), Phase: "preflight", Text: "Installing agent_b " + release.Version, From: state.CurrentVersion})
 	m.publish(state)
-	m.setStep("downloading", "downloading Agent_b "+release.Version, 0, 0)
+	m.setStep("downloading", "downloading agent_b "+release.Version, 0, 0)
 
 	path, err := m.download(ctx, release)
 	if err == nil {
@@ -659,7 +659,7 @@ func (m *Manager) download(ctx context.Context, release availableRelease) (strin
 		return "", errors.New("release.json executable identity does not match the release")
 	}
 	setupBytes, err := m.getBounded(ctx, release.SetupURL, manifest.Bytes, func(read, total int64) {
-		m.setStep("downloading", "downloading Agent_b "+release.Version, read, total)
+		m.setStep("downloading", "downloading agent_b "+release.Version, read, total)
 	})
 	if err != nil {
 		return "", fmt.Errorf("download Agent_b-setup.exe: %w", err)

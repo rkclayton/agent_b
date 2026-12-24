@@ -27,7 +27,7 @@ func TestStartupFailureReportNamesReasonAndBothTails2x0(t *testing.T) {
 		fmt.Fprintf(tail, "own line %d\n", line)
 	}
 	report := startupFailureReport("config: broken", dataRoot, tail.String())
-	for _, want := range []string{"Agent_b could not start.", "config: broken", "launcher line 21", "launcher line 30", "own line 61", "own line 100"} {
+	for _, want := range []string{"agent_b could not start.", "config: broken", "launcher line 21", "launcher line 30", "own line 61", "own line 100"} {
 		if !strings.Contains(report, want) {
 			t.Fatalf("report lacks %q:\n%s", want, report)
 		}

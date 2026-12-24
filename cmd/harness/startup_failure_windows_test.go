@@ -16,7 +16,7 @@ func TestStartupFailureWindowSaysWhatToDoAndHidesTheReport3cx(t *testing.T) {
 	findChild := user32.NewProc("FindWindowExW")
 	getText := user32.NewProc("GetWindowTextW")
 	getStyle := user32.NewProc("GetWindowLongW")
-	hwnd := createStartupFailureWindow("Agent_b could not start.\r\nTry again.", "config: broken\r\n", false)
+	hwnd := createStartupFailureWindow("agent_b could not start.\r\nTry again.", "config: broken\r\n", false)
 	if hwnd == 0 {
 		t.Fatal("the failure window was not created")
 	}
@@ -40,7 +40,7 @@ func TestStartupFailureWindowSaysWhatToDoAndHidesTheReport3cx(t *testing.T) {
 	}
 	check := func(open bool) {
 		t.Helper()
-		if got := read("STATIC"); len(got) != 1 || got[0] != (control{"Agent_b could not start.\r\nTry again.", true}) {
+		if got := read("STATIC"); len(got) != 1 || got[0] != (control{"agent_b could not start.\r\nTry again.", true}) {
 			t.Fatalf("sentence = %+v", got)
 		}
 		if got := read("EDIT"); len(got) != 1 || got[0] != (control{"config: broken\r\n", open}) {

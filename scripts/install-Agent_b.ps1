@@ -903,7 +903,7 @@ if ($ForcePostStopVerificationFailure) { throw 'Forced post-stop verification fa
 $iconPath = Join-Path $applicationRoot 'web\assets\Agent_b.ico'
 if (-not (Test-Path -LiteralPath $iconPath -PathType Leaf)) { throw "Installed icon is missing: $iconPath" }
 $null = New-Item -ItemType Directory -Path $StartMenuDirectory -Force
-$shortcutPath = Join-Path $StartMenuDirectory 'Agent_b.lnk'
+$shortcutPath = Join-Path $StartMenuDirectory 'agent_b.lnk'
 $shell = New-Object -ComObject WScript.Shell
 # The hidden host, used by the Start menu, the sign-in start and Send-to alike.
 $hiddenLauncher = Join-Path $applicationRoot 'scripts\launch-hidden.vbs'
@@ -926,8 +926,9 @@ $shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
 $shortcut.Arguments = '//B "' + $hiddenLauncher + '" "' + (Join-Path $applicationRoot 'Agent_b.exe') + '" -window -config "' + (Join-Path $dataRoot 'harness.json') + '" -app-root "' + $applicationRoot + '" -data-root "' + $dataRoot + '"'
 $shortcut.WorkingDirectory = $dataRoot
 $shortcut.IconLocation = "$iconPath,0"
-$shortcut.Description = 'Open Agent_b'
+$shortcut.Description = 'Open agent_b'
 $shortcut.Save()
+[IO.File]::Move($shortcutPath, $shortcutPath) # an overwritten shortcut keeps its old letter case
 
 # Item 2qq: Agent_b starts at the next logon after an install or update, unless
 # the operator deliberately quit it. The Run entry goes through the hidden
@@ -962,15 +963,16 @@ if (-not (Test-Path -LiteralPath $SendToDirectory -PathType Container)) {
     try { $null = New-Item -ItemType Directory -Path $SendToDirectory -Force } catch { $sendToReady = $false }
 }
 if ($sendToReady) {
-    $sendToLink = Join-Path $SendToDirectory 'Agent_b.lnk'
+    $sendToLink = Join-Path $SendToDirectory 'agent_b.lnk'
     $sendTo = $shell.CreateShortcut($sendToLink)
     $sendTo.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
     # The exchange folder is the first argument; Explorer appends the selection.
     $sendTo.Arguments = '//B "' + $hiddenLauncher + '" "' + $sendToPowerShell + '" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $sendToScript + '" -ExchangeDirectory "' + $exchangeAttachments + '"'
     $sendTo.WorkingDirectory = $dataRoot
     $sendTo.IconLocation = "$iconPath,0"
-    $sendTo.Description = 'Copy the selected files into Agent_b'
+    $sendTo.Description = 'Copy the selected files into agent_b'
     $sendTo.Save()
+    [IO.File]::Move($sendToLink, $sendToLink)
     Write-Host "Send-to link: $sendToLink"
 } else {
     # @consequence-if-false: documented for the operator rather than forced.
@@ -995,7 +997,7 @@ if ($TestMode) { $uninstallArguments += '-TestMode' }
 $uninstallCommand = (Quote-ProcessArgument $powershell) + ' ' + (($uninstallArguments | ForEach-Object { Quote-ProcessArgument $_ }) -join ' ')
 $null = New-Item -Path $UninstallRegistryPath -Force
 $properties = [ordered]@{
-	DisplayName = 'Agent_b'
+	DisplayName = 'agent_b'
     DisplayVersion = $displayVersion
     Publisher = 'Cutlass LLC'
     DisplayIcon = $iconPath

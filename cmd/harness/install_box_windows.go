@@ -27,8 +27,8 @@ const (
 
 // showInstallFailure keeps the reason and the log's place under the dialog's own Details.
 func showInstallFailure(instruction, action, detail string) {
-	if _, _, err := taskDialog("Agent_b", instruction, action, detail, false, nil); err != nil {
-		showInstallBox("Agent_b", instruction+"\n\n"+action+"\n\n"+detail, messageBoxIconError)
+	if _, _, err := taskDialog("agent_b", instruction, action, detail, false, nil); err != nil {
+		showInstallBox("agent_b", instruction+"\n\n"+action+"\n\n"+detail, messageBoxIconError)
 	}
 }
 
@@ -153,8 +153,8 @@ const (
 	taskOK                = 1
 	taskClickButton       = 0x400 + 102
 	taskClickVerification = 0x400 + 113
-	uninstallComplete     = "Agent_b has been uninstalled"
-	uninstallKept         = "Your chats and settings are still on this PC. They'll be there if you install Agent_b again."
+	uninstallComplete     = "agent_b has been uninstalled"
+	uninstallKept         = "Your chats and settings are still on this PC. They'll be there if you install agent_b again."
 	uninstallDeleted      = "Your chats, memory, settings and logs have been deleted from this PC."
 )
 
@@ -163,13 +163,13 @@ func confirmUninstall(data, workspace string, exercise func(uintptr)) (bool, boo
 	if workspace != "" {
 		folders += "\r\n" + workspace
 	}
-	button, checked, err := taskDialog("Uninstall Agent_b", "Uninstall Agent_b?", "Agent_b will be removed from this PC. Your chats, memory and settings are kept unless you choose to delete them. Folders you picked for chats are never touched.", folders, true, exercise)
+	button, checked, err := taskDialog("Uninstall agent_b", "Uninstall agent_b?", "agent_b will be removed from this PC. Your chats, memory and settings are kept unless you choose to delete them. Folders you picked for chats are never touched.", folders, true, exercise)
 	return button == taskUninstall, button == taskUninstall && checked, err
 }
 
 func uninstallNotice(instruction, content, detail string) {
-	if _, _, err := taskDialog("Uninstall Agent_b", instruction, content, detail, false, nil); err != nil {
-		showInstallBox("Uninstall Agent_b", strings.TrimSpace(instruction+"\n\n"+content+"\n\n"+detail), 0x40)
+	if _, _, err := taskDialog("Uninstall agent_b", instruction, content, detail, false, nil); err != nil {
+		showInstallBox("Uninstall agent_b", strings.TrimSpace(instruction+"\n\n"+content+"\n\n"+detail), 0x40)
 	}
 }
 

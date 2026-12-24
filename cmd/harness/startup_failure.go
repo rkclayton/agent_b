@@ -73,7 +73,7 @@ func startupFatalf(format string, v ...any) { startupFatal(fmt.Sprintf(format, v
 func watchStartup() {
 	time.AfterFunc(startupFailureBound, func() {
 		if !startupTimer.listened() {
-			reason := fmt.Sprintf("Agent_b did not answer within %d seconds.", int(startupFailureBound.Seconds()))
+			reason := fmt.Sprintf("agent_b did not answer within %d seconds.", int(startupFailureBound.Seconds()))
 			startupStopped("timed out: " + reason)
 			showStartupFailureOnce(reason)
 		}
@@ -104,7 +104,7 @@ func showStartupFailureOnce(reason string) {
 // lines of launcher-errors.log, then this process's own last log lines.
 func startupFailureReport(reason, dataRoot, ownLog string) string {
 	var report strings.Builder
-	report.WriteString("Agent_b could not start.\r\n\r\n" + reason + "\r\n")
+	report.WriteString("agent_b could not start.\r\n\r\n" + reason + "\r\n")
 	if dataRoot != "" {
 		path := filepath.Join(dataRoot, "logs", "launcher-errors.log")
 		report.WriteString("\r\n" + path + ":\r\n" + strings.Join(lastLines(path, 10), "\r\n") + "\r\n")

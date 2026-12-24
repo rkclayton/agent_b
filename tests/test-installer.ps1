@@ -934,9 +934,9 @@ try {
         throw 'Installed batch launcher must detach the native executable without a script host or an indefinite wait.'
     }
     $installedInstallerSource = Get-Content -Raw -LiteralPath (Join-Path $testApplication 'scripts\install-Agent_b.ps1')
-    # Only a release-signed build carries the launcher catalog; its embedded list names it, and
+    # Only a release-signed build makes the launcher catalog, beside its sources, and ships it;
     # verify-deploy-candidate.ps1 requires the file and its signature there.
-    $releaseCatalog = @(Get-Content -LiteralPath (Join-Path $testApplication 'runtime-scripts.txt') | Where-Object { $_ -ceq 'scripts/launch-installed.cat' } | ForEach-Object { Split-Path -Leaf $_ })
+    $releaseCatalog = @(Get-ChildItem -Path (Join-Path $repositoryRoot 'scripts\launch-installed.ca[t]') -File | ForEach-Object Name)
     $expectedRuntimeScripts = @(@(Get-Content -LiteralPath (Join-Path $repositoryRoot 'runtime-scripts.txt') | Where-Object { $_ } | ForEach-Object { Split-Path -Leaf $_ }) + $releaseCatalog | Sort-Object)
     $installedRuntimeScripts = @(Get-ChildItem -LiteralPath (Join-Path $testApplication 'scripts') -File | ForEach-Object Name | Sort-Object)
     if (($expectedRuntimeScripts -join "`n") -cne ($installedRuntimeScripts -join "`n")) {

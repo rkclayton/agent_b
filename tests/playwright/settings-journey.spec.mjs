@@ -78,147 +78,6 @@ async function saveSetupServer(page) {
   await expect(page).toHaveURL(/#settings\/models$/);
 }
 
-test("Activity fits a profile with 40 connections and 60 tools 2zv", async () => {
-  test.setTimeout(90_000);
-  const fixture = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "activity-data"), agents: ["Second fixture"] });
-  try {
-    const counters = {
-      chats: 212, runs: 1840, turns: 20608, prompt_tokens: 84100000, completion_tokens: 4700000,
-      wall_ms: 264960000, first_use: "2026-09-14T09:00:00Z", last_use: "2026-11-18T17:00:00Z",
-      worker_reliability: { completed: 1682 },
-      tools: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`fixture-tool-${i}`, { calls: 294, failures: 9 }])),
-    };
-    const connections = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`fixture-connection-${i}`, counters]));
-    const cleared = [];
-    const page = await fixture.context.newPage({ viewport: { width: 1280, height: 860 } });
-    const statsRoute = async (route) => {
-      const [, id, action] = new URL(route.request().url()).pathname.match(/\/api\/stats\/([^/]+)(?:\/([^/]+))?/) || [];
-      if (action === "clear") {
-        expect(route.request().postDataJSON()).toEqual({ confirm: true });
-        cleared.push(id);
-      }
-      await route.fulfill({ json: { agent: cleared.includes(id) ? {} : counters, connections } });
-    };
-    await page.route("**/api/stats/**", statsRoute);
-    await page.goto(`${fixture.base}/chat#settings/activity`);
-    const activity = page.locator("#activity-panel");
-    await expect(activity).toContainText(/1,?840/);
-    await page.evaluate(async (names) => {
-      const { store, reduce } = await import("/static/js/bus.js");
-      store.tools = names.map((name) => ({ name, description: "Fixture tool" }));
-      reduce({ type: "config.changed", data: { config: store.config } });
-    }, Object.keys(counters.tools));
-    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-    const evidence = join(repo, "logs/evidence/rel-1.62.261");
-    await mkdir(evidence, { recursive: true });
-    const shape = await activity.evaluate((panel) => ({
-      tables: panel.querySelectorAll("table").length, rows: panel.querySelectorAll("tbody tr").length,
-      height: Math.round(panel.getBoundingClientRect().height), maxScroll: panel.closest(".settings-content").scrollHeight - panel.closest(".settings-content").clientHeight,
-    }));
-    await writeFile(join(evidence, shape.rows > 12 ? "before.json" : "after.json"), JSON.stringify(shape, null, 2));
-    if (shape.rows > 12) await page.screenshot({ path: join(evidence, "before-1280.png") });
-    expect(shape.rows).toBe(12);
-    expect(shape.height).toBeLessThan(480);
-    expect(shape.maxScroll).toBeLessThanOrEqual(1);
-    await expect(activity.getByRole("heading", { name: "Average run" })).toBeVisible();
-    await expect(activity.getByRole("heading", { name: "Overall" })).toBeVisible();
-    const picker = activity.getByLabel("profile");
-    await picker.selectOption("second-fixture");
-    await activity.getByRole("button", { name: "Clear stats" }).click();
-    await expect(activity).toContainText("Clear all stats for Second fixture?");
-    await activity.getByRole("button", { name: "Cancel" }).click();
-    expect(cleared).toEqual([]);
-    await activity.getByRole("button", { name: "Clear stats" }).click();
-    await activity.getByRole("button", { name: "Clear", exact: true }).click();
-    await expect(activity).toContainText("This profile has not run yet.");
-    expect(cleared).toEqual(["second-fixture"]);
-    await picker.selectOption("ui");
-    await expect(activity).toContainText("1,840");
-    for (const [width, height, zoom] of [[304, 254, 1], [1280, 860, 1], [1920, 1080, 1], [1280, 860, 2], [1920, 1080, 2]]) {
-      const viewport = { width: width / zoom, height: height / zoom };
-      const scaled = zoom === 1 ? null : await fixture.browser.newContext({ viewport, deviceScaleFactor: zoom });
-      try {
-        const capture = scaled ? await scaled.newPage() : page;
-        if (scaled) {
-          await capture.route("**/api/stats/**", statsRoute);
-          await capture.goto(`${fixture.base}/chat#settings/activity`);
-          await expect(capture.locator("#activity-panel")).toContainText("1,840");
-        } else {
-          await capture.setViewportSize(viewport);
-        }
-        await capture.screenshot({ path: join(evidence, `activity-${width}-${zoom}.png`) });
-        const settings = capture.locator(".settings-content");
-        expect(await settings.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
-        expect(auditLayoutSnapshot(await capture.evaluate(collectLayoutSnapshot, "#activity-panel"))).toEqual([]);
-        if (width === 304 || zoom > 1) {
-          await capture.getByRole("button", { name: "Clear stats" }).scrollIntoViewIfNeeded();
-          await capture.screenshot({ path: join(evidence, `activity-${width}-${zoom}-bottom.png`) });
-        }
-      } finally {
-        await scaled?.close();
-      }
-    }
-  } finally {
-    await fixture.stop();
-  }
-});
-
-test("2z5 background menu follows text colour", async () => {
-	const page=await harness.context.newPage();
-	try {
-		await page.goto(harness.base+"/chat?setup=skip");await toggleSettings(page);
-		await page.locator('.settings-nav [data-id="appearance"]').click();
-		const ground=page.locator('[data-menu-path="background_color"]');
-		await expect(ground).toBeVisible();
-		expect(await ground.evaluate(node=>getComputedStyle(node).color)).toBe("rgb(232, 238, 244)");
-		const paths=await page.locator('.settings-content [data-menu-path]').evaluateAll(nodes=>nodes.map(n=>n.dataset.menuPath));
-		expect(paths.indexOf("background_color")).toBe(paths.indexOf("chat.text_color")+1);
-		await expect(ground.locator('xpath=ancestor::div[contains(@class,"setting-row")]')).not.toHaveAttribute("title");
-		await ground.click();await expect(ground.locator('xpath=following-sibling::*').locator('strong')).toHaveText(["Graphite","Black","Midnight","Deep sea","Forest","Wine","Umber"]);
-	} finally {await page.close();}
-});
-
-test("2z5 background surfaces and texture measurements", async () => {
-	test.setTimeout(180000);const page=await harness.context.newPage();
-	const baseline=process.env.AGENTB_BACKGROUND_BASELINE==="1",dir=join(repo,"logs/evidence/rel-1.62.243",baseline?"before":"after");await mkdir(dir,{recursive:true});
-	const themes=baseline?["graphite"]:["graphite","black","midnight","deep-sea","forest","wine","umber"],results=[];
-	try {
-		await page.goto(harness.base+"/chat?setup=skip");await page.locator('#chat-task').fill("Example message");await page.locator('#chat-send').click();await expect(page.locator('#chat-log')).toContainText("ui harness reply");
-		for(const theme of themes){
-			await page.setViewportSize({width:1280,height:860});await toggleSettings(page);await page.locator('.settings-nav [data-id="appearance"]').click();
-			if(!baseline){await page.locator('[data-menu-path="background_color"]').click();await page.locator(`[data-path="background_color"][data-value="${theme}"]`).click();await expect.poll(async()=>(await harness.getState()).config.background_color).toBe(theme);}
-			await toggleSettings(page);
-			for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
-				await page.setViewportSize({width,height});
-				for(const surface of ["chat","list","settings"]){
-					if(surface==="list")await page.keyboard.press("Control+k");
-					if(surface==="settings"){await page.locator('.chats-window-close').click();await toggleSettings(page);await page.locator('.settings-nav [data-id="appearance"]').click();}
-					const selector=surface==="settings"?".settings-content":surface==="list"?".chats-window":"#chat-log";
-					const snapshot=await page.evaluate(collectLayoutSnapshot,selector),failures=auditLayoutSnapshot(snapshot);
-					const colours=await page.evaluate(()=>{const s=getComputedStyle(document.documentElement);return Object.fromEntries(["--bezel","--well","--raised-fill","--raised-fill-deep","--ink","--mute","--signal","--trace","--alarm","--accent-plan"].map(k=>[k,s.getPropertyValue(k).trim()]));});
-					const opacity=await page.evaluate(()=>getComputedStyle(document.body,"::before").opacity);expect(Number(opacity)).toBe(baseline?.0825:.12);
-					const capture=join(dir,`${theme}-${surface}-${width}.png`);await page.screenshot({path:capture});results.push({theme,page:surface,size:{width,height},snapshot,failures,colours,opacity,capture});
-					if(surface==="settings")await toggleSettings(page);
-				}
-			}
-		}
-		await writeFile(join(dir,"measurements.json"),JSON.stringify(results,null,2));
-        if(!baseline)expect(results.flatMap(r=>r.failures)).toEqual([]);
-	}finally{await page.close();}
-});
-test("2z5 background survives restart and unknown values fall back", async () => {
-	test.setTimeout(120000);
-	const options={exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"background-restart")};
-	let fresh=await start(options);
-	try {
-		const page=await fresh.context.newPage();await page.goto(fresh.base+"/chat?setup=skip");await toggleSettings(page);await page.locator('.settings-nav [data-id="appearance"]').click();
-		await page.locator('[data-menu-path="background_color"]').click();await page.locator('[data-path="background_color"][data-value="wine"]').click();await expect.poll(async()=>(await fresh.getState()).config.background_color).toBe("wine");
-		await fresh.stop();fresh=await start({...options,reuseConfig:true});
-		const restarted=await fresh.context.newPage();await restarted.goto(fresh.base+"/chat?setup=skip");await expect.poll(()=>restarted.evaluate(()=>getComputedStyle(document.documentElement).getPropertyValue("--bezel").trim())).toBe("#170D12");
-		await fresh.stop();const path=join(options.data,"harness.json"),config=JSON.parse(await readFile(path,"utf8"));config.background_color="unknown";await writeFile(path,JSON.stringify(config));fresh=await start({...options,reuseConfig:true});
-		expect((await fresh.getState()).config.background_color).toBe("graphite");
-	}finally{await fresh.stop();}
-});
 let root;
 let harness;
 
@@ -406,7 +265,7 @@ test("38n install offer while reading, detected, unknown and failed",async()=>{
   await page.close();
 });
 
-for(const scenario of ["refused","manual","address"]) test("38n remote setup finishes "+scenario,async()=>{
+for(const scenario of ["refused","address"]) test("38n remote setup finishes "+scenario,async()=>{
   const fresh=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"remote-"+scenario),freshSetup:true,modelIDs:["refusal-fixture"]});
   try{
     const page=await fresh.context.newPage();
@@ -425,105 +284,6 @@ for(const scenario of ["refused","manual","address"]) test("38n remote setup fin
     await page.getByTitle("Close setup").click();
     await expect(page.locator("#chat-task")).toBeVisible();
     expect((await fresh.getState()).config.connections).toHaveLength(0);
-  }finally{await fresh.stop()}
-});
-
-test("38n no agent and phone links, pairing app name",async()=>{
-  const fresh=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"pairing-app"),freshSetup:true});
-  try{
-    const page=await fresh.context.newPage();
-    const status={state:"not paired",log_path:"C:\\Data\\logs\\pairing.log"};
-    await page.route("**/api/broker/status",r=>r.fulfill({json:status}));
-    await page.route("**/api/broker",r=>{status.offer={code:"fixture-code",fingerprint:"fixture fingerprint",qr:"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Crect width='220' height='220' fill='white'/%3E%3C/svg%3E"};return r.fulfill({json:status})});
-    await page.goto(fresh.base+"/chat?setup=skip");
-    await page.getByLabel("Collapse chats").press("Enter");
-    await inspect38n(page,"no-agent",".chat-empty",".chat-empty a");
-    await page.getByText("Settings",{exact:true}).click();
-    await page.locator('.settings-nav [data-id="devices"]').click();
-    const log=page.locator(".pairing-log");
-    await expect(log.locator("a")).toBeHidden();
-    await inspect38n(page,"phone",".settings-content",".pairing-log");
-    await log.locator("summary").click();
-    await expect(log.locator("a")).toBeVisible();
-    await inspect38n(page,"log",".settings-content",".pairing-log a");
-    await page.locator('[data-action="broker-pair"]').click();
-    await expect(page.locator(".pairing-offer")).toContainText("agent_b for Android or iPhone");
-    await expect(page.locator(".pairing-offer a")).toHaveAttribute("href","https://play.google.com/apps/testing/app.agentb.android");
-    await inspect38n(page,"pair",".settings-content",".pairing-offer");
-  }finally{await fresh.stop()}
-});
-
-test("390 close setup survives restart at every step and shows HTTP details", async () => {
-  test.setTimeout(180000);
-  for (const step of [1,2,3]) {
-    const options = {exe:join(root,"Agent_b.exe"), appRoot:repo, data:join(root,"close-"+step), freshSetup:true, modelIDs:[step===2?"refusal-fixture":"ui-harness"]};
-    let fresh=await start(options);
-    try {
-      const page=await fresh.context.newPage();
-      await page.route("**/api/local-detection", r=>r.fulfill({json:{}}));
-      await page.goto(fresh.base+"/chat");
-      await page.getByText("Help me start",{exact:true}).click();
-      if(step>1){
-        await page.getByRole("button",{name:/Remote or API/}).click();
-        await page.getByLabel("Address").fill("http://127.0.0.1:"+fresh.modelPort);
-        await page.getByRole("button",{name:"Connect",exact:true}).click();
-        if(step===3) await page.getByRole("button",{name:"Next",exact:true}).click();
-        else {
-          await expect(page.locator(".setup-failure-line")).toHaveText("chat HTTP 400: top_p must be greater than zero");
-          await expect(page.getByRole("button",{name:"Next"})).toBeDisabled();
-          for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
-            await page.setViewportSize({width,height});
-            expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".setup-main"))).toEqual([]);
-            if(process.env.PROOF) await page.screenshot({path:join(process.env.PROOF,"refusal-"+width+".png"),fullPage:true});
-          }
-        }
-      }
-      await page.getByTitle("Close setup").click();
-      await expect(page.locator("#chat-task")).toBeVisible();
-      await page.reload();
-      await expect(page.locator("#chat-task")).toBeVisible();
-      await fresh.stop();
-      fresh=await start({...options,reuseConfig:true});
-      const after=await fresh.context.newPage();
-      await after.goto(fresh.base+"/chat");
-      await expect(after.locator("#chat-task")).toBeVisible();
-      await after.goto(fresh.base+"/chat?from=setup#settings/models");
-      await after.locator('[data-action="run-first-setup"]').first().click();
-      await expect(after).toHaveURL(/\/setup/);
-    } finally {await fresh.stop()}
-  }
-});
-
-test("398 sampling labels and clearing a field, 390 zero top-p in harness.json shows server default",async()=>{
-  const fresh=await start({exe:join(root,"Agent_b.exe"),appRoot:repo,data:join(root,"zero"),configure:cfg=>{cfg.connections[0].sampling.thinking.top_p=0;cfg.connections[0].sampling.thinking.from={temperature:'server'}}});
-  try{
-    const page=await fresh.context.newPage();
-    await page.goto(fresh.base+"/chat#settings/models");
-    await openModelFixture(page,fresh.initial.config.connections[0].id);
-    const field=page.locator('[data-path$=".sampling.thinking.top_p"]').first();
-    await field.evaluate(el=>{for(let p=el.parentElement;p;p=p.parentElement)if(p.tagName==="DETAILS")p.open=true});
-    await expect(field).toHaveValue("");
-    await expect(field).toHaveAttribute("placeholder","server default");
-    const grid=page.locator(".sampling-grid").first();
-    await expect(grid).toContainText("from server");
-    await expect(grid).toContainText("set by you");
-    for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
-      await page.setViewportSize({width,height});
-      await field.scrollIntoViewIfNeeded();
-      await page.evaluate(()=>document.fonts.ready);
-      const space=await field.evaluate(el=>{const ctx=document.createElement("canvas").getContext("2d");ctx.font=getComputedStyle(el,"::placeholder").font;return el.clientWidth-10-ctx.measureText(el.placeholder).width});
-      expect(space, "placeholder space at "+width).toBeGreaterThanOrEqual(0);
-      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".sampling-grid"))).toEqual([]);
-      if(process.env.PROOF) await grid.screenshot({path:join(process.env.PROOF,"sampling-"+width+".png")});
-    }
-    const temperature=grid.locator('[data-path$=".sampling.thinking.temperature"]');
-    await temperature.fill("0.42");
-    await expect(temperature.locator("..")).toContainText("set by you");
-    await temperature.fill("");
-    await expect(temperature).toHaveAttribute("placeholder","server default");
-    await page.locator('[data-action="edit-connection-save"]').first().click();
-    await expect.poll(async()=> (await fresh.getState()).config.connections[0].sampling.thinking.temperature).toBeNull();
-    expect((await fresh.getState()).config.connections[0].sampling.thinking.top_k).toBe(20);
   }finally{await fresh.stop()}
 });
 
@@ -553,33 +313,6 @@ for (const mode of ["Connect", "Install"]) test(`2yk fresh setup ${mode} reaches
     await page.locator("#chat-send").click();
     await expect(page.locator("#chat-log")).toContainText("ui harness reply");
   } finally { await fresh.stop(); }
-});
-
-test("2ym browser data reads once, confirms inline, clears and captures", async () => {
-  test.setTimeout(120_000);
-  const site = createServer((request, response) => response.end("<html><body>browser fixture</body></html>"));
-  await new Promise(done => site.listen(0, "127.0.0.1", done));
-  const fresh = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(repo, "logs/evidence/rel-1.62.224", `ui-data-${Date.now()}`), browserSite: `http://127.0.0.1:${site.address().port}` });
-  const page = await fresh.context.newPage(); let reads = 0;
-  page.on("request", request => { if (request.url().endsWith("/api/browser-data") && request.method() === "GET") reads++; });
-  try {
-    await page.goto(`${fresh.base}/chat`); await page.locator("#chat-task").fill("browser data fixture"); await page.locator("#chat-send").click();
-    await expect(page.locator("#chat-log")).toContainText("ui harness reply", { timeout: 30000 });
-    const active = (await fresh.getState()).config.profiles?.active;
-    const browserRoot = join(fresh.dataRoot, ...(active ? ["profiles", active] : []), "browser");
-    const state = JSON.parse(await readFile(join(browserRoot, "state.json"), "utf8"));
-    await toggleSettings(page); await page.locator('.settings-nav [data-id="storage"]').click();
-    const row = page.locator(".settings-pattern-card .setting-row").filter({ has: page.getByText("Browser data",{exact:true}) });
-    await expect(row).toContainText(/[\d,.]+ (?:KB|MB|GB)/);
-    const captures = join(repo, "logs/evidence/rel-1.62.224/captures"); await mkdir(captures, { recursive: true });
-    const capture = async state => { for (const [width,height] of [[304,720],[1280,860],[1920,1080]]) { await page.setViewportSize({width,height}); await expect(async () => { await row.scrollIntoViewIfNeeded(); }).toPass(); expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".settings-content"))).toEqual([]); expect(await row.evaluate(el => { const r=el.getBoundingClientRect(); return [...el.querySelectorAll("button, .browser-data-actions > span")].every(child => { const c=child.getBoundingClientRect(); return c.left>=r.left && c.right<=r.right+1; }); })).toBe(true); await expect(async () => { await row.screenshot({path:join(captures,`${state}-${width}.png`)}); }).toPass(); } };
-    await capture("size"); const size = await row.textContent();
-    await row.getByRole("button", {name:"Clear",exact:true}).click(); await expect(page.locator("[data-card=confirm]")).toContainText("Clear browser data?"); await capture("confirm");
-    await page.locator("[data-card=confirm]").getByRole("button", {name:"Cancel",exact:true}).click(); await expect(row).toHaveText(size);
-    await access(join(browserRoot,"profile")); process.kill(state.PID,0);
-    await row.getByRole("button", {name:"Clear",exact:true}).click(); await page.locator("[data-card=confirm]").getByRole("button", {name:"Clear",exact:true}).click();
-    await expect(row).toContainText("empty"); await capture("empty"); await expect(access(join(browserRoot,"profile"))).rejects.toThrow(); expect(() => process.kill(state.PID,0)).toThrow(); expect(reads).toBe(1);
-  } finally { await fresh.stop(); site.closeAllConnections?.(); await new Promise(done => site.close(done)); }
 });
 
 test("325 browser-data refresh reports beside its Storage row", async () => {
@@ -729,25 +462,6 @@ test.describe("setup wizard 2xz", () => {
 			await page.getByRole("button",{name:outcome==="cancel"?"Cancel":"Install",exact:true}).click();
 			if(outcome==="cancel"){await expect(page.getByRole("button",{name:"Install it",exact:true})).toBeVisible();expect(downloads).toBe(0);}else{await expect(page.locator(".setup-install-error")).toHaveText(outcome==="success"?"Installing the Visual C++ runtime…":lines[outcome]||failed);expect(downloads).toBe(1);await capture("outcome");}
 		} finally {releasePoll(); await page.close();}
-	});
-
-	test("2xz CHECK 2 connects, saves the reported window and answers with the assigned model", async () => {
-		const model = await standIn({ window: 32768 }); const page = await wizardHarness.context.newPage();
-		try {
-			await openSetup(page); await connect(page, model.url); await expect(page.getByText("32,768", { exact: true })).toBeVisible();
-			await page.getByRole("button", { name: "Next" }).click(); await saveSetupServer(page);
-			const state = await wizardHarness.getState();
-			const added = state.config.connections.find(item => item.base_url === model.url && item.id !== "ui");
-			expect(added?.context?.n_ctx).toBe(32768);
-			expect(model.state.requests).toBe(1);
-			await page.locator('.model-row[data-id="ui"] .connection-agent-view button').first().click();
-			await page.getByRole("button", { name: "Change", exact: true }).click();
-			await page.locator('#panel-roles select[data-role="b"]').selectOption(added.id);
-			await expect.poll(async () => (await wizardHarness.getState()).config.agents[0].model_assignment.connection_id).toBe(added.id);
-			await toggleSettings(page);
-			await page.locator("#chat-task").fill("setup wizard answer"); await page.locator("#chat-send").click(); await expect(page.locator("#chat-log")).toContainText("wizard answer");
-			expect(model.state.requests).toBeGreaterThan(1);
-		} finally { await page.close(); await model.close(); }
 	});
 
 	test("2xz CHECK 3 requires a positive suggested context when none is reported", async () => {

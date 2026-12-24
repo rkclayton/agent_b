@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { execFile } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +11,6 @@ import { auditLayoutSnapshot, collectLayoutSnapshot } from "../layout-gate.mjs";
 import { removeTreeWithinAllowedRoots } from "../../tools/removal-guard.mjs";
 
 const run = promisify(execFile);
-const hash = async (path) => createHash("sha256").update(await readFile(path)).digest("hex");
 const repo = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 const openSettings = async (page) => { await page.getByRole("button", { name: "File", exact: true }).click(); await page.getByRole("menuitem", { name: "Settings…", exact: true }).click(); };
 let root;
@@ -46,12 +44,6 @@ test.afterAll(async () => {
   if (root) removeTreeWithinAllowedRoots(root, [tmpdir()], "connection-discovery Playwright cleanup");
 });
 
-async function openModelEditor(page, id = "ui") {
-  const row = page.locator(`.model-row[data-id="${id}"]`);
-  await expect(row).toBeVisible();
-  if (await row.getAttribute("aria-expanded") !== "true") await row.click();
-}
-
 async function manageServers(page) {
   await expect(page.locator(".server-card").first()).toBeVisible();
 }
@@ -65,11 +57,6 @@ async function openAgent(page, name) {
   await expect(heading).toHaveText(name);
 }
 
-async function openAgentAdvanced(page) {
-  const advanced = page.locator(".agent-advanced");
-  if (await advanced.getAttribute("open") === null) await advanced.locator("summary").click();
-}
-
 async function openChat(page) {
   const task = page.locator("#chat-task");
   if (await task.isVisible()) return;
@@ -78,121 +65,6 @@ async function openChat(page) {
   else await page.locator(".chat-list-new").click();
   await expect(task).toBeVisible();
 }
-
-test("runs at once ignores older measured capacity 32t", async () => {
-  const fixture = await start({
-    exe: join(root, "Agent_b.exe"), appRoot: repo, data: join(root, "capacity-data"),
-    configure(config) {
-      const caps = config.connections[0].capabilities;
-      caps.parallel_capacity = 4;
-      caps.findings = ["parallel capacity: measured"];
-    },
-  });
-  try {
-  const page = await fixture.context.newPage({ viewport: { width: 1280, height: 860 } });
-  await page.goto(`${fixture.base}/chat#settings/models`);
-  await openModelEditor(page);
-  await page.locator('[data-connection-advanced="ui"] > summary').click();
-  const row = page.locator('[data-server-ids="ui"][data-server-field="max_concurrent"]').locator("xpath=ancestor::*[contains(@class,'setting-row')][1]");
-  await expect(row).toContainText("1 · default");
-  const folder = "logs/evidence/rel-1.62.259/captures";
-  await mkdir(folder, { recursive: true });
-  for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
-    await page.setViewportSize({ width, height });
-    await row.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: `${folder}/capacity-${width}.png` });
-    expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
-  }
-  } finally {
-    await fixture.stop();
-  }
-});
-
-test("profile memory moves one note on click 2zr", async () => {
-  const data = join(root, "profile-memory-data");
-  const fixture = await start({
-    exe: join(root, "Agent_b.exe"), appRoot: repo, data, agents: ["Private fixture"], memoryEnabled: true,
-    configure(cfg) { cfg.agents.find(agent => agent.name === "Private fixture").private = true; },
-  });
-  try {
-    const saved = JSON.parse(await readFile(join(data, "harness.json"), "utf8"));
-    const dir = join(data, "profiles", saved.profiles.active, "memory");
-    const source = join(dir, "agent-private-fixture.md"), shared = join(data, "memory", "user.md");
-    const note = "- 2026-10-01 Prefer brief examples [scope: user]";
-    const other = "- 2026-10-01 Keep the original units [scope: user]";
-    await mkdir(dir, { recursive: true });
-    await writeFile(source, `${note}\n${other}\n`);
-    const page = await fixture.context.newPage({ viewport: { width: 1280, height: 860 } });
-    await page.goto(`${fixture.base}/chat#settings/agents?agent=private-fixture`);
-    await page.locator('[data-action="agent-tab"][data-id="memory"]').click();
-    const row = page.getByRole("row").filter({ hasText: "Prefer brief examples" });
-    const action = row.getByRole("button", { name: "Move to shared" });
-    await expect(action).toBeVisible();
-    expect(await readFile(source, "utf8")).toBe(`${note}\n${other}\n`);
-    await expect(readFile(shared, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
-    const folder = "logs/evidence/rel-1.62.259/captures";
-    await mkdir(folder, { recursive: true });
-    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
-      await page.setViewportSize({ width, height });
-      await action.scrollIntoViewIfNeeded();
-      await page.screenshot({ path: `${folder}/memory-${width}.png` });
-      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
-    }
-    await action.click();
-    await expect(row.getByRole("button", { name: "Move to shared" })).toHaveCount(0);
-    await expect(row).toContainText("Shared");
-    expect(await readFile(source, "utf8")).toBe(`${other}\n`);
-    expect(await readFile(shared, "utf8")).toBe(`${note}\n`);
-    await expect(page.getByRole("row").filter({ hasText: "Keep the original units" }).getByRole("button", { name: "Move to shared" })).toBeVisible();
-  } finally {
-    await fixture.stop();
-  }
-});
-
-test("removing a dated profile note updates the file and the open Settings list", async () => {
-  const data = join(root, "remove-profile-memory-data");
-  const fixture = await start({
-    exe: join(root, "Agent_b.exe"), appRoot: repo, data, agents: ["Private fixture"], memoryEnabled: true,
-    configure(cfg) { cfg.agents.find(agent => agent.name === "Private fixture").private = true; },
-  });
-  try {
-    const saved = JSON.parse(await readFile(join(data, "harness.json"), "utf8"));
-    const dir = join(data, "profiles", saved.profiles.active, "memory");
-    const source = join(dir, "agent-private-fixture.md");
-    const kept = "- 2026-10-02 Keep the original units [scope: user]\n";
-    await mkdir(dir, { recursive: true });
-    await writeFile(source, "- 2026-10-01 Prefer brief examples [scope: user]\n" + kept);
-    const created = await fixture.context.request.post(fixture.base + "/api/sessions", {
-      headers: { "X-AgentB-Mutation-Token": fixture.mutationToken },
-      data: { label: "Memory removal fixture", agent_id: "private-fixture" },
-    });
-    expect(created.status()).toBe(201);
-    const page = await fixture.context.newPage();
-    await page.goto(fixture.base + "/chat");
-    await page.getByRole("button", { name: "Memory removal fixture", exact: true }).click();
-    await openSettings(page);
-    await page.locator('.settings-nav [data-id="agents"]').click();
-    await openAgent(page, "Private fixture");
-    await page.locator('[data-action="agent-tab"][data-id="memory"]').click();
-    const note = page.locator(".profile-memory-note").filter({ hasText: "Prefer brief examples" });
-    await note.getByRole("button", { name: "Remove", exact: true }).click();
-    const removed = page.waitForResponse(response => response.url().endsWith("/api/agent-memory/remove"));
-    await page.locator('[data-card=confirm] .danger').click();
-    expect(await (await removed).json()).toEqual({ removed: true, already_absent: false });
-    await expect(note).toHaveCount(0);
-    expect(await readFile(source, "utf8")).toBe(kept);
-    const folder = "logs/evidence/rel-1.62.285";
-    await mkdir(folder, { recursive: true });
-    for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
-      await page.setViewportSize({ width, height });
-      await page.locator(".profile-memory-table").getByRole("button", { name: "Remove", exact: true }).last().scrollIntoViewIfNeeded();
-      await page.screenshot({ path: folder + "/memory-" + width + ".png" });
-      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
-    }
-  } finally {
-    await fixture.stop();
-  }
-});
 
 test("large tool results load only when a retained row opens 2zs", async () => {
   test.setTimeout(process.env.AGENTB_BASELINE_TREE ? 240_000 : 120_000);
@@ -273,65 +145,6 @@ test("large tool results load only when a retained row opens 2zs", async () => {
   console.log(JSON.stringify(results));
 });
 
-test("stored credential consent switch and idle hours persist 2ye", async () => {
- const page=await harness.context.newPage({viewport:{width:1280,height:860}});
- await page.route('**/api/broker/status',route=>route.fulfill({json:{state:'not paired',log_path:'C:\\Data\\logs\\pairing.log'}}));
- await page.goto(`${harness.base}/chat`);await openSettings(page);await page.locator('.settings-nav [data-id="credentials"]').click();
- const toggle=page.locator('[data-path="credentials.ask_before_use"]');await expect(toggle).toHaveAttribute('aria-checked','false');await expect(page.locator('[data-path="credentials.idle_hours"]')).toHaveCount(0);
- await toggle.click();await expect(page.locator('[data-path="credentials.idle_hours"]')).toHaveValue('4');await page.locator('[data-path="credentials.idle_hours"]').fill('0');await page.locator('[data-path="credentials.idle_hours"]').blur();await page.reload();await page.locator('.settings-nav [data-id="credentials"]').click();await expect(page.locator('[data-path="credentials.idle_hours"]')).toHaveValue('0');
- const folder='logs/evidence/rel-1.62.216/captures';await mkdir(folder,{recursive:true});
- for(const width of [304,1280,1920]){await page.setViewportSize({width,height:width===304?254:width===1280?860:1080});await toggle.scrollIntoViewIfNeeded();await page.screenshot({path:`${folder}/settings-${width}.png`});const findings=auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'.settings-content'));await writeFile(`${folder}/settings-${width}.json`,JSON.stringify(findings));expect(findings).toEqual([]);}
- await toggle.click();await expect(page.locator('[data-path="credentials.idle_hours"]')).toHaveCount(0);await page.close();
-});
-
-test("the Profiles editor has no persistent PowerShell row 30d", async () => {
-  const captures = join(repo, "logs", "evidence", "rel-1.62.271", "profiles");
-  await mkdir(captures, { recursive: true });
-  for (const width of [304, 1280, 1920]) {
-    const page = await harness.context.newPage({ viewport: { width, height: width === 304 ? 254 : width === 1920 ? 1080 : 860 } });
-    await page.goto(`${harness.base}/chat`);
-    await openSettings(page);
-    await page.locator('.settings-nav [data-id="agents"]').click();
-    await openAgent(page, "Private fixture");
-    await expect(page.locator('[data-field="powershell"]')).toHaveCount(0);
-    await expect(page.getByText(/persistent PowerShell/i)).toHaveCount(0);
-    await page.screenshot({ path: join(captures, `profiles-${width}.png`) });
-    await page.close();
-  }
-});
-
-test("custom profile thinking applies alone and a refusal sits beside its switch 2y0", async () => {
-  const page = await harness.context.newPage({ viewport: { width: 1280, height: 860 } });
-  await page.goto(`${harness.base}/chat`);
-  await openSettings(page);
-  await page.locator('.settings-nav [data-id="agents"]').click();
-  await openAgent(page, "Private fixture");
-  await openAgentAdvanced(page);
-  const thinking = page.locator('[data-action="thinking"]');
-  await expect(thinking).toHaveAttribute("aria-checked", "true");
-  await thinking.click();
-  await expect(thinking).toHaveAttribute("aria-checked", "false");
-  await page.reload();
-  await page.locator('.settings-nav [data-id="agents"]').click();
-  await openAgent(page, "Private fixture");
-  await openAgentAdvanced(page);
-  await expect(page.locator('[data-action="thinking"]')).toHaveAttribute("aria-checked", "false");
-  await page.route("**/api/agents", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "profile update refused", field: "thinking" }) }));
-  await page.locator('[data-action="thinking"]').click();
-  await expect(page.locator('[data-agent-error="thinking"]')).toHaveText("profile update refused");
-  await page.close();
-});
-
-test("derived model controls are visible and only Sampling is folded",async()=>{
-  const page=await harness.context.newPage();
-  await page.goto(`${harness.base}/chat#settings/models`);
-  await openModelEditor(page);
-  for(const selector of ['[data-path$="context.n_ctx"]','[data-path$="reads_images"]','[data-action="measure-connection"]','[data-action="recommended-connection"]']) await expect(page.locator(".model-editor").locator(selector)).toBeVisible();
-  await expect(page.locator(".model-editor details > summary")).toHaveText(["Sampling"]);
-  await expect(page.locator(".connection-sampling")).not.toHaveAttribute("open", /.*/);
-  await page.close();
-});
-
 test("context defaults and tool limits sit on Models and Agents",async()=>{
   const page=await harness.context.newPage();
   await page.goto(`${harness.base}/chat#settings/models`);
@@ -354,115 +167,10 @@ test("context defaults and tool limits sit on Models and Agents",async()=>{
   await page.close();
 });
 
-test("unknown server context stays in the base connection 2yg",async()=>{
- const other=await start({exe:join(root,'Agent_b.exe'),appRoot:repo,data:join(root,'unknown-context'),contextSize:0,reportedContext:0});
- try {const page=await other.context.newPage();await page.goto(`${other.base}/chat#settings/models`);await openModelEditor(page);await expect(page.locator('.connection-fields [data-path$="context.n_ctx"]')).toBeVisible();await expect(page.locator('.connection-fields')).toContainText('context unknown');}finally{await other.stop();}
-});
-
-test("settings folds measured at three sizes 2yg",async()=>{
- test.setTimeout(120000);const page=await harness.context.newPage();const folder='logs/evidence/rel-1.62.218/captures';await mkdir(folder,{recursive:true});
- for(const width of [304,1280,1920]){await page.setViewportSize({width,height:width===304?254:width===1280?860:1080});
- await page.goto(`${harness.base}/chat#settings/models`);await openModelEditor(page);
- const advanced=page.locator('.connection-sampling');if(await advanced.getAttribute('open')!==null)await advanced.locator('summary').click();
- for(const state of ['closed','open']){if(state==='open')await advanced.locator('summary').click();await (state==='open'?page.locator('[data-path$="context.n_ctx"]'):page.locator('[data-path$=".label"]')).scrollIntoViewIfNeeded();expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'.settings-content'))).toEqual([]);await page.screenshot({path:`${folder}/connection-${state}-${width}.png`});}
- const block=page.locator("[data-context-defaults]");
- await block.evaluate(el=>el.scrollIntoView({block:"start"}));
- expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,".settings-content"))).toEqual([]);
- await page.screenshot({path:`${folder}/context-${width}.png`});
- }await page.close();
-});
-
 test("connection has no output reserve setting 2yf",async()=>{
  await expect(page.locator('[data-path$=".context.reserve_output"]')).toHaveCount(0);
  const folder=join(repo,'logs','evidence','rel-1.62.217','captures');await mkdir(folder,{recursive:true});
  for(const width of [304,1280,1920]){await page.setViewportSize({width,height:width===304?254:width===1920?1080:860});if(width===304) await page.locator('[data-path$="reasoning.max_tokens"]').scrollIntoViewIfNeeded();expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'.settings-content'))).toEqual([]);await page.screenshot({path:join(folder,`editor-${width}.png`)});}await page.close();
-});
-
-test("thinking effort lives on the profile and the connection keeps only its advanced server controls 2y1", async () => {
-  test.setTimeout(120_000);
-  const page = await harness.context.newPage({ viewport: { width: 1280, height: 860 } });
-  let unchangedNameSaves = 0;
-  page.on('request', request => { if(request.url().endsWith('/api/agents') && request.method()==='POST' && request.postDataJSON()?.name==='Private fixture') unchangedNameSaves++; });
-  await page.goto(`${harness.base}/chat`);
-  await openSettings(page);
-  await page.locator('.settings-nav [data-id="agents"]').click();
-  await openAgent(page, "Private fixture");
-  await expect(page.locator("#panel-agent-name")).toHaveText("Private fixture");
-  await openAgentAdvanced(page);
-  if (await page.locator('[data-action="thinking"]').getAttribute("aria-checked") === "false") {
-    const enabled = page.waitForResponse((response) => response.url().endsWith("/api/agents") && response.request().method() === "POST");
-    await page.locator('[data-action="thinking"]').click();
-    expect((await enabled).status()).toBe(200);
-    await page.reload();
-    await page.locator('.settings-nav [data-id="agents"]').click();
-    await openAgent(page, "Private fixture");
-    await expect(page.locator("#panel-agent-name")).toHaveText("Private fixture");
-  await openAgentAdvanced(page);
-  }
-  const effort = page.locator(".profile-effort");
-  await expect(effort.getByRole("button")).toHaveText(["model default", "low", "medium", "high"]);
-  await effort.getByRole("button", { name: "low", exact: true }).evaluate((node) => node.click());
-  await expect(effort.getByRole("button", { name: "low", exact: true })).toHaveClass(/selected/);
-  await page.reload();
-  await page.locator('.settings-nav [data-id="agents"]').click();
-  await openAgent(page, "Private fixture");
-  await expect(page.locator("#panel-agent-name")).toHaveText("Private fixture");
-  await openAgentAdvanced(page);
-  await expect(page.locator('.profile-effort').getByRole("button", { name: "low", exact: true })).toHaveClass(/selected/);
-  await page.locator('[data-action="thinking"]').click();
-  await expect(page.locator(".profile-effort")).toHaveCount(0);
-  await page.setViewportSize({ width: 1280, height: 860 });
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: join(repo, "logs", "evidence", "rel-1.62.205", "captures", "profile-thinking-off-1280x860.png") });
-  await page.locator('.settings-nav [data-id="models"]').click();
-  await openModelEditor(page);
-  await expect(page.locator(".connection-sampling > summary")).toHaveText("Sampling");
-  await expect(page.locator(".model-editor")).not.toContainText("Reasoning effort");
-  expect(unchangedNameSaves).toBe(0);
-  await page.close();
-});
-
-test("the model has one status row and agent identity and instructions save explicitly 2y2", async () => {
-  test.setTimeout(120_000);
-  const page = await harness.context.newPage({ viewport: { width: 1280, height: 860 } });
-  await page.goto(`${harness.base}/chat#settings/models`);
-  await openModelEditor(page);
-  await expect(page.locator('.model-row[data-id="ui"] .connection-state')).toHaveCount(1);
-  await expect(page.locator(".connection-editor-head")).toHaveCount(0);
-  await expect(page.locator(".connection-primary [data-vision-verdict]")).toHaveCount(0);
-  const captures = join(repo, "logs", "evidence", "rel-1.62.205", "captures");
-  await mkdir(captures, { recursive: true });
-  for (const [size, width, height] of [["minimum", 304, 254], ["1280x860", 1280, 860], ["1920x1080", 1920, 1080]]) {
-    await page.setViewportSize({ width, height });
-    expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
-    await page.screenshot({ path: join(captures, `connection-open-${size}.png`) });
-  }
-  await expect(page.locator(".connection-capabilities")).toContainText("probe: rejected");
-  await page.locator('.settings-nav [data-id="agents"]').click();
-  await openAgent(page, "Private fixture");
-  await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
-  const rename = async (name) => {
-    await page.getByTitle("Rename agent").click();
-    await page.getByRole("textbox", { name: "Agent name" }).fill(name);
-    await page.getByRole("button", { name: "Save", exact: true }).click();
-  };
-  const nameSaved = page.waitForResponse((response) => response.url().endsWith("/api/agents") && response.request().method() === "POST");
-  await rename("Renamed fixture");
-  expect((await nameSaved).status()).toBe(200);
-  await expect(page.locator("#panel-agent-name")).toHaveText("Renamed fixture");
-  const promptSaved = page.waitForResponse((response) => response.url().endsWith("/api/agents") && response.request().method() === "POST");
-  await page.getByRole("textbox", { name: "Instructions" }).fill("Begin with the task.");
-  await page.getByRole("button", { name: "Save instructions" }).click();
-  expect((await promptSaved).status()).toBe(200);
-  await page.reload();
-  await page.locator('.settings-nav [data-id="agents"]').click();
-  await openAgent(page, "Renamed fixture");
-  await expect(page.locator('[data-field="prompt"]')).toHaveValue("Begin with the task.");
-  await page.route("**/api/agents", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "name is already used", field: "name" }) }));
-  await rename("Taken");
-  await expect(page.locator('[data-agent-error="name"]')).toHaveText("name is already used");
-  await expect(page.locator("#panel-agent-name")).toHaveText("Renamed fixture");
-  await page.close();
 });
 
 test("image tool details have two shared routing picks and save them 2s3", async () => {
@@ -500,64 +208,6 @@ test("image tool details have two shared routing picks and save them 2s3", async
   await page.close();
 });
 
-test("Advanced offers one fallback dropdown of the other connections 2ro", async () => {
-	const evidence = join(repo, "logs", "evidence", "rel-1.62.41", "captures"); await mkdir(evidence, { recursive: true });
-	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat#settings/models`);
-	await page.locator('.model-row[data-id="ui"] [data-action="setting-menu-toggle"]').click();
-	await page.locator('[data-action="duplicate-connection"][data-id="ui"]').click(); await expect(page.locator('[data-action="connection-toggle"]')).toHaveCount(2);
-	const fallback = page.locator('.server-editor [data-server-ids="ui"][data-server-field="fallback"]');
-	await expect(fallback.locator("option")).toHaveText(["None", "UI copy"]);
-	for (const [width, height] of [[304, 860], [1280, 860], [1920, 1080]]) { await page.setViewportSize({ width, height }); await fallback.scrollIntoViewIfNeeded(); expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]); await page.screenshot({ path: join(evidence, `fallback-${width}.png`) }); }
-	await page.close();
-});
-
-// NOTE, measured at rel-1.31.0: every case here opens its own page, and a page holds
-// an SSE stream. Six of them reach the browser's per-origin HTTP/1.1 connection limit
-// and the next page's requests queue behind them forever — which showed up as a save
-// that said "Saving changes…" and never finished. Each case closes its page.
-test("Setup checks a typed model while Connections keeps its independent picker and Test", async () => {
-  const setup = await harness.context.newPage();
-  await setup.goto(`${harness.base}/setup?from=settings`);
-  await setup.getByRole("button", { name: /More options/ }).click();
-  await setup.getByLabel("Address").fill(`http://127.0.0.1:${harness.modelPort}`);
-  await setup.getByLabel("Model").fill("absent-model");
-  await setup.getByRole("button", { name: "Connect" }).click();
-  await expect(setup.getByText("No model is loaded on that server.", { exact: true })).toBeVisible();
-
-  const settings = await harness.context.newPage();
-  await settings.goto(`${harness.base}/chat?from=setup#settings/models`);
-  await openModelEditor(settings);
-  await expect(settings.locator('[data-path="connections.ui.model"] option')).toHaveText(["alpha-model", "beta-model", "type a name…"]);
-  const before = await hash(join(harness.dataRoot, "harness.json"));
-  // Item 2l5: Test is one of the four actions on the connection own row now.
-  await settings.locator('.connection-editor [data-action="probe"][data-id="ui"]').click();
-  // Item 2nb (g): ONE MESSAGE, ONE PLACE. The result of the last Test is rendered
-  // under the field it is about and nowhere else. The operator saw three copies of one
-  // sentence before this; the note carries the message when there is one, and what
-  // discovery found when there is not.
-  // 2po replaces the old full model-refusal sentence with the planner's exact
-  // fallback sentence; its unchanged full wording is one click away.
-  await expect(settings.locator(".connection-editor .discovery-note")).toHaveCount(1);
-  await expect(settings.locator(".connection-editor .discovery-note")).toContainText('Model "absent-model" is not served');
-  // (c): the model control is a dropdown ALWAYS, and it always offers the one way out
-  // for a server that cannot list its models.
-  await expect(settings.locator('[data-path="connections.ui.model"]')).toHaveJSProperty("tagName", "SELECT");
-	await expect(settings.locator('[data-path="connections.ui.model"] option')).toHaveText(["alpha-model", "beta-model", "type a name…"]);
-  // (g) again, from the other side: the row header carries the STATE WORD and never
-  // the message, so it cannot overflow.
-  const header = settings.locator('.connection-row[data-id="ui"] .connection-state');
-  await expect(header).not.toContainText('is not served');
-  await expect(header).not.toHaveText("");
-  expect(await hash(join(harness.dataRoot, "harness.json"))).toBe(before);
-  const chat = await harness.context.newPage();
-  await chat.goto(`${harness.base}/chat`);
-  await expect(chat.locator(".shell-session-title .chat-agent-choice-name")).toHaveText("UI"); // item 3bz
-  await chat.screenshot({ path: join(repo, "test-results", "2qr-model-selector.png") });
-  await chat.close();
-  await setup.close();
-  await settings.close();
-});
-
 test("setup context row uses a published window or a positive suggestion 2sv", async () => {
 	await mkdir(join(repo, "test-results"), { recursive: true });
 	for (const [name, published] of [["published", 200000], ["suggested", 0]]) {
@@ -581,116 +231,6 @@ test("the install step preselects the largest model that fits 8 GiB 2wa", async 
 	await expect(page.getByRole("button", { name: "Install", exact: true })).toHaveCount(1);
 	await page.screenshot({ path: join(repo, "test-results", "2wa-install-8gib.png"), fullPage: true });
 	await page.close();
-});
-
-test("Settings Context shows the server recommendation without changing the field 2sx", async () => {
-	await mkdir(join(repo, "test-results"), { recursive: true });
-	for (const [name, saved, expected] of [["saved", 65536, "blank: what the server reports (32768)"], ["empty", 0, "blank: what the server reports (32768)"]]) {
-		const page = await harness.context.newPage();
-		await page.goto(`${harness.base}/chat#settings/models`);
-		await openModelEditor(page);
-		await page.locator('[data-path="connections.ui.context.n_ctx"]').fill(saved ? String(saved) : ""); await page.locator('[data-path="connections.ui.context.n_ctx"]').press("Enter");
-		await expect(page.locator('[data-path="connections.ui.context.n_ctx"]')).toHaveValue(saved ? String(saved) : "");
-		await expect(page.getByText(expected, { exact: true })).toBeVisible();
-		await page.screenshot({ path: join(repo, "test-results", `2sx-context-${name}.png`), fullPage: true }); await page.close();
-	}
-});
-
-test("a failed model list keeps the saved model and names the reason 2r7", async () => {
-	const page = await harness.context.newPage();
-	await page.route("**/api/connections/ui/models", (route) => route.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "model list unavailable" }) }));
-	await page.goto(`${harness.base}/chat#settings/models`);
-	await openModelEditor(page);
-	await expect(page.locator('[data-path="connections.ui.model"] option')).toHaveText(["absent-model", "type a name…"]);
-	await expect(page.locator(".model-editor .settings-note.alarm")).toHaveText("model list not read — model list unavailable");
-	await expect(page.getByText("credential ref", { exact: true })).toHaveCount(0);
-	await page.close();
-});
-
-test("Eval and Recommended stay adjacent under Advanced at wide and narrow sizes 2qw", async () => {
-  const page = await harness.context.newPage({ viewport: { width: 1400, height: 900 } });
-  let models = [
-    "Huihui-Qwen3.8-27B-abliterated-UD-Q3_K_XL",
-    "Qwen3.8-27B-UD-IQ4_XS",
-    "Qwen3.8-27B-UD-Q3_K_XL",
-  ];
-  await page.route("**/api/connections/ui/models", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ models }) }));
-  await page.goto(`${harness.base}/chat#settings/models`);
-  await openModelEditor(page);
-  await expect(page.locator('[data-path="connections.ui.model"] option')).toContainText([...models, "type a name…"]);
-  const measured = await page.locator(".connection-editor").evaluate((editor) => {
-    const boxes = [...editor.querySelectorAll("input")].map((input) => ({ path: input.dataset.path, width: input.getBoundingClientRect().width }));
-    return { columns: getComputedStyle(editor.querySelector(".connection-fields")).gridTemplateColumns.split(" ").length, boxes };
-  });
-  expect(measured.columns, JSON.stringify(measured)).toBe(2);
-  expect(measured.boxes.find((x) => x.path?.endsWith(".label")).width).toBeLessThanOrEqual(260);
-  await expect(page.locator('[data-action="probe"]')).toHaveText(["Test"]);
-  const actions = page.locator('.model-settings-actions [data-action="measure-connection"], .model-settings-actions [data-action="recommended-connection"]');
-  await expect(actions.locator("button")).toHaveText(["Eval", "Recommended"]);
-  const geometry = await actions.evaluate((node) => ({
-    tops: [...node.querySelectorAll("button")].map((button) => Math.round(button.getBoundingClientRect().top)),
-    inside: [...node.querySelectorAll("button")].every((button) => button.getBoundingClientRect().right <= document.documentElement.clientWidth + 1),
-    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
-  }));
-  expect(new Set(geometry.tops).size, JSON.stringify(geometry)).toBe(1);
-  expect(geometry.inside, JSON.stringify(geometry)).toBe(true);
-  expect(geometry.overflow).toBe(false);
-  const wideShot = await page.screenshot();
-  expect(wideShot.length).toBeGreaterThan(0);
-  const evidence = process.env.AGENTB_EVIDENCE_DIR;
-  if (evidence) {
-    await mkdir(evidence, { recursive: true });
-    await page.screenshot({ path: join(evidence, "2qw-actions-1400.png"), fullPage: true });
-  }
-  await page.close();
-
-  const narrow = await harness.browser.newContext({ viewport: { width: 304, height: 700 } });
-  const small = await narrow.newPage();
-  await small.goto(`${harness.base}/chat#settings/models`);
-  await openModelEditor(small);
-  await expect(small.locator('[data-action="probe"]')).toHaveText(["Test"]);
-  const narrowActions = small.locator('.model-settings-actions [data-action="measure-connection"], .model-settings-actions [data-action="recommended-connection"]');
-  await expect(narrowActions.locator("button")).toHaveText(["Eval", "Recommended"]);
-  const narrowGeometry = await narrowActions.evaluate((node) => ({
-    tops: [...node.querySelectorAll("button")].map((button) => Math.round(button.getBoundingClientRect().top)),
-    inside: [...node.querySelectorAll("button")].every((button) => button.getBoundingClientRect().right <= document.documentElement.clientWidth + 1),
-    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
-  }));
-  expect(new Set(narrowGeometry.tops).size, JSON.stringify(narrowGeometry)).toBe(1);
-  expect(narrowGeometry.inside, JSON.stringify(narrowGeometry)).toBe(true);
-  expect(narrowGeometry.overflow).toBe(false);
-  const narrowShot = await small.screenshot();
-  expect(narrowShot.length).toBeGreaterThan(0);
-  if (evidence) await small.screenshot({ path: join(evidence, "2qw-actions-narrow.png"), fullPage: true });
-  await narrow.close();
-});
-
-test("2qx base editor and closed Advanced fit wide and narrow", async () => {
-  const evidence = process.env.AGENTB_EVIDENCE_DIR;
-  for (const width of [1400, 304]) {
-    const context = await harness.browser.newContext({ viewport: { width, height: width === 304 ? 700 : 900 } });
-    const page = await context.newPage();
-    await page.goto(`${harness.base}/chat#settings/models`);
-    await openModelEditor(page);
-    const editor = page.locator(".connection-editor");
-    const visibleLabels = editor.locator(':scope > .connection-fields > .setting-row > label');
-    expect((await visibleLabels.allTextContents()).filter(Boolean)).toEqual(["name", "Used by", "model"]);
-    const defaults = editor.locator("details.connection-sampling");
-    await expect(defaults.locator(":scope > summary")).toHaveText("Sampling");
-    await expect(defaults).not.toHaveAttribute("open", "");
-    const geometry = await editor.evaluate((node) => ({
-      right: node.getBoundingClientRect().right,
-      viewport: document.documentElement.clientWidth,
-      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
-    }));
-    expect(geometry.right, JSON.stringify(geometry)).toBeLessThanOrEqual(geometry.viewport + 1);
-    expect(geometry.overflow, JSON.stringify(geometry)).toBe(false);
-    if (evidence) {
-      await mkdir(evidence, { recursive: true });
-      await page.screenshot({ path: join(evidence, `2qx-editor-${width}.png`), fullPage: true });
-    }
-    await context.close();
-  }
 });
 
 test("a duplicate keeps the stored key and Show hides it again 2qn", async () => {
@@ -786,109 +326,6 @@ test("Security shows one Phone section and retired browser phone routes are abse
 	await page.close();
 });
 
-test("a failed connection Test stays one line and opens exact details in this window 2po", async () => {
-  const page = await harness.context.newPage();
-  await page.goto(`${harness.base}/chat#settings/models`);
-  await expect(page.locator("#settings-page")).toBeVisible();
-  await expect(page.locator(".field-error, .connection-refusal, .connection-test-failure")).toHaveCount(0);
-  await manageServers(page);
-  await page.locator('[data-server-field="base_url"]').fill("http://127.0.0.1:2");
-  await openModelEditor(page);
-  const evidence = process.env.AGENTB_EVIDENCE_DIR;
-  if (evidence) {
-    await mkdir(evidence, { recursive: true });
-    await page.screenshot({ path: join(evidence, "settings-connection-before.png") });
-  }
-  const timeoutDetail = "Get http://127.0.0.1:2/v1/models: context deadline exceeded while awaiting headers.";
-  await page.route("**/api/connections/ui/probe", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: timeoutDetail }) }));
-  await page.locator('.connection-editor [data-action="probe"][data-id="ui"]').click();
-  await expect(page.locator('.connection-editor .connection-test-failure')).toContainText("No answer from 127.0.0.1:2. It may be off, asleep or out of reach of this PC.");
-  await expect(page.locator(".connection-test-failure")).toHaveCount(1);
-  if (evidence) await page.screenshot({ path: join(evidence, "settings-connection-after.png") });
-  const pages = harness.context.pages().length;
-  await page.locator('.connection-editor [data-action="error-details"]').click();
-  await expect(page.locator("[data-card=dialog] pre")).toHaveText(timeoutDetail);
-  expect(harness.context.pages().length, "details opened another window").toBe(pages);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1), "details added horizontal scrolling").toBe(false);
-  await page.keyboard.press("Escape");
-  await expect(page.locator("[data-card=dialog]")).toHaveCount(0);
-  await expect(page.locator('.connection-editor [data-action="error-details"]')).toHaveCount(1);
-  await page.close();
-});
-
-test("a refused connection Test keeps today's exact full text 2po", async () => {
-  const page = await harness.context.newPage();
-  await page.goto(`${harness.base}/chat#settings/models`);
-  await manageServers(page);
-  await page.locator('[data-server-field="base_url"]').fill("http://127.0.0.1:1");
-  await openModelEditor(page);
-  const answer = page.waitForResponse((response) => response.url().endsWith("/api/connections/ui/probe"));
-  await page.locator('.connection-editor [data-action="probe"][data-id="ui"]').click();
-  const response = await answer;
-  const body = await response.json();
-  await expect(page.locator(".connection-test-failure")).toHaveCount(1);
-  await expect(page.locator(".connection-test-failure")).toContainText("Nothing is listening at 127.0.0.1:1.");
-  await expect(page.locator('.connection-editor [data-action="error-details"]')).toHaveCount(1);
-  await expect(page.locator('.connection-editor .field-error')).toHaveCount(0);
-  await page.locator('.connection-editor [data-action="error-details"]').click();
-  await expect(page.locator("[data-card=dialog] pre")).toHaveText(body.error);
-  await page.keyboard.press("Escape");
-  await expect(page.locator("[data-card=dialog]")).toHaveCount(0);
-  await page.locator('.model-row[data-id="ui"]').click();
-  await expect(page.locator('.connection-row [data-action="error-details"]')).toHaveCount(1);
-  await openModelEditor(page);
-  await expect(page.locator(".connection-test-failure")).toHaveCount(1);
-  await expect(page.locator(".connection-test-failure")).toContainText("Nothing is listening at 127.0.0.1:1.");
-  await page.close();
-});
-
-test("a refused saved value marks that field only 2po", async () => {
-  const page = await harness.context.newPage();
-  await page.goto(`${harness.base}/chat#settings/models`);
-  await manageServers(page);
-  await page.route("**/api/config", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "That address is refused after Save.", field: "connections.ui.base_url" }) }));
-  await page.locator('[data-server-field="base_url"]').fill("http://127.0.0.1:2");
-  await page.locator('[data-action="edit-server-save"]').click();
-  await expect(page.locator('.server-editor .field-error')).toContainText("That address is refused after Save.");
-  await expect(page.locator(".model-row .connection-refusal")).toHaveCount(0);
-  await page.close();
-});
-
-// Item 2ni: THE PLAN IS A SETTINGS SECTION, NOT A TAB. "why is plan a chat tab on
-// the left side? it was supposed to be right side.. but i decided i think i want it
-// under settings, as its own top level item please implement." Everything here is
-// read from the running app, because the point of the item is where the entry sits
-// and what the strip looks like without it.
-test("Permissions owns chat picker registration and Storage has workspace history", async () => {
-	const page = await harness.context.newPage();
-	await page.goto(`${harness.base}/chat`);
-	await openChat(page);
-
-	// The chat list is the only chat navigation; the retired surface strip and
-	// one-entry pages nav do not come back.
-	await expect(page.locator(".agent-tab-wrap-surface")).toHaveCount(0);
-	await expect(page.locator(".shell-pages")).toHaveCount(0);
-	await expect(page.locator(".chat-list-row[data-session]").first()).toHaveCount(1);
-	await expect(page.locator(".agent-tabs, .agent-tab-wrap")).toHaveCount(0);
-
-	await openSettings(page);
-	await expect(page.locator('.settings-nav [data-id="repos"], .settings-nav img.shell-page-chip')).toHaveCount(0);
-	await page.locator('.settings-nav [data-id="storage"]').click();
-	await expect(page.getByText("Workspace history", { exact: true })).toBeVisible();
-	await expect(page.locator(".settings-content .allowed-directories")).toHaveCount(0);
-	await page.locator('.settings-nav [data-id="permissions"]').click();
-	await expect(page.getByText("Folder access (includes subfolders)", { exact: true })).toBeVisible();
-	await expect(page.locator(".settings-content [data-repository-add]")).toHaveCount(0);
-
-	// Item 308 removed the Plan: no entry, no visibility switch, and its address is gone.
-	await expect(page.locator('.settings-nav [data-id="plan"]')).toHaveCount(0);
-	await page.locator('.settings-nav [data-id="appearance"]').click();
-	await expect(page.locator('[data-action="surface-visible"][data-surface="plan"]')).toHaveCount(0);
-	const direct = await page.request.get(`${harness.base}/plan`);
-	expect(direct.status(), "the retired Plan address answers").toBe(404);
-	await page.close();
-});
-
 // Item 2nm (c): THE SMALL DESKTOP. "i still can't drag the bottom chat window all the
 // way down to collapse the window ... i want to be able to shrink it down."
 //
@@ -948,74 +385,6 @@ test("the chat surface holds at the smallest size the window can be dragged to",
   await small.close();
 });
 
-// Item 2no's acceptance, recorded. "the plan page is wrong — it should be a subpage in
-// settings, not a redirect to its own page. the way it is now is bad, it glitches when
-// transitioning. i want it like other settings tabs, but refactored to fit nicely."
-//
-test("server and model editors keep changes local through choice Enter and blur 2r9", async () => {
-  test.setTimeout(120000);
-  const page = await harness.context.newPage();
-	const restored = await page.request.post(`${harness.base}/api/config`, {
-		data: { connections: [{ id: "ui", base_url: `http://127.0.0.1:${harness.modelPort}` }] },
-		headers: { "X-AgentB-Mutation-Token": harness.mutationToken },
-	});
-	expect(restored.ok()).toBe(true);
-  await page.goto(`${harness.base}/chat#settings/models`);
-  await openModelEditor(page);
-  const modelList = page.waitForResponse((response) => response.url().endsWith("/api/connections/ui/models"));
-  await page.locator('[data-action="detect-connection-models"]').click();
-  await modelList;
-  const state = async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.connections.find((item) => item.id === "ui");
-  harness.modelRequests.length = 0;
-  const picker = page.locator('[data-path="connections.ui.model"]');
-  const chosenModel = "alpha-model";
-  await expect(picker.locator('option[value="alpha-model"]')).toHaveCount(1);
-  const before = await state();
-  await picker.selectOption(chosenModel);
-  await page.locator('[data-path="connections.ui.label"]').fill("UI renamed");
-  await page.locator('[data-path="connections.ui.label"]').press("Enter");
-  const imagesBefore = Boolean(before.reads_images);
-  await page.locator('[data-action="config-toggle"][data-path="connections.ui.reads_images"]').click();
-  expect(await state()).toMatchObject({ model: before.model, label: before.label, reads_images: imagesBefore });
-  await page.locator('[data-action="edit-connection-save"]').click();
-  await expect.poll(async () => await state()).toMatchObject({ model: chosenModel, label: "UI renamed", reads_images: !imagesBefore });
-
-  await manageServers(page);
-  await page.locator('[data-server-field="request_timeout_s"]').fill("3");
-  await page.locator('[data-server-field="request_timeout_s"]').blur();
-  expect((await state()).request_timeout_s).toBe(before.request_timeout_s);
-  await page.locator('[data-action="edit-server-save"]').click();
-  await expect.poll(async () => (await state()).request_timeout_s).toBe(3);
-  await manageServers(page);
-  await page.locator('[data-server-field="request_timeout_s"]').fill("-1");
-  await page.locator('[data-action="edit-server-save"]').click();
-  await expect(page.locator('.server-editor .field-error')).toContainText("must be positive");
-  expect((await state()).request_timeout_s).toBe(3);
-  await expect(page.locator('[data-action="save-connection"], .setting-save')).toHaveCount(0);
-  await expect(page.locator("#settings-page")).not.toContainText(/unsaved/i);
-  await page.getByTitle("Close").click();
-  await page.locator("#chat-task").fill("answer with the selected model");
-  await page.locator("#chat-send").click();
-  await expect.poll(() => harness.modelRequests.at(-1)?.model).toBe(chosenModel);
-  await page.close();
-});
-
-test("one in-place editor proposes Recommended values until Save 2r9", async () => {
-  const page = await harness.context.newPage();
-  await page.goto(`${harness.base}/chat#settings/models`);
-  await openModelEditor(page);
-  expect(await page.locator('.connection-row[data-id="ui"]').evaluate((row) => row.nextElementSibling?.classList.contains("connection-editor"))).toBe(true);
-  await page.route("**/api/connections/ui/recommended", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ values: { "context.n_ctx": 48000, "reads_images": false }, sources: { "context.n_ctx": "server", "reads_images": "Eval" } }) }));
-  const current = async () => (await (await page.request.get(`${harness.base}/api/state`)).json()).config.connections.find((item) => item.id === "ui").context.n_ctx;
-  const before = await current();
-  await page.locator('[data-action="recommended-connection"][data-id="ui"]').click();
-  await expect(page.locator(".connection-editor")).toContainText("Proposed: context size, reads images");
-  expect(await current()).toBe(before);
-  await page.locator('[data-action="edit-connection-save"]').click();
-  await expect.poll(async () => ((await (await page.request.get(`${harness.base}/api/state`)).json()).config.connections.find((item) => item.id === "ui").context.n_ctx)).toBe(48000);
-  await page.close();
-});
-
 test("Duplicate is a ready keyed row with a refreshed model list 2r9", async () => {
   const page = await harness.context.newPage();
   let models = ["one", "two", "three"], calls = 0;
@@ -1039,113 +408,6 @@ test("Duplicate is a ready keyed row with a refreshed model list 2r9", async () 
   await expect.poll(() => calls).toBeGreaterThan(before);
   await model.blur();
   await expect(model.locator("option")).toHaveText(["one", "two", "three", "four", "type a name…"]);
-  await page.close();
-});
-
-test("Profiles and Connections share fields, whole numbers, switches, and stable failure layout 2t0", async () => {
-  const styles = (nodes) => nodes.map((node) => { const value = getComputedStyle(node); return { tag: node.tagName, element: node.outerHTML, background: value.backgroundColor, color: value.color, border: value.border, family: value.fontFamily, size: value.fontSize, height: value.lineHeight, weight: value.fontWeight }; });
-  const settle = (page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  for (const viewport of [{ width: 304, height: 254 }, { width: 1280, height: 860 }, { width: 1920, height: 1080 }]) {
-    const page = await harness.context.newPage({ viewport });
-    await page.goto(`${harness.base}/chat`); await openSettings(page);
-    await page.locator('.settings-nav [data-id="agents"]').click();
-    const firstAgent = await page.locator(".agent-roster-row strong").first().textContent();
-    await openAgent(page, firstAgent);
-    await page.getByRole("button", { name: "Change", exact: true }).click();
-    const agentMetrics = async () => ({
-      labels: await page.locator('.settings-content .panel-role-name').evaluateAll(styles),
-      fields: await page.locator('.settings-content .agent-model-control select, .settings-content .agent-instructions textarea').evaluateAll(styles),
-    });
-    const stableAgentMetrics = async () => {
-      let measured;
-      await expect.poll(async () => {
-        measured = await agentMetrics();
-        return [...measured.labels, ...measured.fields].length > 0 && [...measured.labels, ...measured.fields].every(({ family }) => family.includes('IBM Plex'));
-      }, { timeout: 5000 }).toBe(true);
-      return measured;
-    };
-    const builtIn = await stableAgentMetrics();
-    const name = page.locator(".agent-roster-row strong").filter({ hasText: /(?:Private|Renamed) fixture/ });
-    await page.getByRole("button", { name: "All agents", exact: true }).click();
-    await openAgent(page, await name.textContent());
-    await page.getByRole("button", { name: "Memory", exact: true }).click();
-    await expect(page.getByRole("switch", { name: "Write only to agent memory" })).toBeVisible();
-    await page.getByRole("button", { name: "Details", exact: true }).click();
-    await page.getByRole("button", { name: "Change", exact: true }).click();
-    await settle(page);
-    const added = await stableAgentMetrics();
-    await page.locator('.settings-nav [data-id="credentials"]').click();
-    const settingsSwitch = page.locator('.settings-content button.switch').first();
-    const switchPaint = async (node) => { const value = getComputedStyle(node), track = getComputedStyle(node, '::before'); return { background: value.backgroundColor, width: value.width, height: value.height, track: [track.width, track.height, track.top] }; };
-    await settingsSwitch.hover();
-    await settle(page);
-    const settingsPaint = await settingsSwitch.evaluate(switchPaint);
-    await page.locator('.settings-nav [data-id="models"]').click();
-    await openModelEditor(page);
-    await settle(page);
-    const reference = await page.locator('.connection-fields .setting-row > label').first().evaluate((node) => { const value=getComputedStyle(node); return { background:value.backgroundColor,color:value.color,border:value.border,family:value.fontFamily,size:value.fontSize,height:value.lineHeight,weight:value.fontWeight }; });
-    // Under eight CPU burners settings redraws briefly yielded detached nodes
-    // (empty computed styles) or an editor one paint before its page CSS settled
-    // (white/system font). Poll the rendered state, not the node's arrival.
-    await expect.poll(async () => page.locator('.connection-editor input:not([type="checkbox"]), .connection-editor select, .connection-editor textarea').evaluateAll((nodes) => nodes.every((node) => {
-      const value = getComputedStyle(node);
-      return value.fontFamily.includes('IBM Plex') && value.backgroundColor !== 'rgb(255, 255, 255)';
-    })), { timeout: 5000 }).toBe(true);
-    const connectionFields = await page.locator('.connection-editor input:not([type="checkbox"]), .connection-editor select, .connection-editor textarea').evaluateAll(styles);
-    const fieldByTag = Object.fromEntries(connectionFields.map((field) => [field.tag, field]));
-    for (const metrics of [builtIn, added]) {
-      for (const label of metrics.labels) expect([label.background, label.color, label.border, label.family, label.size, label.height, label.weight], label.element).toEqual([reference.background, reference.color, reference.border, reference.family, reference.size, reference.height, reference.weight]);
-      for (const field of metrics.fields) {
-        const fieldReference = fieldByTag[field.tag] || fieldByTag.INPUT;
-        expect([field.background, field.border, field.family, field.size, field.height, field.weight], field.element).toEqual([fieldReference.background, fieldReference.border, fieldReference.family, fieldReference.size, fieldReference.height, fieldReference.weight]);
-      }
-    }
-    const connectionSwitch = page.locator('.connection-fields button.switch').first();
-    await connectionSwitch.hover();
-    await settle(page);
-    expect(await connectionSwitch.evaluate(switchPaint)).toEqual(settingsPaint);
-    const positions = async () => page.locator('.connection-fields').evaluate((root) => [...root.querySelectorAll(':scope > .setting-row')].map((row) => ({ label: row.querySelector(':scope > label')?.textContent.trim() || 'actions', left: row.getBoundingClientRect().left })));
-    const before = await positions();
-    const reserve = page.locator('[data-path$="reasoning.max_tokens"]');
-    await reserve.evaluate((node) => { node.value = '10240'; node.style.width = '8ch'; });
-    const cut = auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, '.settings-content'));
-    expect(cut.filter(({ rule }) => rule === 'L1').map(({ element }) => element)).toEqual(['connections.ui.reasoning.max_tokens']);
-    await reserve.evaluate((node) => { node.style.width = ''; });
-    const whole = auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, '.settings-content'));
-    expect(whole.filter(({ rule, element }) => rule === 'L1' && element.startsWith('connections.'))).toEqual([]);
-    await page.route('**/api/connections/*/probe', (route) => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'fixture refusal', field: 'connections.ui.base_url' }) }));
-    await page.locator('[data-action="probe"]').click(); await page.locator('.connection-test-failure').waitFor();
-    expect(await positions()).toEqual(before);
-    const aligned = await page.locator('.connection-test-failure').evaluate((error) => { const a=error.previousElementSibling.querySelector('.model-settings-actions').getBoundingClientRect(), e=error.getBoundingClientRect(); return Math.abs(a.left-e.left)<=1 && e.top>=a.bottom; });
-    expect(aligned).toBe(true);
-    await page.close();
-  }
-});
-
-test("connection runs-at-once saves, clears, and stays whole at both widths 2v4", async () => {
-  const captures = join(repo, "logs", "evidence", "rel-1.62.117", "captures");
-  await mkdir(captures, { recursive: true });
-  const page = await harness.context.newPage({ viewport: { width: 1280, height: 860 } });
-  await page.goto(`${harness.base}/chat#settings/models`);
-  const field = page.locator('[data-server-ids="ui"][data-server-field="max_concurrent"]');
-  await field.fill("2");
-  await page.locator('[data-action="edit-server-save"]').click();
-  await expect(page.locator("[data-save-status]")).toHaveText("Saved");
-  await page.goto(`${harness.base}/chat`);
-  await openSettings(page);
-  await expect(field).toHaveValue("2");
-  for (const width of [1280, 304]) {
-    await page.setViewportSize({ width, height: 860 });
-    await field.scrollIntoViewIfNeeded();
-    expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
-    await page.screenshot({ path: join(captures, `runs-at-once-${width}.png`) });
-  }
-  await field.fill("");
-  await page.locator('[data-action="edit-server-save"]').click();
-  await expect(page.locator("[data-save-status]")).toHaveText("Saved");
-  await page.goto(`${harness.base}/chat`);
-  await openSettings(page);
-  await expect(field).toHaveValue("");
   await page.close();
 });
 

@@ -8,7 +8,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$releaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'build-sign-arm64', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'signed-upgrade-window', 'linux-archives', 'linux-desktop', 'publish', 'public-installer-answer')
+$releaseSteps = @('hosted-ci-green', 'privacy-scan', 'update-source', 'build-sign-release-key', 'build-sign-arm64', 'compaction-proof', 'installer-key-question', 'signed-build-short-run', 'signed-upgrade-window', 'linux-archives', 'linux-desktop', 'portable-manifests', 'publish', 'public-installer-answer')
 $releaseClock = [Diagnostics.Stopwatch]::StartNew()
 $releaseStepStarted = 0L
 function Complete-ReleaseStep([string]$Name) {
@@ -227,7 +227,13 @@ if ([version]$Tag.Substring(1) -ge [version]'1.87.0') {
     Write-Host 'RELEASE STEP: linux-desktop skipped (desktop distribution begins at v1.87.0)'
     $script:releaseStepStarted = $releaseClock.ElapsedMilliseconds
 }
-
+# macOS and Linux updates: the macOS headless executable and one signed manifest per asset.
+$portableOutput = Join-Path $candidate 'portable'
+$env:AGENTB_HOME = $agentBHome
+& node (Join-Path $repository 'tools\portable-release.mjs') $portableOutput $Tag $commit $linuxOutput $desktopOutput --privacy
+if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: the signed macOS and Linux update manifests could not be made.' }
+$linuxAssets += @(Get-ChildItem -LiteralPath $portableOutput -File | ForEach-Object { $_.FullName })
+Complete-ReleaseStep 'portable-manifests'
 
 $createLine = "gh release create $Tag --repo $repositoryName --verify-tag --title `"Agent_b $Tag`" --notes-file `"$notesPath`""
 $linuxUpload = ($linuxAssets | ForEach-Object { "`"$_`"" }) -join ' '

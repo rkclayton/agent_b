@@ -554,6 +554,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/broker", s.replayGuard(s.brokerAction))
 	mux.HandleFunc("/api/agent-network", s.replayGuard(s.agentNetworkEndpoint))
 	mux.HandleFunc("/api/broker/account", s.replayGuard(s.accountEndpoint))
+	mux.HandleFunc("/api/broker/desktop", s.replayGuard(s.desktopEndpoint))
 	mux.HandleFunc("/api/broker/account/methods", s.replayGuard(s.accountMethods))
 	mux.HandleFunc("/api/phone-access", s.replayGuard(s.localPhoneAccess))
 	mux.HandleFunc("/api/local-detection", s.localDetection)
@@ -676,7 +677,7 @@ func (s *Server) browserSessionGuard(next http.Handler) http.Handler {
 		// own page may see that.
 		protectedRead := r.Method == http.MethodGet && (r.URL.Path == "/api/state" || r.URL.Path == "/api/events" || r.URL.Path == "/api/credentials" || r.URL.Path == "/api/browser-data" || r.URL.Path == "/api/storage-usage" || r.URL.Path == "/api/phone-access" || r.URL.Path == "/api/prompt-inspection" || r.URL.Path == "/api/speech/kokoro")
 		protectedRead = protectedRead || (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
-			(r.URL.Path == "/api/delivered-svg" || r.URL.Path == "/api/visualization-frame" || r.URL.Path == "/api/broker/account" || r.URL.Path == "/api/broker/account/methods")
+			(r.URL.Path == "/api/delivered-svg" || r.URL.Path == "/api/visualization-frame" || r.URL.Path == "/api/broker/account" || r.URL.Path == "/api/broker/account/methods" || r.URL.Path == "/api/broker/desktop")
 		if s.headless && (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(r.URL.Path, "/api/") {
 			protectedRead = true
 		}

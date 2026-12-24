@@ -172,6 +172,9 @@ func NewBrokerClient(address string, dataRoot ...string) (*BrokerClient, error) 
 			return nil, err
 		}
 		client.identity = identity
+		if err := client.configureDesktopTrust(dataRoot[0]); err != nil {
+			return nil, err
+		}
 		if store, err := credential.NewNamed(dataRoot[0], "broker-account"); err == nil {
 			client.account.store = store
 			if raw, err := store.Read(); err == nil {

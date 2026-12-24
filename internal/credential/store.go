@@ -62,7 +62,7 @@ func NewNamed(dataRoot, name string) (*Store, error) {
 
 // NewPairingStore keeps the broker keys in the platform's private storage.
 func NewPairingStore(dataRoot, name string) (*Store, error) {
-	if name != "broker-identity" && name != "broker-pairing" {
+	if name != "broker-identity" && name != "broker-pairing" && name != "desktop-control" {
 		return nil, errors.New("unknown pairing key")
 	}
 	return pairingStore(dataRoot, name)

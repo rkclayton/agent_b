@@ -1552,7 +1552,7 @@ Write-MatrixProof 'PROOF the check catches it: a shortcut aimed straight at Agen
     Copy-TrackedTree -Source $repositoryRoot -Destination $staleTree
     Copy-Item -LiteralPath (Join-Path $repositoryRoot 'candidate-final.json') -Destination (Join-Path $staleTree 'candidate-final.json')
     $staleCommit = [string](& git -C $repositoryRoot rev-parse 'HEAD^' | Select-Object -First 1)
-    $buildGo = @((Join-Path $repositoryRoot '.tools\go\bin\go.exe'), 'C:\Go\bin\go.exe') | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    $buildGo = @((Join-Path $repositoryRoot '.tools\go\bin\go.exe'), 'C:\Go\bin\go.exe', [string](Get-Command go.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Select-Object -First 1
     if (-not $buildGo) { throw 'The stale-exe scenario needs Go to build its stale exe.' }
     Push-Location $repositoryRoot
     try { & $buildGo build -ldflags "-X harness/internal/buildinfo.Tag=$($candidateManifest.tag) -X harness/internal/buildinfo.Commit=$($staleCommit.Trim()) -X harness/internal/buildinfo.Dirty=false -X harness/internal/buildinfo.ReleaseIdentity=agentb-release-identity:$($candidateManifest.tag):$($staleCommit.Trim())" -o (Join-Path $staleTree 'Agent_b.exe') ./cmd/harness } finally { Pop-Location }

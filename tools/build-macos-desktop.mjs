@@ -11,8 +11,12 @@ const version = fs.readFileSync(path.join(root, "internal/buildinfo/buildinfo.go
 const app = path.join(output, "Agent_b.app");
 const contents = path.join(app, "Contents");
 const binary = path.join(contents, "MacOS", "agentb");
+const updateKey = process.env.AGENTB_PORTABLE_RELEASE_PUBLIC_KEY || "";
+if (updateKey && !/^[a-f0-9]{64}$/i.test(updateKey)) throw new Error("invalid portable release public key");
+const ldflags = ["-s", "-w"];
+if (updateKey) ldflags.push("-X", `harness/internal/buildinfo.PortableReleaseKey=${updateKey}`);
 fs.mkdirSync(path.dirname(binary), { recursive: true });
-execFileSync("go", ["build", "-tags=macdesktop", "-trimpath", "-ldflags=-s -w", "-o", binary, "./cmd/harness"], {
+execFileSync("go", ["build", "-tags=macdesktop", "-trimpath", `-ldflags=${ldflags.join(" ")}`, "-o", binary, "./cmd/harness"], {
   cwd: root, stdio: "inherit", env: { ...process.env, GOOS: "darwin", GOARCH: "arm64", CGO_ENABLED: "1" },
 });
 const bytes = fs.readFileSync(binary);

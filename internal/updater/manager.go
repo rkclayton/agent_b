@@ -32,7 +32,7 @@ const (
 	// item 3cr: the same two assets built for Windows on ARM
 	armManifestName = "release-arm64.json"
 	armSetupName    = "Agent_b-setup-arm64.exe"
-	maxMetadata  = 1 << 20
+	maxMetadata     = 1 << 20
 )
 
 var hex64 = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
@@ -95,10 +95,11 @@ type releaseManifest struct {
 }
 
 type availableRelease struct {
-	Version     string
-	ManifestURL string
-	SetupURL    string
-	SetupFile   string
+	Version      string
+	ManifestURL  string
+	SetupURL     string
+	SetupFile    string
+	SignatureURL string
 }
 
 type Manager struct {
@@ -121,6 +122,8 @@ type Manager struct {
 	checkInterval   time.Duration
 	lastCheck       time.Time
 	cancel          context.CancelFunc
+	portable        *PortableTarget
+	applyPortable   func(PortableAsset) error
 }
 
 type Options struct {
@@ -141,6 +144,8 @@ type Options struct {
 	EarlyInstallFailure <-chan string
 	Changed             func(State)
 	CheckInterval       time.Duration
+	Portable            *PortableTarget
+	ApplyPortable       func(PortableAsset) error
 }
 
 func New(options Options) *Manager {
@@ -168,9 +173,10 @@ func New(options Options) *Manager {
 	if inspect == nil {
 		inspect = askInstaller
 	}
-	manager := &Manager{client: client, latestURL: latest, dataRoot: options.DataRoot, applicationRoot: options.ApplicationRoot, enabled: enabled, verify: verify, inspect: inspect, changed: options.Changed, now: time.Now, armMachine: armMachine, checkInterval: interval, earlyFailure: options.EarlyInstallFailure}
+	manager := &Manager{client: client, latestURL: latest, dataRoot: options.DataRoot, applicationRoot: options.ApplicationRoot, enabled: enabled, verify: verify, inspect: inspect, changed: options.Changed, now: time.Now, armMachine: armMachine, checkInterval: interval, earlyFailure: options.EarlyInstallFailure, portable: options.Portable}
 	manager.launch = options.Launch
-	if manager.launch == nil {
+	manager.applyPortable = options.ApplyPortable
+	if manager.launch == nil && manager.portable == nil {
 		application, data, workspace := options.ApplicationRoot, options.DataRoot, options.WorkspaceRoot
 		early := make(chan string, 1)
 		manager.earlyFailure = early
@@ -313,7 +319,9 @@ func (m *Manager) refreshEnabled() {
 	m.mu.Lock()
 	m.state.Enabled = m.enabled()
 	if !m.state.Enabled {
-		m.state.Checking = false
+		if m.portable == nil {
+			m.state.Checking = false
+		}
 		m.state.Available = false
 		m.state.ReleasesBehind = 0
 		m.state.Error = ""
@@ -325,31 +333,41 @@ func (m *Manager) refreshEnabled() {
 }
 
 func (m *Manager) Check(ctx context.Context) error {
-	started, err := m.beginCheck(0)
+	return m.check(ctx, false)
+}
+
+// CheckNow allows users of portable builds to check with automatic checks off.
+func (m *Manager) CheckNow(ctx context.Context) error {
+	return m.check(ctx, m.portable != nil)
+}
+
+func (m *Manager) check(ctx context.Context, manual bool) error {
+	started, err := m.beginCheck(0, manual)
 	if err != nil || !started {
 		return err
 	}
-	return m.finishCheck(ctx)
+	return m.finishCheck(ctx, manual)
 }
 
 // TriggerIfStale starts a passive check without blocking the caller. The
 // timestamp is reserved before the goroutine starts, so simultaneous window
 // attaches cannot both pass the interval gate.
 func (m *Manager) TriggerIfStale(parent context.Context, minimumInterval time.Duration) bool {
-	started, err := m.beginCheck(minimumInterval)
+	started, err := m.beginCheck(minimumInterval, false)
 	if err != nil || !started {
 		return false
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(parent, 10*time.Minute)
 		defer cancel()
-		_ = m.finishCheck(ctx)
+		_ = m.finishCheck(ctx, false)
 	}()
 	return true
 }
 
-func (m *Manager) beginCheck(minimumInterval time.Duration) (bool, error) {
-	if !m.enabled() {
+func (m *Manager) beginCheck(minimumInterval time.Duration, manual bool) (bool, error) {
+	enabled := m.enabled()
+	if !enabled && !manual {
 		m.refreshEnabled()
 		return false, nil
 	}
@@ -363,7 +381,7 @@ func (m *Manager) beginCheck(minimumInterval time.Duration) (bool, error) {
 		m.mu.Unlock()
 		return false, nil
 	}
-	m.state.Enabled, m.state.Checking, m.state.Error = true, true, ""
+	m.state.Enabled, m.state.Checking, m.state.Error = enabled, true, ""
 	// the outcome stands UNTIL THE NEXT CHECK, and this is that check.
 	m.state.Outcome = nil
 	m.lastCheck = now
@@ -373,13 +391,13 @@ func (m *Manager) beginCheck(minimumInterval time.Duration) (bool, error) {
 	return true, nil
 }
 
-func (m *Manager) finishCheck(ctx context.Context) error {
+func (m *Manager) finishCheck(ctx context.Context, manual bool) error {
 	release, err := m.fetchRelease(ctx)
 	m.mu.Lock()
 	// The operator may turn checks off while the one in-flight request is
 	// finishing. Discard that response so a late result cannot repopulate the
 	// strip or leave an install action available behind a disabled switch.
-	if !m.enabled() {
+	if !manual && !m.enabled() {
 		m.state.Enabled = false
 		m.state.Checking = false
 		m.state.Available = false
@@ -455,7 +473,13 @@ func (m *Manager) fetchRelease(ctx context.Context) (fetchedRelease, error) {
 		return fetchedRelease{}, fmt.Errorf("latest release has invalid version %q", remote.Tag)
 	}
 	result := fetchedRelease{availableRelease: availableRelease{Version: version}, Notes: firstLine(remote.Body)}
-	result.ManifestURL, result.SetupURL, result.SetupFile = chooseSetup(remote.Assets, m.armMachine())
+	if m.portable != nil {
+		if err := m.selectPortable(&result.availableRelease, remote.Assets); err != nil {
+			return fetchedRelease{}, err
+		}
+	} else {
+		result.ManifestURL, result.SetupURL, result.SetupFile = chooseSetup(remote.Assets, m.armMachine())
+	}
 	if result.ManifestURL == "" || result.SetupURL == "" {
 		return fetchedRelease{}, errors.New("latest release is missing release.json or Agent_b-setup.exe")
 	}
@@ -469,6 +493,11 @@ func (m *Manager) fetchRelease(ctx context.Context) (fetchedRelease, error) {
 	remoteVersion, _ := semanticVersion(version)
 	result.Available = currentOK && compareVersion(remoteVersion, current) > 0
 	if result.Available {
+		if m.portable != nil {
+			if _, err := m.verifiedPortableManifest(ctx, result.availableRelease); err != nil {
+				return fetchedRelease{}, err
+			}
+		}
 		result.Behind = m.countBehind(ctx, current)
 	}
 	return result, nil
@@ -544,7 +573,7 @@ func (m *Manager) validateAssetURL(raw string) error {
 
 func (m *Manager) Install(ctx context.Context, sessionID string) (string, error) {
 	m.mu.Lock()
-	if m.state.Installing {
+	if m.state.Installing || (m.portable != nil && m.state.Step != "") {
 		m.mu.Unlock()
 		return "", errors.New("update installation is already running")
 	}
@@ -565,10 +594,26 @@ func (m *Manager) Install(ctx context.Context, sessionID string) (string, error)
 	m.publish(state)
 	m.setStep("downloading", "downloading agent_b "+release.Version, 0, 0)
 
-	path, err := m.download(ctx, release)
-	if err == nil {
-		m.setStep("installing", "starting the installer", 0, 0)
-		err = m.launch(path, sessionID)
+	var path string
+	var err error
+	if m.portable != nil {
+		var asset PortableAsset
+		asset, err = m.downloadPortable(ctx, release)
+		path = asset.Path
+		if err == nil {
+			m.setStep("installing", "preparing the update", 0, 0)
+			if m.applyPortable == nil {
+				err = errors.New("update installation is unavailable in this build")
+			} else {
+				err = m.applyPortable(asset)
+			}
+		}
+	} else {
+		path, err = m.download(ctx, release)
+		if err == nil {
+			m.setStep("installing", "starting the installer", 0, 0)
+			err = m.launch(path, sessionID)
+		}
 	}
 	m.mu.Lock()
 	m.state.Installing = false

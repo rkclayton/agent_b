@@ -46,7 +46,11 @@ func verifyRunnerSignature(path string) error {
 	return nil
 }
 
-func main() { hostplatform.RunMain(runApplication) }
+func main() {
+	if !runPortableUpdateHelper() {
+		hostplatform.RunMain(runApplication)
+	}
+}
 
 func runApplication() {
 	if len(os.Args) == 4 && os.Args[1] == "runner-update" {
@@ -978,6 +982,12 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 		})
 		stopped = life.stopped
 	}
+	registerPortableRestart(func() {
+		select {
+		case closeRequests <- "installer":
+		default:
+		}
+	})
 	appQuitRequest = func() {
 		if requestHostWindowAction("close-now", "") {
 			return
@@ -1033,6 +1043,7 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 			startupTimer.report()
 			recordWindowFate("startup: chat list ready")
 			startupStep("ready")
+			writePortableReady()
 		}()
 		defer func() { <-ready }()
 	}

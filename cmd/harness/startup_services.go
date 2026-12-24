@@ -55,6 +55,7 @@ func (a *harnessApp) openJournal() {
 	a.bus.SetDurableSink(retainedSink(a.writers), applyWithListRecord(a.writers, a.projector), a.projector.MarkStale)
 	a.bus.SetTransientSink(a.projector.ApplyTransient)
 	a.web = webserver.New(a.cfg, a.paths.Config, filepath.Join(a.paths.Application, "web"), a.roots, a.bus)
+	a.cleanup(a.web.Close)
 	a.web.SetProfiles(a.profileManager)
 	if !hostplatform.Desktop {
 		a.web.SetHeadless()
@@ -64,17 +65,20 @@ func (a *harnessApp) openJournal() {
 		}
 	} else {
 		attachHostWindowActions(a.web)
-		updateManager := updater.New(updater.Options{
-			CurrentVersion: buildinfo.Current().Tag,
-			DataRoot:       a.paths.Data,
-			// this instance updates where it lives, not where the operator
-			// per-user install happens to be.
-			ApplicationRoot: a.paths.Application,
-			WorkspaceRoot:   a.paths.Workspace,
-			LatestURL:       updateLatestURL(),
-			Enabled:         func() bool { return a.web.ConfigSnapshot().Updates.AutoCheck },
-			Changed:         func(state updater.State) { a.bus.Publish(events.New(events.UpdateChanged, "", "", state)) },
-		})
+	}
+	updateOptions := updater.Options{
+		CurrentVersion: buildinfo.Current().Tag,
+		DataRoot:       a.paths.Data,
+		// this instance updates where it lives, not where the operator
+		// per-user install happens to be.
+		ApplicationRoot: a.paths.Application,
+		WorkspaceRoot:   a.paths.Workspace,
+		LatestURL:       updateLatestURL(),
+		Enabled:         func() bool { return a.web.ConfigSnapshot().Updates.AutoCheck },
+		Changed:         func(state updater.State) { a.bus.Publish(events.New(events.UpdateChanged, "", "", state)) },
+	}
+	if hostplatform.Desktop || a.configurePortableUpdater(&updateOptions) {
+		updateManager := updater.New(updateOptions)
 		a.web.SetUpdater(updateManager)
 
 		a.cleanup(updateManager.Close)

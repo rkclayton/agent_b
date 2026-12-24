@@ -36,7 +36,7 @@ func (s *Server) updateEndpoint(w http.ResponseWriter, r *http.Request) {
 		defer cancel()
 		switch body.Action {
 		case "check":
-			if err := s.updater.Check(ctx); err != nil {
+			if err := s.updater.CheckNow(ctx); err != nil {
 				writeError(w, http.StatusBadGateway, err.Error(), "update")
 				return
 			}

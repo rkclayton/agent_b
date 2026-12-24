@@ -247,6 +247,16 @@ func (m *Manager) MarkOutcomeReported(at string) {
 	}
 	appendOutcomePhase(m.dataRoot, progressPhase{At: time.Now().UTC().Format(time.RFC3339Nano), Phase: "telemetry", Text: at})
 }
+
+// RecordPortableOutcome uses the same retained install outcome as Windows.
+func RecordPortableOutcome(root, version, failure string) {
+	phase := progressPhase{At: time.Now().UTC().Format(time.RFC3339Nano), Phase: "finished", Text: "agent_b " + version + " is installed", Done: true, OK: true}
+	if failure != "" {
+		phase.Phase, phase.Text, phase.OK = "failed", failure, false
+	}
+	appendOutcomePhase(root, phase)
+}
+
 func appendOutcomePhase(root string, phase progressPhase) {
 	if root == "" {
 		return

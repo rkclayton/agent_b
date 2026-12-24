@@ -16,6 +16,10 @@ var (
 	Dirty           string
 	Tag             = "v1.91.0"
 	ReleaseIdentity = "agentb-release-identity:development"
+	// PortableReleaseKey is the hex-encoded release public key pinned at build time.
+	PortableReleaseKey string
+	// PortableUpdateFixture is set exclusively in isolated acceptance builds.
+	PortableUpdateFixture string
 )
 
 type Info struct {

@@ -42,6 +42,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - run: npm ci --ignore-scripts
       - run: node tests/run-node-tests.mjs
       - run: go vet ./...
       - run: node tools/privacy-gate.mjs --general-only
@@ -168,6 +169,7 @@ jobs:
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           timeout 90 google-chrome --headless=new --disable-gpu --user-data-dir="$RUNNER_TEMP/first-start" --dump-dom about:blank
+      - run: npm ci --ignore-scripts
       - run: node tests/run-node-tests.mjs
       - run: go vet ./...
       - run: node tools/privacy-gate.mjs --general-only

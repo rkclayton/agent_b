@@ -966,7 +966,8 @@ if (args.journey && !["scheduled-work", "skills", "chat-management"].includes(ar
     await page.locator("#chat-log").getByText("REPOSITORY HISTORY FIXTURE", { exact: true }).waitFor({ state: "visible" });
     const current = (await state(selected)).sessions[selected];
     assert.equal(current.workspace_dir.toLowerCase(), repo.toLowerCase());
-    assert.deepEqual(current.project_files ?? [], []);
+    // the chat had its folder from its first message, so that message loaded the folder's instructions
+    assert.deepEqual((current.project_files ?? []).map(path => path.toLowerCase()), [join(repo, "AGENT_B.md").toLowerCase()]);
     assert.deepEqual(repositoryPromptCopies, []);
     record("repository-saved-chat-opens-before-preparation");
     await setTask("acceptance: repository instructions");
@@ -1460,12 +1461,8 @@ if (realModel) {
 		const settingsPicker = page.locator('#settings-section-picker');
 		if (await settingsPicker.isVisible()) await settingsPicker.selectOption('agents');
 		else await page.locator('.settings-nav [data-id="agents"]').click();
-		const roster = page.locator('.agent-roster-row[data-agent-id="agent_b"]');
-		if (await roster.isVisible()) await roster.click();
-		await page.locator('.agent-navigation [data-id="skills"]').click();
-		const skillRow = page.locator('[data-capability-id="skill:fixture-skill"]');
-		await skillRow.waitFor({ state: "visible" });
-		assert.match(await skillRow.innerText(), /fixture-skill/);
+		await page.locator('[data-agent-skills="agent_b"]').click();
+		await page.locator('.agent-capability-menu:not([hidden])').getByRole("switch", { name: "fixture-skill", exact: true }).waitFor({ state: "visible" });
 		await captureWithMasks(page, join(args.evidence, "captures", "skill-settings-row.png"));
 		record("last-line-skill-replace-card-2u9");
 		record("journey-skills");

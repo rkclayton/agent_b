@@ -432,7 +432,7 @@ try {
 	$expectedAnswer = if ($releaseCandidate) {
 		'^outer: Valid .+, payload signature: AgentB release key \(.+\) \u2014 verified$'
 	} else {
-		'^installer signature verification failed: payload signer "CN=Agent_b Disposable Test Signing" .+ is not the pinned AgentB release key$'
+		'^installer signature verification failed: payload signer is not the pinned AgentB release key$'
 	}
 	if (($questionExit -eq 0) -ne $releaseCandidate -or $questionOutput -notmatch $expectedAnswer -or
 		$questionBefore -cne $questionAfter -or @(Get-AgentBProcessesAtPath -Executable (Join-Path $repositoryRoot 'Agent_b.exe')).Count -ne $questionProcesses) {

@@ -356,7 +356,7 @@ func TestChatSkillRequestRaisesTheExistingCard2pc(t *testing.T) {
 		}
 	}
 	prompt, _ := os.ReadFile(filepath.Join("..", "..", "prompts", "system.md"))
-	line := "To add a folder or ZIP as a skill, end with its own line: “Add <absolute path> as a skill”; Agent_b shows the skill card."
+	line := "To add a folder or ZIP as a skill, end with its own line: “Add <absolute path> as a skill”; agent_b shows the skill card."
 	if !strings.Contains(string(prompt), line) || len(strings.Fields(line)) > 40 {
 		t.Fatalf("missing or long prompt rule")
 	}

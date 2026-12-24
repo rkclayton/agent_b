@@ -6,15 +6,15 @@ A chat that shows **Credential needed** opens the relevant Settings form. The sa
 
 ## How the agent reaches Microsoft
 
-The agent reaches Microsoft one way: a service call to a Microsoft address, which Agent_b signs with the saved sign-in for that address. Agent_b attaches the token; the model and scripts never receive it. One-off PowerShell through `shell` and `run_script` runs as the agent's Windows account, and no stored value is placed in it. Persistent PowerShell sessions were removed (item 30d).
+The agent reaches Microsoft one way: a service call to a Microsoft address, which agent_b signs with the saved sign-in for that address. agent_b attaches the token; the model and scripts never receive it. One-off PowerShell through `shell` and `run_script` runs as the agent's Windows account, and no stored value is placed in it. Persistent PowerShell sessions were removed (item 30d).
 
 ## Use a custom public client
 
 Create an app registration in the tenant that owns the target API:
 
-1. Add a **Mobile and desktop applications** platform with the loopback redirect URI `http://localhost`. Agent_b uses an available loopback port for authorization code with PKCE.
+1. Add a **Mobile and desktop applications** platform with the loopback redirect URI `http://localhost`. agent_b uses an available loopback port for authorization code with PKCE.
 2. Treat it as a public client. Do not create or enter a client secret.
-3. Add the target API's delegated permissions. Enter those scope values in Agent_b exactly as the API publishes them.
+3. Add the target API's delegated permissions. Enter those scope values in agent_b exactly as the API publishes them.
 4. If operators may choose device-code sign-in, enable public client flows for the registration. Browser sign-in does not require enabling device code.
 5. Grant or consent to those delegated permissions according to the tenant's policy.
 
@@ -59,4 +59,4 @@ An imported OpenAPI document describes operations and parameters, but it never s
 
 ## Storage and sign-out
 
-The MSAL refresh/account cache is persisted with the same Windows user-scope DPAPI protection as other Agent_b credentials. Access-token entries are removed before that cache is written and remain in process memory. User-scope DPAPI protects against other Windows users. The separate service-account OS boundary protects the store from a tool process.
+The MSAL refresh/account cache is persisted with the same Windows user-scope DPAPI protection as other agent_b credentials. Access-token entries are removed before that cache is written and remain in process memory. User-scope DPAPI protects against other Windows users. The separate service-account OS boundary protects the store from a tool process.

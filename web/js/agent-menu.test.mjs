@@ -4,7 +4,7 @@ import { chat, measurePage } from "../../tests/page-fixture.mjs";
 
 // Item 3cg: an agent offered on one model, its chat moved to another.
 const connections = [{ id: "one", model: "stand-in-default" }, { id: "two", model: "stand-in-other" }];
-const agents = [{ name: "Agent_b", id: "agent_b", b: "one", models: ["one"] }, { name: "Second", id: "second", b: "two", models: ["two"] }];
+const agents = [{ name: "agent_b", id: "agent_b", b: "one", models: ["one"] }, { name: "Second", id: "second", b: "two", models: ["two"] }];
 const measure = async (steps) => {
   const { reduce } = await import("/static/js/bus.js");
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -31,7 +31,7 @@ const page = measurePage({
 test("the bar and the selected agent's row name the model the chat runs on 3cg", async () => {
   const { value } = await page;
   assert.equal(value.moved.bar, "Agent · agent_b · stand-in-other");
-  assert.deepEqual(value.moved.agents.map(({ name, detail, selected }) => [name, detail, selected]), [["Agent_b", "stand-in-other", true], ["Second", "stand-in-other", false]]);
+  assert.deepEqual(value.moved.agents.map(({ name, detail, selected }) => [name, detail, selected]), [["agent_b", "stand-in-other", true], ["Second", "stand-in-other", false]]);
   assert.equal(value.default.agents[0].detail, "stand-in-default");
 });
 

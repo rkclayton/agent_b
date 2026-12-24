@@ -157,11 +157,11 @@ func accountInstallIdentity() (kind, name string) {
 	kind, _ = hostplatform.Identity()
 	switch kind {
 	case "linux":
-		return kind, "Agent_b Linux"
+		return kind, "agent_b Linux"
 	case "darwin":
-		return "macos", "Agent_b Mac"
+		return "macos", "agent_b Mac"
 	default:
-		return kind, "Agent_b PC"
+		return kind, "agent_b PC"
 	}
 }
 

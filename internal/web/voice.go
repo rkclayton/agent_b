@@ -130,7 +130,7 @@ func spokenLine(pending *spokenApproval, lastReply, stopReason string, running b
 	if pending != nil {
 		what := strings.TrimSpace(pending.Summary)
 		if what == "" {
-			what = "Agent_b asked for approval."
+			what = "agent_b asked for approval."
 		}
 		return what
 	}

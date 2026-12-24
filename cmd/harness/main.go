@@ -906,7 +906,7 @@ func startupElevationError(elevated bool) error {
 	if !elevated {
 		return nil
 	}
-	return fmt.Errorf("SECURITY: Agent_b refuses to run with an elevated Administrator token; local administrators can launch it normally by double-clicking start-Agent_b.cmd in File Explorer (do not use Run as administrator)")
+	return fmt.Errorf("SECURITY: agent_b refuses to run with an elevated Administrator token; local administrators can launch it normally by double-clicking start-Agent_b.cmd in File Explorer (do not use Run as administrator)")
 }
 
 const gracefulHTTPStopLimit = 4 * time.Second
@@ -994,12 +994,12 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 			startHostWindow(listener.Addr().String(), applicationRoot, browserBootstrap, closeRequests)
 		}
 		address := listener.Addr().String()
-		fmt.Printf("Agent_b listening on http://%s. Forward this port over SSH and open this URL in your browser: http://%s/chat#agentb-bootstrap=%s\n", address, address, browserBootstrap)
+		fmt.Printf("agent_b listening on http://%s. Forward this port over SSH and open this URL in your browser: http://%s/chat#agentb-bootstrap=%s\n", address, address, browserBootstrap)
 	}
 	errors := make(chan error, 1)
 	go func() {
 		if hostplatform.Desktop {
-			log.Printf("Agent_b listening on http://%s", cfg.Listen)
+			log.Printf("agent_b listening on http://%s", cfg.Listen)
 		}
 		if len(initialize) == 0 {
 			startupTimer.report()
@@ -1209,7 +1209,7 @@ func openHostWindow(url, applicationRoot string) bool {
 		log.Printf("host window: %s runtime %s", hostplatform.NativeWindowRuntime, version)
 	}
 	for attempt := 1; ; attempt++ {
-		err := hostWindowRunner(url, hostWindowUserData, "Agent_b", applicationRoot)
+		err := hostWindowRunner(url, hostWindowUserData, "agent_b", applicationRoot)
 		if err == nil {
 			return true
 		}

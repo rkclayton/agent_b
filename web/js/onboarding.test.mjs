@@ -13,7 +13,7 @@ const template = JSON.parse(fs.readFileSync(new URL("../../harness.example.json"
 test("fresh setup offers the local and remote ways, then check and ready 3cx", () => {
   assert.deepEqual(template.connections, []);
   assert.deepEqual(template.agents, []);
-  for (const label of ["Set up a model", "Checking your model", "Agent_b is ready"]) assert.match(script, new RegExp(label));
+  for (const label of ["Set up a model", "Checking your model", "agent_b is ready"]) assert.match(script, new RegExp(label));
   assert.match(script, /screen === 1 \? chooseScreen\(\) : screen === 2 \? checkingScreen\(\) : readyScreen\(\)/);
   assert.match(script, /How do you want to connect\?/);
   for (const label of ["Use this PC", "I have a model already", "Tell me where it is", "Install a model", "Remote or API"]) assert.ok(script.includes(label));

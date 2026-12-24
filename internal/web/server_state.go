@@ -842,7 +842,7 @@ func (s *Server) pageContent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprint(w, "<!doctype html><title>Agent_b</title><p>Agent_b API is running.</p>")
+	fmt.Fprint(w, "<!doctype html><title>agent_b</title><p>agent_b API is running.</p>")
 }
 
 func (s *Server) localDetection(w http.ResponseWriter, r *http.Request) {

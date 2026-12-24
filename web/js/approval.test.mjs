@@ -28,7 +28,7 @@ test("the outside-folder card is one line and three buttons", () => {
 	assert.deepEqual(approvalChoices(data), [["once", "Allow once"], ["session", "For this chat"], ["folder", "Always: this folder"], ["deny", "Deny"]]);
 	const card = createApprovalCard(fakeDocument(), { event: { data } }, { decide: () => {} });
 	const text = card.children.filter((child) => child.tag !== "details" && child.tag !== "div");
-	assert.deepEqual(text.map((child) => child.textContent), ["Agent_b wants to work outside its folder", "Allow access to C:\\shared?"]);
+	assert.deepEqual(text.map((child) => child.textContent), ["agent_b wants to work outside its folder", "Allow access to C:\\shared?"]);
 	assert.equal(card.children.find((child) => child.className === "approval-command").children[0].textContent,"C:\\shared\\notes.txt");
 	const buttons = card.children.at(-1).children;
 	assert.deepEqual(buttons.map((button) => button.textContent), ["Allow once", "For this chat", "Always: this folder", "Deny"]);
@@ -63,12 +63,12 @@ test("pending cards consume the shared human sentence order", () => {
 		boundary_escape: false,
 		args: { path: "note.txt" },
 		human: {
-			happened: "Agent_b asked for approval: Write a file.",
+			happened: "agent_b asked for approval: Write a file.",
 			harness_action: "Nothing has changed yet.",
 			question: "Allow this action?",
 		},
 	});
-	assert.equal(wording.request, "Agent_b asked for approval: Write a file.");
+	assert.equal(wording.request, "agent_b asked for approval: Write a file.");
 	assert.equal(wording.reason, "Nothing has changed yet.");
 	assert.equal(wording.question, "Allow this action?");
 	assert.equal(wording.detail, "note.txt");
@@ -181,7 +181,7 @@ test("the command confirmation reads as the design page: who, the agent's senten
 	const text = JSON.stringify(card);
 	assert.doesNotMatch(text, /Run as you|Outside content can carry instructions|Agent says/);
 	assert.deepEqual(card.children.map((child) => child.className), ["command-who", "command-say", "approval-command", "command-why", "approval-actions command-actions"]);
-	assert.equal(card.children[0].textContent, "Agent_b wants to run a command");
+	assert.equal(card.children[0].textContent, "agent_b wants to run a command");
 	assert.equal(card.children[1].textContent, "Check which files changed.");
 	assert.equal(card.children[2].children[0].tag, "pre");
 	assert.equal(card.children[2].children[0].textContent, "git status");
@@ -232,7 +232,7 @@ test("a long script shows three lines and expands in place 35a", () => {
 	assert.equal(more.getAttribute("aria-expanded"), "true");
 	more.onclick();
 	assert.equal(block.children[0].textContent, preview);
-	assert.equal(commandCard({ arguments: { source }, purpose: "Count." }, {}).card.children[0].textContent, "Agent_b wants to run a command");
+	assert.equal(commandCard({ arguments: { source }, purpose: "Count." }, {}).card.children[0].textContent, "agent_b wants to run a command");
 });
 
 test("a helper's card in the parent chat says a helper asks, in the same shape 35a", () => {
@@ -246,7 +246,7 @@ test("an ordinary approval for a command takes the same shape and keeps its choi
 	const data = { call_id: "a1", name: "shell", boundary_escape: false, standing_grant: { id: "g", kind: "folder", subject: "C:/work/build" },
 		args: { command: "Remove-Item -Recurse .\\build", purpose: "Clear the old build folder before rebuilding" } };
 	const card = createApprovalCard(fakeDocument(), { event: { data } }, { decide: (...call) => decided.push(call) });
-	assert.equal(card.children[0].textContent, "Agent_b wants to run a command");
+	assert.equal(card.children[0].textContent, "agent_b wants to run a command");
 	assert.equal(card.children[1].textContent, "Clear the old build folder before rebuilding");
 	assert.equal(part(card, "command-why"), null);
 	const buttons = part(card, "command-actions").children;

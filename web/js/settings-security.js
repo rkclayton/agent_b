@@ -190,7 +190,7 @@ function credentialForm() {
 }
 
 // PAIRING AND STATUS WHERE THE OPERATOR LOOKS. Away from home the
-// phone reaches this AgentB through the broker, and everything he needs for that is
+// phone reaches this agent_b through the broker, and everything he needs for that is
 // here: the address, the code to type into the phone, the fingerprint to compare on the
 // two screens, the paired device, Revoke, and what the connection is doing right now.
 //
@@ -233,7 +233,7 @@ function brokerRows(context) {
 		// the square stays until the phone pairs or he presses Cancel, and
 		// a code the broker expires is replaced under it without a blank moment. Cancel
 		// is this row's own button, reading differently while a pairing is under way.
-		`<span class="pairing-offer"><span>AgentB for <a href="https://play.google.com/apps/testing/app.agentb.android" target="_blank" rel="noopener noreferrer">Android</a> or iPhone</span>${status.replaces ? "<span>Free plan: pairing a new phone replaces the paired one.</span>" : ""}${offer.qr ? `<img class="pairing-qr" src="${attr(offer.qr)}" width="220" height="220" alt="Pairing QR code">` : ""}<span class="account-status mono pairing-code">${html(offer.code)}</span><button type="button" data-action="broker-cancel">Cancel</button></span>`) : ""}
+		`<span class="pairing-offer"><span>agent_b for <a href="https://play.google.com/apps/testing/app.agentb.android" target="_blank" rel="noopener noreferrer">Android</a> or iPhone</span>${status.replaces ? "<span>Free plan: pairing a new phone replaces the paired one.</span>" : ""}${offer.qr ? `<img class="pairing-qr" src="${attr(offer.qr)}" width="220" height="220" alt="Pairing QR code">` : ""}<span class="account-status mono pairing-code">${html(offer.code)}</span><button type="button" data-action="broker-cancel">Cancel</button></span>`) : ""}
 	${status.pairing_ended ? row("Last try", `<span class="account-status">${html(status.pairing_ended)}</span>`) : ""}
 	${offer.fingerprint ? row("Fingerprint", `<span class="account-status mono">${html(offer.fingerprint)}</span>${offer.confirmed ? '<span class="account-status">Waiting for the phone</span>' : `<button type="button" data-action="broker-confirm" data-id="${attr(offer.pairing_id)}">They match</button>`}`) : ""}
 	${row("Device", `<span class="account-status">${paired}</span>`)}

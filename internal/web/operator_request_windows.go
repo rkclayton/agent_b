@@ -67,7 +67,7 @@ func requireOperatorHTTPClient(r *http.Request) error {
 		descendant = !descendant
 	}
 	if descendant {
-		return fmt.Errorf("HTTP client process %d is Agent_b or one of its descendants", pid)
+		return fmt.Errorf("HTTP client process %d is agent_b or one of its descendants", pid)
 	}
 	clientSID, err := processUserSID(pid)
 	if err != nil {
@@ -75,7 +75,7 @@ func requireOperatorHTTPClient(r *http.Request) error {
 	}
 	operatorSID, err := currentProcessUserSID()
 	if err != nil {
-		return fmt.Errorf("read Agent_b process identity: %w", err)
+		return fmt.Errorf("read agent_b process identity: %w", err)
 	}
 	clientSession, err := processSessionID(pid)
 	if err != nil {
@@ -83,10 +83,10 @@ func requireOperatorHTTPClient(r *http.Request) error {
 	}
 	operatorSession, err := processSessionID(uint32(syscall.Getpid()))
 	if err != nil {
-		return fmt.Errorf("read Agent_b interactive session: %w", err)
+		return fmt.Errorf("read agent_b interactive session: %w", err)
 	}
 	if !operatorIdentityAllowed(clientSID, operatorSID, clientSession, operatorSession) {
-		return fmt.Errorf("HTTP client account %s is neither the Agent_b account %s nor in its interactive session %d", accountLabel(clientSID), accountLabel(operatorSID), operatorSession)
+		return fmt.Errorf("HTTP client account %s is neither the agent_b account %s nor in its interactive session %d", accountLabel(clientSID), accountLabel(operatorSID), operatorSession)
 	}
 	return nil
 }

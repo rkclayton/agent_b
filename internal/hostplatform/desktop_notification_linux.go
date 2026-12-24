@@ -12,5 +12,5 @@ func ShowNativeNotification(title, body string) error {
 	if err != nil {
 		return errors.New("install libnotify-bin to use desktop notifications")
 	}
-	return exec.Command(program, "--app-name=Agent_b", "--icon=agentb", "--", title, body).Run()
+	return exec.Command(program, "--app-name=agent_b", "--icon=agentb", "--", title, body).Run()
 }

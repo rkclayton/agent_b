@@ -16,7 +16,7 @@ https://agentb.app/pair#c=<code>&k=<key>
 - `<code>` is the broker's pairing code **exactly as the broker issued it**, hyphens and all. This
   document does not shorten, re-encode or re-case it. Its length is its margin, and changing it
   would be a wire change in three repositories.
-- `<key>` is the Ed25519 **identity public key of the Agent_b that is offering the pairing**: 32
+- `<key>` is the Ed25519 **identity public key of the agent_b that is offering the pairing**: 32
   bytes, base64url, **no padding**.
 
 Both values are in the **fragment**. A fragment is never sent to a server, so opening the link in a
@@ -40,7 +40,7 @@ A reader that cannot satisfy 1, 3 or 4 refuses the whole link. It does not use p
 ## What the key is for
 
 The broker sends each endpoint the other's public keys in `PAIR_PEER`. A phone that scanned this
-link already holds the Agent_b's Ed25519 identity key, so it can compare the key the broker sent it
+link already holds the agent_b's Ed25519 identity key, so it can compare the key the broker sent it
 with the key it scanned, itself, before confirming. The operator's own comparison of the
 ten-group fingerprint on the two screens stays available and becomes a second check rather than
 the only one.

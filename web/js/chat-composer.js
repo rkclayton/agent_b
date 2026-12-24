@@ -85,7 +85,7 @@ export function renderComposer(session) {
   const phoneOwned = session?.origin === "phone" && session?.owner === "phone";
   input.disabled = (!session && store.loaded && !store.config.agents?.length) || !!store.replay || phoneOwned || !!session?.read_only_history;
   send.disabled = input.disabled;
-  if (start) input.placeholder = `Message ${session?.agent_name || "Agent_b"}`;
+  if (start) input.placeholder = `Message ${session?.agent_name || "agent_b"}`;
   else input.removeAttribute("placeholder");
   // a run queued behind its model connection says whose run it waits on.
   const queuedBehind = session?.run?.status === "queued" && session.run.waiting_behind ? `waiting for model · behind ${session.run.waiting_behind}` : "";

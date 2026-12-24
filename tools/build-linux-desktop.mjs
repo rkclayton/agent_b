@@ -36,8 +36,8 @@ for (const arch of architectures) {
     if (findings.length) { reportFindings(findings); throw new Error("Linux desktop binary failed privacy scan"); }
     fs.chmodSync(binary, 0o755);
     fs.copyFileSync(path.join(root, "web/assets/mark.svg"), path.join(iconDir, "agentb.svg"));
-    fs.writeFileSync(path.join(desktopDir, "agentb.desktop"), `[Desktop Entry]\nType=Application\nName=Agent_b\nComment=Agent_b desktop\nExec=/usr/bin/agentb-desktop --window\nIcon=agentb\nTerminal=false\nCategories=Utility;\nStartupNotify=true\n`);
-    fs.writeFileSync(path.join(controlDir, "control"), `Package: agentb-desktop\nVersion: ${version}\nArchitecture: ${arch}\nMaintainer: Agent_b\nDepends: libc6 (>= 2.39), libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0, libnotify-bin, libgomp1, librsvg2-bin\nSection: utils\nPriority: optional\nDescription: Agent_b desktop application\n The Agent_b application with a native WebKitGTK window.\n`);
+    fs.writeFileSync(path.join(desktopDir, "agentb.desktop"), `[Desktop Entry]\nType=Application\nName=agent_b\nComment=agent_b desktop\nExec=/usr/bin/agentb-desktop --window\nIcon=agentb\nTerminal=false\nCategories=Utility;\nStartupNotify=true\n`);
+    fs.writeFileSync(path.join(controlDir, "control"), `Package: agentb-desktop\nVersion: ${version}\nArchitecture: ${arch}\nMaintainer: agent_b\nDepends: libc6 (>= 2.39), libgtk-3-0t64 | libgtk-3-0, libwebkit2gtk-4.1-0, libnotify-bin, libgomp1, librsvg2-bin\nSection: utils\nPriority: optional\nDescription: agent_b desktop application\n The agent_b application with a native WebKitGTK window.\n`);
     const name = `agentb-desktop-${arch}.deb`;
     const artifact = path.join(output, name);
     execFileSync("dpkg-deb", ["--root-owner-group", "-Zgzip", "--build", staging, artifact], { stdio: "inherit" });

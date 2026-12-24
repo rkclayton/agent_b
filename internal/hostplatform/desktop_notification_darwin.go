@@ -17,7 +17,7 @@ func ShowNativeNotification(title, body string) error {
 	defer C.free(unsafe.Pointer(t))
 	defer C.free(unsafe.Pointer(b))
 	if C.agentb_macos_notify(t, b) == 0 {
-		return errors.New("allow Agent_b notifications in macOS System Settings")
+		return errors.New("allow agent_b notifications in macOS System Settings")
 	}
 	return nil
 }

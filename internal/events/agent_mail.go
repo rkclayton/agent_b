@@ -8,5 +8,5 @@ func (m AgentMail) Heading() string {
 	if m.Reply {
 		kind = "Reply"
 	}
-	return fmt.Sprintf("%s from the agent %q on this AgentB, not from the person (hop %d of %d):", kind, m.From, m.Hop, m.Limit)
+	return fmt.Sprintf("%s from the agent %q on this agent_b, not from the person (hop %d of %d):", kind, m.From, m.Hop, m.Limit)
 }

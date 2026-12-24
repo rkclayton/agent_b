@@ -99,7 +99,7 @@ func TestHeadlessLinuxBrowserSessionAndShell361(t *testing.T) {
 	}
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
 	line, err := bufio.NewReader(stdout).ReadString('\n')
-	const prefix = "Agent_b listening on "
+	const prefix = "agent_b listening on "
 	const fragment = "#agentb-bootstrap="
 	if err != nil || !strings.HasPrefix(line, prefix) || !strings.Contains(line, fragment) {
 		diagnostic, _ := os.ReadFile(stderr.Name())

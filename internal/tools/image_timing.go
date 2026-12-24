@@ -63,14 +63,14 @@ func ResolveImagePolicy(cfg config.Config, backend ImageBackend, workflow map[st
 
 func (p ImagePolicy) Description() string {
 	if p.Learning {
-		return fmt.Sprintf("Learning %d/5 · no Agent_b timeout", p.Samples)
+		return fmt.Sprintf("Learning %d/5 · no agent_b timeout", p.Samples)
 	}
 	return fmt.Sprintf("%s timeout", time.Duration(p.TimeoutMS)*time.Millisecond)
 }
 
 type ImageCalibration func(policy ImagePolicy, elapsedNS int64) (ImagePolicy, error)
 
-var errImageDeadline = errors.New("Agent_b image timeout")
+var errImageDeadline = errors.New("agent_b image timeout")
 
 func GeneratePictures(ctx context.Context, cfg config.Config, backend ImageBackend, request llm.ImageRequest, snapshot func() config.Config, record ImageCalibration, health *ImageHealth, detail *string) (_ []llm.ImageResult, err error) {
 	var workflow map[string]any

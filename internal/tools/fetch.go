@@ -495,7 +495,7 @@ func (f *Fetch) validateTarget(target *url.URL, cfg config.FetchTool) error {
 	listener := f.listener
 	f.mu.RUnlock()
 	if listener != "" && sameListenerTarget(target, listener) {
-		return fmt.Errorf("SSRF guard refused the Agent_b listener %s", target.Host)
+		return fmt.Errorf("SSRF guard refused the agent_b listener %s", target.Host)
 	}
 	return validateFetchTarget(target, cfg)
 }

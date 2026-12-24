@@ -50,10 +50,10 @@ func TestLinuxDesktopPackagedApp(t *testing.T) {
 	}
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
 	line, err := bufio.NewReader(stdout).ReadString('\n')
-	if err != nil || !strings.HasPrefix(line, "Agent_b listening on ") {
+	if err != nil || !strings.HasPrefix(line, "agent_b listening on ") {
 		t.Fatal("desktop server did not listen", err)
 	}
-	base, _, _ := strings.Cut(strings.TrimPrefix(line, "Agent_b listening on "), ". Forward")
+	base, _, _ := strings.Cut(strings.TrimPrefix(line, "agent_b listening on "), ". Forward")
 	_, token, _ := strings.Cut(strings.TrimSpace(line), "#agentb-bootstrap=")
 	if token == "" {
 		t.Fatal("missing secure bootstrap")
@@ -95,7 +95,7 @@ func TestLinuxDesktopPackagedApp(t *testing.T) {
 	}
 	for ctx.Err() == nil {
 		tree, _ := exec.CommandContext(ctx, "xwininfo", "-root", "-tree").Output()
-		if bytes.Contains(tree, []byte("Agent_b")) {
+		if bytes.Contains(tree, []byte("agent_b")) {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)

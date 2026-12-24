@@ -187,7 +187,7 @@ func (r *redactor) tail(path string, lines int) diagnosticsSection {
 	}
 	body, err := os.ReadFile(path)
 	if err != nil {
-		return diagnosticsSection{Name: name, Means: "This log exists but could not be read by the account Agent_b runs as. The export never elevates to try again.", Skipped: "unreadable"}
+		return diagnosticsSection{Name: name, Means: "This log exists but could not be read by the account agent_b runs as. The export never elevates to try again.", Skipped: "unreadable"}
 	}
 	all := strings.Split(strings.ReplaceAll(string(body), "\r\n", "\n"), "\n")
 	if len(all) > lines {
@@ -306,7 +306,7 @@ func (s *Server) diagnosticsExport() map[string]any {
 	return map[string]any{
 		"schema":       1,
 		"generated_at": time.Now().UTC().Format(time.RFC3339),
-		"about": "One export of this installation's state, gathered from what Agent_b already knows. " +
+		"about": "One export of this installation's state, gathered from what agent_b already knows. " +
 			"Paths outside the installation, account names, addresses, hosts and anything token-shaped are replaced before you see it, " +
 			"so this file is safe to send to whoever is helping. Nothing here was measured by generating this file.",
 		"sections": sections,

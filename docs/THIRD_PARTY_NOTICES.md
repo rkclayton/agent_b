@@ -1,6 +1,6 @@
 # Third-party notices
 
-Agent_b includes these direct and transitive Go modules:
+agent_b includes these direct and transitive Go modules:
 
 - `github.com/AzureAD/microsoft-authentication-library-for-go` v1.10.1 (MIT; Copyright (c) Microsoft Corporation)
 - `github.com/refraction-networking/utls` v1.8.2 (BSD-3-Clause; Copyright (c) 2009 The Go Authors)
@@ -239,9 +239,9 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## Microsoft Edge WebView2 loader (`WebView2Loader.dll`)
 
-Agent_b ships one native binary it did not build: `WebView2Loader.dll`, from the
+agent_b ships one native binary it did not build: `WebView2Loader.dll`, from the
 `Microsoft.Web.WebView2` SDK package (version 1.0.4191.47), beside `Agent_b.exe`. It locates the
-separately-installed Microsoft Edge WebView2 Runtime so Agent_b can host its own window; the browser
+separately-installed Microsoft Edge WebView2 Runtime so agent_b can host its own window; the browser
 engine itself is that runtime and is not redistributed here.
 
 The file is used unmodified and as-supplied, Authenticode-signed by Microsoft Corporation. Its
@@ -250,7 +250,7 @@ install. Redistribution follows the Microsoft Software License Terms for the Mic
 SDK, which permit distributing the loader with an application that uses it. The Windows on ARM build ships
 the same package's ARM64 file, pinned the same way in `native/arm64/webview2-loader.json`.
 
-Agent_b does not embed this DLL in its executable and never maps it into memory itself; it is loaded
+agent_b does not embed this DLL in its executable and never maps it into memory itself; it is loaded
 by Windows from the application directory. See `SECURITY.md` for why.
 
 

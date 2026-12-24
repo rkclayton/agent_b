@@ -35,7 +35,7 @@ test("32q title bar fade keeps the etching and caption contrast", async ({ page 
     return route.fulfill({ path: webRoot + path.replace(/^\/static\//, "") });
   });
   await page.goto("http://titlebar.test/chat?setup=skip&session=fixture");
-  await expect(page.locator(".shell-window-title")).toHaveText("Agent_b - Chat");
+  await expect(page.locator(".shell-window-title")).toHaveText("agent_b - Chat");
   await expect(page.locator(".shell-session-title .chat-agent-choice-name")).toHaveText("Fixture"); // item 3bz
   await page.evaluate(() => document.fonts.ready);
   const evidence = process.env.AGENTB_TITLEBAR_PROOF;
@@ -227,7 +227,7 @@ test("an available update never enters chat and leaves only the four-pixel resiz
   const before = await page.evaluate(() => document.querySelector("#chat-notice")?.textContent || "");
   await page.evaluate(() => globalThis.fixtureEvents.emit("update.changed", { enabled: true, available: true, version: "v9.9.9", installing: true }));
   expect(await page.evaluate(() => document.querySelector("#chat-notice")?.textContent || "")).toBe(before);
-  const refusal = 'installer signature verification failed: payload signer "CN=Agent_b Disposable Test Signing" is not the pinned AgentB release key';
+  const refusal = 'installer signature verification failed: payload signer "CN=agent_b Disposable Test Signing" is not the pinned agent_b release key';
   await page.evaluate((reason) => globalThis.fixtureEvents.emit("update.changed", { enabled: true, available: true, version: "v9.9.9", installing: false, error: reason }), refusal);
   expect(await page.evaluate(() => document.querySelector("#chat-notice")?.textContent || "")).toBe(before);
   expect(await page.evaluate(() => document.querySelector("#chat-notice")?.classList.contains("alarm") || false)).toBe(false);
@@ -363,7 +363,7 @@ test("32u packaged patch notes follow a finished upgrade once", async ({ browser
     expect(narrow.page.url()).toBe(settingsURL);
     await expect(history).toBeVisible();
     const settings = narrow.page.locator("#settings-page");
-    await expect(settings.getByText(/Reference|What Agent_b does by itself|example.org/)).toHaveCount(0);
+    await expect(settings.getByText(/Reference|What agent_b does by itself|example.org/)).toHaveCount(0);
     await expect(settings.getByRole("link", { name: "Rules" })).toHaveCount(0);
     const toggle = settings.getByLabel("Anonymous diagnostics");
     await expect(toggle).toBeChecked();

@@ -304,21 +304,21 @@ func (m *Manager) SendTest(ctx context.Context, way string) (map[string]string, 
 	desktopOn := enabled != nil && enabled("")
 	answers := map[string]string{}
 	if (way == "" || way == "desktop") && desktopOn && desktop != nil {
-		if err := desktop.Show(DesktopNotice{Title: "Agent_b", Body: "Test notification", Link: m.baseURL}); err != nil {
+		if err := desktop.Show(DesktopNotice{Title: "agent_b", Body: "Test notification", Link: m.baseURL}); err != nil {
 			answers["desktop"] = "refused"
 		} else {
 			answers["desktop"] = "shown"
 		}
 	}
 	if (way == "" || way == "discord") && webhook {
-		if err := m.deliver(ctx, "test", "Agent_b test notification.\nThe harness sent this from Settings without starting a run.\n"+m.baseURL); err != nil {
+		if err := m.deliver(ctx, "test", "agent_b test notification.\nThe harness sent this from Settings without starting a run.\n"+m.baseURL); err != nil {
 			answers["webhook"] = "refused"
 		} else {
 			answers["webhook"] = "accepted"
 		}
 	}
 	if (way == "" || way == "phone") && phone != nil {
-		answer, err := phone.Notify(ctx, "run_stopped", "", "Agent_b test notification", nil)
+		answer, err := phone.Notify(ctx, "run_stopped", "", "agent_b test notification", nil)
 		if err != nil {
 			answer = "refused"
 		}
@@ -566,7 +566,7 @@ func (m *Manager) message(event events.Event) string {
 			label = value
 		}
 	}
-	parts := []string{"Agent_b · " + label, notice.Happened}
+	parts := []string{"agent_b · " + label, notice.Happened}
 	if notice.HarnessAction != "" {
 		parts = append(parts, notice.HarnessAction)
 	}

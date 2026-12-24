@@ -146,7 +146,7 @@ function main(argv) {
     }
   }
   if (bad) {
-    console.error(`\n${bad} problem(s). A release note is read by anyone who runs Agent_b:`);
+    console.error(`\n${bad} problem(s). A release note is read by anyone who runs agent_b:`);
     console.error("  * say what changed and why it matters, one bullet each;");
     console.error("  * name no machine, folder, person, repository or internal process;");
     console.error("  * put everything this forbids in NOTES.md instead.");

@@ -214,7 +214,7 @@ export function renderImageRouting(context) {
     <label>Timeout <input class="setting-input image-timeout" type="number" min="0.001" max="86400" step="0.001" aria-label="Image timeout in seconds" value="${attr(imageTimeoutDraft || (imageTiming.learning ? "" : imageTiming.timeout_ms / 1000))}"> s</label>
     <button type="button" data-action="image-timeout-save">Save timeout</button>
     <button type="button" data-action="image-timeout-learn">Learn</button>
-    ${imageTiming.learning ? `<span role="status">Learning ${imageTiming.samples}/5 · no Agent_b timeout</span>` :
+    ${imageTiming.learning ? `<span role="status">Learning ${imageTiming.samples}/5 · no agent_b timeout</span>` :
       imageTiming.samples === 5 ? `<span role="status">5/5 · average ${Number((imageTiming.average_ms / 1000).toFixed(3))} s · limit ${imageTiming.timeout_ms / 1000} s</span>` : ""}
   </span>` : "";
   return row("Image routing · all agents", `<span class="choice-row image-route-options"><select class="setting-input" aria-label="Image server" data-path="images.connection" data-kind="text">${options.join("")}</select>${choice && choice !== "comfyui" ? `<select class="setting-input" aria-label="Image model" data-path="images.model" data-kind="text">${modelOptions.join("")}</select>` : ""}${test}${automatic}</span>${contextLine ? `<span class="settings-note">${html(contextLine)}</span>` : ""}${comfyFields}${timing}`, "image-routing-row");

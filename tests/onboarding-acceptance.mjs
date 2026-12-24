@@ -38,7 +38,7 @@ const waitJSON = async (url, timeout = 15000) => {
 };
 const stopChild = async (child) => {
   if (!child) return;
-  process.stdout.write(`Stopping disposable Agent_b PID ${child.pid} (exitCode=${child.exitCode})\n`);
+  process.stdout.write(`Stopping disposable agent_b PID ${child.pid} (exitCode=${child.exitCode})\n`);
   if (child.exitCode !== null) return;
   if (process.platform === "win32") {
     const taskkill = spawn(`${process.env.SystemRoot}\\System32\\taskkill.exe`, ["/PID", String(child.pid), "/T", "/F"], {
@@ -151,8 +151,8 @@ try {
   await page.getByRole("button", { name: "Next" }).waitFor({ timeout: 60000 });
   if (args.evidence) await page.screenshot({ path: join(args.evidence, "setup-2-checking.png") });
   await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("heading", { name: "Agent_b is ready", exact: true }).waitFor();
-  assert.equal(await page.locator("h1").textContent(), "Agent_b is ready");
+  await page.getByRole("heading", { name: "agent_b is ready", exact: true }).waitFor();
+  assert.equal(await page.locator("h1").textContent(), "agent_b is ready");
   assert.equal(await page.getByRole("switch").getAttribute("aria-checked"), "true");
   if (args.evidence) await page.screenshot({ path: join(args.evidence, "setup-3-ready.png") });
   await page.getByRole("button", { name: "Finish" }).click();

@@ -7,7 +7,7 @@ import (
 
 func TestHumanNoticeForApprovalUsesSentenceOrder(t *testing.T) {
 	notice := HumanNoticeFor(ApprovalRequired, map[string]any{"name": "write_file"})
-	if notice.Happened != "Agent_b asked for approval: Write a file." ||
+	if notice.Happened != "agent_b asked for approval: Write a file." ||
 		notice.HarnessAction != "Nothing has changed yet." ||
 		notice.Question != "" || len(notice.Actions) != 3 {
 		t.Fatalf("notice=%+v", notice)

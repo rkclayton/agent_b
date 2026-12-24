@@ -178,7 +178,7 @@ func TestBrowserCredentialBootstrapIsNotIssuedToToolDescendants2jy(t *testing.T)
 	}
 	cfg := config.Defaults(root)
 	server := newTestServer(t, &cfg, filepath.Join(root, "harness.json"), root, RuntimeRoots{Application: root, Data: root, Workspace: cfg.Workspace}, events.NewBus())
-	server.operatorState.request = func(*http.Request) error { return errors.New("Agent_b descendant") }
+	server.operatorState.request = func(*http.Request) error { return errors.New("agent_b descendant") }
 
 	page := httptest.NewRecorder()
 	server.Handler().ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/?setup=skip", nil))
@@ -224,7 +224,7 @@ func TestHostWindowActionsUseTheMutationBoundary(t *testing.T) {
 	request.Header.Set("Origin", "http://example.com")
 	response = httptest.NewRecorder()
 	server.Handler().ServeHTTP(response, request)
-	if response.Code != http.StatusOK || got != "title" || title != "Agent_b - Fixture chat" {
+	if response.Code != http.StatusOK || got != "title" || title != "agent_b - Fixture chat" {
 		t.Fatalf("title status=%d action=%q title=%q body=%s", response.Code, got, title, response.Body)
 	}
 
@@ -722,7 +722,7 @@ func TestSignInStartIsWindowsOwnSwitch2o9(t *testing.T) {
 		t.Fatal(err)
 	}
 	if call(http.MethodGet, "") {
-		t.Fatal("Windows turned it off, yet AgentB reads On")
+		t.Fatal("Windows turned it off, yet agent_b reads On")
 	}
 	if call(http.MethodPost, `{"enabled":false}`) {
 		t.Fatal("turning it off did not read back Off")

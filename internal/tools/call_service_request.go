@@ -215,7 +215,7 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 	listener := c.listener
 	c.mu.Unlock()
 	if listener != "" && sameListenerTarget(target, listener) {
-		detail.Err = fmt.Errorf("call_service refused the Agent_b listener %s", target.Host)
+		detail.Err = fmt.Errorf("call_service refused the agent_b listener %s", target.Host)
 		return detail
 	}
 	headers, err := parseServiceHeaders(args["headers"], service)

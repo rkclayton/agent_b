@@ -212,7 +212,7 @@ func TestCallServiceRefusesConfiguredAgentBListener2jy(t *testing.T) {
 	tool := NewCallService(nil)
 	tool.Configure(cfg)
 	detail := tool.CallDetailed(context.Background(), &session.Session{}, map[string]any{"service": server.URL + "/api/state", "method": "GET"})
-	if detail.Err == nil || !strings.Contains(detail.Err.Error(), "refused the Agent_b listener") {
+	if detail.Err == nil || !strings.Contains(detail.Err.Error(), "refused the agent_b listener") {
 		t.Fatalf("detail=%+v", detail)
 	}
 	if called {

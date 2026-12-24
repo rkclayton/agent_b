@@ -72,7 +72,7 @@ export function createAppMenus(doc, actions) {
       item("Help articles ↗", () => doc.defaultView.open("https://agentb.app/help", "_blank", "noopener")),
       item("Release notes ↗", () => doc.defaultView.open("/api/release-history", "_blank", "noopener")),
       item("Diagnostics", () => actions.settings("about")),
-      item("About Agent_b", () => actions.settings("about")),
+      item("About agent_b", () => actions.settings("about")),
     ]],
   ];
   for (const [title, entries] of definitions) {

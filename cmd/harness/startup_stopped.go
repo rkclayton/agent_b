@@ -127,9 +127,9 @@ func installStep(phase string) string {
 // plainFailure is the sentence and the one action a person reads. The step and
 // the technical reason belong under Details.
 func plainFailure(install bool, class string) (string, string) {
-	what, again := "Agent_b could not start", "try again"
+	what, again := "agent_b could not start", "try again"
 	if install {
-		what, again = "Agent_b was not installed", "run the installer again"
+		what, again = "agent_b was not installed", "run the installer again"
 	}
 	then := func(cause, action string) (string, string) {
 		return what + ": " + cause, action + ", then " + again + "."
@@ -138,7 +138,7 @@ func plainFailure(install bool, class string) (string, string) {
 	case "access":
 		return then("Windows did not allow a file to be changed.", "Check that you may write to its folder")
 	case "locked":
-		return then("another program is using one of its files.", "Close other Agent_b windows")
+		return then("another program is using one of its files.", "Close other agent_b windows")
 	case "disk_full":
 		return then("the disk is full.", "Free some space")
 	case "network":

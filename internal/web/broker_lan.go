@@ -125,7 +125,7 @@ func (c *BrokerClient) AllowLAN() error {
 	defer c.mu.Unlock()
 	c.listenLANLocked()
 	if c.lan.state != "on" {
-		return errors.New("Windows Firewall still blocks Agent_b")
+		return errors.New("Windows Firewall still blocks agent_b")
 	}
 	return nil
 }

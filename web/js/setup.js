@@ -170,7 +170,7 @@ function checkRow(row, index) {
 
 function readyScreen() {
   const diagnostics = addingFromSettings ? "" : `<button type="button" class="setup-switch ${telemetryChoice ? "on" : ""}" role="switch" aria-checked="${telemetryChoice}" data-action="telemetry"></button><span>Send anonymous diagnostics</span>`;
-  return `<h1>${addingFromSettings ? "Save model" : "Agent_b is ready"}</h1>${scoring ? '<p role="status">Measuring this model…</p>' : scoreResult ? scoreMarkup(scoreResult) : ""}<div class="setup-check ok"><span class="setup-mark">✓</span><span>${draft.model ? "Model" : "Server"}</span><span class="setup-check-value">${html(draft.model || draft.base_url)} · ${Number(draft.context).toLocaleString()} context</span></div>${diagnostics ? `<div class="setup-line">${diagnostics}</div>` : ""}<div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back" ${saving || scoring ? "disabled" : ""}>Back</button><button type="button" class="setup-primary" data-action="finish" ${saving || scoring ? "disabled" : ""}>${addingFromSettings ? "Save" : "Start chatting"}</button></div>`;
+  return `<h1>${addingFromSettings ? "Save model" : "agent_b is ready"}</h1>${scoring ? '<p role="status">Measuring this model…</p>' : scoreResult ? scoreMarkup(scoreResult) : ""}<div class="setup-check ok"><span class="setup-mark">✓</span><span>${draft.model ? "Model" : "Server"}</span><span class="setup-check-value">${html(draft.model || draft.base_url)} · ${Number(draft.context).toLocaleString()} context</span></div>${diagnostics ? `<div class="setup-line">${diagnostics}</div>` : ""}<div class="setup-foot"><button type="button" class="setup-quiet setup-back" data-action="back" ${saving || scoring ? "disabled" : ""}>Back</button><button type="button" class="setup-primary" data-action="finish" ${saving || scoring ? "disabled" : ""}>${addingFromSettings ? "Save" : "Start chatting"}</button></div>`;
 }
 
 async function measureLocal() {
@@ -514,7 +514,7 @@ async function finish() {
 
 function savedConnectionAgents() {
   const [current, ...others] = snapshot.config?.agents || [];
-  const agent = current || { name: "Agent_b", toolset: fullTools };
+  const agent = current || { name: "agent_b", toolset: fullTools };
   return [agent, ...others];
 }
 

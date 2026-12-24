@@ -127,7 +127,7 @@ func (desktopNotifier) Show(notice notifications.DesktopNotice) error {
 	hwnd := hostWindowState.hwnd
 	hostWindowState.RUnlock()
 	if hwnd == 0 {
-		return errors.New("Agent_b window is unavailable")
+		return errors.New("agent_b window is unavailable")
 	}
 	desktopNoticeState.Lock()
 	if desktopNoticeState.links == nil {
@@ -145,7 +145,7 @@ func (desktopNotifier) Show(notice notifications.DesktopNotice) error {
 	}
 	data := notifyIconData{Window: hwnd, ID: desktopNoticeID, Flags: nifMessage | nifIcon | nifTip | nifInfo, Callback: wmDesktopNotice, Icon: desktopNoticeState.icon, InfoFlags: niifInfo}
 	data.Size = uint32(unsafe.Sizeof(data))
-	copy(data.Tip[:], utf16Units("Agent_b", len(data.Tip)))
+	copy(data.Tip[:], utf16Units("agent_b", len(data.Tip)))
 	copy(data.InfoTitle[:], utf16Units(notice.Title, len(data.InfoTitle)))
 	copy(data.Info[:], utf16Units(notice.Body, len(data.Info)))
 	result := desktopNotifyCall(command, &data)

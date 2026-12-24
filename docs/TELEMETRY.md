@@ -4,7 +4,7 @@ Item 2jg. This document **is** the contract. The allow-list in
 `internal/telemetry` is generated against it, and a test fails if the product
 grows an event type this document has not classified.
 
-**The receiver is the VPS, not this repository** (item 2lr). Agent_b ships the
+**The receiver is the VPS, not this repository** (item 2lr). agent_b ships the
 sender and the off switch. Nothing here receives anything.
 Desktop and headless hosts use the same sender, saved install identity and opt-out switch.
 

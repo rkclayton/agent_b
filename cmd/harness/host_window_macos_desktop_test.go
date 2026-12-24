@@ -52,10 +52,10 @@ func TestMacDesktopPackagedApp(t *testing.T) {
 	}
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
 	line, err := bufio.NewReader(stdout).ReadString('\n')
-	if err != nil || !strings.HasPrefix(line, "Agent_b listening on ") {
+	if err != nil || !strings.HasPrefix(line, "agent_b listening on ") {
 		t.Fatal("desktop server did not listen", err)
 	}
-	base, _, _ := strings.Cut(strings.TrimPrefix(line, "Agent_b listening on "), ". Forward")
+	base, _, _ := strings.Cut(strings.TrimPrefix(line, "agent_b listening on "), ". Forward")
 	_, token, _ := strings.Cut(strings.TrimSpace(line), "#agentb-bootstrap=")
 	if token == "" {
 		t.Fatal("missing secure bootstrap")

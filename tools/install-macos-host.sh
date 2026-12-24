@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install or replace a verified arm64 Agent_b headless executable for the current user.
+# Install or replace a verified arm64 agent_b headless executable for the current user.
 set -eu
 umask 077
 if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
@@ -38,4 +38,4 @@ fi
 mv -f "$staging" "$root/bin/agentb"
 mv -f "$plist" "$job"
 launchctl bootstrap "$domain" "$job"
-printf '%s\n' 'Agent_b is installed. The private bootstrap URL is in the last line of bootstrap.log in the data directory.'
+printf '%s\n' 'agent_b is installed. The private bootstrap URL is in the last line of bootstrap.log in the data directory.'

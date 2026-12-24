@@ -1043,7 +1043,7 @@ function createShell(options = {}) {
     // way to install the app - so the system strip stays, and the least it can
     // do is say which chat is in the window instead of naming the connection,
     // which the header beside the tab strip already says.
-    const title = session ? `Agent_b - ${displayedName(session)}` : "Agent_b";
+    const title = session ? `agent_b - ${displayedName(session)}` : "agent_b";
     document.title = title;
     const name = session ? displayedName(session) : "";
     if (chatTitle.textContent !== name) chatTitle.textContent = name;

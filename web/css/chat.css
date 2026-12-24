@@ -1642,7 +1642,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 /* item 35a: the card that asks before a command runs, as the design page draws it */
 .approval-card.command-card { display: grid; gap: 8px; padding: 12px 14px; color: var(--ink); }
 @media (max-width:560px) { .approval-card.command-card { padding: 8px 10px; } }
-.approval-card.command-card > .command-who { color: var(--mute); font: 500 calc(var(--ct) * 11 / 12)/var(--lead-tight) var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.approval-card.command-card > .command-who { color: var(--mute); font: 500 calc(var(--ct) * 11 / 12)/var(--lead-tight) var(--mono); letter-spacing: .06em; }
 .command-card .command-say { font: 500 calc(var(--ct) * 4 / 3)/1.4 var(--chat-face, var(--sans)); overflow-wrap: anywhere; }
 .command-card .command-say.command-as-headline pre { margin: 0; color: var(--ink); font: 400 var(--ct)/var(--lead-tight) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .command-card .approval-command { justify-items: stretch; padding: 6px 8px; background: var(--well); border: 1px solid var(--bezel); border-radius: 4px; }

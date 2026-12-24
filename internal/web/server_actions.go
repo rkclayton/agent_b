@@ -208,9 +208,12 @@ func (s *Server) hostWindow(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "action must be minimize, maximize, close, or title", "action")
 		return
 	}
-	if body.Action == "title" && (body.Title != strings.TrimSpace(body.Title) || (!strings.HasPrefix(body.Title, "Agent_b - ") && body.Title != "Agent_b") || strings.ContainsAny(body.Title, "\r\n") || len([]rune(body.Title)) > 100) {
-		writeError(w, http.StatusBadRequest, "title must be Agent_b or Agent_b - followed by a chat name", "title")
+	if body.Action == "title" && (body.Title != strings.TrimSpace(body.Title) || (!strings.HasPrefix(strings.ToLower(body.Title), "agent_b - ") && !strings.EqualFold(body.Title, "agent_b")) || strings.ContainsAny(body.Title, "\r\n") || len([]rune(body.Title)) > 100) {
+		writeError(w, http.StatusBadRequest, "title must be agent_b or agent_b - followed by a chat name", "title")
 		return
+	}
+	if body.Action == "title" {
+		body.Title = "agent_b" + body.Title[len("agent_b"):]
 	}
 	if s.hostWindowAction == nil || !s.hostWindowAction(body.Action, body.Title) {
 		if body.Action != "title" {

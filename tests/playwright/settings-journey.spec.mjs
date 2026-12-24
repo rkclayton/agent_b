@@ -447,7 +447,7 @@ test("38n no agent and phone links, pairing app name",async()=>{
     await expect(log.locator("a")).toBeVisible();
     await inspect38n(page,"log",".settings-content",".pairing-log a");
     await page.locator('[data-action="broker-pair"]').click();
-    await expect(page.locator(".pairing-offer")).toContainText("AgentB for Android or iPhone");
+    await expect(page.locator(".pairing-offer")).toContainText("agent_b for Android or iPhone");
     await expect(page.locator(".pairing-offer a")).toHaveAttribute("href","https://play.google.com/apps/testing/app.agentb.android");
     await inspect38n(page,"pair",".settings-content",".pairing-offer");
   }finally{await fresh.stop()}
@@ -1251,7 +1251,7 @@ test("the ready screen telemetry switch is shared with About and persists both c
 	for (const enabled of [false, true]) {
 		await page.goto(`${harness.base}/setup`);
 		await page.getByRole("button", { name: /Remote or API/ }).click(); await page.getByLabel("Address").fill(`http://127.0.0.1:${harness.modelPort}`); await page.getByRole("button", { name: "Connect" }).click(); await page.getByRole("button", { name: "Next" }).click();
-		await expect(page.locator("h1")).toHaveText("Agent_b is ready");
+		await expect(page.locator("h1")).toHaveText("agent_b is ready");
 		const consent = page.getByRole("switch");
 		if ((await consent.getAttribute("aria-checked")) !== String(enabled)) await consent.click();
 		if (!enabled) await page.screenshot({ path: join(evidence, "setup-anonymous-data.png"), fullPage: true });

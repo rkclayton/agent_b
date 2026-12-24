@@ -67,10 +67,10 @@ func TestTwoEventsProduceTwoHumanPostsWithoutDuplicates(t *testing.T) {
 	if !mentionsDisabled {
 		t.Fatal("Discord allowed_mentions was not explicitly disabled")
 	}
-	if !strings.Contains(messages[0], "Agent_b asked for approval: Run a command.") || !strings.Contains(messages[0], "http://127.0.0.1:8790/chat?session=s+one") {
+	if !strings.Contains(messages[0], "agent_b asked for approval: Run a command.") || !strings.Contains(messages[0], "http://127.0.0.1:8790/chat?session=s+one") {
 		t.Fatalf("approval message=%q", messages[0])
 	}
-	if !strings.Contains(messages[1], "Agent_b finished.") {
+	if !strings.Contains(messages[1], "agent_b finished.") {
 		t.Fatalf("stopped message=%q", messages[1])
 	}
 	if !strings.Contains(messages[2], "price-watch desk") || !strings.Contains(messages[2], "899 USD\nhttps://shop.invalid/item") || strings.Contains(messages[2], "Scheduled chat folder") {
@@ -129,7 +129,7 @@ func TestReleaseGateDeliversRunAndSettingsTestOnceEach(t *testing.T) {
 	if len(messages) != 2 {
 		t.Fatalf("posts=%d messages=%q", len(messages), messages)
 	}
-	for _, fragment := range []string{"Agent_b finished.", "Agent_b test notification."} {
+	for _, fragment := range []string{"agent_b finished.", "agent_b test notification."} {
 		count := 0
 		for _, message := range messages {
 			if strings.Contains(strings.ToLower(message), strings.ToLower(fragment)) {

@@ -63,7 +63,7 @@ func SetSignInStart(enabled bool, command string) error {
 		return err
 	}
 	defer os.Remove(file.Name())
-	_, err = file.WriteString("[Desktop Entry]\nType=Application\nName=Agent_b\nExec=" + command + "\nIcon=agentb\nTerminal=false\n")
+	_, err = file.WriteString("[Desktop Entry]\nType=Application\nName=agent_b\nExec=" + command + "\nIcon=agentb\nTerminal=false\n")
 	closeErr := file.Close()
 	if err != nil {
 		return err

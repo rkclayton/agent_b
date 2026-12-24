@@ -41,16 +41,16 @@ func TestTheSpokenLineComesFromWhatHappenedAndNothingElse(t *testing.T) {
 	}{
 		{
 			name:    "an approval that is waiting is the only thing worth saying",
-			pending: &spokenApproval{Summary: "Agent_b asked for approval: Run a command."},
+			pending: &spokenApproval{Summary: "agent_b asked for approval: Run a command."},
 			// Deliberately with a reply present: nothing else will happen until the
 			// approval is answered, so the approval wins.
 			lastReply: "I looked at the repository.",
-			want:      "Agent_b asked for approval: Run a command.",
+			want:      "agent_b asked for approval: Run a command.",
 		},
 		{
 			name:    "an approval with no summary still says what kind of thing it is",
 			pending: &spokenApproval{},
-			want:    "Agent_b asked for approval.",
+			want:    "agent_b asked for approval.",
 		},
 		{
 			name:      "the reply is the answer",
@@ -243,7 +243,7 @@ func TestTheStopReasonIsSpokenInTheProductsOwnWords(t *testing.T) {
 	if got := humanStopReason("connection_not_runnable"); got != "This chat's model isn't set up yet." {
 		t.Errorf("reason = %q", got)
 	}
-	if got := humanStopReason("done"); got != "Agent_b finished." {
+	if got := humanStopReason("done"); got != "agent_b finished." {
 		t.Errorf("done = %q", got)
 	}
 	if got := humanStopReason(""); got != "" {

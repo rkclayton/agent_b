@@ -321,7 +321,7 @@ that could be either is ours until telemetry shows otherwise.
 | `peer_timeout` | the agent, when no answer arrives before `expires_at` | ours | — |
 | `signaling_lost` | either end, when its broker connection closes mid-setup | ours | — |
 | `proof_rejected` | the end whose open or verification failed | ours | — |
-| `version_mismatch` | the device, from the offer's `version` and `caps` | user | Update Agent_b on both devices to connect directly. |
+| `version_mismatch` | the device, from the offer's `version` and `caps` | user | Update agent_b on both devices to connect directly. |
 | `pairing_revoked` | the broker's existing revocation | user | This PC is no longer paired. |
 | `route_lost` | either end, after 45 seconds silent on a pinned route | ours | — |
 | `unknown` | either end, when no other class fits | ours | — |

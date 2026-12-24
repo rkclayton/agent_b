@@ -1,7 +1,7 @@
 # Connectors
 
 <!-- agent-help: Connectors -->
-Connectors give `call_service` a named address, identity reference, and method allowlist. Add the credential in **Settings › Keys and sign-ins**, then ask Agent_b to add the connector and approve its connector card. Saved connectors appear in **Settings › Keys and sign-ins → Connectors**.
+Connectors give `call_service` a named address, identity reference, and method allowlist. Add the credential in **Settings › Keys and sign-ins**, then ask agent_b to add the connector and approve its connector card. Saved connectors appear in **Settings › Keys and sign-ins → Connectors**.
 <!-- /agent-help -->
 
 <!-- agent-help: Credentials -->
@@ -29,4 +29,4 @@ The ledger skill uses only `messages.list` and `messages.get`. The `GET` allowli
 
 ## How the agent reaches Microsoft
 
-The agent reaches Microsoft one way: a service call to a Microsoft address, which Agent_b signs with the saved sign-in for that address. Agent_b attaches the token; the model and scripts never receive it. One-off PowerShell through `shell` and `run_script` runs as the agent's Windows account, and no stored value is placed in it. Persistent PowerShell sessions were removed (item 30d).
+The agent reaches Microsoft one way: a service call to a Microsoft address, which agent_b signs with the saved sign-in for that address. agent_b attaches the token; the model and scripts never receive it. One-off PowerShell through `shell` and `run_script` runs as the agent's Windows account, and no stored value is placed in it. Persistent PowerShell sessions were removed (item 30d).

@@ -719,7 +719,7 @@ func (s *Server) referencePage(w http.ResponseWriter, r *http.Request) {
 	}
 	name, title := "RULES.md", "Rules"
 	if r.URL.Path == "/reference/behaviour" {
-		name, title = "BEHAVIOUR.md", "What Agent_b does by itself"
+		name, title = "BEHAVIOUR.md", "What agent_b does by itself"
 	}
 	data, err := os.ReadFile(filepath.Join(s.roots.Application, "docs", name))
 	if err != nil {

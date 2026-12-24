@@ -72,7 +72,7 @@ function importedOperations(data) {
 		...operations.map((line) => `  ${line}`),
 		"",
 		`The document says its own authentication wants: ${data.args.connector_document_auth || "nothing"}`,
-		"Agent_b sends the connector's own credential, never the document's.",
+		"agent_b sends the connector's own credential, never the document's.",
 		"",
 		"",
 	].join("\n");
@@ -118,7 +118,7 @@ export function approvalText(data = {}) {
 	}
 	const human = data.human && typeof data.human === "object" ? data.human : null;
 	const imported = boundCredential(data) + importedOperations(data);
-	if (data.kind === "question") return { title: "Question", request: data.question || "Agent_b asked a question.", reason: "Waiting for your answer.", detail: "" };
+	if (data.kind === "question") return { title: "Question", request: data.question || "agent_b asked a question.", reason: "Waiting for your answer.", detail: "" };
 	if (data.name === "delegate connection") return { title: cardTitle(data), request: `Let this helper use ${data.args?.connection || "another connection"}?`, reason: "Approval holds for this connection for the rest of this chat.", detail: "" };
 	if (data.args?.outside_folder_card) {
 		const value = data.args?.path ?? data.args?.command ?? data.args?.source ?? "", folders = data.args.outside_folders || [];
@@ -127,7 +127,7 @@ export function approvalText(data = {}) {
 	}
 	if (human?.happened && human?.harness_action) return {
 		title: cardTitle(data),
-		request: human.happened.replace(/\bThe harness\b/gi,"AgentB"),
+		request: human.happened.replace(/\bThe harness\b/gi,"agent_b"),
 		reason: /harness/i.test(human.harness_action) ? "Nothing has changed yet." : human.harness_action,
 		question: data.standing_grant ? `Affected ${data.standing_grant.kind}: ${data.standing_grant.subject}` : (human.question || ""),
 		detail: skillProposalDetail(data.args) || (imported
@@ -142,7 +142,7 @@ export function approvalText(data = {}) {
 		return {
 			title: cardTitle(data),
 			request: `${data.args.connector.operation || "change"} connector configuration?`,
-			reason: data.args.validation_error || "Agent_b will validate, save, and hot-reload this entry.",
+			reason: data.args.validation_error || "agent_b will validate, save, and hot-reload this entry.",
 			detail: imported + JSON.stringify(data.args.connector, null, 2),
 		};
 	}
@@ -176,7 +176,7 @@ export function untrustedReason(source) {
 // item 35a: the card's small first line — who wants to run what kind of thing
 export function commandWho(name = "", fromHelper = false) {
 	const tool = String(name).split(".")[0];
-	return `${fromHelper ? "A helper" : "Agent_b"} wants to run ${tool === "run_script" ? "a script" : "a command"}`;
+	return `${fromHelper ? "A helper" : "agent_b"} wants to run ${tool === "run_script" ? "a script" : "a command"}`;
 }
 
 // item 35a: the one short reason line, naming what was read
@@ -324,21 +324,21 @@ function approvalParts(data) {
 
 function permissionParts(data, wording) {
     const args = data.args || {};
-    let who = "Agent_b wants your approval";
+    let who = "agent_b wants your approval";
     let detail = wording.detail || wording.command || "";
     if (data.kind === "credential") {
-        who = "Agent_b wants to use a saved credential";
+        who = "agent_b wants to use a saved credential";
         detail = `${args.credential || ""} -> ${args.destination || ""}`;
-    } else if (args.outside_folder_card) who = "Agent_b wants to work outside its folder";
+    } else if (args.outside_folder_card) who = "agent_b wants to work outside its folder";
     else if (data.name === "call_service") {
-        who = "Agent_b wants to call a service";
+        who = "agent_b wants to call a service";
         if (!args.connector) detail = [args.method, args.approval_host || args.url || args.service, args.path].filter(Boolean).join(" ");
-    } else if (data.name === "worktree.change") who = "Agent_b wants to change a worktree";
+    } else if (data.name === "worktree.change") who = "agent_b wants to change a worktree";
     else if (args.instruction_edit) {
-        who = "Agent_b suggests an instruction edit";
+        who = "agent_b suggests an instruction edit";
         detail = `After\n${args.after || ""}\n\nBefore\n${args.before || "—"}`;
     } else if (data.kind === "cycle" || data.name === "run.cycle") {
-        who = "Agent_b has been working for a while";
+        who = "agent_b has been working for a while";
         detail = args.detail || wording.detail;
     }
     const where = [wording.reason, wording.question, wording.folder, data.kind === "credential" && args.call].filter(Boolean);
@@ -410,7 +410,7 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 	if (data.boundary_escape) content.classList.add("alarm");
 	const title = document.createElement("span");
 	title.className = "command-who";
-    title.textContent = "Agent_b asks a question";
+    title.textContent = "agent_b asks a question";
 	const request = document.createElement("strong");
 	request.className = "command-say";
     request.textContent = wording.request;

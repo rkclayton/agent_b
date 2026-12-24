@@ -73,7 +73,7 @@ func (s *Server) notificationSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, s.notifications.State())
 	case http.MethodPost:
 		if err := s.operatorOwnedRequest(r); err != nil {
-			writeError(w, http.StatusForbidden, "notification settings can be changed only by the local Windows account that launched Agent_b", "notifications.discord_url")
+			writeError(w, http.StatusForbidden, "notification settings can be changed only by the local Windows account that launched agent_b", "notifications.discord_url")
 			return
 		}
 		var body struct {

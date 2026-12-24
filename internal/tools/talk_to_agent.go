@@ -17,7 +17,7 @@ type TalkToAgent struct {
 
 func (TalkToAgent) Name() string { return "talk_to_agent" }
 func (TalkToAgent) Description() string {
-	return "Send a message or a job to another agent on this AgentB, with files if it needs them. It works in a chat of its own with its own model and tools, and its reply comes back to this chat as a new message. Send to the same agent again to answer it back."
+	return "Send a message or a job to another agent on this agent_b, with files if it needs them. It works in a chat of its own with its own model and tools, and its reply comes back to this chat as a new message. Send to the same agent again to answer it back."
 }
 func (t TalkToAgent) DescriptionFor(map[string]bool) string {
 	if t.Names == nil {

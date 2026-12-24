@@ -161,8 +161,8 @@ export function noticeContent(session, entry, actionable) {
   else if (event.type === "message.queued") content.textContent = `queued (${data.position})`;
   else if (event.type === "model.retry") content.textContent = data.reason === "announced_action" ? "continued once"
     : data.reason === "attachment_as_text" ? "this model's server refused the " + (data.kind === "document" ? "document" : "image") + "; sent its text instead"
-    : data.reason === "truncated_tool_call" ? `Agent_b retried the cut-off ${data.tool || "tool"} call (${data.attempt || 1}/${data.max_attempts || 1})`
-      : `Agent_b repaired malformed ${data.tool || "tool"} history and retried`;
+    : data.reason === "truncated_tool_call" ? `agent_b retried the cut-off ${data.tool || "tool"} call (${data.attempt || 1}/${data.max_attempts || 1})`
+      : `agent_b repaired malformed ${data.tool || "tool"} history and retried`;
   else if (event.type === "cycle.detected") content.textContent = data.line || "";
   else if (event.type === "command.checked") content.textContent = data.line || "checked against your request"; // item 34g
   else if (event.type === "compaction") {

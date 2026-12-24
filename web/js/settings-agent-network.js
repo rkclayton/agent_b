@@ -39,7 +39,7 @@ export function renderAgentNetwork(context) {
     return field(path, label, `<select aria-label="${attr(label)}" class="setting-input" data-path="${attr(path)}" data-kind="${kind}" ${locked}>${options.map(([id, name]) => `<option value="${attr(id)}" ${String(id) === chosen ? "selected" : ""}>${html(name)}</option>`).join("")}</select>`);
   };
   const later = (label) => row(label, '<span class="control-note">Later version</span>');
-  const plan = network.pro ? "" : row("Plan", `<span class="setting-value">Agent network is part of AgentB Pro</span>${network.signed_in ? '<a href="https://agentb.app" target="_blank" rel="noopener noreferrer">Upgrade</a>' : '<button type="button" data-action="agent-network-account">Sign in</button>'}`);
+  const plan = network.pro ? "" : row("Plan", `<span class="setting-value">Agent network is part of agent_b Pro</span>${network.signed_in ? '<a href="https://agentb.app" target="_blank" rel="noopener noreferrer">Upgrade</a>' : '<button type="button" data-action="agent-network-account">Sign in</button>'}`);
   const agents = store.config.agents || [];
   return `<section class="agent-network">${patternGroup("Agent network",`${plan}
   ${toggle("agent_network.enabled", "Agent network", !!saved.enabled)}

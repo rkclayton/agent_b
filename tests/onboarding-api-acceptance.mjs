@@ -149,7 +149,7 @@ try {
   assert.ok(checks.some((text) => text.includes(WINDOW.toLocaleString("en-US"))), `context row shows ${WINDOW}`);
 
   await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("heading", { name: "Agent_b is ready", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "agent_b is ready", exact: true }).waitFor();
   await capture("ready", (await page.locator(".setup-check").first().innerText()).replace(/\s+/g, " "));
   await page.getByRole("button", { name: "Finish" }).click();
   await page.waitForURL(/\/chat\?session=/);

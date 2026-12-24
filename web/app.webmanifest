@@ -1,6 +1,6 @@
 {
-  "name": "Agent_b",
-  "short_name": "Agent_b",
+  "name": "agent_b",
+  "short_name": "agent_b",
   "id": "/phone",
   "start_url": "/phone",
   "scope": "/",

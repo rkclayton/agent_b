@@ -37,12 +37,12 @@ func usableInterpreter(name string) (string, string) {
 		}
 	}
 	if len(candidates) == 0 {
-		return "", fmt.Sprintf("%s is not installed on this host, or is not on PATH. Install it and restart Agent_b, or use %s.", name, hostplatform.ScriptLanguage)
+		return "", fmt.Sprintf("%s is not installed on this host, or is not on PATH. Install it and restart agent_b, or use %s.", name, hostplatform.ScriptLanguage)
 	}
 	if !hostplatform.Desktop {
 		return "", fmt.Sprintf("no usable %s interpreter: %s. Install %s and add it to PATH.", name, unusableInterpreter(candidates[0]), name)
 	}
-	return "", fmt.Sprintf("no usable %s interpreter: %s. Install %s properly (a Microsoft Store alias stub cannot be used, because it opens a dialog on the desktop) and restart Agent_b.", name, unusableInterpreter(candidates[0]), name)
+	return "", fmt.Sprintf("no usable %s interpreter: %s. Install %s properly (a Microsoft Store alias stub cannot be used, because it opens a dialog on the desktop) and restart agent_b.", name, unusableInterpreter(candidates[0]), name)
 }
 
 // interpreterCandidates is every place PATH offers this name, best first.

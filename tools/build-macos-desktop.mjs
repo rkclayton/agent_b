@@ -24,7 +24,7 @@ fs.writeFileSync(path.join(contents, "Info.plist"), `<?xml version="1.0" encodin
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>app.agentb.desktop</string>
 <key>CFBundleExecutable</key><string>agentb</string>
-<key>CFBundleName</key><string>Agent_b</string>
+<key>CFBundleName</key><string>agent_b</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>${version}</string>
 <key>CFBundleVersion</key><string>${version}</string>

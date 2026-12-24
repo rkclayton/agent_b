@@ -197,7 +197,7 @@ func TestImageErrorsAreOneLineAndLeaveNoFile2s3(t *testing.T) {
 		{"timeout", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			time.Sleep(1200 * time.Millisecond)
 			w.WriteHeader(http.StatusOK)
-		}), "Agent_b image timeout"},
+		}), "agent_b image timeout"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

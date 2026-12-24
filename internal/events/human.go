@@ -30,10 +30,10 @@ func HumanNoticeFor(eventType string, data map[string]any) HumanNotice {
 		name := textValue(data["name"], "This request")
 		args, _ := data["args"].(map[string]any)
 		if data["kind"] == "cycle" || name == "run.cycle" {
-			return HumanNotice{Happened: "Agent_b repeated the same step without getting anywhere.", HarnessAction: "Finished work is kept.", Actions: []string{"Continue", "Stop"}}
+			return HumanNotice{Happened: "agent_b repeated the same step without getting anywhere.", HarnessAction: "Finished work is kept.", Actions: []string{"Continue", "Stop"}}
 		}
 		if data["kind"] == "question" {
-			return HumanNotice{Happened: textValue(data["question"], "Agent_b asked a question.")}
+			return HumanNotice{Happened: textValue(data["question"], "agent_b asked a question.")}
 		}
 		if data["kind"] == "agent_job" {
 			actions := []string{}
@@ -44,7 +44,7 @@ func HumanNoticeFor(eventType string, data map[string]any) HumanNotice {
 			return HumanNotice{Happened: textValue(args["from"], "Another agent") + " sent a job: " + textValue(args["task"], ""), HarnessAction: "Nothing has run yet.", Actions: actions}
 		}
 		if args["instruction_edit"] == true {
-			return HumanNotice{Happened: "Agent_b proposed a change to its instructions.", Actions: []string{"Apply", "Dismiss"}}
+			return HumanNotice{Happened: "agent_b proposed a change to its instructions.", Actions: []string{"Apply", "Dismiss"}}
 		}
 		if data["kind"] == "credential" {
 			name = "Use a saved credential"
@@ -59,9 +59,9 @@ func HumanNoticeFor(eventType string, data map[string]any) HumanNotice {
 			name = strings.ReplaceAll(name, "_", " ")
 		}
 		name = textValue(args["approval_action"], name)
-		happened := "Agent_b asked for approval: " + name + "."
+		happened := "agent_b asked for approval: " + name + "."
 		if reason := textValue(args["reason"], ""); data["boundary_escape"] == true && reason != "" {
-			happened = "Agent_b asked for approval: " + name + ". " + strings.TrimSuffix(reason, ".") + "."
+			happened = "agent_b asked for approval: " + name + ". " + strings.TrimSuffix(reason, ".") + "."
 		}
 		choices := []string{"Allow once", "For this chat", "Deny"}
 		if offered, ok := data["approval_choices"].([][]string); ok {
@@ -89,15 +89,15 @@ func HumanNoticeFor(eventType string, data map[string]any) HumanNotice {
 			return HumanNotice{Happened: "Not sent."}
 		}
 		if reason == "done" {
-			return HumanNotice{Happened: "Agent_b finished.", HarnessAction: "Finished work is kept."}
+			return HumanNotice{Happened: "agent_b finished.", HarnessAction: "Finished work is kept."}
 		}
 		detail := textValue(data["detail"], "")
-		line := map[string]string{"length": "The reply was cut off. It ran out of room.", "model_error": "The model returned an error.", "model_unreachable": "The model isn't answering.", "context_exhausted": "This chat is too long for the model, even after compacting.", "tasks_stuck": "Agent_b stopped making progress on its tasks.", "cycle": "Agent_b repeated the same step without getting anywhere.", "malformed_turn": "The model's reply couldn't be read.", "workspace_not_runnable": "This chat's folder can't be used.", "connection_not_runnable": "This chat's model isn't set up yet.", "reply_empty": "The model sent an empty reply.", "reply_empty_reasoning_shown": "The model sent no answer. Its thinking is shown.", "cron_timeout": "The scheduled job reached its time limit.", "cron_shutdown": "The scheduled job was interrupted by closing AgentB.", "wall_clock": "The run reached its time limit.", "model_stream_exhausted": "The model's reply ended before completion.", "skills_disabled": "Skills are switched off for this agent.", "app_closed": "AgentB was closed.", "app_ended": "AgentB ended the run.", "max_turns": "The run reached its step limit."}[reason]
+		line := map[string]string{"length": "The reply was cut off. It ran out of room.", "model_error": "The model returned an error.", "model_unreachable": "The model isn't answering.", "context_exhausted": "This chat is too long for the model, even after compacting.", "tasks_stuck": "agent_b stopped making progress on its tasks.", "cycle": "agent_b repeated the same step without getting anywhere.", "malformed_turn": "The model's reply couldn't be read.", "workspace_not_runnable": "This chat's folder can't be used.", "connection_not_runnable": "This chat's model isn't set up yet.", "reply_empty": "The model sent an empty reply.", "reply_empty_reasoning_shown": "The model sent no answer. Its thinking is shown.", "cron_timeout": "The scheduled job reached its time limit.", "cron_shutdown": "The scheduled job was interrupted by closing agent_b.", "wall_clock": "The run reached its time limit.", "model_stream_exhausted": "The model's reply ended before completion.", "skills_disabled": "Skills are switched off for this agent.", "app_closed": "agent_b was closed.", "app_ended": "agent_b ended the run.", "max_turns": "The run reached its step limit."}[reason]
 		if strings.HasPrefix(reason, "aborted_") {
 			line = "You stopped it."
 		}
 		if line == "" {
-			line = "Agent_b stopped before finishing."
+			line = "agent_b stopped before finishing."
 		}
 		if detail != "" && (reason == "model_error" || reason == "workspace_not_runnable") {
 			line = strings.TrimSuffix(line, ".") + ": " + strings.TrimSuffix(detail, ".") + "."

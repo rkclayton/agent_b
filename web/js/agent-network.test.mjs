@@ -44,7 +44,7 @@ test("a job, its hop line, the badge and the list are shown while the network is
 
 test("with no paid plan the section shows the Pro line and nothing can be switched 3cj", async () => {
   const { value } = await open({ pro: false, signed_in: false, on: false, entries: [], unseen: {} }, true);
-  assert.match(value.section, /Agent network is part of AgentB Pro/);
+  assert.match(value.section, /Agent network is part of agent_b Pro/);
   assert.match(value.section, /Sign in/);
   assert.ok(value.disabled.length && value.disabled.every(Boolean));
   assert.deepEqual(value.badge, []);

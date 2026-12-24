@@ -121,7 +121,7 @@ func TestEveryFailureHasAPlainSentenceAndAnAction3cx(t *testing.T) {
 	for _, install := range []bool{true, false} {
 		for _, class := range strings.Fields("access locked disk_full network timeout signature port_busy settings process_exit crash other") {
 			sentence, action := plainFailure(install, class)
-			if !strings.HasSuffix(sentence, ".") || !strings.HasSuffix(action, ".") || strings.ContainsAny(sentence+action, `\\/_`) && !strings.Contains(sentence, "Agent_b") || strings.Contains(sentence+action, "log") {
+			if !strings.HasSuffix(sentence, ".") || !strings.HasSuffix(action, ".") || strings.ContainsAny(sentence+action, `\\/_`) && !strings.Contains(sentence, "agent_b") || strings.Contains(sentence+action, "log") {
 				t.Fatalf("%s: %q %q", class, sentence, action)
 			}
 		}

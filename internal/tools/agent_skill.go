@@ -30,7 +30,7 @@ func (t AgentSkill) Schema() map[string]any {
 		"text":   map[string]any{"type": "string", "description": "Full SKILL.md including name and description, or the full proposed instructions."},
 	}
 	if t.shared() {
-		properties["agent"] = map[string]any{"type": "string", "description": "Another agent on this AgentB whose skill to write or delete. Leave out for your own."}
+		properties["agent"] = map[string]any{"type": "string", "description": "Another agent on this agent_b whose skill to write or delete. Leave out for your own."}
 		properties["why"] = map[string]any{"type": "string", "description": "One sentence on why, shown to the person with the change."}
 	}
 	return map[string]any{"type": "object", "required": []string{"action"}, "properties": properties}

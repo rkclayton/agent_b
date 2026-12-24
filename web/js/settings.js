@@ -1,5 +1,5 @@
 import { renderEffectivePromptEntry } from "./settings-effective-prompt.js";
-import { api, store, subscribe } from "./bus.js";
+import { api, reduce, store, subscribe } from "./bus.js";
 import { navigationSurfaceReady, recordViewMount } from "./navigation-telemetry.js";
 import { notePage } from "./page-health.js";
 import { connectionFailureSentence, renderConnectionsPage, updateManagedModelRow, renderImageRouting, savedImageTimeout } from "./settings-connections.js";
@@ -12,7 +12,7 @@ import { renderContextPage } from "./settings-context.js";
 import { renderRunPage } from "./settings-run.js";
 import { renderNotificationsPage } from "./settings-notifications.js";
 import { renderProfilesPage } from "./settings-profiles.js";
-import { renderSkillsPage } from "./settings-skills.js";
+import { readServerCommand, renderLanguageServers, renderSkillsGroup, savedServerCommand } from "./settings-skills.js";
 import { renderSecurityPage } from "./settings-security.js";
 import { renderWorkspacePage } from "./settings-workspace.js";
 import { setWaitProgress, waitElement } from "./wait.js";
@@ -392,6 +392,16 @@ export function initSettings(entry = {}) {
 
 sheet.addEventListener("input", (event) => {
   if (event.target.matches(".image-timeout")) stageAction("image-timeout", savedImageTimeout(), event.target.value, () => saveImageTimeout(event.target.value));
+  const language = event.target.dataset.languageServer;
+  const row = language && settingsState.languageSetup.rows.find(item => item.language === language);
+  if (!row) return;
+  const key = `language_server_${language}`, saved = savedServerCommand(row);
+  const command = { ...pendingValue(key, saved), [event.target.dataset.part]: event.target.value };
+  stageAction(key, saved, command, async () => {
+    const config = await api("/api/config", { tools: { diagnostics: { [row.extension]: readServerCommand(command) } } });
+    reduce({ type: "config.changed", data: { config } });
+    settingsState.languageSetup = { key: "", rows: [], error: "" };
+  });
 });
 
 export function openSettings(section = "") {
@@ -509,7 +519,6 @@ export function render(force = false) {
     ? `agents/${visibleAgentTab()}/${visibleAgentTab() === "roster" ? "" : settingsAgentID()}`
     : settingsState.activeSection;
   if (settingsState.activeSection === "agents") loadAgentPageData();
-  else settingsState.ownedSkillsView = null;
   const focusedInput = document.activeElement?.matches("input.setting-input, textarea.setting-input") ? document.activeElement : null;
   const focusKey = controlKey(document.activeElement);
   const secretValues = new Map(
@@ -530,11 +539,9 @@ export function render(force = false) {
       if (settingsState.newModel) return addModelForm(settingsState.newModel);
       if (settingsState.newAgent) return addAgentForm();
       const context = settingsPageContext(active);
-      context.ownedSkills = settingsState.ownedSkillsView?.rows || [];
       return renderProfilesPage({
-        ...context, agentData, memoryAgent: settingsState.memoryAgent, agentTab: visibleAgentTab(), renderSkills: (id, owned) => renderSkillsPage({ ...context, selectedAgent: id, globalControls: id === agentKey(store.config.agents?.[0]), ownedSkills: owned || [] }),
-        
-      }) + renderConnectionsPage(context) + renderImageRouting(context) + patternGroup("Tool limits", renderGeneralPage("limits", active, context)) + renderContextPage(active, context);
+        ...context, agentData, memoryAgent: settingsState.memoryAgent, agentTab: visibleAgentTab(),
+      }) + renderConnectionsPage(context) + renderImageRouting(context) + renderSkillsGroup({ ...context, agentData }) + patternGroup("Tool limits", renderGeneralPage("limits", active, context)) + renderLanguageServers(context) + renderContextPage(active, context);
     },
     sessions: () => renderGeneralPage("sessions", active, settingsPageContext(active)),
     tools: () => renderGeneralPage("tools", active, settingsPageContext(active)),

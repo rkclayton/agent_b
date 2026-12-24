@@ -246,13 +246,12 @@ test("No-agent and empty folder states are explicit and Agents links to its tool
   assert.match(chat, /No agent connected — add one in/);
   assert.doesNotMatch(chat, /operator-off-48\.png/);
   assert.match(settings, />No folders<\/p>/);
-  assert.match(settings, /renderSkillsPage\(context\)/);
+  assert.match(settings, /renderSkillsGroup\(\{/);
   assert.doesNotMatch(consoleHTML, /id="panel-tools-count"/);
 });
 
 test("file-configured and profile-owned tools have no duplicate Settings controls", () => {
-	assert.match(settings, /tool\.name === "web_search" \|\| tool\.name === "delegate"/);
-	assert.match(settings, /kind: "tool", name: label, selected/);
+	assert.doesNotMatch(settings, /data-action="(tool-toggle|skills-master)"/);
 	assert.match(app, /getElementById\(`activity-\$\{kind\}`\)\.replaceChildren\(\.\.\.\(current\?\.\[kind\] \|\| \[\]\)\.map/);
 });
 

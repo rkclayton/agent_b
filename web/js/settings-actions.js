@@ -36,6 +36,7 @@ const removalActions = {
   "clear-notification": "Remove",
   "remove-connection": "Delete",
   "skill-remove": "Remove",
+  "owned-delete": "Delete",
   "remove-agent-memory": "Remove",
   "revoke-standing-grant": "Revoke",
   "revoke-all-standing-grants": "Revoke",
@@ -327,57 +328,30 @@ export async function runAction(event, button, action, id) {
     catch (error) { errors.set("profiles", error.message); }
     return render();
   }
-	if (action === "skills-master" || action === "skill-toggle" || action === "tool-toggle" || action === "capture-pause") {
-    const skill = action !== "tool-toggle";
-    const master = action === "skills-master";
-    const agent_id = button.dataset.agentId || settingsAgentID();
-    const key = master ? `${agent_id}:skills-master` : `${agent_id}:${action === "capture-pause" ? action : skill ? "skill" : "tool"}:${id}`;
+  if (action === "skill-toggle" || action === "capture-pause") {
+    const agent_id = button.dataset.agentId, pause = action === "capture-pause", key = `${agent_id}:${pause ? action : "skill"}:${id}`;
     if (button.disabled || capabilityWrites.has(key)) return;
     errors.delete(key);
     const enabled = button.dataset.value === "true";
     const agent = (store.config.agents || []).find(item => agentKey(item) === agent_id);
-    const saved = master ? !agent?.skills_disabled : action === "capture-pause" ? !!agent?.skills?.[id]?.capture_paused : skill ? !!(agent?.skills?.[id]?.enabled ?? store.skills?.find(item => item.name === id)?.enabled) : !!agent?.toolset?.includes(id);
-    stageAction(key, saved, enabled, () => skill ? api("/api/skills", { action: master ? "master" : action === "capture-pause" ? action : "enable", name: id, agent_id, enabled }) : api(`/api/tools/${encodeURIComponent(id)}`, { agent_id, enabled }));
-    return render();
-	}
-	if (action === "skill-row-toggle" || action === "tool-row-toggle") {
-    const key = `${action === "skill-row-toggle" ? "skill" : "tool"}:${id}`;
-    if (!expanded.delete(key)) expanded.add(key);
-    if (key === "tool:image" && imageTimingVisible()) void refreshImageTiming();
+    const saved = pause ? !!agent?.skills?.[id]?.capture_paused : !!(agent?.skills?.[id]?.enabled ?? store.skills?.find(item => item.name === id)?.enabled);
+    stageAction(key, saved, enabled, () => api("/api/skills", { action: pause ? action : "enable", name: id, agent_id, enabled }));
     return render();
   }
-  if (action === "code-override") {
-    const key = "code-server:" + id;
-    if (!expanded.delete(key)) expanded.add(key);
-    return render();
-  }
-  if (action === "code-install" || action === "code-verify" || action === "code-server-save") {
+  if (action === "code-install" || action === "code-verify") {
     const project = currentCodeProject();
     if (!project) return;
     const field = "language_server_" + id;
     errors.delete(field);
+    button.disabled = true;
     try {
-      if (action === "code-server-save") {
-        const row = settingsState.languageSetup.rows.find(value => value.language === id);
-        if (!row) return;
-        const path = sheet.querySelector("#code-executable-" + CSS.escape(id)).value.trim();
-        const raw = sheet.querySelector("#code-arguments-" + CSS.escape(id)).value.trim() || "[]";
-        let args;
-        try { args = JSON.parse(raw); } catch { throw new Error("Enter arguments as a JSON array of strings"); }
-        if (!path || !Array.isArray(args) || args.some(value => typeof value !== "string")) throw new Error("Enter an executable and a JSON array of arguments");
-        const config = await api("/api/config", { tools: { diagnostics: { [row.extension]: [path, ...args] } } });
-        actionDrafts.delete("code-executable-" + id);
-        actionDrafts.delete("code-arguments-" + id);
-        reduce({ type: "config.changed", data: { config } });
-      } else {
-        button.disabled = true;
-        await api("/api/code/setup", { session_id: project.id, language: id, action: action === "code-install" ? "install" : "verify" });
-      }
+      await api("/api/code/setup", { session_id: project.id, language: id, action: action === "code-install" ? "install" : "verify" });
       await refreshLanguageSetup(project);
     } catch (error) { errors.set(field, error.message); }
     return render();
   }
 	if (action === "skill-add-pick") {
+		errors.delete("skills");
 		try { const picked=await api("/api/folder-picker",{initial:""}); settingsState.skillPreviewPath=picked.path; const result=await api("/api/skills",{action:"preview-folder",path:picked.path,agent_id:settingsAgentID()}); settingsState.skillPreview=result.preview; }
 		catch(error){errors.set("skills",error.message)} return render();
 	}
@@ -398,15 +372,9 @@ export async function runAction(event, button, action, id) {
 		try {
 			await api("/api/skills", { action, name: id, agent_id: button.dataset.agentId || settingsAgentID() });
 			errors.delete("owned-skills");
-			settingsState.ownedSkillsView = null;
 			settingsState.agentDataKey = "";
 			if (action === "owned-share") reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
 		} catch (error) { errors.set("owned-skills", error.message); }
-		return render();
-	}
-	if (action === "skill-import" || action === "skill-rescan") {
-		try { await api("/api/skills", action === "skill-import" ? {action:"import", path:sheet.querySelector("#skill-import-path")?.value || ""} : {action:"rescan"}); if(action==="skill-import")actionDrafts.delete("skill-import-path"); reduce({type:"snapshot",data:await api("/api/state",undefined,"GET")}); }
-		catch(error) { errors.set("profiles",error.message); }
 		return render();
 	}
 	if (action === "remove-agent-memory") {

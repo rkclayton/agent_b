@@ -27,8 +27,7 @@ test("Agent editing, Skills & Tools and lifetime instruments remain accessible",
   for (const value of ["panel-roles", "panel-agent-memory", "panel-stats", "clear-stats", "flush-memory", "panel-live", "panel-live-compactions", "panel-live-content", "panel-maintenance-title"]) assert.match(html, new RegExp(value));
   const profiles = fs.readFileSync(new URL("settings-profiles.js", import.meta.url), "utf8");
   assert.match(profiles, /data-agent-field="\$\{field\}"/);
-  const skills = fs.readFileSync(new URL("settings-skills.js", import.meta.url), "utf8");
-  assert.match(skills, /<section[^>]*aria-label="Tools">/);
+  assert.match(profiles, /aria-label="Tools"/);
   for (const field of ["name", "connection", "model", "prompt", "private"]) assert.match(script, new RegExp(`data\\.field|data-field|dataset\\.field`));
   assert.doesNotMatch(html + script, /panel-closed|renderClosed|deleteChat/);
   // Item 2ip (b): the apparatus shows while a run is live, or when the operator

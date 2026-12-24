@@ -199,22 +199,6 @@ export function loadAgentPageData() {
   }
 }
 
-function loadOwnedSkills() {
-  const agentID = settingsAgentID();
-  if (!agentID || store.replay || (settingsState.ownedSkillsView?.agentID === agentID && settingsState.ownedSkillsView.config === store.config)) return;
-  const request = { agentID, config: store.config, rows: [] };
-  settingsState.ownedSkillsView = request;
-  api("/api/skills", { action: "owned-list", agent_id: agentID }).then(result => {
-    if (settingsState.ownedSkillsView !== request) return;
-    request.rows = result.owned_skills || [];
-    render();
-  }).catch(error => {
-    if (settingsState.ownedSkillsView !== request) return;
-    errors.set("owned-skills", error.message);
-    render();
-  });
-}
-
 export function writeSettingsAddress() {
   const suffix = settingsState.activeSection === "agents" && ["skills", "memory"].includes(settingsState.agentTab) ? `/${settingsState.agentTab}` : "";
   const agent = settingsState.activeSection === "agents" && visibleAgentTab() !== "roster" && settingsAgentID();

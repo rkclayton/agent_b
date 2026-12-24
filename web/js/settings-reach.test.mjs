@@ -84,9 +84,7 @@ export function undrawn(input) {
 // Actions with no control today, each with who decides. A new one is a failure; one that is drawn
 // again leaves this list.
 const waiting = {
-  "the planner: adding, removing and sharing skills, lost with 747daeac": ["skills-master", "skill-row-toggle", "skill-add-pick", "skill-add-confirm", "skill-add-cancel", "skill-remove", "skill-import", "skill-rescan", "owned-delete", "owned-share"],
-  "the planner: language server setup, lost with 747daeac": ["code-install", "code-verify", "code-override", "code-server-save"],
-  "leftover names of controls that were replaced": ["surface-visible", "run-first-setup", "new-model-test", "connection-toggle", "close-error-details", "agent-card-duplicate", "agent-card-choice", "profile-memory-note-toggle", "create-profile", "switch-profile", "rename-profile", "tool-toggle", "tool-row-toggle"],
+  "leftover names of controls that were replaced": ["surface-visible", "run-first-setup", "new-model-test", "connection-toggle", "close-error-details", "agent-card-duplicate", "agent-card-choice", "profile-memory-note-toggle", "create-profile", "switch-profile", "rename-profile"],
 };
 
 test("every Settings action has a control on a page a person can reach", { skip }, () => {
@@ -96,4 +94,7 @@ test("every Settings action has a control on a page a person can reach", { skip 
 test("a renderer nobody calls does not count as a control", { skip }, () => {
   const cut = { ...sources, "settings.js": sources["settings.js"].replace("renderImageRouting(context)", '""') };
   assert.ok(undrawn(cut).includes("image-test"));
+  const bare = { ...sources, "settings.js": sources["settings.js"].replace("renderSkillsGroup({ ...context, agentData })", '""').replace("renderLanguageServers(context)", '""') };
+  const lost = undrawn(bare);
+  for (const action of ["skill-add-pick", "skill-remove", "owned-share", "owned-delete", "code-install", "code-verify"]) assert.ok(lost.includes(action), action);
 });

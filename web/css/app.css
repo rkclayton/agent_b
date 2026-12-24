@@ -1476,29 +1476,16 @@
 .agent-action-menu { display: grid; gap: var(--s1); padding: var(--s1); }
 .agent-action-menu[hidden] { display: none; }
 .agent-advanced { margin-block-start: var(--s2); }
-.agent-capabilities + .agent-capabilities { margin-block-start: var(--s6); }
-.agent-capability-row { --switch-width: 28px; display: grid; grid-template-columns: minmax(0, 52ch) var(--switch-width); align-items: start; gap: var(--s1) var(--s2); border-top: 1px solid var(--line); min-block-size: 44px; padding: var(--s2) 0; }
-.capability-main { display: grid; gap: var(--s1); min-width: 0; }
-.capability-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s1) var(--s2); min-width: 0; }
-.capability-title > *, .capability-purpose, .capability-restriction { overflow-wrap: anywhere; }
-.settings-page button.capability-name { display: inline-flex; align-items: baseline; gap: var(--s1); background: none; padding: 0; text-align: start; }
-.capability-name > span { color: var(--mute); }
 .image-readiness { min-width: 0; color: var(--mute); overflow-wrap: anywhere; }
 .image-readiness[data-state="ready"] > span { color: var(--signal); }
 .image-readiness[data-state="unavailable"] > span { color: var(--alarm); }
-.capability-purpose:empty { display: none; }
-.capability-purpose { color: var(--settings-secondary); min-width: 0; }
-.capability-restriction { color: var(--mute); font-size: 12px; }
-.capability-detail, .agent-capability-row > .field-error { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
-.capability-detail { padding-block: var(--s2); }
-.capability-detail > p { margin: 0 0 var(--s2); color: var(--mute); }
-.code-server-row { display: grid; gap: var(--s1); margin-block-end: var(--s2); min-width: 0; }
-.code-server-row p { margin: 0; color: var(--mute); overflow-wrap: anywhere; }
-.code-server-state, .code-server-command { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s2); }
-.code-server-state progress { width: 8ch; accent-color: var(--trace); }
-.code-server-command input { width: min(28ch, 100%); min-width: 0; padding: var(--s1); border: 1px solid var(--line); background: var(--well); color: var(--ink); font-family: var(--mono); }
-.capability-detail > button { margin-inline-start: var(--s2); }
-.capability-detail .choice-row { flex-wrap: wrap; }
+.code-server { padding-block-end: 12px; min-width: 0; }
+.code-server + .code-server { border-top: 1px solid var(--hairline); }
+.code-server progress { width: 8ch; accent-color: var(--trace); }
+.code-server-command { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-inline: 12px; }
+.code-server-command label { display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; color: var(--settings-secondary); }
+.code-server-command input { width: 28ch; min-width: 0; padding: 5px 8px; border: 1px solid var(--hairline); border-radius: 3px; background: var(--bezel); color: var(--ink); font: 12px/18px var(--mono); }
+.code-server > .field-error { margin: 8px 12px 0; }
 .account-controls { display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2); min-width:0; overflow-wrap:anywhere; }
 .account-controls input { width:min(24ch,100%); }
 .account-controls #account-code { width:min(9ch,100%); }
@@ -2401,30 +2388,9 @@
 .workspace-row { grid-template-columns:minmax(0,42ch) max-content max-content; gap:8px; width:max-content; max-width:100%; }
 .workspace-row .path { direction:ltr; white-space:normal; overflow-wrap:anywhere; }
 .profile-skills-row button { white-space: nowrap; }
-.skills-table, .skill-add-preview { width: max-content; max-width: 100%; border-collapse: collapse; font: 12px/18px var(--mono); }
-.skills-table th, .skills-table td, .skill-add-preview td { padding: 4px 8px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
-.skills-table th { color: var(--mute); font-weight: 400; }
-.skills-table th:nth-child(3), .skills-table td:nth-child(3) { width: 54px; }
-.skill-badge { display: inline-block; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--raised); color: var(--ink); white-space: nowrap; }
-.skill-table-row.invalid .skill-badge, .skill-add-preview tr.invalid .skill-badge { color: var(--alarm); border-color: var(--alarm); }
-.skill-description { display: block; max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.skill-table-row.open .skill-description { max-width: none; white-space: normal; }
-@media (max-width: 639px) {
-  .skills-table, .skills-table tbody, .skills-table tr { display: block; width: 100%; }
-  .skills-table thead { display: none; }
-  .skills-table .skill-table-row {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr);
-    border-top: 1px solid var(--line);
-  }
-  .skills-table td { min-width: 0; border: 0; }
-  .skills-table td:nth-child(-n+2) { grid-column: 1 / -1; }
-  .skills-table td:nth-child(3) { grid-column: 1; width: auto; }
-  .skills-table .skill-description { white-space: normal; overflow-wrap: anywhere; }
-  .skills-table .skill-badge { white-space: normal; overflow-wrap: anywhere; }
-}
-.skill-detail { color: var(--mute); }
-.skill-badges { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.skill-add-preview { border-bottom: 1px solid var(--hairline); }
+.skill-add-preview > .settings-actions { padding: 0 12px 12px; margin: 0; }
+.skill-add-preview input { width: 16px; height: 16px; accent-color: var(--signal); }
 /* a measured value sits in a seat as wide as its widest form.
  Tabular figures keep every digit the same width; the seat keeps the FIELD the
  same width when the count of digits changes. Right-aligned, because a number
@@ -2973,7 +2939,6 @@
   .server-card .model-row .connection-actions { justify-content: flex-start; }
   .server-card .model-context-facts { grid-template-columns: auto minmax(0, 1fr); }
 }
-.agent-owned-skill { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2, 8px); }
 .agent-capability-menu{max-height:min(65vh,560px);width:max-content;color:var(--ink);font:13px/20px var(--sans);accent-color:var(--trace);}
 .agent-capability-menu label,.agent-capability-menu>div{display:flex;align-items:center;gap:8px;padding:4px 8px;}
 .agent-add-review {display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;padding:16px;border:1px solid var(--hairline);}

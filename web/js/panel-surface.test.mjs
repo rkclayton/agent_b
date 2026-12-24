@@ -55,7 +55,7 @@ test("Settings navigation remains install-global while agent controls live on Ag
   // Item 2iq (a): the state reads lowercase beside its own picker now, in the row
   // for the role it belongs to, rather than as one page-level readout.
   assert.match(script, /data\.field|dataset\.field/);
-  assert.match(settings, /renderSkillsPage\(\{ \.\.\.context, selectedAgent: id/);
+  assert.match(settings, /renderSkillsGroup\(\{ \.\.\.context, agentData/);
   assert.doesNotMatch(index, /id="panel-tools"/);
   assert.match(index, /id="flush-memory"/);
 });

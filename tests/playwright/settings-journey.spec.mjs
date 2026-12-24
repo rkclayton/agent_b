@@ -1781,38 +1781,6 @@ test("30w connector, credential and folder editors keep changes local until Save
   } finally { await f.stop(); }
 });
 
-test("30w a skill preview saves only on confirmation", async () => {
-  const dir = join(root, "skill-form-30w");
-  const source = join(dir, "import", "fixture-skill");
-  await mkdir(source, { recursive: true });
-  await writeFile(join(source, "SKILL.md"), "---\nname: fixture-skill\ndescription: A fixture skill.\n---\nTest instructions.\n");
-  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: dir });
-  const page = await f.context.newPage();
-  const action = (name) => page.locator(`#settings-page [data-action="${name}"]`);
-  try {
-    await page.route("**/api/folder-picker", (route) => route.fulfill({ json: { path: source } }));
-    await page.goto(`${f.base}/chat?setup=skip`);
-    await toggleSettings(page);
-    await page.locator('.settings-nav [data-id="agents"]').click();
-    await page.locator('.agent-navigation [data-id="skills"]').click();
-    const row = page.locator('[data-capability-id="skill:fixture-skill"]');
-    await action("skill-add-pick").click();
-    await expect(page.locator(".skill-add-preview")).toContainText("fixture-skill");
-    await expect(row).toHaveCount(0);
-    await action("skill-add-cancel").click();
-    await expect(page.locator(".skill-add-preview")).toHaveCount(0);
-    await expect(row).toHaveCount(0);
-    await action("skill-add-pick").click();
-    await action("skill-add-confirm").click();
-    await expect(row).toHaveCount(1);
-    await row.getByRole("button", { name: "fixture-skill", exact: true }).click();
-    await row.locator('[data-action="skill-remove"]').click();
-    await expect(page.locator("[data-card=confirm]")).toHaveCount(1);
-    await page.locator('[data-card=confirm]').getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(row).toHaveCount(1);
-  } finally { await f.stop(); }
-});
-
 test("30z Storage measures on entry and Agents restores automatic limits on clear", async () => {
   const dir = join(root, "storage-30z");
   const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: dir });
@@ -2502,39 +2470,6 @@ test("39f install model draft finishes one model and opens the prefilled guide o
       await fresh.stop();
     }
   }
-});
-
-test("395 capture flow Skills row reports a missing folder and keeps Pause", async () => {
-  const dir = join(root, "capture-flow-395");
-  const source = join(dir, "import", "fixture-capture");
-  const folder = join(dir, "missing-scans");
-  await mkdir(source, { recursive: true });
-  await writeFile(join(source, "SKILL.md"), `---\nname: fixture-capture\ndescription: A fixture capture.\ncapture_flow: Fixture receipts\ncapture_kinds: [image]\ncapture_folder: ${folder}\n---\nFile the fixture.\n`);
-  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data: dir });
-  const page = await f.context.newPage();
-  try {
-    await page.route("**/api/folder-picker", route => route.fulfill({ json: { path: source } }));
-    await page.goto(f.base + "/chat?setup=skip#settings/skills");
-    await page.locator('[data-action="skill-add-pick"]').click();
-    await page.locator('[data-action="skill-add-confirm"]').click();
-    const row = page.locator('[data-capability-id="skill:fixture-capture"]');
-    const pause = row.getByRole("switch", { name: "Pause fixture-capture folder watch" });
-    await expect(row).toContainText("Capture flow ·");
-    await expect(row).toContainText("Folder unavailable. Check the path and permissions.");
-    await expect(page.locator('[data-capability-id="skill:ledger"]')).toContainText("Capture flow · phone only");
-    await pause.click();
-    await expect(pause).toHaveAttribute("aria-checked", "true");
-    await page.goto(f.base + "/chat?setup=skip#settings/skills");
-    await expect(pause).toHaveAttribute("aria-checked", "true");
-    await pause.click();
-    await expect(pause).toHaveAttribute("aria-checked", "false");
-    for (const [width, height] of [[304, 560], [1280, 860], [1920, 1080]]) {
-      await page.setViewportSize({width, height});
-      await row.scrollIntoViewIfNeeded();
-      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, '[data-capability-id="skill:fixture-capture"]'))).toEqual([]);
-      if (process.env.PROOF) await row.screenshot({path: join(process.env.PROOF, `capture-flow-${width}.png`)});
-    }
-  } finally { await f.stop(); }
 });
 
 test("3cu Apple and Google open their page and end at the code; one the service lacks shows no button", async () => {

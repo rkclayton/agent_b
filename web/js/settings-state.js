@@ -5,7 +5,6 @@ export const settingsState = {
   memoryFacts: null,
   memoryRequest: 0,
   memorySelectionKey: "",
-  ownedSkillsView: undefined,
   agentDataKey: "",
   memoryAgent: "",
   newAgent: null,

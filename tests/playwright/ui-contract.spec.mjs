@@ -24,10 +24,10 @@ test("credential approval uses the shared card with complete call text 2ye",asyn
 test("agent learning lists owned skills and offers Apply and Dismiss", async ({ page }, testInfo) => {
   const body = `<style>${tokensCSS}${appCSS}${chatCSS}body{padding:8px;overflow:auto;background:var(--well);color:var(--ink)}</style><main id="fixture"></main><script type="module">
     import {createApprovalCard} from '/js/approval.js';
-    import {renderSkillsPage} from '/js/settings-skills.js';
-    const context = {html: String, attr: String, subhead: text => '<h3>'+text+'</h3>', store: {config: {agents: [{name:'agent_b'}]}}, ownedSkills: [{name:'fixture-skill'}]};
+    import {renderSkillsGroup} from '/js/settings-skills.js';
+    const context = {html: String, attr: String, errors: new Map(), store: {config: {agents: [{name:'agent_b'}]}}, agentData: new Map([['agent_b', {owned: [{name:'fixture-skill'}]}]])};
     const content = document.getElementById('fixture');
-    content.innerHTML = renderSkillsPage(context);
+    content.innerHTML = renderSkillsGroup(context);
     content.append(createApprovalCard(document,{data:{name:'Edit agent instructions',call_id:'proposal',args:{instruction_edit:true,before:'Read the old sheet.',after:'Read the current sheet.'}}},{decide:(_,choice)=>{content.dataset.choice=choice;}}));
   </script>`;
   await page.route("http://learning.test/**", route => {
@@ -35,7 +35,7 @@ test("agent learning lists owned skills and offers Apply and Dismiss", async ({ 
     return path === "/" ? route.fulfill({ contentType: "text/html", body }) : route.fulfill({ path: webRoot + path.slice(1) });
   });
   await page.goto("http://learning.test/");
-  await expect(page.locator(".agent-owned-skill")).toContainText("fixture-skill");
+  await expect(page.locator("[data-owned-skill]")).toContainText("fixture-skill");
   await expect(page.getByRole("button", { name: "Move to shared" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Delete" })).toBeVisible();
   await page.locator(".approval-command-more").click();
@@ -46,7 +46,7 @@ test("agent learning lists owned skills and offers Apply and Dismiss", async ({ 
     await page.setViewportSize({ width, height });
     await page.screenshot({ path: testInfo.outputPath(`learning-${width}.png`) });
     const failures = await page.evaluate(collectLayoutSnapshot, "#fixture").then(auditLayoutSnapshot);
-    expect(failures.filter(({ element }) => /approval|agent-owned-skill/.test(element))).toEqual([]);
+    expect(failures.filter(({ element }) => /approval|settings-pattern-list/.test(element))).toEqual([]);
   }
   await page.setViewportSize({ width: 304, height: 254 });
   await page.locator(".approval-card").scrollIntoViewIfNeeded();

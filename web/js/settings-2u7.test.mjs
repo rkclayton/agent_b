@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { renderProfilesPage } from "./settings-profiles.js";
-import { renderSkillsPage } from "./settings-skills.js";
+import { readServerCommand, renderLanguageServers, renderSkillsGroup } from "./settings-skills.js";
 
 const helpers = {
   html: String,
   attr: String,
-  subhead: (label) => `<h2>${label}</h2>`,
-  pendingValue: (_key, saved) => saved, row: (label, control) => `<div>${label}${control}</div>`, renderSkills: (id) => `<section data-skill-agent="${id}"></section>`,
-  expanded: new Set(["skill:shipped", "skill:added"]),
+  errors: new Map(),
+  errorMarkup: message => `<p role="alert">${message}</p>`,
+  pendingValue: (_key, saved) => saved, row: (label, control) => `<div>${label}${control}</div>`,
 };
 
 const store = {
@@ -27,83 +27,71 @@ const store = {
   ],
   tools: [{ name: "visualization", description: "Plot recorded data" }],
 };
+const row = (page, name) => page.split('class="settings-pattern-list-row"').find(part => part.includes(`-skill="${name}"`)) || "";
 
-test("Skills is profile-scoped and protects shipped skills 2u7", () => {
-  const page = renderSkillsPage({ ...helpers, store, selectedAgent: "agent_b" });
-  assert.match(page, /<section [^>]*aria-label="Skills">[^]*<section [^>]*aria-label="Tools">/);
-  assert.match(page, /aria-label="Skills" aria-checked="true" data-action="skills-master"/);
-  assert.match(page, /data-capability-id="skill:shipped"[^]*capability-main[^]*role="switch"/);
-  assert.match(page, /data-capability-id="tool:visualization"[^]*capability-main[^]*role="switch"[^]*disabled/);
-  assert.match(page, /data-agent-id="agent_b"/);
-  assert.match(page, /data-id="shipped"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-id="shipped"/);
-  assert.doesNotMatch(page.slice(page.indexOf('data-capability-id="skill:shipped"'), page.indexOf('data-capability-id="skill:added"')), />Remove</);
-  assert.match(page.slice(page.indexOf('data-capability-id="skill:added"'), page.indexOf('aria-label="Tools"')), />Remove</);
-  assert.match(page, /data-action="skill-add-pick"[^>]*>Add skill/);
-  assert.doesNotMatch(page, /Hermes/i);
-
-  const review = renderSkillsPage({ ...helpers, store, selectedAgent: "review" });
-  assert.match(review, /data-agent-id="review"/);
-  assert.match(review, /data-id="added"[^>]*aria-checked="true"|aria-checked="true"[^>]*data-id="added"/);
+test("an added skill can be removed and a shipped one cannot", () => {
+  const page = renderSkillsGroup({ ...helpers, store });
+  assert.match(page, /data-action="skill-add-pick"[^>]*>Add skill folder</);
+  assert.match(row(page, "added"), /User skill[^]*data-action="skill-remove" data-id="added"/);
+  assert.equal(row(page, "shipped"), "");
+  assert.match(renderSkillsGroup({ ...helpers, store: { ...store, skills: [] } }), /No added skills/);
 });
 
-test("Navigate code keeps the saved tool key on its switch", () => {
-  for (const enabled of [true, false]) {
-    const agent = { name: "Review", toolset: enabled ? ["code"] : [] };
-    const settings = { ...store, config: { agents: [agent] }, tools: [{ name: "code" }] };
-    const page = renderSkillsPage({ ...helpers, store: settings, selectedAgent: "review" });
-    assert.match(page, /Navigate code/);
-    assert.ok(page.includes(`aria-label="Navigate code" aria-checked="${enabled}" data-action="tool-toggle" data-id="code"`));
-  }
+test("a skill an agent wrote is shared or deleted for that agent", () => {
+  const page = renderSkillsGroup({ ...helpers, store, agentData: new Map([["review", { owned: [{ name: "own" }] }]]) });
+  for (const action of ["owned-share", "owned-delete"]) assert.match(row(page, "own"), new RegExp(`data-action="${action}"[^>]*data-agent-id="review" data-id="own"`));
+  assert.match(row(page, "own"), /Written by Review/);
+});
+
+test("a broken skill and a capture folder that is missing say so", () => {
+  const page = renderSkillsGroup({ ...helpers, store: { ...store, skills: [
+    { name: "broken", reason: "frontmatter name is missing", valid: false },
+    { name: "receipts", description: "Files receipts", valid: true, capture: true, capture_folder: "scans", capture_error: "Folder unavailable." },
+  ] } });
+  assert.match(row(page, "broken"), /frontmatter name is missing/);
+  assert.match(row(page, "receipts"), /Capture flow · scans · Folder unavailable\./);
 });
 
 test("Each agent card displays its own skills and tools", () => {
-  const page = renderProfilesPage({ ...helpers, store, selectedAgent: "agent_b", agentTab: "detail", errors: new Map() });
+  const page = renderProfilesPage({ ...helpers, store, selectedAgent: "agent_b", agentTab: "detail" });
   assert.match(page, /data-agent-card="agent_b"/);
   assert.match(page, /data-agent-card="review"/);
   assert.match(page, /aria-label="Tools"/);
   assert.match(page, /aria-label="Skills"/);
 });
 
-test("Add preview names replacement and disables included replacement 2u7", () => {
-  const page = renderSkillsPage({
-    ...helpers,
-    store,
-    selectedAgent: "agent_b",
-    skillPreview: { rows: [
-      { id: "skill:added", name: "added", valid: true, included: true, existing: true, files: 3 },
-      { id: "skill:shipped", name: "shipped", valid: true, included: true, shipped: true },
-      { id: "invalid", name: "broken", valid: false, reason: "SKILL.md is missing" },
-    ] },
-  });
-  assert.match(page, /added[\s\S]*3 files · Replace/);
-  assert.match(page, /skill:shipped" checked disabled/);
-  assert.match(page, /included; cannot replace/);
-  assert.match(page, /broken[\s\S]*SKILL.md is missing/);
-});
-
-test("A replacement asks for Save and an invalid skill cannot be saved 2u7", () => {
-  const replacement = renderSkillsPage({ ...helpers, store, selectedAgent: "agent_b", skillPreview: { rows: [
-    { id: "skill:added", name: "added", description: "New copy", valid: true, included: true, existing: true },
-  ] } });
-  assert.match(replacement, / · Replace[\s\S]*data-action="skill-add-confirm">Save</);
-  assert.match(replacement, /data-action="skill-add-cancel">Cancel</);
-  const invalid = renderSkillsPage({ ...helpers, store, selectedAgent: "agent_b", skillPreview: { rows: [
+test("Add preview names replacement, and a shipped or invalid skill cannot be picked 2u7", () => {
+  const page = renderSkillsGroup({ ...helpers, store, skillPreview: { rows: [
+    { id: "skill:added", name: "added", valid: true, included: true, existing: true, files: 3 },
+    { id: "skill:shipped", name: "shipped", valid: true, included: true, shipped: true },
     { id: "invalid", name: "broken", valid: false, reason: "SKILL.md is missing" },
   ] } });
+  assert.match(page, /added[^]*3 files · Replace/);
+  assert.match(page, /data-skill-preview-id="skill:added" checked/);
+  assert.match(page, /data-skill-preview-id="skill:shipped"\s+disabled/);
+  assert.match(page, /included; cannot replace/);
+  assert.match(page, /broken[^]*SKILL.md is missing/);
+  assert.match(page, /data-action="skill-add-confirm"/);
+  const invalid = renderSkillsGroup({ ...helpers, store, skillPreview: { rows: [{ id: "invalid", name: "broken", valid: false, reason: "SKILL.md is missing" }] } });
   assert.doesNotMatch(invalid, /data-action="skill-add-confirm"/);
-  assert.match(invalid, /data-action="skill-add-cancel">Cancel</);
+  assert.match(invalid, /data-action="skill-add-cancel"/);
 });
 
-test("Long descriptions are visible and unavailable skills explain their disabled switch", () => {
-  const description = "x".repeat(300);
-  const varied = { ...store, skills: [
-    ...store.skills,
-    { name: "long", description, valid: true, included: false },
-    { name: "broken", reason: "frontmatter name is missing", valid: false, included: false },
-  ] };
-  const closed = renderSkillsPage({ ...helpers, store: varied, selectedAgent: "agent_b" });
-  assert.match(closed, new RegExp(description));
-  assert.match(closed, /data-capability-id="skill:broken"[\s\S]*?frontmatter name is missing[\s\S]*?aria-label="broken"[^>]*disabled title="Unavailable"/);
-  const opened = renderSkillsPage({ ...helpers, store: varied, selectedAgent: "agent_b", expanded: new Set(["skill:long"]) });
-  assert.match(opened, new RegExp(description));
+test("each language server shows its state, its one action and its command", () => {
+  const page = renderLanguageServers({ ...helpers, store, languageSetup: { rows: [
+    { language: "go", state: "missing", can_install: true, command: ["gopls"] },
+    { language: "python", state: "ready", command: ["pyright-langserver", "--stdio"] },
+    { language: "rust", state: "missing_prerequisite", can_install: true, detail: "Install Rust first" },
+  ] } });
+  assert.match(page, /Go<[^]*Missing[^]*data-action="code-install" data-id="go"[^>]*>Install</);
+  assert.match(page, /Python<[^]*Ready[^]*data-action="code-verify" data-id="python"[^>]*>Recheck</);
+  assert.match(page, /value="pyright-langserver"[^]*value="\["--stdio"\]"/);
+  assert.match(page, /Install Rust first[^]*data-id="rust" disabled/);
+  assert.match(renderLanguageServers({ ...helpers, store }), /Open a chat in a folder with source code/);
+});
+
+test("a language server command is a program and a list of strings", () => {
+  assert.deepEqual(readServerCommand({ path: " gopls ", args: "" }), ["gopls"]);
+  assert.deepEqual(readServerCommand({ path: "node", args: '["a","--stdio"]' }), ["node", "a", "--stdio"]);
+  for (const bad of [{ path: "", args: "[]" }, { path: "node", args: "--stdio" }, { path: "node", args: "[1]" }]) assert.throws(() => readServerCommand(bad), /Enter a program/);
 });

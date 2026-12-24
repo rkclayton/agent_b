@@ -944,16 +944,15 @@ if (args.journey && !["scheduled-work", "skills", "chat-management"].includes(ar
     await mkdir(repo, { recursive: true });
     await writeFile(join(repo, "AGENT_B.md"), "Use the fixture convention.\n");
     await page.route("**/api/folder-picker", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ path: repo }) }));
-    await page.locator(".chat-list-new").click();
-    // item 34b: New chat keeps a chat that has no turn yet, so the selection
-    // may stay; any selected chat without a turn serves here
+    // a chat takes its project folder when it is made: the folder button above the list
+    await page.locator(".chat-list-folder-picker").click();
+    await page.getByRole("button", { name: "Choose folder…", exact: true }).click();
+    await page.locator(".chat-folder-choices").getByRole("button", { name: /Folder.*fixture-repo/ }).waitFor({ state: "visible" });
     await browser.wait(`Boolean(new URLSearchParams(location.search).get('session'))`, "repository chat selected");
     const selected = new URL(page.url()).searchParams.get("session");
     await setTask("acceptance: repository history");
     await waitProjectedChatText(selected, "REPOSITORY HISTORY FIXTURE", "repository saved history");
-    await settleSession(selected, "changing the saved chat folder");
-    await page.locator(".chat-folder-choices").getByRole("button", { name: /^Folder/ }).click();
-    await page.getByRole("button", { name: "Move chat to folder…" }).click();
+    await settleSession(selected, "closing the saved chat");
     await page.locator("#chat-task").waitFor({ state: "visible" });
     await page.locator(".chat-folder-choices").getByRole("button", { name: /Folder.*fixture-repo/ }).waitFor({ state: "visible" });
     assert.deepEqual(await readdir(repo), ["AGENT_B.md"]);

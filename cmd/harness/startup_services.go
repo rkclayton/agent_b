@@ -55,7 +55,6 @@ func (a *harnessApp) openJournal() {
 	a.bus.SetDurableSink(retainedSink(a.writers), applyWithListRecord(a.writers, a.projector), a.projector.MarkStale)
 	a.bus.SetTransientSink(a.projector.ApplyTransient)
 	a.web = webserver.New(a.cfg, a.paths.Config, filepath.Join(a.paths.Application, "web"), a.roots, a.bus)
-	a.cleanup(a.web.Close)
 	a.web.SetProfiles(a.profileManager)
 	if !hostplatform.Desktop {
 		a.web.SetHeadless()

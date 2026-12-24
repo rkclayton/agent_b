@@ -53,6 +53,7 @@ func macUpdateTarget(executable string) (string, bool) {
 }
 
 func (a *harnessApp) configurePortableUpdater(options *updater.Options) bool {
+	a.cleanup(a.web.Close)
 	key, _ := hex.DecodeString(buildinfo.PortableReleaseKey)
 	kind, extension := "headless", ""
 	executable, _ := os.Executable()

@@ -126,7 +126,7 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
 }
 .chats-window.no-folders { --chats-columns:20px minmax(0,1fr) max(84px,calc(var(--ct) * 9)) 24px; }
 .chats-window.no-folders :is(.chats-window-folder,.chats-window-table-head span:nth-child(3)) { display:none; }
-.chats-window-table-head span:nth-child(2) { padding-inline-start:4px; }
+.chats-window-table-head span:nth-child(2) { padding-inline-start:0; }
 .chats-window-table-head span:nth-child(4),.chats-window-activity { text-align:right; padding-inline-end:4px; }
 .chats-window-row { height:var(--chats-row-height); }
 .chats-window-row input,.chats-window-more { visibility:visible; opacity:.55; }
@@ -690,7 +690,7 @@ img.chat-delivered-icon { width:calc(var(--ct) * 14 / 3); }
 .chat-delivered-files details .chat-delivered-file + .chat-delivered-file { margin-top:var(--s2); }
 @media(max-width:600px) { .chat-delivered-file { grid-template-columns:auto minmax(0,1fr); } .chat-delivered-actions { grid-column:1 / -1; } .chat-artifact-preview { grid-row:auto; order:1; } }
 .chat-delivered-image { position:relative; grid-template-columns:minmax(0,1fr); justify-self:start; width:fit-content; max-width:100%; padding:0; gap:0; }
-.chat-delivered-image.image-sized { width:min(100%,var(--image-width),calc(min(65dvh,95cqh) * var(--image-ratio) + 2px)); }
+.chat-delivered-image.image-sized { min-width:min(100%,calc(var(--ct) * 20)); width:min(100%,var(--image-width),calc(min(65dvh,95cqh) * var(--image-ratio) + 2px)); }
 .chat-delivered-image > .chat-image-preview { position:relative; z-index:4; grid-row:1; grid-column:1; border-start-start-radius:var(--raised-radius); border-start-end-radius:var(--raised-radius); background:var(--bezel); }
 .chat-delivered-image > .chat-delivered-words { grid-column:1; min-width:0; display:flex; flex-wrap:wrap; column-gap:var(--s2); padding:var(--s1) var(--s2); font-size:var(--ct); }
 .chat-delivered-image > .chat-delivered-words > * { min-width:0; }
@@ -1623,3 +1623,6 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 /* item 3cj: who sent a message another agent wrote, the job card's clock, and the badge */
 .chat-agent-mail { color:var(--trace); font:500 calc(var(--ct) * 11 / 12)/var(--lead-tight) var(--mono); overflow-wrap:anywhere; }
 .agent-ran-badge { color:var(--trace); margin-inline-start:4px; font-variant-numeric:tabular-nums; }
+
+/* with the list open in a narrow window the bottom bar gives way, so the message box and Send stay inside */
+@media (max-width: 460px) { .chat-list-visible .chat-folder-choices { grid-template-columns:minmax(0,auto) max-content minmax(0,1fr) auto auto minmax(0,auto); column-gap:3px; } }

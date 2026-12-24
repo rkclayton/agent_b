@@ -206,7 +206,7 @@ function turnEndLine(view, entry, stepsMS, actions) {
   const parts = view.endParts ||= { state: document.createElement("span"), time: document.createElement("span"), at: document.createElement("time"), tokens: document.createElement("span"), dots: [0, 1, 2].map(() => Object.assign(document.createElement("span"), { className: "chat-turn-end-dot", textContent: "·" })) };
   const outcome = entry.outcome || {}, reason = outcome.reason || "done";
   const state = reason === "done" ? "" : stoppedByYou.has(reason) ? "stopped" : "ended";
-  setText(parts.state, !state ? "Done" : state === "stopped" ? "Stopped by you" : stopLine({reason}));
+  setText(parts.state, !state ? "Done" : state === "stopped" ? "Stopped by you" : emptyReplyStops.has(reason) ? stopLine({reason}) : "Stopped"); // the stop notice above says why, once
   parts.state.className = `chat-turn-end-state ${emptyReplyStops.has(reason) ? "" : state}`.trim();
   setText(parts.time, formatEndedRunTime(outcome.time ? activeRunMS(outcome.time) : stepsMS));
   const ended = new Date(entry.endedAt || entry.items.findLast((item) => item?.responded_at)?.responded_at || "");

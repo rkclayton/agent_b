@@ -29,8 +29,8 @@ const sideways = (page) => page.evaluate(() => {
 test("wide replies never make the chat scroll sideways", async ({}, testInfo) => {
   test.setTimeout(180_000);
   const root = await mkdtemp(join(tmpdir(), "agentb-349-"));
-  const exe = join(root, "Agent_b.exe");
-  await run(join(repo, ".tools", "go", "bin", "go.exe"), ["build", "-o", exe, "./cmd/harness"], { cwd: repo, windowsHide: true });
+  const exe = process.env.AGENTB_TEST_EXE || join(root, "Agent_b.exe");
+  if (!process.env.AGENTB_TEST_EXE) await run(join(repo, ".tools", "go", "bin", "go.exe"), ["build", "-o", exe, "./cmd/harness"], { cwd: repo, windowsHide: true });
   const harness = await start({ exe, appRoot: repo, data: join(root, "data") });
   try {
     const page = await harness.context.newPage();

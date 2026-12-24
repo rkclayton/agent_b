@@ -17,15 +17,6 @@ func lockDependencyFile(string) (func(), error) { return func() {}, nil }
 func runDependency(string) (uint32, error) {
 	return 0, errors.New("dependency installation is Windows-only")
 }
-func probeRuntime(ctx context.Context, path string) error {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	if err := quietproc.Quiet(exec.CommandContext(ctx, path, "--version")).Run(); err != nil {
-		return errors.New("Runtime could not load.")
-	}
-	return nil
-}
-
 func launchManaged(s Spec) (*managedProcess, error) {
 	if s.StartCommand != "" {
 		return launchCommand(s)

@@ -88,6 +88,9 @@ func TestPortableUpdateVerifiesBeforeHandoff(t *testing.T) {
 			if err != nil || !manager.State().Available || manager.State().Enabled {
 				t.Fatalf("manual check: %v, %+v", err, manager.State())
 			}
+			if manager.TriggerIfStale(context.Background(), 0) || !manager.State().Available {
+				t.Fatal("attaching a window while automatic checks are off cleared the manual offer")
+			}
 			_, err = manager.Install(context.Background(), "")
 			if test.installError != "" {
 				if err == nil || !strings.Contains(err.Error(), test.installError) || installed.Path != "" {

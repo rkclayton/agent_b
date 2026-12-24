@@ -317,8 +317,9 @@ func (m *Manager) ConfigChanged(ctx context.Context) {
 
 func (m *Manager) refreshEnabled() {
 	m.mu.Lock()
+	wasEnabled := m.state.Enabled
 	m.state.Enabled = m.enabled()
-	if !m.state.Enabled {
+	if !m.state.Enabled && (m.portable == nil || wasEnabled) {
 		if m.portable == nil {
 			m.state.Checking = false
 		}

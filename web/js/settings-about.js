@@ -100,6 +100,7 @@ function about() {
     : update.checking ? "Checking…"
     : failure ? failure
     : outcome?.ok === false ? outcomeLine
+    : !store.headless && update.enabled === false ? "update checks are off"
     : update.available ? `${update.version} available${behindText}${runInSession() ? " · waits for the run to end" : ""}${update.notes ? ` · ${update.notes}` : ""}`
     : outcomeLine ? outcomeLine
     : update.checked_at ? "Up to date" : update.enabled === false ? "update checks are off" : "Not checked yet";

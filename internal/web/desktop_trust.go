@@ -1,0 +1,291 @@
+package web
+
+import (
+	"context"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"harness/internal/broker"
+	"harness/internal/credential"
+)
+
+const desktopRosterPath = accountPath + "/roster"
+
+type desktopDirectory struct {
+	Roster   string `json:"roster"`
+	Seq      int    `json:"seq"`
+	Head     string `json:"head"`
+	Member   bool   `json:"member"`
+	Installs []struct {
+		Key     string `json:"key_id"`
+		Control string `json:"control_key_id"`
+		Online  bool   `json:"online"`
+	} `json:"installs"`
+	ToRemove []string `json:"to_remove"`
+}
+
+type desktopTrustRecord struct {
+	Origin  string             `json:"origin"`
+	Entries []string           `json:"entries"`
+	Forked  bool               `json:"forked,omitempty"`
+	Joining desktopJoinAttempt `json:"joining,omitzero"`
+}
+
+// desktopTrust is serialized with the account session. The protected control
+// identity lives separately from its signed history.
+type desktopTrust struct {
+	controlStore *credential.Store
+	rosterStore  *credential.Store
+	control      broker.Identity
+	roster       broker.DesktopRoster
+	forked       bool
+	loaded       bool
+	joining      desktopJoinAttempt
+	approving    desktopJoinAttempt
+	candidate    broker.DesktopMember
+	commit       string
+}
+
+func (c *BrokerClient) configureDesktopTrust(root string) error {
+	control, err := credential.NewPairingStore(root, "desktop-control")
+	if err != nil {
+		return err
+	}
+	roster, err := credential.NewNamed(root, "desktop-roster")
+	if err != nil {
+		return err
+	}
+	c.account.desktop.controlStore, c.account.desktop.rosterStore = control, roster
+	return nil
+}
+
+func (c *BrokerClient) desktopTrustLocked() (*desktopTrust, error) {
+	trust := &c.account.desktop
+	if trust.loaded {
+		return trust, nil
+	}
+	if trust.controlStore == nil || trust.rosterStore == nil {
+		return nil, errors.New("Desktop link storage is unavailable.")
+	}
+	var record desktopTrustRecord
+	raw, err := trust.rosterStore.Read()
+	if err == nil {
+		if len(raw) > 800<<10 || json.Unmarshal(raw, &record) != nil || record.Origin != c.account.base {
+			return nil, errors.New("The saved machine list could not be read.")
+		}
+	} else if !errors.Is(err, credential.ErrNotStored) {
+		return nil, errors.New("The saved machine list could not be read.")
+	}
+	roster, err := (broker.DesktopRoster{}).Accept(record.Entries)
+	if err != nil {
+		return nil, errors.New("The saved machine list could not be verified.")
+	}
+	own := hex.EncodeToString(c.identity.KeyID())
+	member, listed := roster.Members()[own]
+	if listed && !trust.controlStore.Status().Stored {
+		return nil, errors.New("The saved machine list has no control key for this install.")
+	}
+	control, err := loadBrokerIdentity(trust.controlStore)
+	if err != nil {
+		return nil, errors.New("The desktop control key could not be loaded.")
+	}
+	if listed && (member.Install != broker.DesktopIdentity(c.identity) || member.Control != broker.DesktopIdentity(control)) {
+		return nil, errors.New("The saved machine list has different keys for this install.")
+	}
+	trust.control, trust.roster, trust.forked, trust.loaded = control, roster, record.Forked, true
+	if validDesktopKeyID(record.Joining.ID) && broker.ValidDesktopNonce(record.Joining.Nonce) {
+		trust.joining = record.Joining
+	}
+	return trust, nil
+}
+
+// Save before making a new trusted head available. A fork disables access
+// immediately, even when disk fails and the marker cannot be persisted.
+func (c *BrokerClient) saveDesktopTrustLocked(trust *desktopTrust, roster broker.DesktopRoster, forked bool) error {
+	trust.forked = trust.forked || forked
+	if err := c.writeDesktopTrustLocked(trust, roster, trust.joining); err != nil {
+		return err
+	}
+	trust.roster = roster
+	return nil
+}
+
+func (c *BrokerClient) saveDesktopJoinLocked(trust *desktopTrust, joining desktopJoinAttempt) error {
+	if err := c.writeDesktopTrustLocked(trust, trust.roster, joining); err != nil {
+		return err
+	}
+	trust.joining = joining
+	return nil
+}
+
+func (c *BrokerClient) writeDesktopTrustLocked(trust *desktopTrust, roster broker.DesktopRoster, joining desktopJoinAttempt) error {
+	encoded, err := json.Marshal(desktopTrustRecord{Origin: c.account.base, Entries: roster.Entries(), Forked: trust.forked, Joining: joining})
+	if err != nil {
+		return err
+	}
+	if err := trust.rosterStore.Write(encoded); err != nil {
+		return errors.New("The machine list could not be saved.")
+	}
+	return nil
+}
+
+func (c *BrokerClient) desktopDirectoryLocked(ctx context.Context) (desktopDirectory, error) {
+	var directory desktopDirectory
+	err := c.accountRequest(ctx, http.MethodGet, desktopRosterPath, nil, &directory, true)
+	if err != nil {
+		return desktopDirectory{}, err
+	}
+	valid := func(value string) bool {
+		return len(value) == 64 && strings.Trim(value, "0123456789abcdef") == ""
+	}
+	if directory.Seq < 0 || directory.Seq > broker.DesktopRosterLimit ||
+		directory.Seq == 0 && (directory.Roster != "" || directory.Head != "" || directory.Member) ||
+		directory.Seq > 0 && (!valid(directory.Roster) || !valid(directory.Head)) ||
+		len(directory.Installs)+len(directory.ToRemove) > 16 {
+		return desktopDirectory{}, broker.ErrDesktopRosterEntry
+	}
+	return directory, nil
+}
+
+func (c *BrokerClient) desktopEntriesLocked(ctx context.Context, after int) ([]string, error) {
+	var page struct {
+		Entries []string `json:"entries"`
+	}
+	err := c.accountRequest(ctx, http.MethodGet, desktopRosterPath+"/entries/"+strconv.Itoa(after), nil, &page, true)
+	if err != nil {
+		return nil, err
+	}
+	if len(page.Entries) > 32 {
+		return nil, broker.ErrDesktopRosterEntry
+	}
+	return page.Entries, nil
+}
+
+// readDesktopExtension verifies the entire advertised prefix before changing
+// the local head. New entries arriving during a read can wait for the next hint.
+func (c *BrokerClient) readDesktopExtension(ctx context.Context, base broker.DesktopRoster, directory desktopDirectory) (broker.DesktopRoster, error) {
+	next := base
+	for next.Sequence() < directory.Seq {
+		page, err := c.desktopEntriesLocked(ctx, next.Sequence())
+		if err != nil {
+			return base, err
+		}
+		if len(page) == 0 {
+			return base, broker.ErrDesktopRosterEntry
+		}
+		next, err = next.Accept(page[:min(len(page), directory.Seq-next.Sequence())])
+		if err != nil {
+			return base, err
+		}
+	}
+	if next.ID() != directory.Roster || next.Head() != directory.Head {
+		return base, broker.ErrDesktopRosterMoved
+	}
+	return next, nil
+}
+
+func (c *BrokerClient) postDesktopEntryLocked(ctx context.Context, sealed string, keepAccount bool) error {
+	return c.accountRequest(ctx, http.MethodPost, desktopRosterPath, struct {
+		Entry string `json:"entry"`
+		Keep  bool   `json:"keep_account,omitempty"`
+	}{sealed, keepAccount}, nil, true)
+}
+
+// refreshDesktopTrustLocked never accepts an unsolicited genesis.
+func (c *BrokerClient) refreshDesktopTrustLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory) error {
+	current := trust.roster
+	if trust.forked {
+		return broker.ErrDesktopRosterFork
+	}
+	if current.ID() == "" || directory.Roster != current.ID() || !directory.Member {
+		return broker.ErrDesktopRosterMoved
+	}
+	if directory.Seq < current.Sequence() {
+		prefix, err := (broker.DesktopRoster{}).Accept(current.Entries()[:directory.Seq])
+		if err != nil || prefix.Head() != directory.Head {
+			if err := c.compareDesktopHeadLocked(ctx, trust, directory.Seq); err != nil {
+				return err
+			}
+			return broker.ErrDesktopRosterMoved
+		}
+		for _, sealed := range current.Entries()[directory.Seq:] {
+			if err := c.postDesktopEntryLocked(ctx, sealed, false); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if directory.Seq == current.Sequence() && directory.Head == current.Head() {
+		return nil
+	}
+	// A valid entry branching earlier can have a different previous hash at
+	// our head. Read the overlapping prefix before accepting an extension.
+	if err := c.compareDesktopHeadLocked(ctx, trust, current.Sequence()); err != nil {
+		return err
+	}
+	next, err := c.readDesktopExtension(ctx, current, directory)
+	if err != nil {
+		return err
+	}
+	return c.saveDesktopTrustLocked(trust, next, false)
+}
+
+func (c *BrokerClient) compareDesktopHeadLocked(ctx context.Context, trust *desktopTrust, seq int) error {
+	for after := 0; after < seq; {
+		page, err := c.desktopEntriesLocked(ctx, after)
+		if err != nil {
+			return err
+		}
+		if len(page) == 0 {
+			return broker.ErrDesktopRosterEntry
+		}
+		overlap := page[:min(len(page), seq-after)]
+		if err := trust.roster.ComparePage(after, overlap); err != nil {
+			if errors.Is(err, broker.ErrDesktopRosterFork) {
+				return errors.Join(err, c.saveDesktopTrustLocked(trust, trust.roster, true))
+			}
+			return err
+		}
+		after += len(overlap)
+	}
+	return nil
+}
+
+func (c *BrokerClient) createDesktopRosterLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory, name string, now time.Time) error {
+	if directory.Roster != "" || trust.forked {
+		return broker.ErrDesktopRosterMoved
+	}
+	if trust.roster.Sequence() == 1 {
+		// A lost create response can leave the local genesis ahead of the server.
+		// Retrying publishes the same signed entry.
+		member, own := trust.roster.Members()[hex.EncodeToString(c.identity.KeyID())]
+		if own && member.Install == broker.DesktopIdentity(c.identity) && member.Control == broker.DesktopIdentity(trust.control) {
+			return c.postDesktopEntryLocked(ctx, trust.roster.Entries()[0], false)
+		}
+	}
+	if trust.roster.ID() != "" {
+		return broker.ErrDesktopRosterMoved
+	}
+	kind, defaultName := accountInstallIdentity()
+	if name == "" {
+		name = defaultName
+	}
+	member := broker.NewDesktopMember(c.identity, trust.control, name, kind)
+	entry, err := trust.roster.Sign(c.identity, broker.DesktopEntry{Type: "create", Member: &member}, now)
+	if err != nil {
+		return err
+	}
+	next, err := trust.roster.Accept([]string{entry})
+	if err != nil {
+		return err
+	}
+	if err := c.saveDesktopTrustLocked(trust, next, false); err != nil {
+		return err
+	}
+	return c.postDesktopEntryLocked(ctx, entry, false)
+}

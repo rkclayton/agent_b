@@ -1,0 +1,258 @@
+package web
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"harness/internal/broker"
+)
+
+const desktopJoinsPath = desktopRosterPath + "/joins"
+
+type desktopJoinAttempt struct {
+	ID        string    `json:"id"`
+	Nonce     string    `json:"nonce"`
+	Expires   time.Time `json:"expires"`
+	Roster    string    `json:"roster,omitempty"`
+	Approver  string    `json:"approver,omitempty"`
+	Challenge string    `json:"challenge,omitempty"`
+	Revealed  bool      `json:"revealed,omitempty"`
+	Confirmed bool      `json:"confirmed,omitempty"`
+}
+
+type desktopJoinRequest struct {
+	broker.DesktopMember
+	ID     string `json:"id"`
+	Commit string `json:"commit"`
+	By     string `json:"by"`
+	Nonce  string `json:"nonce"`
+}
+
+func validDesktopKeyID(id string) bool {
+	return len(id) == 32 && strings.Trim(id, "0123456789abcdef") == ""
+}
+
+func desktopNonce() (string, error) {
+	var nonce [32]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(nonce[:]), nil
+}
+
+func (c *BrokerClient) startDesktopJoinLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory, now time.Time) error {
+	if directory.Roster == "" || directory.Member || trust.forked {
+		return broker.ErrDesktopRosterMoved
+	}
+	nonce, err := desktopNonce()
+	if err != nil {
+		return err
+	}
+	kind, name := accountInstallIdentity()
+	member := broker.NewDesktopMember(c.identity, trust.control, name, kind)
+	var answer struct {
+		ID      string `json:"id"`
+		Expires int    `json:"expires_in_s"`
+	}
+	err = c.accountRequest(ctx, http.MethodPost, desktopJoinsPath, struct {
+		Control      broker.DesktopPublicIdentity `json:"control"`
+		InstallProof string                       `json:"install_proof"`
+		ControlProof string                       `json:"control_proof"`
+		Commit       string                       `json:"commit"`
+	}{member.Control, member.InstallProof, member.ControlProof, broker.DesktopJoinCommit(member.Install.KeyID, member.Control.KeyID, nonce)}, &answer, true)
+	if err != nil {
+		return err
+	}
+	if !validDesktopKeyID(answer.ID) || answer.Expires <= 0 || answer.Expires > 600 {
+		return broker.ErrDesktopRosterEntry
+	}
+	return c.saveDesktopJoinLocked(trust, desktopJoinAttempt{ID: answer.ID, Nonce: nonce, Expires: now.Add(time.Duration(answer.Expires) * time.Second)})
+}
+
+func (c *BrokerClient) readDesktopJoinLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory, now time.Time) (string, error) {
+	attempt := trust.joining
+	if attempt.ID == "" || trust.forked {
+		return "", nil
+	}
+	if directory.Member && attempt.Confirmed {
+		// The broker deletes the join row after admitting the device. We retain
+		// the confirmation so a lost response or restart can finish admission.
+		if directory.Roster != attempt.Roster {
+			return "", broker.ErrDesktopRosterMoved
+		}
+		candidate, err := c.readDesktopExtension(ctx, broker.DesktopRoster{}, directory)
+		if err != nil {
+			return "", err
+		}
+		accepted, err := broker.AcceptDesktopAdmission(candidate.Entries(), attempt.Roster, attempt.Approver,
+			broker.DesktopIdentity(c.identity), broker.DesktopIdentity(trust.control))
+		if err != nil {
+			return "", err
+		}
+		if err := c.saveDesktopTrustLocked(trust, accepted, false); err != nil {
+			return "", err
+		}
+		return "", c.saveDesktopJoinLocked(trust, desktopJoinAttempt{})
+	}
+	if !now.Before(attempt.Expires) {
+		return "", nil
+	}
+	if !attempt.Revealed {
+		var answer struct {
+			Roster    string `json:"roster"`
+			By        string `json:"by"`
+			Challenge string `json:"challenge"`
+		}
+		path := desktopJoinsPath + "/" + attempt.ID
+		if err := c.accountRequest(ctx, http.MethodGet, path, nil, &answer, true); err != nil {
+			return "", err
+		}
+		if answer.Challenge == "" {
+			return "", nil
+		}
+		if answer.Roster != directory.Roster || !validDesktopKeyID(answer.By) || !broker.ValidDesktopNonce(answer.Challenge) {
+			return "", broker.ErrDesktopRosterEntry
+		}
+		// Preserve the exact challenge across a retry of the reveal.
+		if attempt.Challenge != "" && (attempt.Challenge != answer.Challenge || attempt.Approver != answer.By || attempt.Roster != answer.Roster) {
+			return "", broker.ErrDesktopRosterEntry
+		}
+		attempt.Roster, attempt.Approver, attempt.Challenge = answer.Roster, answer.By, answer.Challenge
+		if err := c.saveDesktopJoinLocked(trust, attempt); err != nil {
+			return "", err
+		}
+		err := c.accountRequest(ctx, http.MethodPost, path+"/reveal", map[string]string{"nonce": attempt.Nonce}, nil, true)
+		var refusal accountProblem
+		if err != nil && (!errors.As(err, &refusal) || refusal.Code != "join_taken") {
+			return "", err
+		}
+		attempt.Revealed = true
+		if err := c.saveDesktopJoinLocked(trust, attempt); err != nil {
+			return "", err
+		}
+	}
+	if attempt.Roster != directory.Roster {
+		return "", broker.ErrDesktopRosterMoved
+	}
+	return broker.DesktopJoinNumber(attempt.Roster, attempt.Approver, hex.EncodeToString(c.identity.KeyID()),
+		hex.EncodeToString(trust.control.KeyID()), attempt.Challenge, attempt.Nonce), nil
+}
+
+func (c *BrokerClient) confirmDesktopJoinLocked(trust *desktopTrust, now time.Time) error {
+	attempt := trust.joining
+	if attempt.ID == "" || !attempt.Revealed || !now.Before(attempt.Expires) || trust.forked {
+		return errors.New("There is no machine check number to confirm.")
+	}
+	attempt.Confirmed = true
+	return c.saveDesktopJoinLocked(trust, attempt)
+}
+
+func (c *BrokerClient) pendingDesktopJoinsLocked(ctx context.Context) ([]desktopJoinRequest, error) {
+	var answer struct {
+		Joins []desktopJoinRequest `json:"joins"`
+	}
+	if err := c.accountRequest(ctx, http.MethodGet, desktopJoinsPath, nil, &answer, true); err != nil {
+		return nil, err
+	}
+	if len(answer.Joins) > 8 {
+		return nil, broker.ErrDesktopRosterEntry
+	}
+	for _, join := range answer.Joins {
+		if !validDesktopKeyID(join.ID) || !join.DesktopMember.Valid() ||
+			len(join.Commit) != 64 || strings.Trim(join.Commit, "0123456789abcdef") != "" {
+			return nil, broker.ErrDesktopRosterEntry
+		}
+	}
+	return answer.Joins, nil
+}
+
+func (c *BrokerClient) challengeDesktopJoinLocked(ctx context.Context, trust *desktopTrust, id string, now time.Time) error {
+	if !validDesktopKeyID(id) || trust.roster.ID() == "" || trust.forked {
+		return broker.ErrDesktopRosterEntry
+	}
+	requests, err := c.pendingDesktopJoinsLocked(ctx)
+	if err != nil {
+		return err
+	}
+	for _, request := range requests {
+		if request.ID != id || request.By != "" {
+			continue
+		}
+		nonce, err := desktopNonce()
+		if err != nil {
+			return err
+		}
+		if err := c.accountRequest(ctx, http.MethodPost, desktopJoinsPath+"/"+id+"/challenge", map[string]string{"nonce": nonce}, nil, true); err != nil {
+			return err
+		}
+		trust.approving = desktopJoinAttempt{ID: id, Nonce: nonce, Roster: trust.roster.ID(), Expires: now.Add(10 * time.Minute)}
+		trust.candidate = request.DesktopMember
+		trust.commit = request.Commit
+		return nil
+	}
+	return accountProblem{"join_missing"}
+}
+
+func (c *BrokerClient) approvedDesktopJoinCodeLocked(trust *desktopTrust, requests []desktopJoinRequest, now time.Time) (string, broker.DesktopMember) {
+	approval := trust.approving
+	if approval.ID == "" || !now.Before(approval.Expires) || approval.Roster != trust.roster.ID() || trust.forked {
+		return "", broker.DesktopMember{}
+	}
+	by := hex.EncodeToString(c.identity.KeyID())
+	for _, request := range requests {
+		if request.ID != approval.ID || request.By != by || request.DesktopMember != trust.candidate || request.Commit != trust.commit ||
+			!broker.ValidDesktopNonce(request.Nonce) || broker.DesktopJoinCommit(request.Install.KeyID, request.Control.KeyID, request.Nonce) != request.Commit {
+			continue
+		}
+		return broker.DesktopJoinNumber(approval.Roster, by, request.Install.KeyID, request.Control.KeyID, approval.Nonce, request.Nonce), request.DesktopMember
+	}
+	return "", broker.DesktopMember{}
+}
+
+func (c *BrokerClient) admitDesktopJoinLocked(ctx context.Context, trust *desktopTrust, id string, now time.Time) error {
+	if id != trust.approving.ID {
+		return accountProblem{"join_missing"}
+	}
+	requests, err := c.pendingDesktopJoinsLocked(ctx)
+	if err != nil {
+		return err
+	}
+	code, member := c.approvedDesktopJoinCodeLocked(trust, requests, now)
+	if code == "" {
+		return errors.New("The other machine has not shown a check number.")
+	}
+	sealed, err := trust.roster.Sign(c.identity, broker.DesktopEntry{Type: "admit", Member: &member}, now)
+	if err != nil {
+		return err
+	}
+	if err := c.postDesktopEntryLocked(ctx, sealed, false); err != nil {
+		return err
+	}
+	trust.approving, trust.candidate, trust.commit = desktopJoinAttempt{}, broker.DesktopMember{}, ""
+	next, err := trust.roster.Accept([]string{sealed})
+	if err != nil {
+		return err
+	}
+	return c.saveDesktopTrustLocked(trust, next, false)
+}
+
+func (c *BrokerClient) cancelDesktopJoinLocked(ctx context.Context, trust *desktopTrust, id string) error {
+	if !validDesktopKeyID(id) || id != trust.joining.ID && id != trust.approving.ID {
+		return accountProblem{"join_missing"}
+	}
+	if id == trust.joining.ID {
+		if err := c.saveDesktopJoinLocked(trust, desktopJoinAttempt{}); err != nil {
+			return err
+		}
+	}
+	if id == trust.approving.ID {
+		trust.approving, trust.candidate, trust.commit = desktopJoinAttempt{}, broker.DesktopMember{}, ""
+	}
+	return c.accountRequest(ctx, http.MethodDelete, desktopJoinsPath+"/"+id, nil, nil, true)
+}

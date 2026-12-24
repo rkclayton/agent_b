@@ -1,0 +1,172 @@
+package broker
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"testing"
+	"time"
+)
+
+func TestDesktopRosterRejectsUnpinnedAdmissionAndSignedFork(t *testing.T) {
+	identity := func(seed byte) Identity {
+		return Identity{SigningSeed: bytes.Repeat([]byte{seed}, 32), Agreement: bytes.Repeat([]byte{seed + 1}, 32)}
+	}
+	desk, rack := identity(23), identity(37)
+	host := NewDesktopMember(desk, identity(25), "Desk", "windows")
+	join := NewDesktopMember(rack, identity(39), "Rack", "linux")
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	sign := func(roster DesktopRoster, entry DesktopEntry) string {
+		t.Helper()
+		sealed, err := roster.Sign(desk, entry, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sealed
+	}
+	accept := func(roster DesktopRoster, entries ...string) DesktopRoster {
+		t.Helper()
+		next, err := roster.Accept(entries)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+	first := accept(DesktopRoster{}, sign(DesktopRoster{}, DesktopEntry{Type: "create", Member: &host}))
+	admit := sign(first, DesktopEntry{Type: "admit", Member: &join})
+	joined := accept(first, admit)
+	if _, err := AcceptDesktopAdmission(joined.Entries(), first.ID(), deskID(rack), join.Install, join.Control); err == nil {
+		t.Fatal("a list accepted a different approver")
+	}
+	if _, err := AcceptDesktopAdmission(first.Entries(), first.ID(), deskID(desk), host.Install, host.Control); err == nil {
+		t.Fatal("a genesis entry was accepted as admission")
+	}
+	if _, err := AcceptDesktopAdmission(joined.Entries(), first.ID(), deskID(desk), join.Install, join.Control); err != nil {
+		t.Fatal(err)
+	}
+	divergent := sign(first, DesktopEntry{Type: "rename", KeyID: host.Install.KeyID, Name: "Office"})
+	if err := joined.Compare(2, divergent); !errors.Is(err, ErrDesktopRosterFork) {
+		t.Fatalf("signed fork error = %v", err)
+	}
+	if err := joined.Compare(2, admit); err != nil {
+		t.Fatal(err)
+	}
+	remove := sign(joined, DesktopEntry{Type: "remove", KeyID: join.Install.KeyID})
+	if next, err := joined.Accept([]string{remove, "invalid"}); err == nil || next.Head() != joined.Head() {
+		t.Fatal("invalid page changed the trusted head")
+	}
+}
+
+func deskID(identity Identity) string { return hexID(identity.KeyID()) }
+
+func TestDesktopRosterAtItsBound(t *testing.T) {
+	keys := func(seed byte) Identity {
+		return Identity{SigningSeed: bytes.Repeat([]byte{seed}, 32), Agreement: bytes.Repeat([]byte{seed + 1}, 32)}
+	}
+	owner := keys(1)
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	var roster DesktopRoster
+	appendEntry := func(entry DesktopEntry) {
+		t.Helper()
+		sealed, err := roster.Sign(owner, entry, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roster, err = roster.Accept([]string{sealed})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := NewDesktopMember(owner, keys(3), "Owner", "linux")
+	appendEntry(DesktopEntry{Type: "create", Member: &first})
+	var others []string
+	for seed := byte(5); len(others) < 15; seed += 4 {
+		install := keys(seed)
+		member := NewDesktopMember(install, keys(seed+2), "Machine "+deskID(install), "linux")
+		appendEntry(DesktopEntry{Type: "admit", Member: &member})
+		others = append(others, member.Install.KeyID)
+	}
+	for roster.Sequence() < 240 {
+		appendEntry(DesktopEntry{Type: "rename", KeyID: first.Install.KeyID, Name: "Owner"})
+	}
+	for _, id := range append(others, first.Install.KeyID) {
+		appendEntry(DesktopEntry{Type: "remove", KeyID: id})
+	}
+	entries := roster.Entries()
+	data, err := json.Marshal(entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	restored, err := (DesktopRoster{}).Accept(entries)
+	if err != nil || restored.Sequence() != DesktopRosterLimit || len(restored.Members()) != 0 || restored.Head() != roster.Head() {
+		t.Fatalf("full roster did not restore: %v", err)
+	}
+	t.Logf("restored %d entries from %d encoded bytes in %s", restored.Sequence(), len(data), time.Since(start))
+}
+
+func TestDesktopRosterServerVectors(t *testing.T) {
+	path := os.Getenv("AGENTB_DESKTOP_LINK_VECTORS")
+	if path == "" {
+		t.Skip("set AGENTB_DESKTOP_LINK_VECTORS to the server's desktop-link-v1.json")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vector struct {
+		Entries []struct {
+			Entry    string `json:"entry"`
+			Head     string `json:"head"`
+			Machines int    `json:"machines"`
+		} `json:"entries"`
+		Join struct {
+			ApproverNonce string `json:"approver_nonce"`
+			Number        string `json:"check_number"`
+			Commit        string `json:"commit"`
+			JoinNonce     string `json:"join_nonce"`
+		} `json:"join"`
+		Link struct {
+			Server string `json:"server_public"`
+			Ticket string `json:"ticket"`
+		} `json:"link"`
+		Members map[string]DesktopMember `json:"members"`
+	}
+	if err := json.Unmarshal(raw, &vector); err != nil {
+		t.Fatal(err)
+	}
+	if len(vector.Entries) != 4 || len(vector.Members) != 2 {
+		t.Fatal("unexpected interoperability vector layout")
+	}
+	var roster DesktopRoster
+	now := time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)
+	desk, rack := vector.Members["desk"], vector.Members["rack"]
+	if got := DesktopJoinCommit(rack.Install.KeyID, rack.Control.KeyID, vector.Join.JoinNonce); got != vector.Join.Commit {
+		t.Fatalf("join commitment differs from server vector")
+	}
+	for i, entry := range vector.Entries {
+		roster, err = roster.Accept([]string{entry.Entry})
+		if err != nil || roster.Head() != entry.Head || len(roster.Members()) != entry.Machines {
+			t.Fatalf("entry %d did not match server vector: %v", i+1, err)
+		}
+		switch i {
+		case 0:
+			if got := DesktopJoinNumber(roster.ID(), desk.Install.KeyID, rack.Install.KeyID, rack.Control.KeyID, vector.Join.ApproverNonce, vector.Join.JoinNonce); got != vector.Join.Number {
+				t.Fatal("check number differs from server vector")
+			}
+		case 2:
+			for _, peer := range []struct{ own, want string }{{desk.Install.KeyID, rack.Install.KeyID}, {rack.Install.KeyID, desk.Control.KeyID}} {
+				_, pair, err := roster.DesktopPairing(vector.Link.Ticket, peer.own, vector.Link.Server, now)
+				if err != nil || hexID(pair.DeviceKeyID) != peer.want {
+					t.Fatalf("verified peer does not match server vector: %v", err)
+				}
+			}
+		case 3:
+			if _, _, err := roster.DesktopPairing(vector.Link.Ticket, desk.Install.KeyID, vector.Link.Server, now); !errors.Is(err, ErrDesktopTicket) {
+				t.Fatalf("removed host accepted: %v", err)
+			}
+		}
+	}
+}

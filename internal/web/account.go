@@ -84,6 +84,7 @@ type accountClient struct {
 	sync.Mutex
 	base        string
 	store       *credential.Store
+	desktop     desktopTrust
 	session     accountSession
 	challenge   string
 	provider    string
@@ -256,7 +257,11 @@ func (c *BrokerClient) accountRequest(ctx context.Context, method, path string, 
 		return errors.New("Account service unavailable.")
 	}
 	defer response.Body.Close()
-	reader := json.NewDecoder(io.LimitReader(response.Body, 64<<10))
+	limit := int64(64 << 10)
+	if strings.HasPrefix(path, desktopRosterPath+"/entries/") {
+		limit = 100 << 10
+	}
+	reader := json.NewDecoder(io.LimitReader(response.Body, limit))
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		log.Printf("account broker request: step=response class=http status=%d duration_ms=%d", response.StatusCode, time.Since(started).Milliseconds())
 		var problem accountProblem
@@ -270,6 +275,8 @@ func (c *BrokerClient) accountRequest(ctx context.Context, method, path string, 
 				}
 				return problem
 			case "invalid_payload", "invalid_code", "device_pending", "device_missing", "pending_device_missing", "device_already_linked", "device_capacity", "offer_conflict", "rate_limited", "email_unavailable", "not_configured", "identity_conflict":
+				return problem
+			case "invalid_entry", "roster_moved", "join_missing", "join_taken", "name_taken", "roster_full", "pro_required", "not_in_roster", "tombstoned", "install_missing":
 				return problem
 			}
 		}

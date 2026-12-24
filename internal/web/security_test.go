@@ -150,7 +150,7 @@ func TestControlPlaneRequiresBrowserSession2jy(t *testing.T) {
 	cfg := config.Defaults(root)
 	server := newTestServer(t, &cfg, filepath.Join(root, "harness.json"), root, RuntimeRoots{Application: root, Data: root, Workspace: cfg.Workspace}, events.NewBus())
 
-	for _, target := range []string{"/api/state", "/api/events"} {
+	for _, target := range []string{"/api/state", "/api/events", "/api/broker/desktop"} {
 		request := httptest.NewRequest(http.MethodGet, target, nil)
 		response := httptest.NewRecorder()
 		server.Handler().ServeHTTP(response, request)

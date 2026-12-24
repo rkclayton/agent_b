@@ -953,7 +953,7 @@ if (args.journey && !["scheduled-work", "skills", "chat-management"].includes(ar
     await waitProjectedChatText(selected, "REPOSITORY HISTORY FIXTURE", "repository saved history");
     await settleSession(selected, "changing the saved chat folder");
     await page.locator(".chat-folder-choices").getByRole("button", { name: /^Folder/ }).click();
-    await page.getByRole("button", { name: "Choose folder…" }).click();
+    await page.getByRole("button", { name: "Move chat to folder…" }).click();
     await page.locator("#chat-task").waitFor({ state: "visible" });
     await page.locator(".chat-folder-choices").getByRole("button", { name: /Folder.*fixture-repo/ }).waitFor({ state: "visible" });
     assert.deepEqual(await readdir(repo), ["AGENT_B.md"]);
@@ -979,9 +979,16 @@ if (args.journey && !["scheduled-work", "skills", "chat-management"].includes(ar
     await page.unroute("**/api/folder-picker");
   } else if (name === "settings-pages" || name === "connections") {
     await openSettings();
-    const section = name === "connections" ? "models" : "about";
+    const section = name === "connections" ? "agents" : "about";
     await page.locator(`.settings-nav [data-id="${section}"]`).click();
     await page.locator("#settings-page").waitFor({ state: "visible" });
+    if (name === "connections") {
+      const model = page.locator('.model-detail[data-id="acceptance"]');
+      await page.locator('.model-list-item[data-id="acceptance"]').waitFor({ state: "visible" });
+      assert.equal(await model.locator('[data-path="connections.acceptance.base_url"]').inputValue(), connectionURL);
+      await model.getByRole("button", { name: "Test", exact: true }).click();
+      await browser.wait(`/ready/.test(document.querySelector('.model-list-item[data-id="acceptance"] small')?.textContent)`, "the tested model says ready");
+    }
   } else if (name === "run-lifecycle") {
     await setTask("acceptance: live tool");
     await waitProjectedChatText(sessionID, "LIVE TOOL COMPLETE", name, 30000);
@@ -1049,7 +1056,8 @@ if (journeyName === "scheduled-work") {
       if(state==="hover") await robot.hover();
       if(state==="menu"){await more.click();await ownerRow.locator(".chat-list-row-menu").waitFor();}
       assert.deepEqual(await robot.boundingBox(),rest);
-      assert.equal(await robot.evaluate(el=>getComputedStyle(el).backgroundColor),"rgba(0, 0, 0, 0)");
+      // 1d7e2ee2: the title runs its full width, so what sits over its end has the row's own ground
+      assert.equal(await robot.evaluate(el=>getComputedStyle(el).backgroundColor),"rgba(13, 16, 20, 0.72)");
       if(state!=="rest") assert.ok(rest.x+rest.width<=(await more.boundingBox()).x);
       await page.screenshot({path:join(args.evidence,state+"-"+width+".png")});
     }
@@ -1811,19 +1819,11 @@ if (realModel) {
   const chatIdleScreenshot = await captureWithMasks(page, join(baselineDirectory, "chat-idle.png"));
   await openSettings();
   await page.locator("#settings-page").waitFor({ state: "visible" });
-  await page.locator('.settings-nav [data-id="models"]').click();
-  const connectionState = page.locator('.connection-row[data-action="connection-toggle"][data-id="acceptance"] .connection-state');
-  const connectionEditor = page.locator('.connection-editor [data-action="probe"][data-id="acceptance"]');
-  if (!await connectionEditor.isVisible()) await page.locator('[data-action="connection-toggle"][data-id="acceptance"]').click();
-  // Item 2px (a): Test is in the form; Edit opens it.
-  await connectionEditor.click();
-  // Item 2nb (g): ONE MESSAGE, ONE PLACE. The row header carries the STATE WORD, and
-  // the sentence lives once in the editor under the field it is about. Before this the
-  // row carried the whole message, which overflowed it and was also shown twice more.
-  await browser.wait(`document.querySelector('.connection-row[data-action="connection-toggle"][data-id="acceptance"] .connection-state')?.textContent.includes('ready')`, "Settings Test ready on the row before Chat return");
-  assert.match(await connectionState.innerText(), /ready/);
-  assert.doesNotMatch(await connectionState.innerText(), /Test passed/);
-  assert.match(await page.locator(".connection-editor .discovery-note").innerText(), /Test passed/);
+  await page.locator('.settings-nav [data-id="agents"]').click();
+  await page.locator('.model-list-item[data-id="acceptance"]').click();
+  await page.locator('.model-detail[data-id="acceptance"] [data-action="probe"]').click();
+  await browser.wait(`document.querySelector('.model-list-item[data-id="acceptance"] small')?.textContent.includes('ready')`, "Settings Test ready before Chat return");
+  assert.match(await page.locator('.model-detail[data-id="acceptance"]').innerText(), /Test passed/);
   await page.getByTitle("Close").click();
   await page.locator("#chat-task").waitFor({ state: "visible" });
   assert.equal(await page.locator("#settings-page").isHidden(), true);

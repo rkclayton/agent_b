@@ -72,7 +72,7 @@ foreach ($name in $Journeys) {
     $status = if ($passed -and $attempts.Count -eq 2) { 'flaky' } elseif ($passed) { 'passed' } elseif ($name -in $RequiredJourneys) { 'failed-required' } elseif ($definition.known_failure) { 'known-failure' } else { 'failed' }
     $firstFailure = if ($attempts.Count -eq 2) {
         $failureLines = @(Get-Content -LiteralPath $attempts[0].stderr -ErrorAction SilentlyContinue)
-        [string]($failureLines | Where-Object { $_ -match '(?i)(assertionerror|error:|fail(?:ed|ure)|timeout|exception)' } | Select-Object -First 1)
+        [string]($failureLines | Where-Object { $_ -notmatch 'triggerUncaughtException' -and $_ -match '(?i)(assertionerror|error:|fail(?:ed|ure)|timeout|exception)' } | Select-Object -First 1)
     } else { '' }
     $results.Add([ordered]@{ name=$name; required=$name -in $RequiredJourneys; status=$status; known_cause=[string]$definition.known_failure; first_failure=$firstFailure; attempts=$attempts.ToArray(); steps=@($definition.steps) })
     $failureNote = if ($firstFailure) { "; first failure: $firstFailure" } else { '' }

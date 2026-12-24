@@ -14,7 +14,7 @@ import (
 var (
 	Commit          string
 	Dirty           string
-	Tag             = "v1.91.0"
+	Tag             = "v1.91.1"
 	ReleaseIdentity = "agentb-release-identity:development"
 	// PortableReleaseKey is the hex-encoded release public key pinned at build time.
 	PortableReleaseKey string

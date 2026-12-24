@@ -232,6 +232,7 @@ write internal/events/retained.go 10
 write internal/hostplatform/atomic_unix.go 1
 write internal/hostplatform/desktop_unix.go 3
 write internal/hostplatform/signin_linux.go 4
+write internal/hostplatform/svg_darwin.go 2
 write internal/memory/memory.go 18
 write internal/memory/note_layers.go 2
 write internal/memory/records.go 9

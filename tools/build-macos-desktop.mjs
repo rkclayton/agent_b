@@ -34,6 +34,8 @@ fs.writeFileSync(path.join(contents, "Info.plist"), `<?xml version="1.0" encodin
 <key>CFBundleVersion</key><string>${version}</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Record your voice when you choose Dictate.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Turn your dictation into text.</string>
 </dict></plist>\n`);
 execFileSync("plutil", ["-lint", path.join(contents, "Info.plist")], { stdio: "inherit" });
 const name = "agentb-macos-desktop-arm64-unsigned.zip";

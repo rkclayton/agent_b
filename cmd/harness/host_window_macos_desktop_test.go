@@ -86,6 +86,15 @@ func TestMacDesktopPackagedApp(t *testing.T) {
 	if err != nil || !bytes.Contains(state, []byte(`"native_desktop":true`)) {
 		t.Fatal("desktop capability missing", err)
 	}
+	response, err = client.Get(base + "/api/sign-in-start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signIn, err := io.ReadAll(response.Body)
+	response.Body.Close()
+	if err != nil || response.StatusCode != http.StatusOK || !bytes.Contains(signIn, []byte(`"supported":true`)) {
+		t.Fatalf("login item status unavailable: HTTP %d, %s, %v", response.StatusCode, signIn, err)
+	}
 	response, err = client.Get(base + "/chat?setup=skip")
 	if err != nil {
 		t.Fatal(err)

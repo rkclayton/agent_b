@@ -22,9 +22,12 @@ jobs:
           cd "$RUNNER_TEMP/macos-desktop"
           shasum -a 256 -c agentb-macos-desktop-SHA256SUMS
           ditto -x -k agentb-macos-desktop-arm64-unsigned.zip extracted
+          plutil -extract NSMicrophoneUsageDescription raw extracted/Agent_b.app/Contents/Info.plist
+          plutil -extract NSSpeechRecognitionUsageDescription raw extracted/Agent_b.app/Contents/Info.plist
           extracted/Agent_b.app/Contents/MacOS/agentb --version
       - name: Packaged native window
         run: |
+          go test -tags macdesktop ./internal/hostplatform -run '^TestMacNativeSVGRenderer$' -count=1
           AGENTB_MAC_DESKTOP_CAPTURE="$RUNNER_TEMP/macos-desktop/native-window.png" AGENTB_MAC_DESKTOP_TEST_BIN="$RUNNER_TEMP/macos-desktop/extracted/Agent_b.app/Contents/MacOS/agentb" go test -tags macdesktop ./cmd/harness -run '^TestMacDesktopPackagedApp$' -count=1
       - uses: actions/upload-artifact@v4
         with:

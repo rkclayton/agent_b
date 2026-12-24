@@ -30,4 +30,4 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0t64 libnotify-bin libgomp1 librsvg2-bin xvfb x11-utils xauth
       - name: Verify and install the real desktop package on an isolated runner
         run: |
-          AGENTB_TEST_LINUX_DESKTOP_UPDATE=1 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11 xvfb-run -a +            go test ./cmd/harness -run '^TestLinuxDesktopSignedUpdateJourney$' -count=1 -v -timeout 10m
+          AGENTB_TEST_LINUX_DESKTOP_UPDATE=1 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11 xvfb-run -a go test ./cmd/harness -run '^TestLinuxDesktopSignedUpdateJourney$' -count=1 -v -timeout 10m

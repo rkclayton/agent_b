@@ -84,7 +84,7 @@ test("installer matrix names a failure after candidate identity", { skip: proces
 
 const runApartDiagnosticSelfTest = async (mode) => {
 	const script = new URL("tools/run-apart.ps1", root).pathname.slice(1);
-	const child = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-File", script, "-Tag", "v0.0.0", "-FailureDiagnosticSelfTest", mode], { stdio: ["ignore", "pipe", "pipe"] });
+	const child = spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-File", script, "-FailureDiagnosticSelfTest", mode], { stdio: ["ignore", "pipe", "pipe"] });
 	let output = "";
 	child.stdout.on("data", (chunk) => output += chunk);
 	child.stderr.on("data", (chunk) => output += chunk);

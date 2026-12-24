@@ -1,0 +1,73 @@
+name: after release
+
+# The checks that take long or depend on how fast the machine is. They run here, on machines
+# nobody else is loading, and never on the PC that makes the release. A failure is a finding
+# for the next release; it holds nothing. The clock-timed Go tests run in "unit" on every push.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  push:
+    branches: ['after-release-*']
+
+permissions:
+  contents: read
+
+jobs:
+  apart:
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [long-packaged-chat-run, installer-matrix]
+    name: ${{ matrix.arm }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - name: Trust one signing key on this machine only
+        shell: powershell
+        run: |
+          $key = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Agent_b Disposable Test Signing' -CertStoreLocation Cert:\CurrentUser\My -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(2)
+          $file = Join-Path $env:RUNNER_TEMP 'disposable-signing.cer'
+          $null = Export-Certificate -Cert $key -FilePath $file
+          foreach ($store in 'Root', 'TrustedPublisher') { $null = Import-Certificate -FilePath $file -CertStoreLocation "Cert:\LocalMachine\$store" }
+      # The runner's token is elevated and Agent_b refuses one, so everything that runs it
+      # runs under runas's Basic User token, as a person's would.
+      - name: Build, sign for this machine and run ${{ matrix.arm }} as a standard user
+        shell: pwsh
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'apart.log'
+          $done = Join-Path $env:RUNNER_TEMP 'apart.exit'
+          $script = Join-Path $env:RUNNER_TEMP 'apart.cmd'
+          @(
+            '@echo off',
+            "set `"PATH=$env:PATH`"",
+            'set PSModulePath=',
+            'set GITHUB_ACTIONS=true',
+            "cd /d `"$PWD`"",
+            "powershell.exe -NoLogo -NoProfile -NonInteractive -File tools\build-candidate.ps1 -GeneralPrivacyOnly -SignForTest > `"$log`" 2>&1",
+            "if errorlevel 1 (>`"$done`" echo 1 & exit /b 1)",
+            "powershell.exe -NoLogo -NoProfile -NonInteractive -File tools\run-apart.ps1 -Arm ${{ matrix.arm }} >> `"$log`" 2>&1",
+            ">`"$done`" echo %ERRORLEVEL%"
+          ) | Set-Content -LiteralPath $script -Encoding ascii
+          runas.exe /trustlevel:0x20000 "cmd.exe /d /c `"$script`""
+          $deadline = (Get-Date).AddMinutes(105)
+          while (-not (Test-Path -LiteralPath $done) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 5 }
+          if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log }
+          if (-not (Test-Path -LiteralPath $done)) { throw 'the run did not finish within 105 minutes' }
+          $code = [int](Get-Content -LiteralPath $done -Raw).Trim()
+          if ($code -ne 0) { throw "${{ matrix.arm }} exited $code" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.arm }}
+          path: logs/evidence/

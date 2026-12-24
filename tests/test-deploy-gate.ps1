@@ -33,8 +33,18 @@ $stage = Get-Content -Raw -LiteralPath (Join-Path (Split-Path -Parent $PSScriptR
 $candidateState = Get-Content -Raw -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\deploy-candidate-state.ps1')
 $installerMatrix = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'test-installer.ps1')
 $apart = Get-Content -Raw -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\run-apart.ps1')
-foreach ($required in @('clock-timed-tests', 'long-packaged-chat-run', 'installer-matrix', 'TestSixtyFourChatStartupReadsSmallStateWithinTwoSeconds2qc', 'TestWatchCoalescesBurstAndStillNoticesOneChange', 'TestCallServiceExecCredentialSuccessBearerAndCacheExpiry', 'TestAttachmentStorageSearchDoesNotGrowWithStoredAttachments2pt', 'test-chat-journeys.ps1', 'test-installer.ps1', 'Invoke-WithReleaseCandidate', 'candidate-final.json', 'ToArray()', 'ConvertTo-Json', 'merge-base --is-ancestor', 'tests/compaction-proof.json')) {
+foreach ($required in @('long-packaged-chat-run', 'installer-matrix', 'test-chat-journeys.ps1', 'test-installer.ps1', 'candidate-final.json', "GITHUB_ACTIONS -ne 'true'", 'ToArray()', 'ConvertTo-Json')) {
     if ($apart -notmatch [regex]::Escape($required)) { throw "The apart command is missing $required." }
+}
+$afterRelease = Get-Content -Raw -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) '.github\workflows\after-release.yml')
+foreach ($required in @('types: [published]', 'arm: [long-packaged-chat-run, installer-matrix]', 'run-apart.ps1 -Arm')) {
+    if ($afterRelease -notmatch [regex]::Escape($required)) { throw "The after-release workflow is missing $required." }
+}
+# The clock-timed tests run with every package in hosted CI, on every push; none may be renamed away or skipped.
+$timed = @{ 'cmd\harness\restore_anchor_test.go' = 'TestSixtyFourChatStartupReadsSmallStateWithinTwoSeconds2qc'; 'internal\chatstore' = 'TestWatchCoalescesBurstAndStillNoticesOneChange'; 'internal\tools\call_service_test.go' = 'TestCallServiceExecCredentialSuccessBearerAndCacheExpiry'; 'internal\web' = 'TestAttachmentStorageSearchDoesNotGrowWithStoredAttachments2pt' }
+foreach ($place in $timed.Keys) {
+    $path = Join-Path (Split-Path -Parent $PSScriptRoot) $place
+    if (-not @(Get-ChildItem -Path $path -Filter '*_test.go' | Select-String -SimpleMatch "func $($timed[$place])(").Count) { throw "The clock-timed test $($timed[$place]) is missing." }
 }
 foreach ($required in @('$previousPreference', "`$ErrorActionPreference = 'Continue'", '$exitCode = $LASTEXITCODE')) {
     if ($candidateState -notmatch [regex]::Escape($required)) { throw "The short release run does not preserve native stderr safely: missing $required." }

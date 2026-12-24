@@ -67,7 +67,7 @@ path-specific failure exists, the gate remains `always`.
 
 ## Release and apart tiers
 
-The release tier is: hosted CI green on the commit; privacy scan; update-source check; build and sign with the release key; installer pinned-key question; one signed-build short run (start, page, stand-in answer, Settings); publish; public installer answer. `powershell -File tools/run-apart.ps1 -Tag vX.Y.Z` runs the four clock-timed tests, long packaged chat run, and installer matrix once each after publication, without retry, and writes `logs/evidence/apart-vX.Y.Z.json`.
+The release tier is: hosted CI green on the commit; privacy scan; update-source check; build and sign with the release key; installer pinned-key question; one signed-build short run (start, page, stand-in answer, Settings); publish; public installer answer. The apart tier starts by itself when a release is published: the "after release" workflow runs the long packaged chat run and the installer matrix once each, without retry, on hosted Windows machines (`gh run list -w "after release"`). The four clock-timed tests run with every package in hosted CI on every push. None of them runs on the PC that makes the release: their limits measure the machine.
 
 | Invariant | Tier and proof |
 | --- | --- |
@@ -82,7 +82,7 @@ The release tier is: hosted CI green on the commit; privacy scan; update-source 
 | I9 | Change/hosted CI: hidden-process source contract |
 | I10 | Change/hosted CI plus release: elevation/signing tests and signed-candidate verification |
 | I11 | Change/hosted CI: telemetry-off and crash-shape tests |
-| I12 | Apart: bounded-path and clock-timed tests, including the retained growth assertion |
+| I12 | Change/hosted CI: bounded-path and clock-timed tests, including the retained growth assertion |
 | I13 | Release: full privacy scan |
 | I14 | Release: tagged update-source check |
 

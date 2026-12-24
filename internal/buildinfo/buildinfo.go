@@ -14,10 +14,11 @@ import (
 var (
 	Commit          string
 	Dirty           string
-	Tag             = "v1.91.1"
+	Tag             = "v1.91.2"
 	ReleaseIdentity = "agentb-release-identity:development"
-	// PortableReleaseKey is the hex-encoded release public key pinned at build time.
-	PortableReleaseKey string
+	// PortableReleaseKey is the hex-encoded public key that signs the macOS and Linux update
+	// manifests. Changing it strands every installed copy that pins the old one.
+	PortableReleaseKey = "0504f5afb9268481f53e7ec4ae3a8eb6fb08136e01876929d01842f74aa232a8"
 	// PortableUpdateFixture is set exclusively in isolated acceptance builds.
 	PortableUpdateFixture string
 )

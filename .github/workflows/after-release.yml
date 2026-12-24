@@ -52,6 +52,9 @@ jobs:
             '@echo off',
             "set `"PATH=$env:PATH`"",
             'set PSModulePath=',
+            # the runner names its temp folder by its short name (RUNNER~1); a person's PC does not
+            "set `"TEMP=$env:LOCALAPPDATA\Temp`"",
+            "set `"TMP=$env:LOCALAPPDATA\Temp`"",
             'set GITHUB_ACTIONS=true',
             "cd /d `"$PWD`"",
             "powershell.exe -NoLogo -NoProfile -NonInteractive -File tools\build-candidate.ps1 -GeneralPrivacyOnly -SignForTest > `"$log`" 2>&1",

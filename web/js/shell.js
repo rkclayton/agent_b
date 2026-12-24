@@ -378,6 +378,7 @@ function createShell(options = {}) {
   let startupAgentID = "";
   let choosingAgent = Promise.resolve();
   let creatingChat = null;
+  let creatingFolder = "";
   // the default model of the agent, and the models it is offered on, default first (item 3bz)
   function agentModels(agent) {
     const ids = new Set(connectionsList().map(connection => connection.id));
@@ -994,7 +995,10 @@ function createShell(options = {}) {
   // item 34b check 5: an open chat with no turn yet is the new chat; asking for
   // another does nothing — no new session, no focus move, no redraw.
   function createChat(agentID = "agent_b", configured = null, folder = "") {
+    // a folder chosen while another chat is being made gets its own chat after it
+    if (creatingChat && folder && folderKey(folder) !== creatingFolder) return creatingChat.then(() => createChat(agentID, configured, folder));
     if (!creatingChat) {
+      creatingFolder = folder ? folderKey(folder) : "";
       creatingChat = choosingAgent.then(() => openNewChat(agentID, configured, folder)).finally(() => { creatingChat = null; });
     }
     return creatingChat;

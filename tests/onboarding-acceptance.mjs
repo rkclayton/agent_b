@@ -138,24 +138,26 @@ try {
     if (response.url().endsWith("/probe") || (!response.ok() && response.url().includes("/api/"))) process.stdout.write(`Setup check: ${response.status()} ${await response.text()}\n`);
   });
   page.on("pageerror", (error) => pageErrors.push(String(error.stack || error)));
+  // item 3cx (710): the first run is an empty chat that offers help, not a jump to Setup
   await page.goto(`${baseURL}/chat`);
+  await page.getByRole("link", { name: "Help me start" }).or(page.getByRole("button", { name: "Help me start" })).click();
   await page.waitForURL(/\/setup$/);
   if (args.evidence) {
     await mkdir(args.evidence, { recursive: true });
     await page.screenshot({ path: join(args.evidence, "setup-1-where-is-your-model.png") });
   }
-  await page.getByRole("button", { name: /More options/ }).click();
-  await page.getByLabel("Address").fill(`http://127.0.0.1:${fakePort}`);
-  await page.getByLabel("Model").fill("onboarding-fake");
+  await page.getByRole("button", { name: /Remote or API/ }).click();
+  await page.locator('[data-field="address"]').fill(`http://127.0.0.1:${fakePort}`);
   await page.getByRole("button", { name: "Connect" }).click();
-  await page.getByRole("button", { name: "Next" }).waitFor({ timeout: 60000 });
+  await page.locator('[data-field="model-pick"]').selectOption("onboarding-fake", { timeout: 60000 });
+  await page.locator('[data-action="next"]:enabled').waitFor({ timeout: 60000 });
   if (args.evidence) await page.screenshot({ path: join(args.evidence, "setup-2-checking.png") });
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("heading", { name: "agent_b is ready", exact: true }).waitFor();
   assert.equal(await page.locator("h1").textContent(), "agent_b is ready");
   assert.equal(await page.getByRole("switch").getAttribute("aria-checked"), "true");
   if (args.evidence) await page.screenshot({ path: join(args.evidence, "setup-3-ready.png") });
-  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Start chatting" }).click();
   await page.waitForURL(/\/chat\?session=main$/);
   await page.locator("#chat-task").fill("acceptance: first-run API-only chat");
   await page.locator("#chat-send").click();

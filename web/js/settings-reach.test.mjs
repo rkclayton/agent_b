@@ -2,11 +2,14 @@
 // 747daeac replaced the pages and left whole renderers uncalled: the buttons for a
 // downloaded model, image routing and the tool limits were gone while their actions still worked.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
-const { babelParse } = createRequire(import.meta.url)("../../node_modules/playwright/lib/transform/babelBundle.js");
+const bundle = fileURLToPath(new URL("../../node_modules/playwright/lib/transform/babelBundle.js", import.meta.url));
+const skip = !existsSync(bundle) && "the page source is read with the parser Playwright brings; hosted CI installs it for this test";
+const babelParse = skip ? null : createRequire(import.meta.url)(bundle).babelParse;
 const here = new URL("./", import.meta.url);
 const files = readdirSync(here).filter((name) => /^settings.*\.js$/.test(name) || name === "app.js");
 
@@ -86,11 +89,11 @@ const waiting = {
   "leftover names of controls that were replaced": ["surface-visible", "run-first-setup", "new-model-test", "connection-toggle", "close-error-details", "agent-card-duplicate", "agent-card-choice", "profile-memory-note-toggle", "create-profile", "switch-profile", "rename-profile", "tool-toggle", "tool-row-toggle"],
 };
 
-test("every Settings action has a control on a page a person can reach", () => {
+test("every Settings action has a control on a page a person can reach", { skip }, () => {
   assert.deepEqual(undrawn(sources).sort(), Object.values(waiting).flat().sort());
 });
 
-test("a renderer nobody calls does not count as a control", () => {
+test("a renderer nobody calls does not count as a control", { skip }, () => {
   const cut = { ...sources, "settings.js": sources["settings.js"].replace("renderImageRouting(context)", '""') };
   assert.ok(undrawn(cut).includes("image-test"));
 });

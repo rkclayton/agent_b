@@ -37,9 +37,10 @@
 | A task waits or times out | Run, approval, network retry, shell, connector and cleanup timers advance or end local work. Connector and model requests use their configured hosts. | The corresponding run, command or connection limits. |
 | The agent asks the linked phone for a photo | A sealed request waits up to two minutes. The phone can send the capture, decline or report that its upload is waiting for a direct route. | The chat's photo request row and normal Stop control. |
 | You open a chat search result | A local timer clears the matching message's temporary highlight. | The reading position stays on the matching message until you move it. |
-| The update check is on | A check runs at startup, hourly and on a stale window attach. It reads the configured release source. Update verifies the downloaded installer before launch. | About, Check for updates and Update. |
+| The update check is on | A check runs at startup, hourly and on a stale window attach. It reads the configured release source. On macOS, Check now also works while automatic checks are off. | About, Check for updates and Check now. |
 | You close first-run setup | The app returns to chat; the question appears while no model is configured. An active install or evaluation is canceled. | Help me start or Settings. |
-| You start Setup or an update | Setup stages and verifies files, applies the install, and can restore the previous copy after failure. A requested managed model install downloads its runtime and model from the configured publisher. | Setup progress, update outcome and local model installer. |
+| You start Setup or an update | Setup stages and verifies files, applies the install, and can restore the previous copy after failure. Windows verifies the downloaded update installer before launch. A requested managed model install downloads its runtime and model from the configured publisher. | Setup progress, update outcome and local model installer. |
+| You install a macOS update | The app checks the manifest against its pinned release key, verifies the staged download, and waits for an idle run scheduler before restarting. The headless build restarts under its launch agent with its existing settings and pairings. If the new build does not report ready, the previous build is restored. | About and the retained update outcome. |
 | A phone is paired and the local network is allowed | The app listens for that phone on the local network and tells it this PC's local addresses inside the encrypted session. Nothing is announced. | Phone → Local network. |
 | A new phone is being paired | After the fingerprints are confirmed the app asks the server for a signed ticket, sending the public keys of this PC, the phone's key ID and a signature, until the server answers or half a minute has passed. It waits one minute for the phone to finish, then ends the try, says so and shows a fresh code. | Phone → Pairing. |
 | A phone is paired | Once a day the app asks the server for this PC's signed plan token, sending its public keys and a signature. An expired token pauses the pairing until it is renewed. | Phone → Connection. |
@@ -197,6 +198,7 @@ write cmd/harness/install_native.go 20
 write cmd/harness/install_native_windows.go 6
 write cmd/harness/lifetime.go 7
 write cmd/harness/main.go 7
+write cmd/harness/portable_update_darwin.go 11
 write cmd/harness/startup_launch.go 1
 write cmd/harness/startup_stopped.go 3
 write cmd/harness/startup_tools.go 2
@@ -261,7 +263,8 @@ write internal/tools/illustration.go 2
 write internal/tools/language_setup.go 3
 write internal/tools/write_file.go 7
 write internal/updater/attempt.go 4
-write internal/updater/manager.go 10
+write internal/updater/manager.go 11
+write internal/updater/portable.go 3
 write internal/updater/progress.go 1
 write internal/web/agent_network.go 4
 write internal/web/agent_removal.go 2

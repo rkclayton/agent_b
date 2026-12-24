@@ -101,7 +101,6 @@ func pairingPC(t *testing.T, plan, refuse string, answer func(*pairingBroker)) (
 	server := newTicketServer(t)
 	server.plan, server.refuse = plan, refuse
 	client, phone := ticketedPC(t, server)
-	client.pairingLog = t.TempDir() + "/pairing.log"
 	dialed := make(chan *pairingBroker, 16)
 	client.dial = func(context.Context) (broker.Transport, error) {
 		b := &pairingBroker{incoming: make(chan []byte, 16), answer: answer}

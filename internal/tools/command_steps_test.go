@@ -66,3 +66,14 @@ func TestACompoundVerificationIsNotProof37t(t *testing.T) {
 		t.Fatalf("an ordinary compound command did not pass on its exit code: %+v", out)
 	}
 }
+
+func TestTheCallOperatorIsNotASecondStep3dh(t *testing.T) {
+	for command, compound := range map[string]bool{
+		"& './check.ps1'": false, "& \"./check.ps1\"": false, "& ./check.ps1": false, "./check.ps1": false,
+		"& ./a.ps1; & ./b.ps1": true, "& ./a.ps1 | Out-Null": true, "a && b": true,
+	} {
+		if got := compoundCommand(command, true, false); got != compound {
+			t.Errorf("%s: compound = %v", command, got)
+		}
+	}
+}

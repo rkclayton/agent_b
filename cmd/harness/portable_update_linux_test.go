@@ -34,7 +34,7 @@ func TestLinuxHeadlessSignedUpdateJourney(t *testing.T) {
 	if os.Getenv("AGENTB_TEST_LINUX_UPDATE") != "1" {
 		t.Skip("builds and runs two disposable Linux candidates")
 	}
-	testLinuxSignedUpdateJourney(t, false)
+	testLinuxSignedUpdateJourney(t, false, false)
 }
 
 func TestLinuxDesktopSignedUpdateJourney(t *testing.T) {
@@ -44,10 +44,17 @@ func TestLinuxDesktopSignedUpdateJourney(t *testing.T) {
 	if _, err := os.Lstat(linuxDesktopExecutable); !os.IsNotExist(err) {
 		t.Fatal("the hosted runner must start without a desktop package")
 	}
-	testLinuxSignedUpdateJourney(t, true)
+	testLinuxSignedUpdateJourney(t, true, false)
 }
 
-func testLinuxSignedUpdateJourney(t *testing.T, desktop bool) {
+func TestLinuxServiceSignedUpdateJourney(t *testing.T) {
+	if os.Getenv("AGENTB_TEST_LINUX_SERVICE_UPDATE") != "1" {
+		t.Skip("requires a disposable systemd user manager")
+	}
+	testLinuxSignedUpdateJourney(t, false, true)
+}
+
+func testLinuxSignedUpdateJourney(t *testing.T, desktop, service bool) {
 	t.Helper()
 	staged := t.TempDir()
 	dir := filepath.Join(staged, "data")
@@ -188,39 +195,80 @@ func testLinuxSignedUpdateJourney(t *testing.T, desktop bool) {
 	if desktop {
 		args = append(args, "--window")
 	}
-	command := exec.CommandContext(ctx, executable, args...)
-	command.Dir = staged
-	command.Env = append(os.Environ(), "AGENTB_CONFIG=", "AGENTB_UPDATE_SOURCE_URL=", "AGENTB_UPDATE_FIXTURE_URL="+feed.URL+"/releases/latest",
-		"INVOCATION_ID=", "AGENTB_FIXTURE_TELEMETRY=1")
-	if !desktop {
-		command.Env = append(command.Env, "DISPLAY=", "WAYLAND_DISPLAY=")
-	}
 	log, err := os.Create(filepath.Join(staged, "fixture.log"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer log.Close()
-	read, write, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
+	var read *os.File
+	var unit string
+	fixtureEnv := []string{"AGENTB_CONFIG=", "AGENTB_UPDATE_SOURCE_URL=", "AGENTB_UPDATE_FIXTURE_URL=" + feed.URL + "/releases/latest", "AGENTB_FIXTURE_TELEMETRY=1"}
+	if service {
+		unit = fmt.Sprintf("agentb-update-fixture-%d.service", time.Now().UnixNano())
+		read, err = os.Create(filepath.Join(staged, "listener.log"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		serviceArgs := []string{"--user", "--quiet", "--unit=" + unit, "--property=Restart=always", "--property=RestartSec=1",
+			"--property=WorkingDirectory=" + staged, "--property=StandardOutput=append:" + read.Name(), "--property=StandardError=append:" + log.Name()}
+		for _, env := range fixtureEnv {
+			serviceArgs = append(serviceArgs, "--setenv="+env)
+		}
+		serviceArgs = append(serviceArgs, executable)
+		if output, err := exec.CommandContext(ctx, "/usr/bin/systemd-run", append(serviceArgs, args...)...).CombinedOutput(); err != nil {
+			_ = read.Close()
+			t.Fatalf("start the fixture user service: %v\n%s", err, output)
+		}
+		defer func() {
+			if err := exec.Command("/usr/bin/systemctl", "--user", "stop", unit).Run(); err != nil {
+				t.Errorf("stop the fixture user service: %v", err)
+			}
+		}()
+	} else {
+		command := exec.CommandContext(ctx, executable, args...)
+		command.Dir = staged
+		command.Env = append(append(os.Environ(), fixtureEnv...), "INVOCATION_ID=")
+		if !desktop {
+			command.Env = append(command.Env, "DISPLAY=", "WAYLAND_DISPLAY=")
+		}
+		var write *os.File
+		read, write, err = os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		command.Stdout, command.Stderr = write, log
+		if err := command.Start(); err != nil {
+			_ = write.Close()
+			_ = read.Close()
+			t.Fatal(err)
+		}
+		_ = write.Close()
+		defer linuxStopUpdateFixture(t, executable, dir)
+		go func() { _ = command.Wait() }()
 	}
 	defer read.Close()
-	command.Stdout, command.Stderr = write, log
-	if err := command.Start(); err != nil {
-		_ = write.Close()
-		t.Fatal(err)
-	}
-	_ = write.Close()
-	defer linuxStopUpdateFixture(t, executable, dir)
-	go func() { _ = command.Wait() }()
 
 	type browser struct{ base, token string }
 	boot := make(chan browser, 2)
 	go func() {
 		defer close(boot)
-		scanner := bufio.NewScanner(read)
-		for scanner.Scan() {
-			line := scanner.Text()
+		reader := bufio.NewReader(read)
+		var partial string
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				if !service || err != io.EOF {
+					return
+				}
+				partial += line
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(25 * time.Millisecond):
+				}
+				continue
+			}
+			line, partial = strings.TrimSpace(partial+line), ""
 			base, _, _ := strings.Cut(strings.TrimPrefix(line, "agent_b listening on "), ". Forward")
 			_, token, ok := strings.Cut(line, "#agentb-bootstrap=")
 			if strings.HasPrefix(line, "agent_b listening on ") && ok {
@@ -247,6 +295,18 @@ func testLinuxSignedUpdateJourney(t *testing.T, desktop bool) {
 	jar, _ := cookiejar.New(nil)
 	httpClient := &http.Client{Jar: jar, Timeout: 35 * time.Second}
 	app := waitBrowser()
+	servicePID := func() string {
+		t.Helper()
+		raw, err := exec.CommandContext(ctx, "/usr/bin/systemctl", "--user", "show", "--property=MainPID", "--value", unit).Output()
+		if err != nil || len(bytes.TrimSpace(raw)) == 0 || string(bytes.TrimSpace(raw)) == "0" {
+			t.Fatalf("the fixture service has no main process: %v", err)
+		}
+		return strings.TrimSpace(string(raw))
+	}
+	var beforePID string
+	if service {
+		beforePID = servicePID()
+	}
 	call := func(method, route string, body any, status int) []byte {
 		t.Helper()
 		raw, err := json.Marshal(body)
@@ -327,7 +387,13 @@ func testLinuxSignedUpdateJourney(t *testing.T, desktop bool) {
 		t.Fatal("the pairing changed during update")
 	}
 	chat(2)
-	call("POST", "/api/app-close", map[string]string{"action": "request"}, http.StatusAccepted)
+	if service {
+		if servicePID() == beforePID {
+			t.Fatal("systemd did not replace the main process in the same unit")
+		}
+	} else {
+		call("POST", "/api/app-close", map[string]string{"action": "request"}, http.StatusAccepted)
+	}
 	t.Logf("signed %s update restarted the same install, retained the pairing and chat, and rejected a tampered download", kind)
 }
 

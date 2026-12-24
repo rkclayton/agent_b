@@ -18,6 +18,13 @@ jobs:
           go-version: '1.26.12'
       - name: Verify, refuse tampering, and restart the installed headless candidate
         run: AGENTB_TEST_LINUX_UPDATE=1 go test ./cmd/harness -run '^TestLinuxHeadlessSignedUpdateJourney$' -count=1 -v -timeout 8m
+      - name: Verify the same systemd user service returns after the update
+        run: |
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@$(id -u).service"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          AGENTB_TEST_LINUX_SERVICE_UPDATE=1 go test ./cmd/harness -run '^TestLinuxServiceSignedUpdateJourney$' -count=1 -v -timeout 8m
   desktop:
     runs-on: ubuntu-latest
     steps:

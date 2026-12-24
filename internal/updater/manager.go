@@ -470,11 +470,17 @@ func (m *Manager) fetchRelease(ctx context.Context) (fetchedRelease, error) {
 		return fetchedRelease{}, errors.New("latest release is not a published stable release")
 	}
 	version := normalizeVersion(remote.Tag)
-	if _, ok := semanticVersion(version); !ok {
+	remoteVersion, ok := semanticVersion(version)
+	if !ok {
 		return fetchedRelease{}, fmt.Errorf("latest release has invalid version %q", remote.Tag)
 	}
 	result := fetchedRelease{availableRelease: availableRelease{Version: version}, Notes: firstLine(remote.Body)}
+	current, currentOK := semanticVersion(m.state.CurrentVersion)
+	result.Available = currentOK && compareVersion(remoteVersion, current) > 0
 	if m.portable != nil {
+		if currentOK && !result.Available {
+			return result, nil
+		}
 		if err := m.selectPortable(&result.availableRelease, remote.Assets); err != nil {
 			return fetchedRelease{}, err
 		}
@@ -490,9 +496,6 @@ func (m *Manager) fetchRelease(ctx context.Context) (fetchedRelease, error) {
 	if err := m.validateAssetURL(result.SetupURL); err != nil {
 		return fetchedRelease{}, fmt.Errorf("setup URL: %w", err)
 	}
-	current, currentOK := semanticVersion(m.state.CurrentVersion)
-	remoteVersion, _ := semanticVersion(version)
-	result.Available = currentOK && compareVersion(remoteVersion, current) > 0
 	if result.Available {
 		if m.portable != nil {
 			if _, _, err := m.portableReleaseProof(ctx, result.availableRelease); err != nil {

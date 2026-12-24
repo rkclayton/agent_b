@@ -45,6 +45,24 @@ func TestAuthorizedLinuxPackageChecksProofAndRejectsDowngrades(t *testing.T) {
 	}
 }
 
+func TestPortableCurrentVersionDoesNotRequireInstallAssets(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/releases/latest" {
+			t.Errorf("unexpected update metadata request %q", r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(releaseResponse{Tag: "v1.2.0"})
+	}))
+	defer server.Close()
+	manager := New(Options{CurrentVersion: "v1.2.0", LatestURL: server.URL + "/releases/latest",
+		Portable: &PortableTarget{Platform: "linux", Arch: "amd64", Kind: "desktop"},
+	})
+	if err := manager.CheckNow(context.Background()); err != nil || manager.State().Available || manager.State().Error != "" {
+		t.Fatalf("the installed release reported an update error: %v, %+v", err, manager.State())
+	}
+}
+
 func TestPortableUpdateVerifiesBeforeHandoff(t *testing.T) {
 	key, signer, err := ed25519.GenerateKey(nil)
 	if err != nil {

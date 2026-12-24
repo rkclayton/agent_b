@@ -153,6 +153,7 @@ func runApplication() {
 		a.web.StartCaptureWatch()
 		a.startCron()
 		a.nameRetainedChats()
+		writePortableReady(a.paths.Data)
 	}
 	if err := serve(a.cfg, a.web.Handler(), newLifetime(a.paths.Data, time.Now), a.paths.Application, a.web.BrowserBootstrapToken(), initialize); err != nil {
 		startupFatal(err)
@@ -1046,7 +1047,6 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 			startupTimer.report()
 			recordWindowFate("startup: chat list ready")
 			startupStep("ready")
-			writePortableReady()
 		}()
 		defer func() { <-ready }()
 	}

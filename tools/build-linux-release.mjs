@@ -12,6 +12,11 @@ const scan = process.argv.includes("--privacy");
 const release = process.argv.includes("--release");
 const windowsGo = [path.join(root, ".tools", "go", "bin", "go.exe"), "C:\\Go\\bin\\go.exe"].find(candidate => fs.existsSync(candidate));
 const binaryBuilder = process.platform === "win32" && windowsGo ? windowsGo : "go";
+const updateKey = process.env.AGENTB_PORTABLE_RELEASE_PUBLIC_KEY || "";
+if (updateKey && !/^[a-f0-9]{64}$/i.test(updateKey)) throw new Error("invalid portable release public key");
+const ldflags = ["-s", "-w"];
+if (release) ldflags.push("-X", "harness/internal/buildinfo.PortableHeadlessRelease=1");
+if (updateKey) ldflags.push("-X", `harness/internal/buildinfo.PortableReleaseKey=${updateKey}`);
 const staging = fs.mkdtempSync(path.join(os.tmpdir(), "agentb-linux-release-"));
 const terms = scan ? loadTerms(resolveOutsideList()) : [];
 try {
@@ -20,8 +25,7 @@ try {
   const sums = [];
   for (const [architecture, machine] of [["amd64", 62], ["arm64", 183]]) {
     const binary = path.join(staging, "agentb");
-    const ldflags = release ? "-s -w -X harness/internal/buildinfo.PortableHeadlessRelease=1" : "-s -w";
-    execFileSync(binaryBuilder, ["build", "-trimpath", `-ldflags=${ldflags}`, "-o", binary, "./cmd/harness"], {
+    execFileSync(binaryBuilder, ["build", "-trimpath", `-ldflags=${ldflags.join(" ")}`, "-o", binary, "./cmd/harness"], {
       cwd: root, windowsHide: true, stdio: "inherit",
       env: { ...process.env, GOOS: "linux", GOARCH: architecture, CGO_ENABLED: "0" },
     });

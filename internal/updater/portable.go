@@ -33,6 +33,48 @@ type portableManifest struct {
 	SHA256   string `json:"sha256"`
 }
 
+// PortableProof carries the exact signed manifest across the Linux package
+// authorization boundary. The privileged receiver verifies it independently.
+type PortableProof struct {
+	Manifest  []byte
+	Signature []byte
+}
+
+func (target PortableTarget) verifyProof(proof PortableProof) (portableManifest, error) {
+	var manifest portableManifest
+	if len(target.PublicKey) != ed25519.PublicKeySize {
+		return manifest, errors.New("the release verification key is unavailable in this build")
+	}
+	if len(proof.Manifest) > maxMetadata || !ed25519.Verify(target.PublicKey, proof.Manifest, proof.Signature) {
+		return manifest, errors.New("release manifest signature is invalid")
+	}
+	if err := json.Unmarshal(proof.Manifest, &manifest); err != nil {
+		return manifest, fmt.Errorf("invalid release manifest: %w", err)
+	}
+	if !hex40.MatchString(manifest.Commit) || manifest.Platform != target.Platform || manifest.Arch != target.Arch || manifest.Kind != target.Kind || manifest.File != target.File || manifest.Bytes < 1 || !hex64.MatchString(manifest.SHA256) {
+		return manifest, errors.New("signed release manifest identity is invalid")
+	}
+	return manifest, nil
+}
+
+// StageAuthorizedPackage authenticates a strictly newer package and copies only
+// the signed number of bytes. The caller supplies a private staging file.
+func (target PortableTarget) StageAuthorizedPackage(proof PortableProof, current string, out io.Writer, in io.Reader) (version, commit string, err error) {
+	manifest, err := target.verifyProof(proof)
+	if err != nil {
+		return "", "", err
+	}
+	installed, installedOK := semanticVersion(current)
+	release, releaseOK := semanticVersion(manifest.Version)
+	if !installedOK || !releaseOK || compareVersion(release, installed) <= 0 {
+		return "", "", errors.New("the signed update is not newer than the installed version")
+	}
+	if err := copyVerifiedPortable(out, in, manifest); err != nil {
+		return "", "", err
+	}
+	return normalizeVersion(manifest.Version), manifest.Commit, nil
+}
+
 func (p PortableTarget) manifestName() string {
 	return fmt.Sprintf("release-%s-%s-%s.json", p.Platform, p.Arch, p.Kind)
 }
@@ -57,40 +99,38 @@ func (m *Manager) selectPortable(release *availableRelease, assets []releaseAsse
 	return m.validateAssetURL(release.SignatureURL)
 }
 
-func (m *Manager) verifiedPortableManifest(ctx context.Context, release availableRelease) (portableManifest, error) {
-	var manifest portableManifest
-	target := m.portable
-	if len(target.PublicKey) != ed25519.PublicKeySize {
-		return manifest, errors.New("the release verification key is unavailable in this build")
+func (m *Manager) portableReleaseProof(ctx context.Context, release availableRelease) (portableManifest, PortableProof, error) {
+	if len(m.portable.PublicKey) != ed25519.PublicKeySize {
+		return portableManifest{}, PortableProof{}, errors.New("the release verification key is unavailable in this build")
 	}
 	body, err := m.getBounded(ctx, release.ManifestURL, maxMetadata, nil)
 	if err != nil {
-		return manifest, fmt.Errorf("download signed release manifest: %w", err)
+		return portableManifest{}, PortableProof{}, fmt.Errorf("download signed release manifest: %w", err)
 	}
 	sig, err := m.getBounded(ctx, release.SignatureURL, ed25519.SignatureSize, nil)
 	if err != nil {
-		return manifest, fmt.Errorf("download release signature: %w", err)
+		return portableManifest{}, PortableProof{}, fmt.Errorf("download release signature: %w", err)
 	}
-	if !ed25519.Verify(target.PublicKey, body, sig) {
-		return manifest, errors.New("release manifest signature is invalid")
+	proof := PortableProof{Manifest: body, Signature: sig}
+	manifest, err := m.portable.verifyProof(proof)
+	if err != nil {
+		return portableManifest{}, PortableProof{}, err
 	}
-	if err := json.Unmarshal(body, &manifest); err != nil {
-		return manifest, fmt.Errorf("invalid release manifest: %w", err)
+	if normalizeVersion(manifest.Version) != release.Version {
+		return portableManifest{}, PortableProof{}, errors.New("signed release manifest identity is invalid")
 	}
-	if normalizeVersion(manifest.Version) != release.Version || !hex40.MatchString(manifest.Commit) || manifest.Platform != target.Platform || manifest.Arch != target.Arch || manifest.Kind != target.Kind || manifest.File != target.File || manifest.Bytes < 1 || !hex64.MatchString(manifest.SHA256) {
-		return manifest, errors.New("signed release manifest identity is invalid")
-	}
-	return manifest, nil
+	return manifest, proof, nil
 }
 
 type PortableAsset struct {
 	Path, Version, Commit string
+	Proof                 PortableProof
 }
 
 func (m *Manager) downloadPortable(ctx context.Context, release availableRelease) (PortableAsset, error) {
 	var asset PortableAsset
 	m.setStep("verifying", "verifying the release manifest", 0, 0)
-	manifest, err := m.verifiedPortableManifest(ctx, release)
+	manifest, proof, err := m.portableReleaseProof(ctx, release)
 	if err != nil {
 		return asset, err
 	}
@@ -122,22 +162,13 @@ func (m *Manager) downloadPortable(ctx context.Context, release availableRelease
 			_ = os.Remove(file.Name())
 		}
 	}()
-	hash := sha256.New()
-	writer := &portableProgress{writer: io.MultiWriter(file, hash), total: manifest.Bytes, report: func(read int64) {
+	writer := &portableProgress{writer: file, total: manifest.Bytes, report: func(read int64) {
 		m.setStep("downloading", "downloading agent_b "+release.Version, read, manifest.Bytes)
 	}}
-	// Copy exactly the signed byte count and prove that the response ends there.
-	count, err := io.CopyN(writer, response.Body, manifest.Bytes)
-	if err != nil || count != manifest.Bytes {
-		return asset, errors.New("update size mismatch")
+	if err := copyVerifiedPortable(writer, response.Body, manifest); err != nil {
+		return asset, err
 	}
-	if n, err := io.CopyN(io.Discard, response.Body, 1); n != 0 || err != io.EOF {
-		return asset, errors.New("update size mismatch")
-	}
-	m.setStep("verifying", "verifying the download's checksum and signature", count, manifest.Bytes)
-	if !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), manifest.SHA256) {
-		return asset, errors.New("update SHA-256 mismatch")
-	}
+	m.setStep("verifying", "verified the download's checksum and signature", manifest.Bytes, manifest.Bytes)
 	if err := file.Chmod(0o700); err != nil {
 		return asset, err
 	}
@@ -148,7 +179,22 @@ func (m *Manager) downloadPortable(ctx context.Context, release availableRelease
 		return asset, err
 	}
 	ready = true
-	return PortableAsset{Path: file.Name(), Version: release.Version, Commit: manifest.Commit}, nil
+	return PortableAsset{Path: file.Name(), Version: release.Version, Commit: manifest.Commit, Proof: proof}, nil
+}
+
+func copyVerifiedPortable(out io.Writer, in io.Reader, manifest portableManifest) error {
+	hash := sha256.New()
+	count, err := io.CopyN(io.MultiWriter(out, hash), in, manifest.Bytes)
+	if err != nil || count != manifest.Bytes {
+		return errors.New("update size mismatch")
+	}
+	if n, err := io.CopyN(io.Discard, in, 1); n != 0 || err != io.EOF {
+		return errors.New("update size mismatch")
+	}
+	if !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), manifest.SHA256) {
+		return errors.New("update SHA-256 mismatch")
+	}
+	return nil
 }
 
 type portableProgress struct {

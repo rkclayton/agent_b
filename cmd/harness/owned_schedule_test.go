@@ -25,7 +25,13 @@ func TestOwnedScheduleKeepsHistoryAndRunsOnlyTheCurrentPrompt(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		answer := "fixture answer"
 		if strings.Contains(string(body), "quiet schedule") {
-			answer = "[SILENT] fixture quiet answer"
+			if !strings.Contains(string(body), `"role":"tool"`) {
+				fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"quiet","type":"function","function":{"name":"schedule_state","arguments":"{\"action\":\"nothing_to_report\"}"}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n")
+				return
+			}
+			answer = "fixture quiet answer"
+		} else if strings.Contains(string(body), "mention schedule") {
+			answer = "The [SILENT] rule was mentioned."
 		}
 		fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", answer)
 	}))
@@ -49,7 +55,7 @@ func TestOwnedScheduleKeepsHistoryAndRunsOnlyTheCurrentPrompt(t *testing.T) {
 	runs.web.SetSchedules(manager)
 	manager.SetReportPublisher(runs.web.PublishOwnedScheduleReport)
 	initial := len(owner.MessagesCopy())
-	for _, task := range []string{"scheduled fixture", "quiet schedule"} {
+	for _, task := range []string{"scheduled fixture", "quiet schedule", "mention schedule"} {
 		ref := cron.ChatRef{ID: owner.ID, CreatedAt: owner.CreatedAt.UTC().Format(time.RFC3339Nano)}
 		created, err := manager.Apply(t.Context(), cron.Args{Action: "create", Schedule: "in 1h", Name: task, Prompt: task, Owner: &ref})
 		if err != nil {
@@ -79,7 +85,8 @@ func TestOwnedScheduleKeepsHistoryAndRunsOnlyTheCurrentPrompt(t *testing.T) {
 		t.Fatalf("scheduled turns created another chat: %+v", entries)
 	}
 	messages := owner.MessagesCopy()
-	if len(messages) != initial+2 || messages[0].Content != "earlier fixture text" || messages[len(messages)-1].Content != "fixture answer" {
+	if len(messages) != initial+6 || messages[0].Content != "earlier fixture text" || messages[initial+1].Content != "fixture answer" ||
+		messages[len(messages)-1].Content != "The [SILENT] rule was mentioned." {
 		t.Fatalf("unexpected retained messages: %+v", messages)
 	}
 }

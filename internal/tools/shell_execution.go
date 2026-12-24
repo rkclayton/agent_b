@@ -156,11 +156,7 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 		return CallDetail{Err: declareCause(err, FailureDenied)}
 	}
 	changes := beginCommandChanges(ctx, workspace, command, args)
-	var observed string
-	observed, output.steps = prepareCommandSteps(command, host.Version != "", observesPowerShellCommand(cfg.Command), false)
-	if observed != command {
-		argv[len(argv)-1] = powerShellUTF8Output + observed
-	}
+	output.compound = compoundCommand(command, host.Version != "", false)
 	process, err = startHarnessProcess(host.Executable, argv, workspace, output)
 	if err != nil {
 		detail = CallDetail{Err: declareCause(err, FailureInternal), Metadata: mergeCommandOutcome(nil, CommandOutcome{State: "launch_failed"})}
@@ -277,7 +273,7 @@ func waitShellProcess(ctx context.Context, process runningShellProcess, timeout 
 	outcome := CommandOutcome{State: "exited", Purpose: "execution"}
 	defer func() {
 		outcome.ElapsedMS = time.Since(started).Milliseconds()
-		outcome.Steps = output.commandSteps(outcome)
+		outcome.Compound = output.compound
 		detail.Metadata = mergeCommandOutcome(detail.Metadata, outcome)
 		identifyExecution(&detail, ExecutionUser)
 	}()
@@ -417,7 +413,7 @@ type lockedBuffer struct {
 	partial         string
 	observer        func(string)
 	capture         bool
-	steps           *commandStepCapture
+	compound        bool
 }
 
 const shellCaptureHalfBytes = 512 << 10
@@ -431,9 +427,6 @@ func newProcessWindow(size int) *lockedBuffer { return &lockedBuffer{ring: make(
 func (b *lockedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	n, err := len(p), error(nil)
-	if b.steps != nil {
-		p = b.steps.consume(p)
-	}
 	if b.limitReached != nil && b.total <= shellOutputStopBytes && b.total+int64(len(p)) > shellOutputStopBytes {
 		close(b.limitReached)
 	}

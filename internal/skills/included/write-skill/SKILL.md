@@ -26,4 +26,4 @@ description: <what it does>. Use when <the words or situations that should pick 
 5. Steps: short, in order, one action each. Exact names, formats and commands. Say what to do when a step fails.
 6. Keep it under 150 lines. Longer material goes in a second file beside it, named in the step that needs it.
 7. No script unless the user asks for one; a script is run only when the skill says to. Give the user three things to try in a new chat: a request that should pick the skill, the same request in other words, and a nearby request that should NOT pick it.
-8. End your reply with exactly this line, substituting the resolved absolute draft path: `Add <absolute path> as a skill`
+8. Call `agent_skill` with `action` set to `add` and `path` set to the resolved absolute draft path. The user sees the skill on a card and decides.

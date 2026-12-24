@@ -47,7 +47,7 @@ func TestWritingHelpersApplyWholeOrKeepCollision2rt(t *testing.T) {
 		}
 	}
 	cfg := config.Defaults(scratch)
-	cfg.Workspace, cfg.Approval.Mode = scratch, config.ApprovalModeOff
+	cfg.Workspace, cfg.Approval.Mode = scratch, config.ApprovalModeBoundaryOnly
 	runner := NewRunner(events.NewBus(), tools.New(), &PromptRenderer{}, func(string) (*config.Connection, bool) { return &cfg.Connections[0], true }, func() config.Config { return cfg })
 	parent := &session.Session{ID: "chat", Workspace: real, Run: session.RunState{RunID: "run"}}
 
@@ -231,7 +231,7 @@ func TestWritingHelperReturnIsOneUndoGroup2rt(t *testing.T) {
 	undo := tools.NewFileUndoStore(data)
 	coordinator.SetUndoStore(undo)
 	cfg := config.Defaults(data)
-	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 	runner := NewRunner(bus, tools.New(), &PromptRenderer{}, func(string) (*config.Connection, bool) { return &cfg.Connections[0], true }, func() config.Config { return cfg })
 	runner.SetDelegateFileCoordinator(coordinator)
 	parent := &session.Session{ID: "chat", Workspace: real, Run: session.RunState{RunID: "helper-return"}, LastSeen: map[string]time.Time{}}

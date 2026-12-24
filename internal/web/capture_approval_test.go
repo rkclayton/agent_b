@@ -44,7 +44,7 @@ func TestCaptureReadRequiresOrdinaryCommandApproval354(t *testing.T) {
 	f := newAgentConnectionFixture(t, model.URL, model.URL)
 	s := f.server
 	cfg := s.ConfigSnapshot()
-	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 
 	if err := os.MkdirAll(filepath.Join(f.session.Workspace, "attachments"), 0700); err != nil {
 		t.Fatal(err)

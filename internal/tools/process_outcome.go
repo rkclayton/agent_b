@@ -33,7 +33,7 @@ type CommandOutcome struct {
 	WaitTimedOut       bool                 `json:"wait_timed_out,omitempty"`
 	OutputState        string               `json:"output_state,omitempty"`
 	VerificationStatus string               `json:"verification_status,omitempty"`
-	Steps              *CommandSteps        `json:"steps,omitempty"`
+	Compound           bool                 `json:"compound,omitempty"`
 	ExecutionIdentity  ExecutionIdentity    `json:"-"`
 }
 
@@ -43,7 +43,7 @@ func (out CommandOutcome) Terminal() bool {
 
 func (out CommandOutcome) Passed() bool {
 	return out.processSucceeded() && out.VerificationStatus != "skipped" &&
-		(out.Steps == nil || out.Steps.Status == "observed")
+		!(out.Compound && out.Purpose == "verification")
 }
 
 func (out CommandOutcome) processSucceeded() bool {
@@ -51,7 +51,7 @@ func (out CommandOutcome) processSucceeded() bool {
 }
 
 func (out CommandOutcome) Failed() bool {
-	return out.Terminal() && (!out.processSucceeded() || out.Steps != nil && out.Steps.FirstFailed > 0)
+	return out.Terminal() && !out.processSucceeded()
 }
 
 func commandPurpose(args map[string]any) string {
@@ -95,7 +95,7 @@ func annotateCommandOutcome(detail *CallDetail, item *session.Session, args map[
 		outcome.Run, outcome.Purpose, outcome.Operation = item.Snapshot().Run.RunID, commandPurpose(args), CommandOperation(command)
 		outcome.RetryScope = scope
 		verified := outcome.Passed() && outcome.Purpose == "verification"
-		if verified && outcome.Steps == nil && skippedGoVerification(command, launch, detail.Content) {
+		if verified && skippedGoVerification(command, launch, detail.Content) {
 			outcome.VerificationStatus = "skipped"
 			verified = false
 		}
@@ -165,7 +165,7 @@ func (item *managedProcess) outcome() CommandOutcome {
 	if item.verificationSkipped {
 		out.VerificationStatus = "skipped"
 	}
-	out.Steps = item.output.commandSteps(out)
+	out.Compound = item.compound
 	if out.Failed() && out.Next > 0 {
 		out.Diagnostic = retryDiagnostic(item.output.readProcess(0, true, false).text)
 	}

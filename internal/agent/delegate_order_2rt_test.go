@@ -59,7 +59,7 @@ func orderFixture(t *testing.T, calls []map[string]any, run tools.DelegateRunner
 	t.Cleanup(model.Close)
 	root := t.TempDir()
 	cfg := config.Defaults(root)
-	cfg.Context.Accounting, cfg.Approval.Mode = "estimated", config.ApprovalModeOff
+	cfg.Context.Accounting, cfg.Approval.Mode = "estimated", config.ApprovalModeBoundaryOnly
 	connection := cfg.Connections[0]
 	connection.ID, connection.BaseURL, connection.Model = "main", model.URL, "fake"
 	connection.Capabilities.NCtx, connection.Capabilities.Streaming, connection.Capabilities.ToolCalls = 32768, true, true

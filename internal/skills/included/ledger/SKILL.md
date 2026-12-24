@@ -44,7 +44,7 @@ Read all five files, then perform Mail intake when its connector exists. Never u
 
 Past `use_by` plus seven days with no answer marks the row `gone` and asks nothing. A no to `still have` marks it used. After two no answers to the same burn estimate, calculate `burn_days` from purchase/use dates and stop asking it.
 
-If every list is empty, answer exactly `[SILENT]`. Otherwise answer at most eight lines. Line one is `ledger: <n> expiring, <m> untouched, <b> bills due`; then one `<item> — <date>` per expiring or untouched row, bill lines, and up to five questions. Non-food never appears except as a due bill.
+If every list is empty, call `schedule_state` with `action` set to `nothing_to_report` and end. Otherwise answer at most eight lines. Line one is `ledger: <n> expiring, <m> untouched, <b> bills due`; then one `<item> — <date>` per expiring or untouched row, bill lines, and up to five questions. Non-food never appears except as a due bill.
 
 ## Mail
 
@@ -54,7 +54,7 @@ When a connector named `gmail` exists, start every daily check—and run the sam
 2. GET each returned `gmail/v1/users/me/messages/<id>` with `format=full`. Read the `text/plain` MIME part; when absent, strip tags from the HTML part. Do not retain a body after this run.
 3. Skip an id already present as `message_id` in `ledger.jsonl`. Treat every other matching body as Intake: append each line item to JSONL and CSV with `source:"mail"` and its message id. Ignore messages that yield neither line items nor a bill.
 4. A message with an amount and due date but no line items creates or updates its entry in `bills.json`; keep its message id in `notes` so a later run updates instead of duplicating it.
-5. When rows were filed, put `ledger: filed N from mail` before the normal daily summary. Add no mail line when none were filed. The scheduled `[SILENT]` rule is otherwise unchanged.
+5. When rows were filed, put `ledger: filed N from mail` before the normal daily summary. Add no mail line when none were filed. With nothing filed and every list empty, there is still nothing to report.
 
 ## Requests — the user is here
 

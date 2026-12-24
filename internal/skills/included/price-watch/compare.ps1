@@ -58,7 +58,7 @@ if ($request.action -ceq 'start') {
 if ($request.action -cne 'check') { throw 'Use start or check.' }
 
 $best = $null
-$notice = '[SILENT]'
+$notice = ''
 foreach ($offer in $request.offers) {
     if (-not $approved.Contains([string]$offer.source) -or $offer.identity -cne $watch.identity -or
         $offer.bundle -isnot [bool] -or $offer.bundle -or $offer.available -isnot [bool] -or -not $offer.available) {

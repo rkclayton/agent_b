@@ -273,7 +273,6 @@ func (x *runState) recordPromptPrefix() {
 
 type SkillHost interface {
 	Index(string) string
-	Proposal(context.Context, *session.Session, string) (string, error)
 	Read(string, string)
 }
 

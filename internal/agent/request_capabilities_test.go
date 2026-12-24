@@ -35,12 +35,12 @@ func TestEffectiveRequestCapabilityMatrix37u(t *testing.T) {
 		t.Fatal("the offline image offer describes a provider or multiple images")
 	}
 
-	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 	chat.Unattended = true
 	scheduled := runner.effectiveRequestCapabilities(t.Context(), chat, &connection, cfg, true, true)
 	if scheduled.Identity != promptIdentityUser || !scheduled.Unattended ||
 		!slices.Contains(scheduled.names, "schedule_state") || slices.Contains(scheduled.names, "cronjob") ||
-		!strings.Contains(scheduled.guidance, "Approvals are unavailable") || !strings.Contains(scheduled.guidance, "Routine policy approvals are off") {
+		!strings.Contains(scheduled.guidance, "Approvals are unavailable") || strings.Contains(scheduled.guidance, "The current policy normally asks before") {
 		t.Fatalf("unattended scope disagrees with its effective tools: %+v", scheduled.EffectiveRequestFacts)
 	}
 	cfg.Images.Provider = "comfyui"

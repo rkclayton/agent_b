@@ -61,6 +61,7 @@ func (m *Manager) settleOwnedLocked(root string, job Job, staged *Occurrence, st
 	}
 	staged.close()
 	result.Occurrence = staged.id
+	result.Quiet = !result.Failed && staged.quiet
 	result.Artifacts = nil
 	if !result.Failed {
 		if result.Silent() {

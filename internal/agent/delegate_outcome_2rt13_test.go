@@ -54,7 +54,7 @@ func outcomeFixture(t *testing.T, hang bool, writeFile bool) (*Runner, *session.
 		t.Fatal(err)
 	}
 	cfg := config.Defaults(t.TempDir())
-	cfg.Context.Accounting, cfg.Approval.Mode = "estimated", config.ApprovalModeOff
+	cfg.Context.Accounting, cfg.Approval.Mode = "estimated", config.ApprovalModeBoundaryOnly
 	connection := cfg.Connections[0]
 	connection.ID, connection.BaseURL, connection.Model = "main", model.URL, "fake"
 	connection.Capabilities.NCtx, connection.Capabilities.Streaming, connection.Capabilities.ToolCalls = 32768, true, true

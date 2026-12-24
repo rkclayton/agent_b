@@ -87,7 +87,7 @@ func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
 			defer model.Close()
 			runner, item, _, cfg := fallbackConnectionFixture(t, model.URL, "", "", 32768)
 			chat = item
-			cfg.Approval.Mode = config.ApprovalModeOff
+			cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 			runner.tools = tools.New(tools.NewTodo())
 			chat.ToolsEnabled["todo"] = true
 			chat.Append(events.Message{ID: "start", Role: "user", Content: "go", Category: "history"})
@@ -120,7 +120,7 @@ func TestCarriedOverTasksAreNotReminded3c9(t *testing.T) {
 	}))
 	defer model.Close()
 	runner, chat, _, cfg := fallbackConnectionFixture(t, model.URL, "", "", 32768)
-	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 	runner.tools = tools.New(tools.NewTodo())
 	chat.ToolsEnabled["todo"] = true
 	chat.SetTaskItems([]events.TaskItem{{Text: "Retire the remaining devices", Status: "in_progress"}, {Text: "Investigate two devices", Status: "pending"}})

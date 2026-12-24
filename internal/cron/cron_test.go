@@ -80,7 +80,7 @@ func TestTickMissedSilentFailureDedupeAndRepeat2qs(t *testing.T) {
 		runs = append(runs, j.Name)
 		switch j.Prompt {
 		case "quiet":
-			return Result{Answer: "nothing [SILENT]"}
+			return Result{Answer: " [SILENT]\n"}
 		case "bad":
 			return Result{Failed: true, Failure: "same failure", Answer: "[SILENT]"}
 		default:

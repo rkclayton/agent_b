@@ -247,14 +247,13 @@ export function selectSetting(path, label, options, selected) {
 
 export function approvalChoices(selected) {
   selected = currentValue("approval.mode", selected);
-  const displayed = selected === "off" ? "boundary-only" : selected;
   const modes = [
     ["boundary-only", "Tools run without generic confirmation; Windows still gates anything outside your permissions."],
     ["mutating", "Confirm every file write, edit, and shell command."],
     ["all", "Confirm every tool call."],
   ];
   const labels = { "boundary-only": "Outside the chat's folder", mutating: "File changes and commands", all: "Every tool" };
-  return field("approval.mode", "Ask about", `<span class="choice-row">${modes.map(([value]) => `<button type="button" class="${value === displayed ? "selected" : ""}" data-action="config-choice" data-path="approval.mode" data-value="${value}">${labels[value]}</button>`).join("")}</span>`);
+  return field("approval.mode", "Ask about", `<span class="choice-row">${modes.map(([value]) => `<button type="button" class="${value === selected ? "selected" : ""}" data-action="config-choice" data-path="approval.mode" data-value="${value}">${labels[value]}</button>`).join("")}</span>`);
 }
 
 export function copyRow(label, value) {

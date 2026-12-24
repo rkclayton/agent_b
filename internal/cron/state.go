@@ -93,6 +93,7 @@ type Occurrence struct {
 	report     stateView
 	checkpoint stateView
 	closed     bool
+	quiet      bool
 	artifacts  []Artifact
 	answer     string
 	turn       int
@@ -134,6 +135,17 @@ func (o *Occurrence) KeepAnswer(answer string, turn int) {
 	if !o.closed {
 		o.answer, o.turn = answer, turn
 	}
+}
+
+// NothingToReport is true once the run said, through its state tool, that this
+// occurrence has nothing to deliver.
+func (o *Occurrence) NothingToReport() bool {
+	if o == nil {
+		return false
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.quiet
 }
 
 func (o *Occurrence) Answer() (string, int) {
@@ -184,6 +196,10 @@ func (o *Occurrence) Apply(operation StateOperation) (StateReply, error) {
 	out := StateReply{Keys: stateKeyLimit, Records: stateHistoryLimit, Bytes: stateValueLimit, Total: stateBytesLimit}
 	if o.closed {
 		return out, errors.New("this scheduled occurrence has ended")
+	}
+	if operation.Action == "nothing_to_report" {
+		o.quiet = true
+		return out, nil
 	}
 	view := &o.report
 	if operation.Checkpoint {
@@ -242,7 +258,7 @@ func (o *Occurrence) Apply(operation StateOperation) (StateReply, error) {
 			return out, nil
 		}
 	default:
-		return out, errors.New("state action must be get, history, append, or update")
+		return out, errors.New("state action must be get, history, append, update, or nothing_to_report")
 	}
 	if !found && len(view.Values) >= stateKeyLimit {
 		return out, fmt.Errorf("job state already holds %d keys; inspect or reset it in Schedules", stateKeyLimit)

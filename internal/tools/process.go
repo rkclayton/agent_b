@@ -22,7 +22,7 @@ type managedProcess struct {
 	retryKey, target, scope, workspace   string
 	directVerificationTarget             string
 	executionIdentity                    ExecutionIdentity
-	verificationSkipped                  bool
+	verificationSkipped, compound        bool
 	process                              runningShellProcess
 	output                               *lockedBuffer
 	done                                 chan struct{}
@@ -201,11 +201,7 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 		host := shellHostFor(cfg)
 		executable = host.Executable
 		executed := shellCommandForHost(host, command)
-		observed, steps := prepareCommandSteps(command, host.Version != "", observesPowerShellCommand(cfg.Command), false)
-		output.steps = steps
-		if observed != command {
-			executed = powerShellUTF8Output + observed
-		}
+		initial.Compound = compoundCommand(command, host.Version != "", false)
 		argv := append(append([]string(nil), cfg.Command[1:]...), executed)
 		proc, err = startHarnessBackgroundProcess(executable, argv, workspace, output)
 	} else {
@@ -226,7 +222,7 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 		initial.ElapsedMS = time.Since(started).Milliseconds()
 		return CallDetail{Err: err, Metadata: map[string]any{"command_outcome": initial}}
 	}
-	item := &managedProcess{id: id, sessionID: s.ID, runID: runID, command: command, purpose: initial.Purpose, operation: initial.Operation,
+	item := &managedProcess{id: id, compound: initial.Compound, sessionID: s.ID, runID: runID, command: command, purpose: initial.Purpose, operation: initial.Operation,
 		retryKey: initial.RetryKey, target: initial.RetryTarget, scope: scope, workspace: workspace,
 		state: "running", started: started, process: proc, output: output, done: make(chan struct{}),
 		executionIdentity: ExecutionUser}
@@ -248,7 +244,7 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 			deadline.Stop()
 		}
 		skipped := false
-		if err == nil && exit == 0 && item.purpose == "verification" && output.steps == nil {
+		if err == nil && exit == 0 && item.purpose == "verification" && !item.compound {
 			retained, _ := output.processBounds()
 			if retained == 0 && goVerificationCommand(command, launch) {
 				skipped = onlySkippedGoTests(output.String())

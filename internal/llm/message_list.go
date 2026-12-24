@@ -1,11 +1,8 @@
 package llm
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
-
-	"harness/internal/events"
 )
 
 const (
@@ -20,21 +17,9 @@ const (
 const harnessNotePrefix = "[harness note]\n"
 const ContinueNote = harnessNotePrefix + "Continue from the recorded context."
 
-// Old journals contain copies of user text in the checkpoint. Only the
-// request view changes, and only for records authored by the harness.
-func requestNote(text string) string {
-	if strings.HasPrefix(text, events.RecoveryNoteHeader) && (strings.Contains(text, `"objective"`) || strings.Contains(text, `"steering`)) {
-		var fields map[string]json.RawMessage
-		if json.Unmarshal([]byte(text[len(events.RecoveryNoteHeader):]), &fields) == nil && fields != nil {
-			delete(fields, "objective")
-			delete(fields, "steering")
-			delete(fields, "steering_evidence")
-			raw, _ := json.Marshal(fields)
-			return events.RecoveryNoteHeader + "\n" + string(raw)
-		}
-	}
-	return plainPriorRunNote(text)
-}
+// retiredRecoveryNote opens the JSON failure record that older versions wrote into a
+// chat. It stays in the journal and is no longer sent.
+const retiredRecoveryNote = "Recorded run recovery"
 
 // BuildMessageList is the single normalization and validation boundary for a
 // model-facing conversation. Durable journals may retain legacy system notes
@@ -85,9 +70,13 @@ func PrepareHistory(history []Message) ([]Message, []int) {
 		text, _ := m.Content.(string)
 		return note(m) && !strings.HasPrefix(text, AbortRecordPrefix)
 	}
+	retired := func(m Message) bool {
+		text, _ := m.Content.(string)
+		return note(m) && strings.HasPrefix(text, retiredRecoveryNote)
+	}
 	render := func(m Message) Message {
 		m.Role = RoleDeveloper
-		m.Content = harnessNotePrefix + requestNote(fmt.Sprint(m.Content))
+		m.Content = harnessNotePrefix + plainPriorRunNote(fmt.Sprint(m.Content))
 		return m
 	}
 	out := make([]Message, 0, len(history)+1)
@@ -107,14 +96,18 @@ func PrepareHistory(history []Message) ([]Message, []int) {
 		switch {
 		case m.Role == RoleUser && end > i+1:
 			for j := i + 1; j < end; j++ {
-				emit(render(history[j]), j)
+				if !retired(history[j]) {
+					emit(render(history[j]), j)
+				}
 			}
 			emit(m, i)
 			i = end - 1
 		case m.Role == RoleTool && end > i+1:
 			if text, ok := m.Content.(string); ok {
 				for j := i + 1; j < end; j++ {
-					text += "\n\n" + render(history[j]).Content.(string)
+					if !retired(history[j]) {
+						text += "\n\n" + render(history[j]).Content.(string)
+					}
 				}
 				m.Content = text
 				emit(m, i)
@@ -122,6 +115,7 @@ func PrepareHistory(history []Message) ([]Message, []int) {
 			} else {
 				emit(m, i)
 			}
+		case retired(m):
 		case note(m):
 			emit(render(m), i)
 		default:

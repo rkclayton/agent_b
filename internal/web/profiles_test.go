@@ -293,13 +293,17 @@ func TestChatSkillRequestRaisesTheExistingCard2pc(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(source, "SKILL.md"), []byte("---\nname: report-kit\ndescription: Builds invented fixture reports.\n---\nProcedure.\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	chat := &session.Session{ID: "chat", Workspace: workspace}
+	chat := &session.Session{ID: "chat", Workspace: workspace, Run: session.RunState{RunID: "run"}}
+	tool := tools.AgentSkill{Change: server.ChangeAgentSkill, Add: server.AddSkillFromChat}
+	add := func(path string) (string, error) {
+		detail := tool.CallDetailed(context.Background(), chat, map[string]any{"action": "add", "path": path})
+		return detail.Content, detail.Err
+	}
 	offer := func(path, name, decision string) (map[string]any, string) {
-		chat.Append(events.Message{Role: "assistant", Content: "Add " + path + " as a skill"})
 		eventsCh, unsubscribe := bus.Subscribe()
 		defer unsubscribe()
 		done := make(chan string, 1)
-		go func() { detail, _ := server.Proposal(context.Background(), chat, "run"); done <- detail }()
+		go func() { detail, _ := add(path); done <- detail }()
 		event := <-eventsCh
 		data := event.Data.(map[string]any)
 		if err := runner.Gate().Decide(chat.ID, "skill-proposal-"+name, decision); err != nil {
@@ -307,14 +311,9 @@ func TestChatSkillRequestRaisesTheExistingCard2pc(t *testing.T) {
 		}
 		return data, <-done
 	}
-	chat.Append(events.Message{Role: "assistant", Content: "Add " + source + " as a skill\n\nThis line is not last."})
-	if detail, err := server.Proposal(context.Background(), chat, "run"); err != nil || detail != "" {
-		t.Fatalf("middle sentence raised a proposal: %q %v", detail, err)
-	}
-	chat.Append(events.Message{Role: "assistant", Content: "I wrote the requested skill.\n\nAdd " + source + " as a skill"})
 	eventsCh, unsubscribe := bus.Subscribe()
 	done := make(chan string, 1)
-	go func() { detail, _ := server.Proposal(context.Background(), chat, "run"); done <- detail }()
+	go func() { detail, _ := add(source); done <- detail }()
 	event := <-eventsCh
 	data := event.Data.(map[string]any)
 	if err := runner.Gate().Decide(chat.ID, "skill-proposal-report-kit", "once"); err != nil {
@@ -349,66 +348,20 @@ func TestChatSkillRequestRaisesTheExistingCard2pc(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing")
 	_ = os.MkdirAll(missing, 0o700)
 	for path, want := range map[string]string{missing: "SKILL.md is missing", bad: "name must be"} {
-		chat.Append(events.Message{Role: "assistant", Content: "Add " + path + " as a skill"})
-		got, err := server.Proposal(context.Background(), chat, "run")
-		if err != nil || !strings.Contains(got, want) {
+		if got, err := add(path); err == nil || got != "" || !strings.Contains(err.Error(), want) {
 			t.Fatalf("invalid %s: %q %v", path, got, err)
 		}
 	}
+	if got, err := add("skills/report-kit"); err == nil || got != "" {
+		t.Fatalf("a relative path was accepted: %q", got)
+	}
 	prompt, _ := os.ReadFile(filepath.Join("..", "..", "prompts", "system.md"))
-	line := "To add a folder or ZIP as a skill, end with its own line: “Add <absolute path> as a skill”; agent_b shows the skill card."
-	if !strings.Contains(string(prompt), line) || len(strings.Fields(line)) > 40 {
-		t.Fatalf("missing or long prompt rule")
+	if strings.Contains(string(prompt), "as a skill") {
+		t.Fatal("the system prompt still teaches the sentence")
 	}
 	writeSkill, _ := os.ReadFile(filepath.Join("..", "skills", "included", "write-skill", "SKILL.md"))
-	if !strings.HasSuffix(strings.TrimSpace(string(writeSkill)), "`Add <absolute path> as a skill`") {
+	if text := string(writeSkill); !strings.Contains(text, "Call `agent_skill` with `action` set to `add`") || strings.Contains(text, "as a skill`") {
 		t.Fatalf("write-skill does not end by sending its folder to the card")
-	}
-}
-
-func TestSkillDraftProposalScansOnlyTheOperatorFolder2xo(t *testing.T) {
-	root, operatorRoot, workspace := t.TempDir(), t.TempDir(), t.TempDir()
-	cfg := config.Defaults(root)
-	cfg.Deliver.ExchangeFolder = operatorRoot
-	configPath := filepath.Join(root, "harness.json")
-	if err := cfg.Save(configPath); err != nil {
-		t.Fatal(err)
-	}
-	bus := events.NewBus()
-	server := newTestServer(t, &cfg, configPath, t.TempDir(), RuntimeRoots{Data: root, Profile: root}, bus)
-	runner := agent.NewRunner(bus, tools.New(), nil, cfg.Connection, server.ConfigSnapshot)
-	server.SetRuntime(nil, runner, nil)
-	write := func(path string) {
-		if err := os.MkdirAll(path, 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(path, "SKILL.md"), []byte("---\nname: "+filepath.Base(path)+"\ndescription: Draft fixture.\n---\nProcedure.\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(filepath.Join(operatorRoot, "skills", "demo"))
-	if err := os.MkdirAll(filepath.Join(operatorRoot, "skills", "empty"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	write(filepath.Join(workspace, "skill-proposals", "stray"))
-	chat := &session.Session{ID: "chat", Workspace: workspace}
-	eventsCh, unsubscribe := bus.Subscribe()
-	defer unsubscribe()
-	done := make(chan string, 1)
-	go func() { detail, _ := server.Proposal(context.Background(), chat, "run"); done <- detail }()
-	event := <-eventsCh
-	data := event.Data.(map[string]any)
-	if data["name"] != "Add skill demo?" {
-		t.Fatalf("card=%+v", data)
-	}
-	if err := runner.Gate().Decide(chat.ID, "skill-proposal-demo", "once"); err != nil {
-		t.Fatal(err)
-	}
-	if detail := <-done; detail != "skill demo added" {
-		t.Fatalf("detail=%q", detail)
-	}
-	if detail, err := server.Proposal(context.Background(), chat, "run"); err != nil || detail != "" {
-		t.Fatalf("imported or stray proposed: %q %v", detail, err)
 	}
 }
 
@@ -444,13 +397,13 @@ func TestChatSkillProposalReplacesAUserSkillButNeverAnIncludedSkill2u9(t *testin
 	server := newTestServer(t, &cfg, configPath, t.TempDir(), RuntimeRoots{Data: root, Profile: root}, bus)
 	runner := agent.NewRunner(bus, tools.New(), nil, cfg.Connection, server.ConfigSnapshot)
 	server.SetRuntime(nil, runner, nil)
-	chat := &session.Session{ID: "chat", Role: "b", Workspace: t.TempDir()}
+	chat := &session.Session{ID: "chat", Role: "b", Workspace: t.TempDir(), Run: session.RunState{RunID: "run"}}
+	add := func(path string) (string, error) { return server.AddSkillFromChat(context.Background(), chat, path) }
 	offer := func(decision string) (map[string]any, string) {
-		chat.Append(events.Message{Role: "assistant", Content: "Ready.\n\nAdd " + source + " as a skill"})
 		eventsCh, unsubscribe := bus.Subscribe()
 		defer unsubscribe()
 		done := make(chan string, 1)
-		go func() { detail, _ := server.Proposal(context.Background(), chat, "run"); done <- detail }()
+		go func() { detail, _ := add(source); done <- detail }()
 		event := <-eventsCh
 		data := event.Data.(map[string]any)
 		if err := runner.Gate().Decide(chat.ID, "skill-proposal-report-kit", decision); err != nil {
@@ -490,15 +443,13 @@ func TestChatSkillProposalReplacesAUserSkillButNeverAnIncludedSkill2u9(t *testin
 	if err := os.WriteFile(filepath.Join(shipped, "SKILL.md"), []byte("---\nname: write-skill\ndescription: Replacement.\n---\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	chat.Append(events.Message{Role: "assistant", Content: "Add " + shipped + " as a skill"})
-	if got, err := server.Proposal(context.Background(), chat, "run"); err != nil || got != "skill proposal refused: included skill \"write-skill\" cannot be replaced" {
+	if got, err := add(shipped); err == nil || err.Error() != "skill proposal refused: included skill \"write-skill\" cannot be replaced" {
 		t.Fatalf("included=%q %v", got, err)
 	}
 
 	for _, role := range []string{"c", "e"} {
 		chat.Role = role
-		chat.Append(events.Message{Role: "assistant", Content: "Add " + source + " as a skill"})
-		if got, err := server.Proposal(context.Background(), chat, "run"); err != nil || got != "" {
+		if got, err := add(source); err == nil || got != "" {
 			t.Fatalf("role %s raised proposal: %q %v", role, got, err)
 		}
 	}

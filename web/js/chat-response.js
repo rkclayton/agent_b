@@ -15,7 +15,7 @@ import { activeRunMS, runTimeHover } from "./run-summary.js";
 import { toolTooltip } from "./step-tooltip.js";
 import { commandRowLabel, commandRowLive, commandRowTime, itemFailed, newestRows, workRows } from "./chat-response-groups.js";
 import { classifyResponseBlocks, concreteToolLabel, finishedWorkSentence, lastActivityLabel, responseBlocks, responseStepOutcome, responseSummary, shortToolTarget } from "./chat-response-groups.js";
-import { firstResponseElapsed, formatClock, liveActivityLook, liveActivityText, runningHelpers, showsStreamCaret, settledTokens, streamingAnswerText } from "./chat-activity.js";
+import { firstResponseElapsed, formatClock, liveActivityLook, liveActivityText, runningHelpers, showsStreamCaret, settledTokens } from "./chat-activity.js";
 import { createAgentRobot, syncHelperRobots, updateAgentRobot } from "./agent-robot.js";
 import { responseTranscriptRecord, setTranscriptCopyRecord } from "./transcript-copy.js";
 import { entryRole, reconcileChildren, viewKeyFor } from "./chat-transcript.js";
@@ -557,7 +557,7 @@ function renderResponseProse(view, item, sessionID, sources) {
     const previous = oldSources?.get(key);
     return !previous || previous.url !== value.url || previous.path !== value.path;
   });
-  const proseText = streamingAnswerText(item);
+  const proseText = String(item?.text || "");
   if (view.proseText !== proseText || sourcesChanged) {
     renderMarkdown(view.answer, proseText, { sessionID, sources, sourceKey: item.key });
   }
@@ -613,7 +613,7 @@ function renderResponseItem(session, view, item, key, thought = null, change = n
     if (item.type === "agent") {
       const tokens = item.reasoningTokens || Math.ceil(Array.from(item.reasoning || "").length / 3.6);
       if (tokens > 0 || !item.done) stepNodes.push(thinking(item, tokens));
-      const answerText = streamingAnswerText(item);
+      const answerText = String(item?.text || "");
       if (answerText) {
         if (!itemView.answer) {
           itemView.answer = document.createElement("div");

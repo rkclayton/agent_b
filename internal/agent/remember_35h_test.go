@@ -110,7 +110,7 @@ func TestRememberRefusalsAreClassedByCause35h(t *testing.T) {
 // Check 4: a removal is a remember call, so it meets exactly the approval a save meets in
 // every approval mode; there is no second tool or path for it.
 func TestARemovalMeetsTheSaveApprovalPath35h(t *testing.T) {
-	for _, mode := range []string{config.ApprovalModeOff, config.ApprovalModeBoundaryOnly, config.ApprovalModeMutating, config.ApprovalModeAll} {
+	for _, mode := range []string{config.ApprovalModeBoundaryOnly, config.ApprovalModeBoundaryOnly, config.ApprovalModeMutating, config.ApprovalModeAll} {
 		cfg := config.Defaults(t.TempDir())
 		cfg.Approval.Mode = mode
 		gate := NewGate(nil, func() config.Config { return cfg })

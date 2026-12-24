@@ -34,7 +34,7 @@ func TestThirtyTurnsAfterPartialRead38s(t *testing.T) {
 	}
 	count := 0
 	for _, m := range rig.item.RunMessages() {
-		if m.Role == "harness" && strings.HasPrefix(m.Content, events.RecoveryNoteHeader) {
+		if m.Role == "harness" && strings.HasPrefix(m.Content, recoveryNotePrefix) {
 			count++
 		}
 	}
@@ -45,14 +45,14 @@ func TestThirtyTurnsAfterPartialRead38s(t *testing.T) {
 
 func TestReplayThroughUserTurn38s(t *testing.T) {
 	const words = "fixture question"
-	old := events.RecoveryNoteHeader + "\n" + `{"version":1,"objective":"fixture question","steering":"fixture question","steering_evidence":"m-1","task":"prior"}`
+	old := "Recorded run recovery. Evidence IDs are chat message IDs for recall.\n" + `{"version":1,"objective":"fixture question","steering":"fixture question","steering_evidence":"m-1","task":"prior"}`
 	history := []llm.Message{{Role: "user", Content: words}, {Role: "harness", Content: old}, {Role: "assistant", Content: "answer"}, {Role: "system", Content: "legacy"}, {Role: "user", Content: "next"}}
 	messages, err := llm.BuildMessageList("system", history)
 	if err != nil {
 		t.Fatal(err)
 	}
 	data, _ := json.Marshal(messages)
-	if strings.Count(string(data), words) != 1 || strings.Contains(string(data), "steering") || messages[1].Role != "developer" || messages[4].Role != "developer" || !strings.Contains(string(data), "prior") {
+	if strings.Count(string(data), words) != 1 || strings.Contains(string(data), "Recorded run recovery") || len(messages) != 5 || messages[1].Role != "user" || messages[3].Role != "developer" {
 		t.Fatal(string(data))
 	}
 }
@@ -101,33 +101,25 @@ func TestProcessRecoveryKeepsTheOpenVerificationAcrossRestart37a(t *testing.T) {
 	}
 }
 
-func TestCompoundCheckKeepsMeasuredFailureAcrossRestart37t(t *testing.T) {
-	s := &session.Session{ID: "fixture", Workspace: t.TempDir()}
-	x := &runState{s: s, runID: "before", recovery: runRecovery{Version: 1}}
-	task := events.Message{ID: "objective", Role: "user", Content: "Verify the fixture."}
-	x.recovery.begin(task.ID, x.runID)
-	zero, one := int64(0), int32(1)
-	compound := tools.CommandOutcome{Run: x.runID, State: "exited", Purpose: "verification", Operation: "fixture", Exit: &zero,
-		Steps: &tools.CommandSteps{Status: "mixed", Observed: 1, FirstFailed: 1, FirstExit: &one}}
-	x.recordCommand(compound, "mixed-result")
-	compound.Steps = &tools.CommandSteps{Status: "unknown"}
-	x.recordCommand(compound, "unobserved-retry")
-	if err := x.recovery.save(s); err != nil {
-		t.Fatal(err)
+func TestRecoveryNoteIsOnePlainSentence3dh(t *testing.T) {
+	one := int64(1)
+	x := &runState{s: &session.Session{ID: "fixture", Workspace: t.TempDir()}, runID: "run", recovery: runRecovery{Version: 1}}
+	x.recovery.begin("task", x.runID)
+	if note := x.recovery.note(); note != "" {
+		t.Fatalf("nothing failed, yet the model is told %q", note)
 	}
-	x.recovery = openRecovery(s)
-	if len(x.recovery.Checks) != 2 || x.recovery.Checks[0].Basis != "step_status" || x.recovery.Checks[0].Status != "failed" ||
-		x.recovery.Checks[1].Status != "unknown" || len(x.recovery.Failures) != 1 {
-		t.Fatalf("checks=%+v failures=%+v", x.recovery.Checks, x.recovery.Failures)
+	failed := tools.CommandOutcome{Run: x.runID, State: "exited", Purpose: "verification", Operation: "fixture", Exit: &one}
+	x.recordCommand(failed, "m-7")
+	x.recordCommand(tools.CommandOutcome{Run: x.runID, State: "timed_out", Purpose: "execution", Operation: "other"}, "m-9")
+	want := "Before this point, these actions failed and have not succeeded since: command with exit 1 (message m-7), command timed out (message m-9)."
+	if note := x.recovery.note(); note != want {
+		t.Fatalf("note = %q", note)
 	}
-	failure := x.recovery.Failures[0]
-	if failure.Resolved != "" || failure.Cause != "command_step_failed" || failure.Command.Steps.FirstFailed != 1 {
-		t.Fatalf("recorded failure = %+v", failure)
-	}
-	compound.Steps = &tools.CommandSteps{Status: "observed", Observed: 1}
-	x.recordCommand(compound, "observed-retry")
-	if x.recovery.Failures[0].Resolved != "observed-retry" {
-		t.Fatalf("observed retry did not resolve the failure: %+v", x.recovery.Failures)
+	zero := int64(0)
+	failed.Exit = &zero
+	x.recordCommand(failed, "m-12")
+	if note := x.recovery.note(); strings.Contains(note, "m-7") || !strings.Contains(note, "m-9") {
+		t.Fatalf("a failure put right is still told: %q", note)
 	}
 }
 
@@ -264,9 +256,6 @@ func verifySavedResultRecovery(t *testing.T, emptySummary bool) {
 		case 7:
 			recoveryToolCall(t, w, "unrelated", "write_file", map[string]any{"path": "unrelated.txt", "content": "checked"})
 		case 8:
-			if !strings.Contains(string(all), "inspect_evidence") && !strings.Contains(string(all), "change_approach_or_ask") {
-				t.Error("unrelated tool success closed the failure")
-			}
 			recoveryToolCall(t, w, "resolved", "write_file", map[string]any{"path": "target.txt", "content": "checked"})
 		default:
 			if streams == 9 {
@@ -363,19 +352,17 @@ func verifySavedResultRecovery(t *testing.T, emptySummary bool) {
 	if reason, detail, _ := runner.Run(t.Context(), reopened, "after"); reason != "done" {
 		t.Fatalf("reopened run: %s %s", reason, detail)
 	}
-	wants := []string{resultID, `\"path\":\"` + resultID + `\"`, `\"next\":11`, record.Checks[0].Evidence, "change_approach_or_ask"}
-	if emptySummary {
-		wants = append(wants, "empty_summary")
-	}
-	for _, want := range wants {
+	last := record.Failures[0].Attempts[len(record.Failures[0].Attempts)-1].Evidence
+	sentence := recoveryNotePrefix + "these actions failed and have not succeeded since: write_file (message " + last + ")."
+	for _, want := range []string{resultID, sentence} {
 		if !strings.Contains(resumedInput, want) {
 			t.Errorf("resumed request lacks %s", want)
 		}
 	}
-	// Item 35b: the record shown at the run's start stays where it was sent; the
-	// resolution is told after it, and the latest recovery text holds no stale advice.
-	latest := resolvedInput[max(0, strings.LastIndex(resolvedInput, "Recorded run recovery")):]
-	if !strings.Contains(resolvedInput, "first unseen") || !strings.Contains(latest, "resolved_by") || strings.Contains(latest, "change_approach_or_ask") {
+	if strings.Count(resumedInput, recoveryNotePrefix) != 1 || strings.Contains(resolvedInput, "Recorded run recovery") || strings.Contains(resolvedInput, "attempt_count") {
+		t.Error("the model was told more than the one sentence")
+	}
+	if !strings.Contains(resolvedInput, "first unseen") || openRecovery(reopened).note() != "" {
 		t.Fatal("the resumed bytes or matching resolution are missing")
 	}
 	freshWorkspace := filepath.Join(root, "fresh")
@@ -390,7 +377,7 @@ func verifySavedResultRecovery(t *testing.T, emptySummary bool) {
 	if reason, detail, _ := runner.Run(t.Context(), fresh, "fresh"); reason != "done" {
 		t.Fatalf("fresh run: %s %s", reason, detail)
 	}
-	if strings.Contains(freshInput, resultID) || strings.Contains(freshInput, "Recorded run recovery") {
+	if strings.Contains(freshInput, resultID) || strings.Contains(freshInput, recoveryNotePrefix) {
 		t.Fatal("fresh chat inherited recovery")
 	}
 	t.Logf("handoff: %d estimated tokens; summary calls: %d", estimatedTokenCount(record.note()), summaries)

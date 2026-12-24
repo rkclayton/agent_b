@@ -36,7 +36,7 @@ func TestRunnerCredentialGateBeforeVaultRead2ye(t *testing.T) {
 	defer stub.Close()
 	cfg := config.Defaults(t.TempDir())
 	cfg.Credentials.AskBeforeUse = true
-	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 	cfg.Services = map[string]config.Service{"fixture": {BaseURL: stub.URL, Auth: "stored:example-api", AllowedMethods: []string{"GET"}, TimeoutS: 10, MaxBodyKB: 16}}
 	vault := credential.NewVault(t.TempDir())
 	if err := vault.Put("example-api", stub.URL, "", "planted-consent-secret"); err != nil {
@@ -153,7 +153,7 @@ func skillApprovalFixture2vh(t *testing.T) (*Runner, *session.Session, <-chan ev
 		t.Fatal(err)
 	}
 	cfg := config.Defaults(workspace)
-	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 
 	shell := toolpkg.NewShell(cfg.Shell)
 	shell.Configure(cfg)
@@ -269,7 +269,7 @@ func TestConnectorChangeAlwaysUsesApprovalAndHotReloadsForRead(t *testing.T) {
 	eventCh, unsubscribe := bus.Subscribe()
 	defer unsubscribe()
 	cfg := config.Defaults(t.TempDir())
-	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 	serviceTool := toolpkg.NewCallService(nil)
 	writes := 0
 	serviceTool.SetConnectorWriter(func(change toolpkg.ConnectorChange) error {
@@ -410,7 +410,7 @@ func TestGateRequiredMatrix(t *testing.T) {
 		mode string
 		want map[string]bool
 	}{
-		{mode: config.ApprovalModeOff, want: map[string]bool{}},
+		{mode: config.ApprovalModeBoundaryOnly, want: map[string]bool{}},
 		{mode: config.ApprovalModeBoundaryOnly, want: map[string]bool{}},
 		{mode: config.ApprovalModeMutating, want: map[string]bool{"write_file": true, "edit_file": true, "shell": true, "run_script": true, "process": true}},
 		{mode: config.ApprovalModeAll, want: map[string]bool{"read_file": true, "write_file": true, "edit_file": true, "shell": true, "run_script": true, "process": true, "fetch_url": true}},

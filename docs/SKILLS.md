@@ -41,7 +41,7 @@ Ask in chat to schedule something and give the task and timing. `cronjob` accept
 <!-- /agent-help -->
 
 <!-- agent-help: Notifications -->
-Open **Settings → Notifications** to configure delivery. A successful scheduled check that returns only `[SILENT]` or an empty reply sends no notice. Scheduled phone pushes name the job and its outcome. Desktop and webhook notices can include the first two answer lines, capped at 300 characters.
+Open **Settings → Notifications** to configure delivery. A successful scheduled check that says it has nothing to report (`schedule_state` with `nothing_to_report`), or whose reply is empty, sends no notice. Scheduled phone pushes name the job and its outcome. Desktop and webhook notices can include the first two answer lines, capped at 300 characters.
 <!-- /agent-help -->
 Drafts made in chat live in the operator's `Agent_b\skills\<name>\` folder until the Add skill card is approved; earlier `skill-proposals` drafts are moved there once on upgrade.
 Keep `SKILL.md` under 500 lines. Use forward-slash references at most one directory below it. Put a contents heading in references longer than 100 lines. These are row warnings rather than load failures.

@@ -93,9 +93,8 @@ func (t *RunScript) call(ctx context.Context, item *session.Session, args map[st
 		return CallDetail{Err: declareCause(err, FailureDenied)}
 	}
 	changes := beginCommandChanges(ctx, workspace, source, args)
-	executed, steps := prepareCommandSteps(source, powerShell.Version != "", true, true)
-	output.steps = steps
-	process, err := startHarnessProcessWithInput(executable, argv, workspace, []byte(executed), output)
+	output.compound = compoundCommand(source, powerShell.Version != "", true)
+	process, err := startHarnessProcessWithInput(executable, argv, workspace, []byte(source), output)
 	if err != nil {
 		return CallDetail{Err: declareCause(err, FailureInternal)}
 	}

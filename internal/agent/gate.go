@@ -324,11 +324,11 @@ func (g *Gate) requiredFor(s *session.Session, name string) bool {
 	return approvalRequired(g.cfg().Approval.Mode, name)
 }
 func (g *Gate) noticeOnly(s *session.Session) bool {
-	return !g.unattended(s) && g.cfg().Approval.Mode == config.ApprovalModeBoundaryOnly
+	return !g.unattended(s) && g.cfg().Approval.Mode == config.ApprovalModeBoundaryOnly && !g.cfg().Approval.AskOnRepeat
 }
 func approvalRequired(mode, name string) bool {
 	switch mode {
-	case config.ApprovalModeBoundaryOnly, config.ApprovalModeOff:
+	case config.ApprovalModeBoundaryOnly:
 		return false
 	case config.ApprovalModeMutating:
 		return name == "write_file" || name == "edit_file" || name == "shell" || name == "run_script" || name == "process"

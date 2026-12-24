@@ -22,7 +22,7 @@ func TestOperatorConfirmationProtectsShellAndScriptAfterUntrustedInput(t *testin
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			cfg := config.Defaults(root)
-			cfg.Approval.Mode = config.ApprovalModeOff
+			cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 
 			command := "Set-Content -LiteralPath 'review-marker.txt' -Value 'approved' -Encoding UTF8"
 			if runtime.GOOS != "windows" {
@@ -168,7 +168,7 @@ func waitOperatorCard(t *testing.T, ctx context.Context, notices <-chan events.E
 func TestOperatorConfirmationChatChoice(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
-	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 
 	command := "Set-Content -LiteralPath 'chat-marker.txt' -Value 'ran' -Encoding UTF8"
 	if runtime.GOOS != "windows" {

@@ -32,14 +32,11 @@ func (r *Runner) scheduledGuidanceFor(ctx context.Context, chat *session.Session
 	} else {
 		notes = append(notes, "This scheduled run can wait for approval in its chat.")
 	}
-	switch {
-	case len(policy) != 0:
+	if len(policy) != 0 {
 		notes = append(notes, "The current policy normally asks before: "+strings.Join(policy, ", ")+".")
 		if offered["process"] && cfg.Approval.Mode != config.ApprovalModeAll {
 			notes = append(notes, "Process status and control of an existing job do not start a new command.")
 		}
-	case cfg.Approval.Mode == config.ApprovalModeOff:
-		notes = append(notes, "Routine policy approvals are off.")
 	}
 	notes = append(notes, "Outside-folder access and changes to skill definitions can require approval independently of the routine policy.")
 

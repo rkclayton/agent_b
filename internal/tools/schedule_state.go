@@ -13,18 +13,18 @@ type ScheduleState struct{}
 
 func (ScheduleState) Name() string { return "schedule_state" }
 func (ScheduleState) Description() string {
-	return "Read or stage this job's own JSON state. Report updates commit with a completed report; checkpoint updates commit on silent completion."
+	return "Read or stage this job's own JSON state. Report updates commit with a completed report; checkpoint updates commit when the run has nothing to report. Use nothing_to_report when this run found nothing worth telling the user; nothing is then delivered."
 }
 
 func (ScheduleState) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
-		"action":         map[string]any{"type": "string", "enum": []string{"get", "history", "append", "update"}, "description": "Use get for a key, history for recent changes, append for a stable item, or update for a version-checked value."},
+		"action":         map[string]any{"type": "string", "enum": []string{"get", "history", "append", "update", "nothing_to_report"}, "description": "Use get for a key, history for recent changes, append for a stable item, update for a version-checked value, or nothing_to_report to end this run without a report."},
 		"key":            map[string]any{"type": "string", "description": "A job-local key, optional for history."},
 		"item_id":        map[string]any{"type": "string", "description": "Stable item ID for append, for example a used pattern key."},
 		"value":          map[string]any{"description": "A JSON value of at most 2,048 bytes. The job keeps 32 keys and the last 32 changes, within 64 KiB."},
 		"expect_version": map[string]any{"type": "integer", "description": "For update, the version returned by get, or 0 for a new key."},
 		"limit":          map[string]any{"type": "integer", "description": "Newest entries for history, up to 16. Defaults to 8."},
-		"checkpoint":     map[string]any{"type": "boolean", "description": "Select the separate staging view for deliberate silent completion."},
+		"checkpoint":     map[string]any{"type": "boolean", "description": "Select the separate staging view kept when the run has nothing to report."},
 	}, "required": []string{"action"}}
 }
 

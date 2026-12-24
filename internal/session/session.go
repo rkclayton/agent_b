@@ -209,6 +209,7 @@ type Session struct {
 	scheduledMessageFloor   int
 	ownedSchedule           bool
 	scheduleSilent          string
+	ranHere                 bool
 	scheduleDeferred        map[string]bool
 	scheduledPrompt         string
 	scheduledSkillsRequired bool
@@ -1200,6 +1201,15 @@ func (s *Session) OwnedSchedule() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.ownedSchedule
+}
+
+// FirstRunHere is true once: for the first run of this chat since it was opened.
+func (s *Session) FirstRunHere() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	first := !s.ranHere
+	s.ranHere = true
+	return first
 }
 
 func (s *Session) SetScheduleSilent(answer string) {

@@ -234,13 +234,16 @@ const fakeHandler = async (request, response) => {
 		return stream(response, { content: "REAL CLOCK JOBS CREATED" });
 	}
 	if (user.includes("acceptance: cron loud")) return stream(response, { content: "REAL CLOCK LOUD ANSWER" });
-	if (user.includes("acceptance: cron silent")) return stream(response, { content: "[SILENT] REAL CLOCK QUIET ANSWER" });
+	if (user.includes("acceptance: cron silent")) return stream(response, { content: "[SILENT]" });
 	const joined = (body.messages || []).map((message) => String(message.content || "")).join("\n");
 	const indexedSkill = name => joined.split("\n").map(line => line.split(" | ")[0]).find(path => path.startsWith("skill:/") && path.endsWith("/" + name + "/SKILL.md"));
 	// Item 37y: a scheduled run carries its skill's own folder as "STATE FOLDER: <state>/<skill>"
 	// rather than the chat's skills index line.
 	const stateRoot = /STATE=([^\n]+)/.exec(joined)?.[1] ?? /STATE FOLDER: ([^\n]+)\/[^/\n]+\n/.exec(joined)?.[1];
 	const watchCall = (id, name, args) => stream(response, { tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: JSON.stringify(args) } }] }, "tool_calls");
+	// the shipped skills say through the state tool that a check found nothing
+	const nothingNew = () => (body.messages || []).some(message => (message.tool_calls || []).some(call => call.id === "nothing-new"))
+		? stream(response, { content: "NOTHING NEW" }) : watchCall("nothing-new", "schedule_state", { action: "nothing_to_report" });
 	if (user.includes("acceptance: ledger grocery")) {
 		const count = toolCountAfterLatestUser(body), folder = `${stateRoot}/ledger`, grocery = ledgerJSONL(ledgerGroceryRows);
 		if (count === 0) return watchCall("ledger-skill", "read_file", { path: indexedSkill("ledger") });
@@ -264,7 +267,7 @@ const fakeHandler = async (request, response) => {
 		if (count === 0) { ledgerDailyRuns++; return watchCall("ledger-daily-read", "read_file", { path: `${folder}/${ledgerDailyCase === "gone" ? "ledger.csv" : "ledger.jsonl"}` }); }
 		if (ledgerDailyCase === "due" && ledgerDailyRuns === 1 && count === 1) return watchCall("ledger-question-date", "write_file", { path: `${folder}/asked.json`, content: JSON.stringify({ "Fixture tofu|shelf life": "2026-11-02" }) });
 		if (ledgerDailyCase === "gone" && count === 1) return watchCall("ledger-mark-gone", "write_file", { path: `${folder}/ledger.csv`, content: "item,qty,unit,price,store,bought,category,use_by,status\nFixture expired,1,each,2,Fixture Market,2026-10-20,food,2026-10-25,gone\n" });
-		if (ledgerDailyCase === "silent" || ledgerDailyCase === "gone") return stream(response, { content: "[SILENT]" });
+		if (ledgerDailyCase === "silent" || ledgerDailyCase === "gone") return nothingNew();
 		const question = ledgerDailyRuns === 1 ? "\nstill have the Fixture tofu? yes/no" : "";
 		return stream(response, { content: `ledger: 1 expiring, 1 untouched, 1 bills due\nFixture chicken — 2026-11-04\nFixture rice — untouched\nFixture rent due 2026-11-04${question}` });
 	}
@@ -275,7 +278,7 @@ const fakeHandler = async (request, response) => {
 		if (count >= 2 && count <= 4) return watchCall(`ledger-mail-get-${count}`, "call_service", { service: "gmail", method: "GET", path: `gmail/v1/users/me/messages/${["mail-order", "mail-bill", "mail-other"][count - 2]}`, query: { format: "full" } });
 		if (count === 5) return watchCall("ledger-mail-existing", "read_file", { path: `${folder}/ledger.jsonl` });
 		if (count === 6) return watchCall("ledger-mail-existing-csv", "read_file", { path: `${folder}/ledger.csv` });
-		if (ledgerMailRuns > 1) return stream(response, { content: "[SILENT]" });
+		if (ledgerMailRuns > 1) return stream(response, { content: "Nothing new in the mail." });
 		if (count === 7) return watchCall("ledger-mail-append", "edit_file", { path: `${folder}/ledger.jsonl`, old_string: `${JSON.stringify(last)}\n`, new_string: `${JSON.stringify(last)}\n${ledgerJSONL(ledgerMailRows)}` });
 		if (count === 8) return watchCall("ledger-mail-csv", "edit_file", { path: `${folder}/ledger.csv`, old_string: `${ledgerCSVRows([last])}\n`, new_string: `${ledgerCSVRows([last])}\n${ledgerCSVRows(ledgerMailRows)}\n` });
 		if (count === 9) return watchCall("ledger-mail-bill", "write_file", { path: `${folder}/bills.json`, content: JSON.stringify({ "Fixture utility": { amount: 42, due_day: 15, notes: "mail:mail-bill" } }) });
@@ -307,7 +310,7 @@ const fakeHandler = async (request, response) => {
 		if (count === 1) return watchCall("price-check-fetch", "fetch_url", { url });
 		if (count === 2) return watchCall("price-state-write", "write_file", { path: `${stateRoot}/price-watch/chair.json`, content: JSON.stringify({ name: "Fixture chair", url, currency: "USD", target: 900, baseline: { price: 950 }, last: { price: watchPrice }, low: { price: Math.min(950, watchPrice) }, alerted: alert || priceAlerted ? { price: watchPrice } : null, misses: 0, job: "price-watch chair", history: [["check", watchPrice]] }) });
 		if (alert) { priceAlerted = true; return stream(response, { content: `Fixture chair — ${watchPrice} USD (was 950; lowest seen ${watchPrice} today)\n${url}` }); }
-		return stream(response, { content: "[SILENT]" });
+		return nothingNew();
 	}
 	if (user.includes("acceptance: page-watch start")) {
 		const count = toolCountAfterLatestUser(body), url = `http://127.0.0.1:${modelPort}/watch-page`;
@@ -322,17 +325,19 @@ const fakeHandler = async (request, response) => {
 		if (count === 0) return watchCall("page-state-read", "read_file", { path: `${stateRoot}/page-watch/release.json` });
 		if (count === 1) return watchCall("page-check-fetch", "fetch_url", { url });
 		if (count === 2 && changed) return watchCall("page-state-write", "write_file", { path: `${stateRoot}/page-watch/release.json`, content: JSON.stringify({ name: "Fixture release", url, mode: "text", watch: "released", kind: "appears", value: "released", seen: [], misses: 0, last_at: "check", job: "page-watch release" }) });
-		return stream(response, { content: changed ? `released appeared\nwaiting to released\n${url}` : "[SILENT]" });
+		return changed ? stream(response, { content: `released appeared\nwaiting to released\n${url}` }) : nothingNew();
 	}
 	if (user.includes("acceptance: run watch job")) {
 		if (!hasToolAfterLatestUser(body)) return watchCall("watch-run", "cronjob", { action: "run", job_id: user.split("acceptance: run watch job ")[1].trim() });
 		return stream(response, { content: "WATCH JOB STARTED" });
 	}
-	if (user.includes("acceptance: replace skill proposal")) return stream(response, { content: `I wrote the replacement skill.\n\nAdd ${replacementSkillSource} as a skill` });
-	if (user.includes("acceptance: invalid skill proposal")) return stream(response, { content: `This folder is ready to inspect.\n\nAdd ${invalidSkillSource} as a skill` });
+	const addSkill = (done, path) => hasToolAfterLatestUser(body) ? stream(response, { content: done }) : watchCall("skill-add", "agent_skill", { action: "add", path });
+	if (user.includes("acceptance: replace skill proposal")) return addSkill("I wrote the replacement skill.", replacementSkillSource);
+	if (user.includes("acceptance: invalid skill proposal")) return addSkill("This folder could not be added.", invalidSkillSource);
 	if (user.includes("acceptance: make a skill")) {
 		if (toolCountAfterLatestUser(body) === 0) return stream(response, { tool_calls: [{ index: 0, id: "skill-draft-write", type: "function", function: { name: "write_file", arguments: JSON.stringify({ path: `~\\Agent_b\\skills\\fixture-skill\\SKILL.md`, content: "---\nname: fixture-skill\ndescription: Drafts a fixture report when asked.\n---\n# Fixture skill\n1. Write the fixture report.\n" }) } }] }, "tool_calls");
-		return stream(response, { content: `I wrote the requested skill.\n\nAdd ${operatorSkillDraftSource} as a skill` });
+		if (toolCountAfterLatestUser(body) === 1) return watchCall("skill-add", "agent_skill", { action: "add", path: operatorSkillDraftSource });
+		return stream(response, { content: "I wrote the requested skill." });
 	}
 	if (user.includes("acceptance: read invalid skill reason")) return stream(response, { content: joined.includes("skill proposal refused:") && joined.includes("SKILL.md is missing") ? "INVALID SKILL REASON SEEN" : "INVALID SKILL REASON MISSING" });
   // Item 2fg: the walk's step 3 — a 60 s tool the operator stops.
@@ -1198,11 +1203,11 @@ if (cronOnly) {
 	assert.match(JSON.stringify(ledgerNotices().at(-2)), /ledger: 1 expiring.*Fixture chicken/s);
 	assert.match(await scheduledReply("ledger daily"), /ledger: 1 expiring.*Fixture chicken.*Fixture rent due/s);
 	ledgerDailyCase = "silent";
-	assert.equal((await runJob("ledger daily")).trim(), "[SILENT]");
+	assert.equal((await runJob("ledger daily")).trim(), "NOTHING NEW");
 	assert.equal(ledgerNotices().length, noticesBefore + 2);
 	await writeFile(ledgerCSV, "item,qty,unit,price,store,bought,category,use_by,status\nFixture expired,1,each,2,Fixture Market,2026-10-20,food,2026-10-25,\n");
 	ledgerDailyCase = "gone";
-	assert.equal((await runJob("ledger daily")).trim(), "[SILENT]");
+	assert.equal((await runJob("ledger daily")).trim(), "NOTHING NEW");
 	assert.match(await readFile(ledgerCSV, "utf8"), /2026-10-25,gone/);
 	record("included-ledger-daily-scripted-2xg");
 	await writeFile(ledgerCSV, `item,qty,unit,price,store,bought,category,use_by,status\n${ledgerCSVRows(ledgerGroceryRows)}\n`);
@@ -1244,7 +1249,7 @@ if (cronOnly) {
 	const priceState = join(profileData, "skill-state", "price-watch", "chair.json");
 	await waitFileContains(priceState, '"target":900');
 	assert.equal(JSON.parse(await readFile(join(profileData, "cron", "jobs.json"), "utf8")).filter((job) => job.name === "price-watch chair").length, 1);
-	assert.match(await runJob("price-watch chair"), /\[SILENT\]/);
+	assert.match(await runJob("price-watch chair"), /NOTHING NEW/);
 	assert.equal(notificationPosts.filter((post) => JSON.stringify(post).includes("price-watch chair")).length, 0);
 	watchPrice = 900;
 	assert.match(await runJob("price-watch chair"), /900 USD/);
@@ -1254,7 +1259,7 @@ if (cronOnly) {
 	assert.match(JSON.stringify(priceNotices[0]), /900 USD/);
 	assert.match(JSON.stringify(priceNotices[0]), /watch-price/);
 	assert.match(await scheduledReply("price-watch chair"), /900 USD/);
-	assert.match(await runJob("price-watch chair"), /\[SILENT\]/);
+	assert.match(await runJob("price-watch chair"), /NOTHING NEW/);
 	assert.equal(notificationPosts.filter((post) => JSON.stringify(post).includes("price-watch chair")).length, 1);
 	const beforeMissingJobs = JSON.parse(await readFile(join(profileData, "cron", "jobs.json"), "utf8")).length;
 	await send("acceptance: price-watch missing");
@@ -1263,7 +1268,7 @@ if (cronOnly) {
 	record("included-price-watch-scripted-end-to-end");
 	await send("acceptance: page-watch start");
 	await waitFileContains(join(profileData, "skill-state", "page-watch", "release.json"), '"value":"waiting"');
-	assert.match(await runJob("page-watch release"), /\[SILENT\]/);
+	assert.match(await runJob("page-watch release"), /NOTHING NEW/);
 	assert.equal(notificationPosts.filter((post) => JSON.stringify(post).includes("page-watch release")).length, 0);
 	watchPhrase = "released";
 	assert.match(await runJob("page-watch release"), /released appeared/);
@@ -1286,7 +1291,7 @@ if (cronOnly) {
 		if (!loudOutput || !quietOutput) await sleep(250);
 	}
 	assert.match(loudOutput, /REAL CLOCK LOUD ANSWER/);
-	assert.match(quietOutput, /\[SILENT\] REAL CLOCK QUIET ANSWER/);
+	assert.match(quietOutput, /\[SILENT\]/);
 	assert.equal(loud.owner?.id, created.id);
 	assert.equal(quiet.owner?.id, created.id);
 	assert.match(await scheduledReply("Real clock loud"), /REAL CLOCK LOUD ANSWER/);
@@ -1414,7 +1419,7 @@ if (realModel) {
 		await writeFile(join(replacementSkillSource, "new-only.txt"), "new\n");
 		await page.setViewportSize({ width: 1280, height: 860 });
 		await setTask("acceptance: invalid skill proposal");
-		const refused = await waitEvent(sessionID, (event) => event.type === "message.appended" && event.data?.message?.role === "harness" && String(event.data.message.content || "").includes("SKILL.md is missing"), "invalid skill refusal");
+		const refused = await waitEvent(sessionID, (event) => event.type === "message.appended" && event.data?.message?.role === "tool" && String(event.data.message.content || "").includes("SKILL.md is missing"), "invalid skill refusal");
 		assert.match(refused.data.message.content, new RegExp(invalidSkillSource.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 		assert.equal(await page.locator("#chat-pending-approval .approval-card").count(), 0);
 		await setTask("acceptance: read invalid skill reason");

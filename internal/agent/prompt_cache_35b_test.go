@@ -80,7 +80,7 @@ func newCacheRig(t *testing.T, nctx int) *cacheRig {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
 	cfg.Context.Accounting = "estimated"
-	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 	connection := cfg.Connections[0]
 	connection.ID, connection.BaseURL, connection.Model = "main", model.URL, "stand-in"
 	connection.Context.NCtx, connection.Context.ReserveOutput = nctx, 4096
@@ -223,7 +223,7 @@ func TestEveryRequestOnlyAddsToTheOneBefore35b(t *testing.T) {
 			t.Fatalf("request %d prompt_prefix = %q", index+2, prefix)
 		}
 	}
-	for _, told := range []string{"The prior run was stopped by you.", "The prior run was stopped. The full abort record remains in the chat.", "Recorded run recovery."} {
+	for _, told := range []string{"The prior run was stopped by you.", "The prior run was stopped. The full abort record remains in the chat."} {
 		if !rig.sent(told) {
 			t.Fatalf("the model was not told %q", told)
 		}
@@ -239,7 +239,7 @@ func TestANewRunInALongChatOnlyAddsItsMessage35b(t *testing.T) {
 		rig.item.Append(events.Message{ID: fmt.Sprintf("h-u-%d", index), Role: "user", Category: "history", Content: turn},
 			events.Message{ID: fmt.Sprintf("h-a-%d", index), Role: "assistant", Category: "history", Content: turn})
 	}
-	// the run before leaves what a new run carries: failures in its recovery record
+	// the runs before leave failures; the history still shows them, so nothing repeats them
 	rig.failures = cacheFailureScript
 	rig.run("First question.", "r1", false)
 	rig.run("Second question.", "r2", false)
@@ -259,7 +259,7 @@ func TestANewRunInALongChatOnlyAddsItsMessage35b(t *testing.T) {
 	for _, message := range next[len(previous):] {
 		added += string(message)
 	}
-	if !strings.Contains(added, "Third question.") || !strings.Contains(added, "Recorded run recovery.") {
-		t.Fatalf("the new run's request did not add its message and record at the end: %.400s", added)
+	if !strings.Contains(added, "Third question.") || strings.Contains(added, recoveryNotePrefix) {
+		t.Fatalf("the new run's request did not add only its message at the end: %.400s", added)
 	}
 }

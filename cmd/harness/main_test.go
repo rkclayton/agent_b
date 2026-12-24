@@ -41,7 +41,7 @@ func scheduledFixture(t *testing.T, modelURL string) (*scheduledRuns, string) {
 func scheduledFixtureOnDisk(t *testing.T, modelURL, root string, restore bool) (*scheduledRuns, *events.Writers, *projection.Store) {
 	t.Helper()
 	cfg := config.Defaults(root)
-	cfg.Approval.Mode, cfg.Context.Accounting = config.ApprovalModeOff, "estimated"
+	cfg.Approval.Mode, cfg.Context.Accounting = config.ApprovalModeBoundaryOnly, "estimated"
 	cfg.Connections[0].BaseURL = modelURL
 	cfg.Connections[0].Model = "fixture"
 	cfg.Connections[0].Context.NCtx = 32768
@@ -70,7 +70,7 @@ func scheduledFixtureOnDisk(t *testing.T, modelURL, root string, restore bool) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner := agent.NewRunner(bus, tools.New(tools.NewShell(cfg.Shell)), prompt, connection, settings)
+	runner := agent.NewRunner(bus, tools.New(tools.NewShell(cfg.Shell), tools.ScheduleState{}), prompt, connection, settings)
 	scheduler := agent.NewScheduler(runner, registry, bus, settings)
 	if restore {
 		loaded, floor, err := restoreRetainedChats(writers, registry, bus, 0, projector)
@@ -464,7 +464,7 @@ func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 	var requests atomic.Int32
 	var fixture atomic.Pointer[scheduledRuns]
 	modelInputs := make(chan string, 1)
-	answers := []string{"First answer", "[SILENT] Second answer", "Third answer", "After restart"}
+	answers := []string{"First answer", "[SILENT]", "Third answer", "After restart"}
 	for len(answers) < 51 {
 		answers = append(answers, fmt.Sprintf("Later answer %d", len(answers)+1))
 	}

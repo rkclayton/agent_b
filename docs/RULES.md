@@ -18,7 +18,7 @@ Reviewed on 2026-12-17.
 | Skills off | A scheduled job's settings require a skill and the selected agent has Skills switched off when the run starts. The message directs you to turn on Skills in Agents → Skills & Tools and try again. | `skills_disabled` | Agents → Skills & Tools | planner, item 37f |
 | **The model's context** |  |  |  |  |
 | Context exhausted | The next request cannot fit the model window, even after compaction, or the server reports that its context is exhausted. The fixed prompt (system, skills, memory and tools) must fit under the ceiling — the window less the output reserve, one eighth of the window up to 32,768 — or the run stops before any request with "fixed prompt is N tokens and does not fit the M-token window" (item 36s). | `context_exhausted` | connection context | not asked for; found 2026-12-17 |
-| Cycle detected | One tool's loop key gives the same result again: three times tells the model once; six ends the run as `cycle` when Ask about is Outside the chat's folder, or asks you otherwise. A different key starts a new streak. The same call with identical arguments and an identical result for the whole repeat window also ends it. | `cycle` | always; repeat window: cycle_window | not asked for; found 2026-12-17 |
+| Cycle detected | One tool's loop key gives the same result again: three times tells the model once; six ends the run as `cycle` when Ask about is Outside the chat's folder, or asks you otherwise. An installation that had the retired choice Off is asked too. A different key starts a new streak. The same call with identical arguments and an identical result for the whole repeat window also ends it. | `cycle` | always; repeat window: cycle_window | not asked for; found 2026-12-17 |
 | Finished normally | The model completes the task. | `done` | always | not asked for; found 2026-12-17 |
 | Length reached | The model response reaches its output length, or one answer passes its answer ceiling. If the limit cuts a tool call off, the run ends at that reply. | `length` · The model's tool call was cut off | connection context | not asked for; found 2026-12-17 |
 | Work until done | A reply without a tool call leaves tasks from this run open, including an empty reply. The run continues with a reminder. It stops after two consecutive reminders with the same list of tasks from this run, or after three without a tool call. Tasks left from an earlier run are not reminded. | `tasks_stuck` · The stop names the limit reached | always | you 2026-12-17 “of course i want him to work until done”, item 3af and item 3an; you 2026-12-21 “oh wow yes .. thats a problem”, item 3c9 |
@@ -164,7 +164,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Summaries merged | Experimental, off unless set. With "Merge summaries after" above 0, a compaction keeps the earlier summaries as written and never summarises them again; once that many are carried, the chat's model merges them into one, reading back into the chat with recall where they leave a gap. A failed merge keeps them and the run goes on. | "Reviewing this chat's summaries" while it runs; the chat row "<n> summaries merged into one · <k> recalls" or "<n> summaries kept · merge failed" | Settings → About → Experimental → Merge summaries after | you 2026-12-20 “take the last 10 summaries, read them all and make it 1 summary, read back in chat to fill gaps as needed. use recall tool”, item 3c0 |
 | Older results on restore | A retained result predates the latest user message anchored by a run. The restored context holds a stub while the journal retains the original. | `[elided: %s %s, %d tokens]` | retained-chat restore | not asked for; found 2026-11-29 |
 | Answer cut off | Output that reached its limit or ceiling is kept and marked. When thinking consumes the full output limit before an answer, the stop detail names that limit. | `[truncated]` | connection context | not asked for; found 2026-11-29 |
-| Chat authorship | Recall names the author of each message. Internal notes stay separate from your words and the agent’s replies. Recovery refers to message IDs without repeating your words. A partial read alone does not keep an old task open. | Recall author | always | you 2026-12-15 “agent b put a harness note in a chat, thought it was from me and answered it”, item 38s |
+| Chat authorship | Recall names the author of each message. Internal notes stay separate from your words and the agent’s replies. After a compaction or a restart one sentence names what failed, by message ID, without repeating your words. A partial read alone does not keep an old task open. | Recall author | always | you 2026-12-15 “agent b put a harness note in a chat, thought it was from me and answered it”, item 38s |
 | **Tool output** |  |  |  |  |
 | Cursor-paged reads | A page with no records repeats the cursor just used. The read ends as partial. | `empty page repeated its cursor` | service batch reads | planner, item 36w |
 | Command output | Capture reaches 1 MiB, or output exceeds the configured head and tail line allowance. | `output bytes omitted at the 1 MiB capture bound`, `lines omitted` | shell → output line limits; fixed capture bound | not asked for; found 2026-11-29 |
@@ -208,7 +208,7 @@ cmd/harness 1828 6085c380d6d2a4ed95532f72dd3b67c7b34f0e955774a8f02b9d2babe280cf7
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1902 6d2a7cb234bf2ea822d232277c9eb4976665885ebc6796cafa64d7b6169b073e
+internal/agent 1889 a3122a8a8e074284e2b65e298b1a1162249a28777f7422e9b72a36d0e9f59b06
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1336 d9c2eab8638f4766e6ce02acac8817a731016b2b19603d26a50651d585b063e3
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -217,20 +217,20 @@ internal/capturing 352 87f38c6ada7f9a8f6e47aa6ae597ed49fcc4687bf3d69a7f259621338
 internal/chats 211 3aea01e9c2a84d1be7f831f6e3cd2ff4584a295dec5019a48ba3e82f6f26771c
 internal/chatstore 332 dc240d06e81447724e098d9b0bcd916dd609be185142eebcc1b7d0c9ccd57c32
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
-internal/config 527 d34805a060e9f9121ae422659cea99e6f02428c02f542c6bd09e38830cb9ba49
+internal/config 527 5e074bfdde867fcbde668827ed60ad1a4a417b0b6a6d34f617f0b83666595819
 internal/connections 84 c10f10c30f4e78ccb1cbeda1e4152a1bc17d7ee68bd62acb40219425b2536e99
 internal/context 100 630c467c5b73748f6683de731158a2fe506c91696a7c10de1069de13932710ad
 internal/credential 382 56f4dc861248f3e2d42663c8ee2d5f5d063d46ec8faa18f1951c59f80c000e6c
-internal/cron 337 3a5ee69e2ed3f31c8aeab2017645300ac6515b40b219588e48f710c0ae4c9fc3
+internal/cron 341 14c8bbd118bfcbff955392d1dc87d6b870c8654ecb1c9cf32442508d9e4d1cd8
 internal/delivery 55 f89a66b1c416b3db429b988e238201c481183d637ddf5dd27b988035f7c236a5
 internal/detection 7 e7c2e41758898ae3032dfe954173e2263e65db625bbf517c0c56199865721d3e
 internal/direct 217 f5ef21626109ab2a83fae0d4732550c03c03d15c0ce3c9920d4cc4c8b9c20939
 internal/entra 65 40d9cc9e322cf13fc30a313035102b9100bc970f1f4da46832399729608e922b
-internal/events 471 cb3b1b130965284e0ca79224e47b0eb63c46050b3d34f5f0192f62fea990a730
+internal/events 461 7db740fccf0f3bf71d084cefaa956bf9c1bc0fd38f9fa7b272d575918055ed19
 internal/frame 217 d949b801b8069467f0e1008bcbec812ed529b36f59ee90bba3ed21d0bb3876a0
 internal/google 76 89183382ec5aff817f541d98c54e2656fb87493d1723fd6e032e0cf1fc9f92af
 internal/hostplatform 246 03bb494e4237a72c838fc77cba5a219ec3ecc2eac6827972cc2e8a8e3ed28d4d
-internal/llm 348 42e2326f2d94f4c15b7e4f2ca66bf03988617db048744d9e719c36da8135333f
+internal/llm 346 a9dd164f8d3a9e6ca3c1cb7cfb7fa24e759cbaa8507302697164ddebf2fb40e7
 internal/mcp 54 a522edeaf928e9f40a849c2e46f7cbb1f4121604ab42ab97523ace42bd3a1e00
 internal/memory 582 6f1bd94efd28694a391005db273bf74d90e739321182047633097d06d7079351
 internal/modelinstall 645 f7693a05c8113d24d031e4c8bf3573ddd38f8a92f35d694fec22b496b3ed973a
@@ -241,18 +241,18 @@ internal/permissionpolicy 16 e428529c4d97ff1d3c88d702bd1e6a9fa3467304aeb8568839a
 internal/phoneaccess 231 acb84461c451ccd5161cfd6cd90c38cdaef643b70e355048fedccae8b37c0de1
 internal/probe 166 a15a73b65b71cc64f717ce2bc18910cd43c79b2a715eaa0373830e80e46549e2
 internal/profiles 140 e1fcd9138f8d87a85917ee2a855e742502d46c9940cbe2c822ba744c8874226e
-internal/projection 538 4f443ba2a8309bb7a897d8d79ae44d5f613433f537dec56266ab2eaedb5bfae1
+internal/projection 538 d8b0891d35f0a25bebdaf96c6d17abb7cf3dffca8ec356668c34b9cbf1ce27cd
 internal/projectorpins 147 2bcb3de2c55df558ec4c2fb752681b66f96f269db19d0c01d00effb3e02ac822
 internal/quietproc 11 c2346112392b5bec3dcaec831af3b8a2d19ceb3a41b3760dbbbedb6a7483de6f
 internal/recorder 121 e2914cbb3dd0c58c368d969a902ed723752a3eb110f91b714df756412061d899
 internal/runner 528 f371b23ccb2566672327e03be71bfdc5a40527a89bc02c67d4afe1703fd106dd
-internal/session 672 f0d87c4a7bc3219690ac04fbf397e56430525714a32326608bce19e6c2cc210f
+internal/session 673 770614bee353a1f6df888f4bd6845ea93fded307d5572967aef07053a48b9418
 internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe1062678b6
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 154 eaeb8edb924af7a9d110a2e4bf07f6b542864f930a823a4267276d3c4d96662d
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 4004 e71f5262697fa3ce31a0e000fa0c5e9d47d2324b9cf423ad9d5baa9705078c5b
+internal/tools 3966 98883f9c7922e94c35a59b43d8b6fa9a4c12df6214fc09e7f246fdbf31e811eb
 internal/updater 331 62ef1fd4a7f88f60a8dedca4f8ba07dd38e3d32b9d2a0f448297a8062af309b3
-internal/web 4013 9261da27e2b84841b040307d11b08ec481d75e6851586b6e1f90738367927163
+internal/web 4000 0440a828ad73621f36bd6750ad6ba849d49615d6b00cffa950a096c057634738
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

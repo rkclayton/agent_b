@@ -194,6 +194,9 @@ type Cron struct {
 type Approval struct {
 	Mode           string `json:"mode"`
 	ConfirmOnPhone bool   `json:"confirm_on_phone,omitempty"`
+	// AskOnRepeat is set when a saved "off" was read: that mode paused a run that kept
+	// repeating a step and asked, where boundary-only ends it.
+	AskOnRepeat bool `json:"ask_on_repeat,omitempty"`
 }
 
 type Deliver struct {
@@ -265,7 +268,6 @@ const (
 	ApprovalModeBoundaryOnly = "boundary-only"
 	ApprovalModeMutating     = "mutating"
 	ApprovalModeAll          = "all"
-	ApprovalModeOff          = "off"
 	DeliverModeChips         = "chips"
 	DeliverModeFolder        = "folder"
 	DeliverModeBoth          = "both"

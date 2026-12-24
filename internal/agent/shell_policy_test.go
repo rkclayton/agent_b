@@ -81,7 +81,7 @@ func nextApprovalEvent(t *testing.T, eventCh <-chan events.Event) events.Event {
 func TestShellApprovalMatrix(t *testing.T) {
 	modes := []string{
 		config.ApprovalModeBoundaryOnly,
-		config.ApprovalModeOff,
+		config.ApprovalModeBoundaryOnly,
 		config.ApprovalModeMutating,
 		config.ApprovalModeAll,
 	}

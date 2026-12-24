@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -574,77 +573,41 @@ func (s *Server) discoverSkillFolder(root string) (skillFolderPreview, error) {
 	return result, nil
 }
 
-func (s *Server) Proposal(ctx context.Context, chat *session.Session, runID string) (string, error) {
-	if role := chat.Snapshot().Role; role == "c" || role == "e" {
-		return "", nil
+// AddSkillFromChat raises the install card for a skill folder or ZIP the agent names.
+func (s *Server) AddSkillFromChat(ctx context.Context, chat *session.Session, path string) (string, error) {
+	snapshot := chat.Snapshot()
+	if snapshot.Role == "c" || snapshot.Role == "e" {
+		return "", errors.New("only the chat's own agent can add a skill")
 	}
-	messages := chat.MessagesCopy()
-	if len(messages) > 0 && messages[len(messages)-1].Role == "assistant" {
-		if source, ok := requestedSkillPath(messages[len(messages)-1].Content); ok {
-			return s.proposeSkill(ctx, chat, runID, source)
-		}
+	source := filepath.FromSlash(strings.TrimSpace(path))
+	if !filepath.IsAbs(source) {
+		return "", errors.New("add needs the absolute path of a skill folder or ZIP")
 	}
-	operatorRoot, err := s.ConfigSnapshot().ResolvedExchangeFolder()
-	if err != nil {
-		return "", err
-	}
-	root := filepath.Join(operatorRoot, "skills")
-	entries, _ := os.ReadDir(root)
-	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(root, entry.Name(), "SKILL.md")); err != nil {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(s.profileRoot(), "skills", entry.Name())); err == nil {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(s.profileRoot(), "skills", ".included", entry.Name())); err == nil {
-			continue
-		}
-		return s.proposeSkill(ctx, chat, runID, filepath.Join(root, entry.Name()))
-	}
-	return "", nil
-}
-
-var addSkillPattern = regexp.MustCompile(`(?i)^\s*add\s+(.+?)\s+as\s+a\s+skill[.!]?\s*$`)
-
-func requestedSkillPath(text string) (string, bool) {
-	lines := strings.Split(strings.TrimSpace(text), "\n")
-	match := addSkillPattern.FindStringSubmatch(strings.TrimSpace(lines[len(lines)-1]))
-	if len(match) != 2 {
-		return "", false
-	}
-	value := strings.Trim(strings.TrimSpace(match[1]), `"'`)
-	if !filepath.IsAbs(filepath.FromSlash(value)) {
-		return "", false
-	}
-	return filepath.Clean(filepath.FromSlash(value)), true
+	return s.proposeSkill(ctx, chat, snapshot.Run.RunID, filepath.Clean(source))
 }
 
 func (s *Server) proposeSkill(ctx context.Context, chat *session.Session, runID, source string) (string, error) {
 	item, body, files, err := skills.InspectSource(source, s.cfg.Tools.Attachments.MaxBytes)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return fmt.Sprintf("skill proposal refused: %s: SKILL.md is missing", displaySkillPath(source)), nil
+			return "", fmt.Errorf("skill proposal refused: %s: SKILL.md is missing", displaySkillPath(source))
 		}
-		return fmt.Sprintf("skill proposal refused: %s: %s", displaySkillPath(source), err), nil
+		return "", fmt.Errorf("skill proposal refused: %s: %w", displaySkillPath(source), err)
 	}
 	if !item.Valid {
-		return fmt.Sprintf("skill proposal refused: %s: %s", displaySkillPath(source), item.Reason), nil
+		return "", fmt.Errorf("skill proposal refused: %s: %s", displaySkillPath(source), item.Reason)
 	}
 	root := filepath.Join(s.profileRoot(), "skills")
 	if _, err := os.Stat(filepath.Join(root, ".included", item.Name)); !os.IsNotExist(err) {
 		if err != nil {
-			return fmt.Sprintf("skill proposal refused: included skill %q could not be checked: %s", item.Name, err), nil
+			return "", fmt.Errorf("skill proposal refused: included skill %q could not be checked: %w", item.Name, err)
 		}
-		return fmt.Sprintf("skill proposal refused: included skill %q cannot be replaced", item.Name), nil
+		return "", fmt.Errorf("skill proposal refused: included skill %q cannot be replaced", item.Name)
 	}
 	_, statErr := os.Stat(filepath.Join(root, item.Name))
 	replacing := statErr == nil
 	if statErr != nil && !os.IsNotExist(statErr) {
-		return "skill proposal refused: " + statErr.Error(), nil
+		return "", fmt.Errorf("skill proposal refused: %w", statErr)
 	}
 	args := map[string]any{"skill_md": body, "files": files, "warnings": item.Warnings}
 	cardName := "Add skill " + item.Name + "?"

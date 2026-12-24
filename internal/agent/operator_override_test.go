@@ -44,7 +44,7 @@ func (t *overrideTestTool) CallAsOperator(_ context.Context, _ *session.Session,
 }
 
 func TestOperatorOverrideRequiresApprovalEvenWhenApprovalModeOff(t *testing.T) {
-	testOperatorOverrideRequiresApproval(t, config.ApprovalModeOff)
+	testOperatorOverrideRequiresApproval(t, config.ApprovalModeBoundaryOnly)
 }
 
 func TestOperatorOverrideRequiresApprovalInBoundaryOnlyMode(t *testing.T) {
@@ -117,7 +117,7 @@ func TestOperatorOverrideDenialDoesNotRetry(t *testing.T) {
 	eventCh, unsubscribe := bus.Subscribe()
 	defer unsubscribe()
 	cfg := config.Defaults(t.TempDir())
-	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 	tool := &overrideTestTool{}
 	runner := &Runner{bus: bus, tools: tools.New(tool), cfg: func() config.Config { return cfg }}
 	runner.gate = NewGate(bus, runner.cfg)
@@ -162,7 +162,7 @@ func TestFileToolOperatorOverrideUsesPathAndExactCall(t *testing.T) {
 	eventCh, unsubscribe := bus.Subscribe()
 	defer unsubscribe()
 	cfg := config.Defaults(t.TempDir())
-	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 	tool := &overrideTestTool{name: "read_file"}
 	runner := &Runner{bus: bus, tools: tools.New(tool), cfg: func() config.Config { return cfg }}
 	runner.gate = NewGate(bus, runner.cfg)

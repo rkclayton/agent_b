@@ -15,7 +15,7 @@ import (
 
 func TestScheduledGuidanceTracksExecutionPolicy37i(t *testing.T) {
 	cfg := config.Defaults(t.TempDir())
-	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 	r := NewRunner(events.NewBus(), tools.New(), nil, nil, func() config.Config { return cfg })
 	chat := &session.Session{ID: "fixture", Unattended: true}
 	ctx := session.WithScheduledRun(t.Context())
@@ -30,7 +30,9 @@ func TestScheduledGuidanceTracksExecutionPolicy37i(t *testing.T) {
 
 	before := guidance()
 	assertText(before, "Approvals are unavailable in unattended runs.")
-	assertText(before, "Routine policy approvals are off.")
+	if strings.Contains(before, "normally asks before") {
+		t.Fatal("guidance names a routine approval that is not asked")
+	}
 	assertText(before, "if this chat reads outside content")
 	assertText(before, "call_service aggregate")
 	chat.MarkOutsideContent("a web page")
@@ -49,7 +51,7 @@ func TestScheduledGuidanceTracksExecutionPolicy37i(t *testing.T) {
 	if strings.Contains(all, "Saved JSON arithmetic uses") {
 		t.Fatal("guidance offered an approval-dependent alternative in approval mode all")
 	}
-	cfg.Approval.Mode = config.ApprovalModeOff
+	cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 
 	assertText(scheduledPolicyDenial(ctx, chat), "run the step attended")
 	chat.Unattended = false

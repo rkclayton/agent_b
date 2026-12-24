@@ -130,8 +130,6 @@ func (r *Runner) interactiveCapabilityGuidance(chat *session.Session, capabiliti
 	}
 	if len(confirmations) > 0 {
 		lines = append(lines, "Routine policy asks before: "+strings.Join(confirmations, ", ")+".")
-	} else if facts.Approval == config.ApprovalModeOff {
-		lines = append(lines, "Routine policy approvals are off; folder, credential and operating-system access still apply.")
 	}
 	if facts.Helper && chat.ReadGrant != "" {
 		lines = append(lines, "This helper has one destination-bound read grant. Its tool reference describes that grant.")

@@ -49,7 +49,7 @@ func TestQuickCheckDecidesBeforeTheCard34g(t *testing.T) {
 			defer model.Close()
 			root := t.TempDir()
 			cfg := config.Defaults(root)
-			cfg.Approval.Mode = config.ApprovalModeOff
+			cfg.Approval.Mode = config.ApprovalModeBoundaryOnly
 
 			cfg.Shell.QuickCheckUntrusted = test.on
 			connection := cfg.Connections[0]

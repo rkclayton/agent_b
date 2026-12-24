@@ -150,11 +150,9 @@ func (h *runRecovery) begin(pin, runID string) {
 	}
 }
 
-// journalRecovery writes the run's recovery record into the chat once, at the run's
-// start and after a compaction, when there is one to show and it differs from the last
-// one written. Item 35b: it used to be rebuilt at the end of every request and moved
-// ahead of the user's message, so every recorded failure changed text the server had
-// already read. Written once, it is sent where it was written, as every note is.
+// journalRecovery writes one sentence about earlier failures into the chat, after a
+// restart and after a compaction, when it differs from the last one written. Item 35b:
+// written once, it is sent where it was written, as every note is.
 func (x *runState) journalRecovery() {
 	if !x.showRecovery {
 		return
@@ -163,14 +161,9 @@ func (x *runState) journalRecovery() {
 	if note == "" {
 		return
 	}
-	// what the model is told from here; tellRecoveryChanges adds only what changes
-	x.toldFailures = map[string]string{}
-	for _, failure := range x.recovery.Failures {
-		x.toldFailures[failure.Key] = recoveryFailureNoticeKey(failure)
-	}
 	messages := x.s.RunMessages()
 	for index := len(messages) - 1; index >= 0; index-- {
-		if messages[index].Role == llm.RoleHarness && strings.HasPrefix(messages[index].Content, events.RecoveryNoteHeader) {
+		if messages[index].Role == llm.RoleHarness && strings.HasPrefix(messages[index].Content, recoveryNotePrefix) {
 			if messages[index].Content == note {
 				return
 			}
@@ -178,44 +171,6 @@ func (x *runState) journalRecovery() {
 		}
 	}
 	x.r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, note)
-}
-
-// recoveryUpdateHeader opens the line that tells the model, at the end of the chat,
-// which recorded failures changed during a run that was shown its record.
-const recoveryUpdateHeader = "Recorded run recovery update. Failures whose state changed since the record above."
-
-// tellRecoveryChanges appends one short line naming the failures that changed since the
-// model was last told, when this run was shown its record. The record itself is not
-// written again: its other parts matter after a compaction or a restart, and are
-// shown then.
-func (x *runState) tellRecoveryChanges() {
-	if !x.showRecovery || x.toldFailures == nil {
-		return
-	}
-	var changed []recoveryFailure
-	for _, failure := range x.recovery.Failures {
-		fingerprint := recoveryFailureNoticeKey(failure)
-		if x.toldFailures[failure.Key] != fingerprint {
-			changed = append(changed, failure)
-			x.toldFailures[failure.Key] = fingerprint
-		}
-	}
-	if len(changed) == 0 {
-		return
-	}
-	data, err := json.Marshal(map[string]any{"failures": changed})
-	if err != nil || len(data) > recoveryRecordBytes {
-		return
-	}
-	x.r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, recoveryUpdateHeader+"\n"+string(data))
-}
-
-func recoveryFailureNoticeKey(failure recoveryFailure) string {
-	if failure.Command != nil && failure.Command.RetryKey != "" {
-		return failure.Key + ":" + failure.Resolved
-	}
-	data, _ := json.Marshal(failure)
-	return string(data)
 }
 
 func (x *runState) saveRecovery() {
@@ -255,15 +210,33 @@ func (h runRecovery) save(s *session.Session) error {
 	return os.Rename(file.Name(), filepath.Join(dir, "recovery.json"))
 }
 
+const recoveryNotePrefix = "Before this point, "
+
+// note is what the model is told after a compaction or a restart: the actions that
+// failed and were not put right since, each with the message that holds its result.
 func (h runRecovery) note() string {
-	if !h.active() {
+	var failed []string
+	for _, failure := range h.Failures {
+		if failure.Resolved != "" || len(failure.Attempts) == 0 {
+			continue
+		}
+		what := failure.Operation
+		if failure.Command != nil {
+			switch command := failure.Command; {
+			case command.State == "exited" && command.Exit != nil:
+				what += fmt.Sprintf(" with exit %d", *command.Exit)
+			case command.State == "unknown" || command.State == "interrupted" || command.State == "cancelled":
+				what += " cut off with its result unknown"
+			case command.State != "exited":
+				what += " " + strings.ReplaceAll(command.State, "_", " ")
+			}
+		}
+		failed = append(failed, fmt.Sprintf("%s (message %s)", what, failure.Attempts[len(failure.Attempts)-1].Evidence))
+	}
+	if len(failed) == 0 {
 		return ""
 	}
-	data, err := json.Marshal(h)
-	if err != nil || len(data) > recoveryRecordBytes {
-		return ""
-	}
-	return events.RecoveryNoteHeader + "\n" + string(data)
+	return recoveryNotePrefix + "these actions failed and have not succeeded since: " + strings.Join(failed, ", ") + "."
 }
 
 func (h *runRecovery) compactionResults(chat *session.Session) []events.CompactionResult {
@@ -449,9 +422,6 @@ func (h *runRecovery) priorCommandEvidence(out tools.CommandOutcome, runID strin
 }
 
 func commandCause(outcome tools.CommandOutcome) string {
-	if outcome.Steps != nil && outcome.Steps.FirstFailed > 0 {
-		return "command_step_failed"
-	}
 	if outcome.State == "exited" && outcome.Failed() {
 		return "nonzero_exit"
 	}
@@ -516,15 +486,10 @@ func (x *runState) recordCommand(outcome tools.CommandOutcome, evidence string) 
 		switch {
 		case outcome.VerificationStatus == "skipped":
 			status, basis = "skipped", "test_status"
-		case outcome.Steps != nil && outcome.Steps.FirstFailed > 0:
-			status, basis = "failed", "step_status"
 		case outcome.Failed():
 			status = "failed"
 		case outcome.Passed():
 			status = "passed"
-			if outcome.Steps != nil {
-				basis = "step_status"
-			}
 		}
 		key := commandRecoveryKey(outcome)
 		h.recordCheck(recoveryCheck{Operation: "command", Key: key, Evidence: evidence, Status: status, Basis: basis})

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -55,7 +56,6 @@ type runState struct {
 	processOrder              []string
 	showRecovery              bool
 	guardLines                []string
-	toldFailures              map[string]string
 	projectHints              map[string]bool
 	guards                    *runGuards
 	currentReasoning          map[string]bool
@@ -295,7 +295,10 @@ func (x *runState) start() runOutcome {
 	x.templateRetryTried = false
 	x.guards = newRunGuards(x.runCfg.CycleWindow).withLoopKey(x.r.tools.LoopKey)
 	x.currentReasoning = map[string]bool{}
-	x.journalRecovery()
+	// While the chat stays open its history still shows what failed.
+	if x.s.FirstRunHere() {
+		x.journalRecovery()
+	}
 	// After handing off unfinished work, keep this run's evidence separately.
 	if x.showRecovery && !x.recovery.resume && x.recovery.Task != x.s.RunPin() {
 		x.recovery = runRecovery{Version: 1, Task: x.s.RunPin()}
@@ -878,9 +881,6 @@ func (x *runState) callModelStep() runOutcome {
 
 func (x *runState) readAnswer() runOutcome {
 	r := x.r
-	// item 343 check 5: the recovery record is sent to the model; when the model
-	// repeats it in its reply, that copy is not the model's prose and is not kept.
-	x.response.Content = events.StripRecoveryEcho(x.response.Content)
 	r.budget.RecordUsage(x.s.ID, x.response.Usage.PromptTokens, x.response.Usage.CachedTokens)
 	r.promptViews.measured(x.s, x.response.Usage.PromptTokens)
 	if r.modelAnswered != nil {
@@ -929,9 +929,9 @@ func (x *runState) readAnswer() runOutcome {
 		reasoningTokens, reasoningTokensEstimated = x.response.Usage.ReasoningTokens, false
 	}
 	x.durableToolCalls = sanitizedToolCalls(x.toolCalls)
-	silent := x.ownedSchedule && len(x.toolCalls) == 0 && strings.Contains(x.response.Content, "[SILENT]")
+	silent := x.ownedSchedule && len(x.toolCalls) == 0 && (x.occurrence.NothingToReport() || cron.IsSilentReply(x.response.Content))
 	if silent {
-		x.s.SetScheduleSilent(x.response.Content)
+		x.s.SetScheduleSilent(cmp.Or(strings.TrimSpace(x.response.Content), cron.SilentReply))
 		x.response.Content = ""
 	}
 	responseData := map[string]any{"turn": x.turn, "finish_reason": x.response.FinishReason, "content": x.response.Content, "reasoning_tokens": reasoningTokens, "reasoning_tokens_estimated": reasoningTokensEstimated, "tool_calls": x.durableToolCalls, "usage": map[string]any{"prompt_tokens": x.response.Usage.PromptTokens, "completion_tokens": x.response.Usage.CompletionTokens, "cached_tokens": nullable(x.response.Usage.CachedTokens)}, "timings": x.response.Timings, "duration_ms": x.response.DurationMS}
@@ -1067,14 +1067,6 @@ func (x *runState) readAnswer() runOutcome {
 			return runAgainOutcome
 		}
 		x.deliveryAnswer = finalContent
-		if r.skills != nil && !r.skillsDisabled(x.ctx, x.s) {
-			if detail, err := r.skills.Proposal(x.ctx, x.s, x.runID); err != nil {
-				return x.stop("done", "skill proposal: "+err.Error(), x.turn)
-			} else if detail != "" {
-				r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, detail)
-				return x.stop("done", detail, x.turn)
-			}
-		}
 		x.compactAtRunEnd()
 		return x.stop("done", "", x.turn)
 	}
@@ -1423,7 +1415,6 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 		}
 		if recoveryChanged {
 			x.saveRecovery()
-			x.tellRecoveryChanges()
 		}
 		for _, line := range x.guardLines {
 			r.appendHarnessLine(x.ctx, x.connection, x.s, x.runID, x.turn, line)

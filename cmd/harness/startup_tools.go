@@ -101,7 +101,7 @@ func (a *harnessApp) wireTools() {
 		shell: shellTool, fetch: fetchTool, remember: rememberTool, recall: recallTool, delegate: delegateTool,
 		service: callServiceTool, image: imageTool, process: processTool, cron: a.cronManager, code: tools.NewCode(diagnostics), source: a.web.VisualizationSource,
 		repositories: a.registry.LookupRepository,
-		agentSkill:   tools.AgentSkill{Change: a.web.ChangeAgentSkill, Shared: a.web.AgentNetworkOn, ChangeFor: a.web.ChangeSkillFor},
+		agentSkill:   tools.AgentSkill{Change: a.web.ChangeAgentSkill, Shared: a.web.AgentNetworkOn, ChangeFor: a.web.ChangeSkillFor, Add: a.web.AddSkillFromChat},
 		talk:         a.web.AgentNetworkTool(),
 	})
 	// the threshold under which a PDF is sent inline rather

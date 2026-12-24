@@ -266,13 +266,20 @@ type Result struct {
 	RetainedChat *ChatRef
 	Notify       bool
 	Pause        bool
+	Quiet        bool       `json:",omitempty"`
 	Occurrence   string     `json:",omitempty"`
 	Turn         int        `json:",omitempty"`
 	Artifacts    []Artifact `json:",omitempty"`
 	Replayed     bool       `json:"-"`
 }
 
-func (r Result) Silent() bool { return !r.Failed && strings.Contains(r.Answer, "[SILENT]") }
+// SilentReply is the older way a job said it had nothing to report. A reply that is
+// exactly this and nothing else still counts, so jobs people wrote keep working.
+const SilentReply = "[SILENT]"
+
+func IsSilentReply(answer string) bool { return strings.TrimSpace(answer) == SilentReply }
+
+func (r Result) Silent() bool { return !r.Failed && (r.Quiet || IsSilentReply(r.Answer)) }
 
 type Runner func(context.Context, Job) Result
 type Manager struct {

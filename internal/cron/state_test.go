@@ -130,7 +130,10 @@ func TestOwnedStateCountsFailureSilentAndSeparateOccurrences37j(t *testing.T) {
 		case 2:
 			return Result{Failed: true, Failure: "fixture failed"}
 		case 3:
-			return Result{Answer: "[SILENT] checkpoint"}
+			if _, err := tx.Apply(StateOperation{Action: "nothing_to_report"}); err != nil {
+				t.Fatal(err)
+			}
+			return Result{Answer: "Everything looks the same."}
 		default:
 			return Result{Answer: "Same report text"}
 		}

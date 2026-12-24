@@ -22,10 +22,10 @@ One watch is one file in this skill's STATE FOLDER, `<slug>.json`:
 
 ## Check a watch (scheduled; nobody is here)
 1. Read the file. Fetch the address once, the same way.
-2. Failed or the part is gone from the text: add 1 to `misses`, save; at exactly 4 answer "page-watch <name>: I have not been able to read this page for a day."; otherwise `[SILENT]`.
+2. Failed or the part is gone from the text: add 1 to `misses`, save; at exactly 4 answer "page-watch <name>: I have not been able to read this page for a day."; otherwise call `schedule_state` with `action` set to `nothing_to_report` and end.
 3. Compare only the watched part. Ignore dates, counters, adverts and anything outside it.
 4. Changed as `kind` says: answer in at most three lines — what changed, from what to what (or the new items' titles, at most 5), the address. Save the new `value` or `seen`.
-5. Not changed: answer exactly `[SILENT]`.
+5. Not changed: call `schedule_state` with `action` set to `nothing_to_report` and end.
 
 ## Other requests
 - "what are you watching": one row per file.

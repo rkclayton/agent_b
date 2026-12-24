@@ -24,6 +24,9 @@ const (
 	DefaultMemoryMaxTokens = 4000
 )
 
+// ApprovalOffNotice says what became of the retired approval mode "off".
+const ApprovalOffNotice = "The approval setting \"Off\" is now \"Outside the chat's folder\". It asks about the same things as before."
+
 // ConfigurationSetAsideNotice names the original file retained after migration.
 const ConfigurationSetAsideNotice = "Older settings were migrated; the original settings were kept as %s."
 
@@ -117,6 +120,11 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, false, created, err
 	}
+	approvalMigrated := cfg.Approval.Mode == "off"
+	if approvalMigrated {
+		cfg.Approval.Mode, cfg.Approval.AskOnRepeat = ApprovalModeBoundaryOnly, true
+		cfg.LoadNotices = append(cfg.LoadNotices, ApprovalOffNotice)
+	}
 	commandLimitsMigrated := false
 	if !metadata.CommandLimitsSaved {
 		if cfg.Shell.MaxTimeoutS == legacyCommandMaxTimeoutS {
@@ -209,7 +217,7 @@ func LoadWithRoots(path, examplePath, dataRoot string) (*Config, bool, bool, err
 	if err := ResolveConnectionCredentials(&cfg, dataRoot); err != nil {
 		return nil, false, created, err
 	}
-	migrated := oldVersion || retired || ownersMigrated || connectionKeyMigrated || schemaMigrated || profilesMigrated || skillsMigrated || textSizeMigrated || commandLimitsMigrated || memoryLimitMigrated
+	migrated := oldVersion || retired || ownersMigrated || connectionKeyMigrated || schemaMigrated || profilesMigrated || skillsMigrated || textSizeMigrated || commandLimitsMigrated || memoryLimitMigrated || approvalMigrated
 	if oldVersion {
 		schema := "unversioned"
 		if metadata.ConfigVersion != nil {

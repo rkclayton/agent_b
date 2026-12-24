@@ -309,7 +309,7 @@ func (c Config) validateRun() error {
 	if c.Cron.MaxRunMinutes < 1 {
 		return fmt.Errorf("cron.max_run_minutes: must be positive")
 	}
-	if !oneOf(c.Approval.Mode, ApprovalModeBoundaryOnly, ApprovalModeMutating, ApprovalModeAll, ApprovalModeOff) {
+	if !oneOf(c.Approval.Mode, ApprovalModeBoundaryOnly, ApprovalModeMutating, ApprovalModeAll) {
 		return fmt.Errorf("approval.mode: invalid")
 	}
 	if !(c.Credentials.Hours() >= 0 && c.Credentials.Hours() <= 2562047) {

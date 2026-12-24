@@ -105,15 +105,15 @@ func TestPriceWatchComparesConfirmedSellerOffers(t *testing.T) {
 		wantNotice string
 	}{
 		{"first meets target", 114, nil, nil, 114, "tax not included"},
-		{"first exceeds target", 110, nil, nil, 114, "[SILENT]"},
+		{"first exceeds target", 110, nil, nil, 114, ""},
 		{"new low", 110, 115, nil, 114, "tax not included"},
-		{"duplicate alert", 120, 114, nil, 114, "[SILENT]"},
+		{"duplicate alert", 120, 114, nil, 114, ""},
 		{"tax applied", 126, nil, 10, 125.40, "tax included"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			watch["target"], watch["alerted"], watch["tax_pct"] = scenario.target, scenario.last, scenario.tax
 			got := call("check")
-			if got.Best.Landed != scenario.wantPrice || !strings.Contains(got.Notice, scenario.wantNotice) {
+			if got.Best.Landed != scenario.wantPrice || !strings.Contains(got.Notice, scenario.wantNotice) || (scenario.wantNotice == "") != (got.Notice == "") {
 				t.Fatalf("landed=%v notice=%q", got.Best.Landed, got.Notice)
 			}
 		})
@@ -123,7 +123,7 @@ func TestPriceWatchComparesConfirmedSellerOffers(t *testing.T) {
 		t.Fatalf("appearance notice=%q", got.Notice)
 	}
 	watch["appeared"] = true
-	if got := call("check"); got.Notice != "[SILENT]" {
+	if got := call("check"); got.Notice != "" {
 		t.Fatalf("repeat appearance=%q", got.Notice)
 	}
 }

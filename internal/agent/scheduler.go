@@ -881,6 +881,21 @@ func (s *Scheduler) StopWithDraft(sessionID string, all bool) ([]string, *events
 	return stopped, draft
 }
 
+// ReturnQueued gives the messages a restart left waiting back to the composer. It is asked for
+// by a page that saw an idle chat with messages waiting; by now a run may be delivering them,
+// and that run is left alone.
+func (s *Scheduler) ReturnQueued(sessionID string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.active[sessionID] != nil || slices.ContainsFunc(s.queue, func(entry queuedRun) bool { return entry.s.ID == sessionID }) {
+		return []string{}
+	}
+	if len(s.returnPendingLocked(sessionID)) == 0 {
+		return []string{}
+	}
+	return []string{sessionID}
+}
+
 func (s *Scheduler) StopReason(sessionID, reason string) []string {
 	return s.stopReason(sessionID, false, reason, nil)
 }

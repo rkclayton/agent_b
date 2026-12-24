@@ -328,16 +328,19 @@ function reconcileQueuedDraft(session) {
 	if (ids.length) {
 		if (session.run?.status === "idle" && session.run?.last_stop_reason !== "model_unreachable" && !session.model_unreachable && !returningQueues.has(session.id)) {
 			returningQueues.add(session.id);
-			void api("/api/stop", { session_id: session.id }).finally(() => returningQueues.delete(session.id));
+			void api("/api/stop", { session_id: session.id, queued_only: true }).finally(() => returningQueues.delete(session.id));
 		}
 		return;
 	}
 	const messages = queuedDrafts.get(session.id);
 	if (!messages?.length) return;
 	if (session.run?.status === "stopping" || session.run?.status === "idle") {
-		const returned = messages.map((message) => message.text).filter(Boolean).join("\n");
+		// a message still in the chat was delivered to the next run, which has not said so yet
+		const kept = new Set((session.chat || []).map((entry) => entry.key));
+		const back = messages.filter((message) => !kept.has(`message:${message.id}`));
+		const returned = back.map((message) => message.text).filter(Boolean).join("\n");
 		if (selectedID() === session.id && returned) input.value = [returned, input.value].filter(Boolean).join("\n");
-		const attachments = messages.flatMap((message) => message.attachments || []);
+		const attachments = back.flatMap((message) => message.attachments || []);
 		if (selectedID() === session.id && attachments.length) {
 			chatState.queuedAttachments = [...attachments, ...chatState.queuedAttachments.filter((candidate) => !attachments.some((item) => item.path.toLowerCase() === candidate.path.toLowerCase()))];
 			attachmentQueues.set(session.id, chatState.queuedAttachments);

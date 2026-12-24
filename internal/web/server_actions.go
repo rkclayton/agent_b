@@ -176,13 +176,17 @@ func (s *Server) withdrawQueuedMessage(w http.ResponseWriter, r *http.Request) {
 }
 
 type stopInput struct {
-	SessionID string `json:"session_id"`
-	All       bool   `json:"all"`
+	SessionID  string `json:"session_id"`
+	All        bool   `json:"all"`
+	QueuedOnly bool   `json:"queued_only"`
 }
 
 func (s *Server) stop(w http.ResponseWriter, r *http.Request) { pageOp(w, r, s.stopRun) }
 
 func (s *Server) stopRun(_ caller, body stopInput) reply {
+	if body.QueuedOnly {
+		return jsonReply(200, map[string]any{"stopped": s.scheduler.ReturnQueued(body.SessionID)})
+	}
 	s.cancelProbes(body.SessionID, body.All)
 	stopped, draft := s.scheduler.StopWithDraft(body.SessionID, body.All)
 	result := map[string]any{"stopped": stopped}

@@ -610,6 +610,51 @@ func TestStopReturnsQueuedMessagesAndNextSubmitSendsOnlyNewWords(t *testing.T) {
 	}
 }
 
+// A page that saw the chat idle for the moment between two runs asks for the waiting message
+// back when the next run already has it: that run goes on and answers. After a restart, with
+// no run, the message does come back.
+func TestAskingForWaitingMessagesNeverStopsTheRunThatHasThem(t *testing.T) {
+	release := make(chan struct{})
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n"))
+	}))
+	defer model.Close()
+	_, _, item, scheduler := schedulerFixture(t, model.URL)
+	item.SetRun(session.RunState{Status: "running", RunID: "r0"})
+	done := make(chan struct{})
+	close(done)
+	scheduler.active[item.ID] = &activeRun{cancel: func() {}, runID: "r0", done: done}
+	if _, err := scheduler.Submit(context.Background(), item.ID, "sent as the run ended"); err != nil {
+		t.Fatal(err)
+	}
+	scheduler.finish(queuedRun{s: item, runID: "r0"}, "done", "", 1)
+	if stopped := scheduler.ReturnQueued(item.ID); len(stopped) != 0 {
+		t.Errorf("the page's question stopped %v", stopped)
+	}
+	close(release)
+	deadline := time.Now().Add(5 * time.Second)
+	for scheduler.Active(item.ID) && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	messages := item.MessagesCopy()
+	if len(messages) != 2 || messages[0].Content != "sent as the run ended" || messages[1].Content != "done" || item.Snapshot().Run.LastStopReason != "done" {
+		t.Fatalf("the waiting message was not answered: %+v %+v", messages, item.Snapshot().Run)
+	}
+
+	item.Append(events.Message{ID: "left", Role: "user", Category: "history", Turn: 3, Content: "left by a restart"})
+	item.SetQueuedMessageIDs([]string{"left"})
+	scheduler.RestoreQueue(item)
+	if back := scheduler.ReturnQueued(item.ID); len(back) != 1 || len(item.MessagesCopy()) != 2 || item.Snapshot().QueuedMessages != 0 {
+		t.Fatalf("a message left by a restart did not come back: %v %+v", back, item.MessagesCopy())
+	}
+}
+
 func TestModelUnreachableHoldsQueueDeduplicatesAndProbeReleases(t *testing.T) {
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

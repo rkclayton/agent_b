@@ -73,10 +73,12 @@ An operator-requested connector add, edit, or remove uses that same card shape. 
 | Destination | Owns |
 | --- | --- |
 | Models | One card per server owns the address, credential selection, protocol, concurrency, timeout, fallback and local server lifecycle. Model rows open in place for model identity, context, compaction, reasoning, attachments, capability facts and tuning. Sampling is the model's only settings fold. Agent usage is a readout. Installation-wide context defaults sit above the cards. |
+| Agents & models → Images | Installation-wide image routing: server, model, ComfyUI workflow, time limit and the test picture. |
+| Agents & models → Tool limits | The size limits of the built-in tools, for every agent. |
 | Credentials | Search, add and edit saved web API keys, SSH logins and provider accounts. Provider consent and sign-out stay with each account. The list leads with the saved name, use, destination and current state. |
 | Devices | Phone pairing, access grants with read or write levels, capture routes, optional email sign-in, account devices and relay usage. A pending device can be approved on its single chat-list prompt. |
 | Agents → Details | Agent identity, model assignment, opening instructions and agent reasoning preferences. Connect a model opens setup inline. Legacy model prompt templates use the documented upgrade compatibility path. |
-| Agents → Skills & Tools | Per-agent enablement and tool settings beside the affected tools. The master Skills switch retains individual selections while off. Skills and tools share a switch column beside the row's name and purpose. The Image details own installation-wide image routing. |
+| Agents → Skills & Tools | Per-agent enablement and tool settings beside the affected tools. The master Skills switch retains individual selections while off. Skills and tools share a switch column beside the row's name and purpose. |
 | Agents → Memory | Scoped memory facts, the insertion token limit and the private-write control. Shared facts remain readable. |
 | About | Version, updates, diagnostics, experimental controls and View effective prompt. The prompt view distinguishes the regenerated preview from the redacted last assembled request. |
 

@@ -1,7 +1,7 @@
 // split from settings.js (item 3bh): a pure move
 import { api, reduce, store } from "./bus.js";
 import { openCard, requestConfirmation } from "./card.js";
-import { connectionActions, connectionFailureSentence, setImageReadiness, setImageTestLine, setImageTiming, setImageTimeoutDraft, setImageTesting } from "./settings-connections.js";
+import { connectionActions, connectionFailureSentence, setImageReadiness, setImageTestLine, setImageTesting, savedImageTimeout } from "./settings-connections.js";
 import { aboutActions } from "./settings-about.js";
 import { accountActions, runAccountAction } from "./settings-account.js";
 import { agentNetworkActions } from "./agent-network.js";
@@ -20,7 +20,7 @@ import { editAgent, settingsAgentID } from "./app.js";
 import { advancedConnections, agentData, attr, capabilityWrites, checkingWindows, connectionList, contextDrafts, detailTexts, draftKinds, drafts, errors, expanded, leaveSettingsForChat, pendingActions, probeMessages, refreshFonts, render, revealTimers, revealedKeys, settingMenus, settingsPageContext, sheet, shownKeys, syncKokoro, windowErrors } from "./settings.js";
 import { html, pendingValue, savePage, stageAction, stageAgentField } from "./settings-save.js";
 import { currentCodeProject, refreshLanguageSetup, refreshOperatorFileState, refreshPermissionLists, refreshWorkspaceState, renderActiveAccount, selectSettingsSection, showSettingsDestination, writeSettingsAddress } from "./settings-navigation.js";
-import { imageRoutingStamp, imageScopeQuery, imageTimingVisible, refreshImageReadiness, refreshImageTiming } from "./settings-images.js";
+import { imageRoutingStamp, imageScopeQuery, imageTimingVisible, refreshImageReadiness, refreshImageTiming, saveImageTimeout } from "./settings-images.js";
 import { actionDrafts, applyRecommendedValues, applySetting, current, discardConnectionDrafts, proposedFields } from "./settings-fields.js";
 import { checkUpdate, installUpdate, notificationAction, refreshBrokerStatus, refreshMeasurement, refreshStorageUsage, showCredentialInputError, watchBrokerPairing, watchCredentialSignIn } from "./settings-refresh.js";
 import { chooseNewServer, listConnectionModels, submitNewModel, suggestModels } from "./settings-new-model.js";
@@ -173,12 +173,6 @@ export async function runAction(event, button, action, id) {
 		text.textContent = detailTexts.get(button.dataset.detailKey) || "";
 		return text.textContent ? openCard(document, { who: "Settings", say: "Error details", trigger: button, className: "card-wide", content: [text] }) : undefined;
 	}
-	if (action === "images-save") {
-		// the ComfyUI fields are saved with the provider they belong to
-		for (const [path, next] of [["images.provider", "comfyui"], ["images.connection", ""], ["images.model", ""]]) { drafts.set(path, next); draftKinds.set(path, "text"); }
-		render();
-		return;
-	}
   if (action === "image-use-automatic") {
     for (const path of ["images.provider", "images.connection", "images.model"]) {
       drafts.set(path, ""); draftKinds.set(path, "text");
@@ -187,16 +181,8 @@ export async function runAction(event, button, action, id) {
     render();
     return;
   }
-  if (action === "image-timeout-save" || action === "image-timeout-learn") {
-    const input = sheet.querySelector(".image-timeout");
-    const learn = action === "image-timeout-learn";
-    if (!learn && (!input?.reportValidity() || !input.value)) return;
-    try {
-      ++settingsState.imageTimingRequest;
-      setImageTiming(await api("/api/images/timing" + imageScopeQuery(), learn ? { action: "learn" } : { action: "manual", timeout_ms: Math.round(input.valueAsNumber * 1000) }));
-      setImageTimeoutDraft("");
-      setImageTestLine("");
-    } catch (error) { setImageTestLine(error.message); }
+  if (action === "image-timeout-learn") {
+    stageAction("image-timeout", savedImageTimeout(), "learn", () => saveImageTimeout("learn"));
     return render();
   }
 	if (action === "image-test") {

@@ -76,23 +76,23 @@ function limits(active, tool) {
  const connection=connectionList().find(c=>c.id===active?.connection_id);
  const window=Number(active?.budget?.n_ctx || connection?.context?.n_ctx || connection?.capabilities?.n_ctx || 0);
  const fields=[
- ["read_file","tools.read_file.default_limit","Default bytes",16384,true],
- ["read_file","tools.read_file.max_limit","Max bytes per call",65536,true],
- ["list_dir","tools.list_dir.max_entries","Max entries",300,true],
- ["search","tools.grep.max_matches","Max matches",50,true],
- ["shell","shell.max_output_lines_head","Head lines",60,true],
- ["shell","shell.max_output_lines_tail","Tail lines",40,true],
- ["attachments","tools.attachments.max_bytes","Max upload bytes",268435456,false],
- ["search","tools.grep.max_line_chars","Max line chars",200,false],
- ["memory","memory.max_tokens","Max tokens",16384,false]
+ ["read_file","tools.read_file.default_limit","Read file · default bytes",16384,true],
+ ["read_file","tools.read_file.max_limit","Read file · most bytes per call",65536,true],
+ ["list_dir","tools.list_dir.max_entries","List folder · most entries",300,true],
+ ["search","tools.grep.max_matches","Search · most matches",50,true],
+ ["shell","shell.max_output_lines_head","Shell · first lines kept",60,true],
+ ["shell","shell.max_output_lines_tail","Shell · last lines kept",40,true],
+ ["attachments","tools.attachments.max_bytes","Attachments · most bytes",268435456,false],
+ ["search","tools.grep.max_line_chars","Search · most characters per line",200,false],
+ ["memory","memory.max_tokens","Memory · most tokens",16384,false]
  ];
  const displayed = fields.filter(([owner]) => !tool || tool === owner);
  if (!displayed.length) return "";
- return '<div class="settings-field-grid tool-limits" data-tool-limits>'+displayed.map(([,path,label,base,dynamic])=>{
+ return displayed.map(([,path,label,base,dynamic])=>{
  const saved=path.split('.').reduce((value,key)=>value?.[key],store.config),automatic = saved == null || Number(saved) === base;
  const computed = dynamic ? Math.floor(base * Math.max(1, window / 32768)) : base;
  return number(path,label,automatic?'':saved??base,'1',false,automatic ? computed.toLocaleString("en-US") : "", false, "automatic:"+base);
- }).join('')+'</div>';
+ }).join('');
 }
 
 export function renderGeneralPage(page, active, pageContext, tool) {

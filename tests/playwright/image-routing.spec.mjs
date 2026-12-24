@@ -59,9 +59,9 @@ test("the image routing takes a ComfyUI workflow and its Test makes a picture", 
   try {
     const page = await harness.context.newPage();
     await page.setViewportSize({ width: 1280, height: 860 });
-    await page.goto(`${harness.base}/chat?setup=skip#settings/skills?agent=agent_b`);
-    const image = page.locator('[data-capability-id="tool:image"]');
-    await image.getByRole("button", { name: "image", exact: true }).click();
+    await page.goto(`${harness.base}/chat?setup=skip#settings/agents`);
+    const image = page.locator(".settings-pattern-group", { has: page.getByRole("heading", { name: "Images", exact: true }) });
+    const save = () => page.locator('[data-action="settings-save"]').click();
     const server = image.getByRole("combobox", { name: "Image server" });
     await expect(server.locator("option:checked")).toHaveText("automatic");
     await server.selectOption("comfyui");
@@ -69,14 +69,14 @@ test("the image routing takes a ComfyUI workflow and its Test makes a picture", 
     await image.getByRole("textbox", { name: "Workflow file (API format)" }).fill(workflow);
     await image.getByRole("textbox", { name: "Prompt node" }).fill("6");
     await image.getByRole("textbox", { name: "Output node" }).fill("9");
-    await image.getByRole("button", { name: "Save", exact: true }).click();
+    await save();
     await expect.poll(async () => (await harness.getState()).config.images.provider).toBe("comfyui");
     expect((await harness.getState()).config.images.comfyui.prompt_node).toBe("6");
     await expect(image.locator(".image-readiness")).toContainText("Untested · ComfyUI");
     const timeout = image.getByRole("spinbutton", { name: "Image timeout in seconds" });
     await expect(timeout).toHaveValue("300");
     await timeout.fill("30");
-    await image.getByRole("button", { name: "Save timeout" }).click();
+    await save();
     await expect.poll(async () => (await harness.getState()).config.images.timings?.[0]?.manual_ms).toBe(30_000);
     await image.getByRole("button", { name: "Generate test image", exact: true }).click();
     await expect(image.getByText(/Made a picture with comfyui/)).toBeVisible({ timeout: 20_000 });
@@ -84,7 +84,10 @@ test("the image routing takes a ComfyUI workflow and its Test makes a picture", 
     await expect(image.locator(".image-readiness")).toContainText("Ready · ComfyUI");
     expect(comfy.jobs.get("job-1")[6].inputs.text).toContain("blue circle");
     await image.getByRole("button", { name: "Learn", exact: true }).click();
-    await expect(image.getByText("Learning 0/5 · no Agent_b timeout")).toBeVisible();
+    await expect(image.getByText("Learning 0/5 · no agent_b timeout")).toBeVisible();
+    expect((await harness.getState()).config.images.timings[0].manual_ms).toBe(30_000);
+    await save();
+    await expect.poll(async () => (await harness.getState()).config.images.timings[0].manual_ms || 0).toBe(0);
     for (let sample = 1; sample <= 5; sample++) {
       await image.getByRole("button", { name: "Generate test image", exact: true }).click();
       await expect(image.getByText(sample < 5 ? new RegExp(`Learning ${sample}/5`) : /5\/5 · average/)).toBeVisible();
@@ -96,7 +99,7 @@ test("the image routing takes a ComfyUI workflow and its Test makes a picture", 
     await testInfo.attach("calibration", { body: JSON.stringify({ samples_ms: series.samples_ns.map(ns => ns / 1_000_000), deadline_ms: deadlineMS }), contentType: "application/json" });
     for (const [width, height] of [[304, 254], [304, 430], [1280, 860], [1920, 1080]]) {
       await page.setViewportSize({ width, height });
-      const route = image.locator(".image-routing-row");
+      const route = image.locator(".settings-pattern-card");
       await route.scrollIntoViewIfNeeded();
       const visible = await route.evaluate(node => [...node.querySelectorAll("button,input,select")].every(control => {
         const rect = control.getBoundingClientRect();
@@ -107,7 +110,7 @@ test("the image routing takes a ComfyUI workflow and its Test makes a picture", 
       await page.screenshot({ path: testInfo.outputPath(`image-routing-${width}x${height}.png`) });
     }
     await timeout.fill("30");
-    await image.getByRole("button", { name: "Save timeout" }).click();
+    await save();
     await expect.poll(async () => (await harness.getState()).config.images.timings[0].manual_ms).toBe(30_000);
     for (const [name, width, height] of [["portrait", 600, 900], ["landscape", 1200, 600]]) {
       const data = await page.evaluate(({ name, width, height }) => {

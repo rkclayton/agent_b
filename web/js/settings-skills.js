@@ -1,5 +1,5 @@
 import { agentKey } from "./panel-lifetime.js";
-import { imageReadiness, imageReadinessText, renderImageRouting } from "./settings-connections.js";
+import { imageReadiness, imageReadinessText } from "./settings-connections.js";
 
 let html, attr, store, expanded;
 
@@ -76,7 +76,7 @@ export function renderSkillsPage(context) {
     const imageState = enabledTools.has(label) ? imageReadiness : { state: "off" };
     const imageLabel = store.headless && imageState?.state === "illustration" ? "Raster edits only · SVG renderer unavailable on this host" : imageReadinessText(imageState);
     const status = label === "image" ? `<span class="image-readiness" data-state="${attr(imageState?.state || "")}" role="status"><span aria-hidden="true">${imageState?.state === "ready" ? "●" : imageState?.state === "unavailable" ? "!" : "○"}</span> ${html(imageLabel)}</span>` : "";
-    const controls = label === "image" && context.globalControls ? renderImageRouting(context) : label === "code" && context.globalControls ? renderLanguageSetup(context) : "";
+    const controls = label === "code" && context.globalControls ? renderLanguageSetup(context) : "";
     const limits = context.limits?.(label) || "";
     return capabilityRow(context, {
       kind: "tool", name: label, selected, purpose: toolLabels[label]?.[1] || "", locked, status, flow: limits,
@@ -126,5 +126,5 @@ export const skillActions = actionTable([
   "skills-master", "skill-toggle", "capture-pause", "skill-row-toggle", "skill-add-pick", "skill-add-confirm", "skill-add-cancel",
   "skill-remove", "skill-import", "skill-rescan", "owned-delete", "owned-share", "tool-toggle", "tool-row-toggle",
   "code-install", "code-verify", "code-override", "code-server-save",
-  "images-save", "image-test", "image-timeout-save", "image-timeout-learn", "image-use-automatic",
+  "image-test", "image-timeout-learn", "image-use-automatic",
 ]);

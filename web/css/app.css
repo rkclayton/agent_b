@@ -3072,6 +3072,9 @@
 .model-panel { border: 0; }
 .model-panel[hidden] { display: none; }
 .model-panel .setting-input { min-width: 0; max-width: 100%; }
+.model-panel .secret-control button { flex: none; white-space: nowrap; }
+.settings-content .settings-pattern-card input[data-path="tools.attachments.max_bytes"] { width: 16ch; }
+.model-panel input[data-path$=".base_url"], .settings-pattern-card .image-comfy-field { field-sizing: content; min-width: 0; max-width: 100%; }
 .model-panel .setting-row > div { overflow-wrap: anywhere; }
 .model-sampling-row { display: grid; grid-template-columns: minmax(80px,1fr) minmax(0,126px) minmax(0,126px); gap: 10px; align-items: center; border-bottom: 1px solid var(--hairline); padding: 10px 12px; }
 .model-sampling-row input { width: 100%; min-width: 0; color: var(--ink); background: var(--bezel); border: 1px solid var(--hairline); border-radius: 3px; font: 12px/20px var(--mono); padding: 4px 6px; }
@@ -3095,7 +3098,7 @@
 .settings-pattern-card .choice-row button { border: 0; border-radius: 0; background: transparent; font: 12px/18px var(--sans); padding: 5px 10px; white-space: normal; }
 .settings-pattern-card .choice-row button + button { border-inline-start: 1px solid var(--hairline); }
 .settings-pattern-card .choice-row button.selected { color: var(--trace); background: color-mix(in srgb, var(--trace) 14%, transparent); }
-.settings-pattern-card .setting-number-shell { width: 112px; flex: none; border-radius: 4px; background: var(--bezel); }
+.settings-pattern-card .setting-number-shell { width: max-content; min-width: 112px; max-width: 100%; box-sizing: border-box; flex: none; border-radius: 4px; background: var(--bezel); }
 .settings-pattern-card .setting-number-shell input.number { width: 54px; flex: 1 1 54px; padding-inline: 8px 2px; }
 .settings-pattern-card .setting-number-shell .control-note { flex: none; padding-inline: 0 8px; font: 11px/16px var(--sans); }
 .settings-pattern-card .switch { --switch-width: 34px; flex: none; }

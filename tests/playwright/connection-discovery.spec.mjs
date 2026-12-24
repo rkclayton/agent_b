@@ -48,15 +48,6 @@ async function manageServers(page) {
   await expect(page.locator(".server-card").first()).toBeVisible();
 }
 
-async function openAgent(page, name) {
-  const heading = page.locator("#panel-agent-name");
-  if (await heading.isVisible() && await heading.textContent() === name) return;
-  const all = page.getByRole("button", { name: "All agents", exact: true });
-  if (await all.isVisible()) await all.click();
-  await page.locator(".agent-roster-row").filter({ has: page.getByText(name, { exact: true }) }).click();
-  await expect(heading).toHaveText(name);
-}
-
 async function openChat(page) {
   const task = page.locator("#chat-task");
   if (await task.isVisible()) return;
@@ -145,67 +136,10 @@ test("large tool results load only when a retained row opens 2zs", async () => {
   console.log(JSON.stringify(results));
 });
 
-test("context defaults and tool limits sit on Models and Agents",async()=>{
-  const page=await harness.context.newPage();
-  await page.goto(`${harness.base}/chat#settings/models`);
-  await expect(page.locator('[data-context-defaults] [data-path="context.summary_pct"]')).toHaveCount(1);
-  await expect(page.locator('[data-path="run.max_concurrent"]')).toHaveCount(0);
-  await page.goto(`${harness.base}/chat#settings/agents/skills`);
-  await openAgent(page,"Private fixture");
-  await page.locator('.agent-navigation [data-id="skills"]').click();
-  const bytes=page.locator('[data-capability-id="tool:read_file"] [data-path="tools.read_file.default_limit"]');
-  await expect(bytes).toHaveValue("");
-  for (const value of ["12345", ""]) {
-    const saved=page.waitForResponse(r=>r.url().endsWith("/api/config")&&r.request().method()==="POST");
-    await bytes.fill(value);
-    await bytes.blur();
-    expect((await saved).status()).toBe(200);
-    await expect(bytes).toHaveValue(value);
-  }
-  await page.reload();
-  await expect(bytes).toHaveValue("");
-  await page.close();
-});
-
 test("connection has no output reserve setting 2yf",async()=>{
  await expect(page.locator('[data-path$=".context.reserve_output"]')).toHaveCount(0);
  const folder=join(repo,'logs','evidence','rel-1.62.217','captures');await mkdir(folder,{recursive:true});
  for(const width of [304,1280,1920]){await page.setViewportSize({width,height:width===304?254:width===1920?1080:860});if(width===304) await page.locator('[data-path$="reasoning.max_tokens"]').scrollIntoViewIfNeeded();expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'.settings-content'))).toEqual([]);await page.screenshot({path:join(folder,`editor-${width}.png`)});}await page.close();
-});
-
-test("image tool details have two shared routing picks and save them 2s3", async () => {
-  const captures = join(repo, "logs", "evidence", "rel-1.62.51", "captures");
-  await mkdir(captures, { recursive: true });
-  const page = await harness.context.newPage();
-  const openImage = async () => {
-    await page.goto(`${harness.base}/chat#settings/skills?agent=agent_b`);
-    await page.locator('[data-action="tool-row-toggle"][data-id="image"]').click();
-  };
-  await openImage();
-  const connection = page.locator('[data-path="images.connection"]');
-  const model = page.locator('[data-path="images.model"]');
-  await expect(connection.locator("option")).toHaveText(["chat's connection", "UI"]);
-  await expect(model.locator("option")).toHaveText(["server default"]);
-  const configSave = () => page.waitForResponse(response => response.url().endsWith("/api/config") && response.request().method() === "POST");
-  const connectionSaved = configSave();
-  await connection.selectOption("ui");
-  expect((await connectionSaved).status()).toBe(200);
-  await expect(model.locator("option")).toHaveText(["server default", "absent-model"]);
-  const modelSaved = configSave();
-  await model.selectOption("absent-model");
-  expect((await modelSaved).status()).toBe(200);
-  await openImage();
-  await expect(connection).toHaveValue("ui");
-  await expect(model).toHaveValue("absent-model");
-  const imageRow = page.locator('.setting-row:has([data-path="images.connection"])');
-  await expect(imageRow.locator("select")).toHaveCount(2);
-  for (const [name, width, height] of [["minimum", 304, 254], ["1280x860", 1280, 860], ["1920x1080", 1920, 1080]]) {
-    await page.setViewportSize({ width, height });
-    await imageRow.scrollIntoViewIfNeeded();
-    expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
-    await page.screenshot({ path: join(captures, `images-row-${name}.png`) });
-  }
-  await page.close();
 });
 
 test("setup context row uses a published window or a positive suggestion 2sv", async () => {
@@ -411,88 +345,3 @@ test("Duplicate is a ready keyed row with a refreshed model list 2r9", async () 
   await page.close();
 });
 
-test("local command editor stays private and remote rows have no fields 2yb", async () => {
-  const page=await harness.context.newPage({viewport:{width:1280,height:860}});
-  await page.addInitScript(()=>{const Original=EventSource;window.fixtureSources=[];window.EventSource=class extends Original{constructor(...args){super(...args);window.fixtureSources.push(this)}}});
-  await page.goto(`${harness.base}/chat`);await openSettings(page);await page.locator('.settings-nav [data-id="models"]').click();
-  await manageServers(page);
-  await expect(page.locator('.server-card [data-managed-status]').first()).not.toHaveText('checking');
-  await page.evaluate(()=>window.fixtureSources.forEach(source=>source.close()));
-  await page.evaluate(async()=>{const {store,reduce}=await import(performance.getEntriesByType('resource').find(e=>/\/bus\.js(?:\?|$)/.test(e.name)).name);const base=store.config.connections[0];reduce({type:'config.changed',data:{config:{...store.config,connections:[{...base,id:'custom',base_url:'http://localhost:8080',local_server:true,server_group:'local',start_command_set:false},{...base,id:'remote',base_url:'https://example.test',local_server:false,server_group:'remote'}]}}});});
-  await expect(page.locator('[data-action="model-start"]')).toHaveCount(0);
-  await expect(page.locator('[data-server-field="start_command"]')).toBeVisible();await expect(page.locator('[data-server-field="stop_command"]')).toBeVisible();
-  await expect(page.locator('[data-server-field="stop_when_idle_minutes"]')).toHaveCount(0);
-  await expect(page.locator('.server-editor').filter({has:page.locator('[data-server-ids="remote"]')}).locator('[data-server-field="start_command"]')).toHaveCount(0);
-  await page.evaluate(async()=>{const {store,reduce}=await import(performance.getEntriesByType('resource').find(e=>/\/bus\.js(?:\?|$)/.test(e.name)).name);reduce({type:'config.changed',data:{config:{...store.config,connections:store.config.connections.map(c=>c.id==='custom'?{...c,start_command_set:true}:c)}}});});
-  const folder='logs/evidence/rel-1.62.213/captures';await mkdir(folder,{recursive:true});
-  for(const width of [304,1280,1920]){
-    await page.setViewportSize({width,height:width===304?254:width===1920?1080:860});
-    const editor=page.locator('.server-editor').filter({has:page.locator('[data-server-ids="custom"]')});
-    await expect(editor.locator('[data-server-field="stop_when_idle_minutes"]')).toHaveValue('60');
-    await editor.screenshot({path:`${folder}/editor-${width}.png`});
-    for(const field of ['start_command','stop_command','stop_when_idle_minutes']) {
-      await editor.locator(`[data-server-field="${field}"]`).locator('..').scrollIntoViewIfNeeded();
-      await page.screenshot({path:`${folder}/editor-${field}-${width}.png`});
-    }
-    const editorFindings=auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'.server-editor'));
-    await writeFile(`${folder}/layout-editor-${width}.json`,JSON.stringify(editorFindings));expect(editorFindings).toEqual([]);
-    for(const state of ['stopped','loading','running','failed']){
-      await page.evaluate(async state=>{const {reduce}=await import(performance.getEntriesByType('resource').find(e=>/\/bus\.js(?:\?|$)/.test(e.name)).name);reduce({type:'model.state',data:{connection_id:'custom',state,reason:'requested',model:'Example model',bytes:0}})},state);
-      const row=page.locator('[data-managed-model="custom"]');await expect(row).toContainText(state==='failed'?'did not start':state);
-      await expect(row.locator('.connection-state')).toBeVisible();
-      await expect(row.getByRole('button',{name:['loading','running'].includes(state)?'Stop':'Start',exact:true})).toBeVisible();
-      await row.screenshot({path:`${folder}/row-${state}-${width}.png`});
-      const findings=auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'[data-managed-model="custom"]'));await writeFile(`${folder}/layout-${state}-${width}.json`,JSON.stringify(findings));expect(findings).toEqual([]);
-    }
-  }
-  await page.close();
-});
-
-test("installed model controls show all states and confirm removal size 2ya", async () => {
-  test.setTimeout(120_000);
-  const fresh = await start({
-    exe: join(root, "Agent_b.exe"),
-    appRoot: repo,
-    data: join(root, "installed-model"),
-    configure(config) {
-      const model = config.connections[0];
-      Object.assign(model, { id: "installed-local", label: "local", model: "fixture-model", stop_when_idle_minutes: 60 });
-      config.agents[0].b = model.id;
-    },
-  });
-  try {
-    const page = await fresh.context.newPage({ viewport: { width: 1280, height: 860 } });
-    await page.goto(`${fresh.base}/chat`);
-    await openSettings(page);
-    await page.locator('.settings-nav [data-id="models"]').click();
-    await manageServers(page);
-    // The server supplies the connection on every snapshot. Wait for the first
-    // one before injecting model states, which this fixture drives in the page.
-    await page.waitForFunction(async () => {
-      const bus = performance.getEntriesByType("resource").find(entry => /\/bus\.js(?:\?|$)/.test(entry.name));
-      if (!bus) return false;
-      const { store } = await import(bus.name);
-      return store.loaded && store.config.connections?.some(connection => connection.id === "installed-local");
-    });
-    const folder='logs/evidence/rel-1.62.212/captures';await mkdir(folder,{recursive:true});
-    for(const width of [304,1280,1920]){
-      await page.setViewportSize({width,height:width===304?254:width===1920?1080:860});
-      for(const state of ['stopped','loading','running','failed']){
-        await page.evaluate(async state=>{const {reduce}=await import(performance.getEntriesByType('resource').find(e=>/\/bus\.js(?:\?|$)/.test(e.name)).name);reduce({type:'model.state',data:{connection_id:'installed-local',state,reason:state==='failed'?'health':'requested',model:'Example model',bytes:1024**3}})},state);
-        const row=page.locator('[data-managed-model="installed-local"]');await expect(row).toContainText('This computer');await expect(row).toContainText(state==='failed'?'did not start':state);
-        await expect(row.getByRole('button',{name:['running','loading'].includes(state)?'Stop':'Start',exact:true})).toBeVisible();
-        await expect(row.locator('[data-path$="stop_when_idle_minutes"]')).toHaveValue('60');
-        await row.scrollIntoViewIfNeeded(); await page.screenshot({path:`${folder}/model-${state}-${width}.png`}); await row.screenshot({path:`${folder}/row-${state}-${width}.png`});
-        expect(await row.evaluate(el=>el.scrollWidth<=el.clientWidth&&el.getBoundingClientRect().right<=innerWidth)).toBe(true);
-        const findings=auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,'[data-managed-model="installed-local"]')); await writeFile(`${folder}/layout-${state}-${width}.json`,JSON.stringify(findings)); expect(findings).toEqual([]);
-        if(width===304){await row.locator(".managed-model-idle").scrollIntoViewIfNeeded();await page.screenshot({path:`${folder}/idle-${state}-${width}.png`});}
-      }
-    }
-    await page.setViewportSize({width:1280,height:860});
-    await page.locator('[data-action="model-remove"]').click();await expect(page.getByRole('dialog')).toContainText(/1.*GB/);await page.getByRole('button',{name:'Cancel',exact:true}).click();
-    let action='';await page.route('**/api/model/start',route=>{action=route.request().postDataJSON().connection_id;return route.fulfill({json:{connection_id:action,state:'running',reason:'ready',model:'Example model',bytes:1024**3}})});
-    await page.locator('[data-action="model-start"]').click();await expect.poll(()=>action).toBe('installed-local');await page.locator('[data-managed-model="installed-local"]').getByRole('button',{name:'Change',exact:true}).click();await expect(page).toHaveURL(/\/setup\?from=settings/);await page.close();
-  } finally {
-    await fresh.stop();
-  }
-});

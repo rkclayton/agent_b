@@ -71,3 +71,11 @@ export async function refreshImageTiming() {
   if (request !== settingsState.imageTimingRequest) return;
   if (setImageTiming(timing) && imageTimingVisible()) render();
 }
+
+// "learn", or the seconds typed
+export async function saveImageTimeout(value) {
+  const seconds = Number(value);
+  if (value !== "learn" && !(seconds >= 0.001 && seconds <= 86400)) throw new Error("Enter 0.001 to 86400 seconds");
+  ++settingsState.imageTimingRequest;
+  setImageTiming(await api("/api/images/timing" + imageScopeQuery(), value === "learn" ? { action: "learn" } : { action: "manual", timeout_ms: Math.round(seconds * 1000) }));
+}

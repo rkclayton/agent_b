@@ -2,7 +2,7 @@ import { renderEffectivePromptEntry } from "./settings-effective-prompt.js";
 import { api, store, subscribe } from "./bus.js";
 import { navigationSurfaceReady, recordViewMount } from "./navigation-telemetry.js";
 import { notePage } from "./page-health.js";
-import { connectionFailureSentence, renderConnectionsPage, updateManagedModelRow, setImageTimeoutDraft } from "./settings-connections.js";
+import { connectionFailureSentence, renderConnectionsPage, updateManagedModelRow, renderImageRouting, savedImageTimeout } from "./settings-connections.js";
 import { renderAboutPage } from "./settings-about.js";
 import { refreshAccount, renderAccountPage } from "./settings-account.js";
 import { speech } from "./response-actions.js";
@@ -21,13 +21,14 @@ import { chooseSettingsAgent, mountPanels, settingsAgentID, unmountPanels } from
 import { registerMenu } from "./menu-behavior.js";
 import { renderMergeSummariesRow } from "./settings-experimental.js";
 import { refreshAgentNetwork, renderAgentNetwork } from "./settings-agent-network.js";
-import { confirmSettingsDeparture, html, layOutSettings, pageChanged, pendingValue, refreshSaveStatus, stageAgentField } from "./settings-save.js";
+import { confirmSettingsDeparture, html, layOutSettings, pageChanged, pendingValue, refreshSaveStatus, stageAction, stageAgentField } from "./settings-save.js";
+import { patternGroup } from "./settings-pattern.js";
 import { actionDrafts, appliedSettings, approvalChoices, choices, connectionReason, copyRow, currentValue, discardConnectionDrafts, errorMarkup, field, issue, menuSetting, number, numberControl, placeSettingTip, proposedFields, row, secret, selectSetting, subhead, switchContextDraft, text, textarea, toggle } from "./settings-fields.js";
 import { agentMemorySelection, agentMemoryVisible, controlKey, group, loadAgentPageData, navSections, probePhaseLine, refreshAgentMemory, refreshPermissionLists, renderActiveAccount, selectSettingsSection, showSettingsDestination, syncLanguageSetup, visibleAgentTab, writeSettingsAddress } from "./settings-navigation.js";
 import { click } from "./settings-actions.js";
 import { blur, change, clearConnectorEditor } from "./settings-change.js";
 import { addAgentForm, addModelForm, chooseNewServer, listConnectionModels, newModelStatus, samplingLimits, suggestModels, updateNewModelControl, updateNewSampling } from "./settings-new-model.js";
-import { budgetShownChanged, imageSkillsVisible, imageTimingVisible, refreshAbout, refreshImageReadiness, refreshImageTiming } from "./settings-images.js";
+import { budgetShownChanged, imageSkillsVisible, imageTimingVisible, refreshAbout, refreshImageReadiness, refreshImageTiming, saveImageTimeout } from "./settings-images.js";
 import { refreshBrokerStatus, refreshCredentials, refreshNotificationStatus, refreshSignInStart, refreshStorage, watchBrokerPairing } from "./settings-refresh.js";
 import { settingsState } from "./settings-state.js";
 export { perProfileSections } from "./settings-navigation.js";
@@ -390,7 +391,7 @@ export function initSettings(entry = {}) {
 }
 
 sheet.addEventListener("input", (event) => {
-  if (event.target.matches(".image-timeout")) setImageTimeoutDraft(event.target.value);
+  if (event.target.matches(".image-timeout")) stageAction("image-timeout", savedImageTimeout(), event.target.value, () => saveImageTimeout(event.target.value));
 });
 
 export function openSettings(section = "") {
@@ -529,12 +530,11 @@ export function render(force = false) {
       if (settingsState.newModel) return addModelForm(settingsState.newModel);
       if (settingsState.newAgent) return addAgentForm();
       const context = settingsPageContext(active);
-      const limits = (tool) => renderGeneralPage("limits", active, context, tool);
       context.ownedSkills = settingsState.ownedSkillsView?.rows || [];
       return renderProfilesPage({
-        ...context, agentData, memoryAgent: settingsState.memoryAgent, agentTab: visibleAgentTab(), renderSkills: (id, owned) => renderSkillsPage({ ...context, selectedAgent: id, globalControls: id === agentKey(store.config.agents?.[0]), limits: id === agentKey(store.config.agents?.[0]) ? limits : undefined, ownedSkills: owned || [] }),
-        renderMemoryLimit: () => limits("memory"),
-      }) + renderConnectionsPage(context) + renderContextPage(active, context);
+        ...context, agentData, memoryAgent: settingsState.memoryAgent, agentTab: visibleAgentTab(), renderSkills: (id, owned) => renderSkillsPage({ ...context, selectedAgent: id, globalControls: id === agentKey(store.config.agents?.[0]), ownedSkills: owned || [] }),
+        
+      }) + renderConnectionsPage(context) + renderImageRouting(context) + patternGroup("Tool limits", renderGeneralPage("limits", active, context)) + renderContextPage(active, context);
     },
     sessions: () => renderGeneralPage("sessions", active, settingsPageContext(active)),
     tools: () => renderGeneralPage("tools", active, settingsPageContext(active)),

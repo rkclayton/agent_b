@@ -115,7 +115,7 @@ test("Attachment ingest shows the editable disk limit with no sentence on it 30v
   const context = pageContext();
   context.store.config.tools = { attachments: { max_bytes: 268435456 } };
   context.number = (path, label, value, _min, _allowEmpty, _suffix, _disabled, _kind, hint) => `${path}|${label}|${value}|${hint}`;
-  assert.match(renderGeneralPage("limits", null, context, "attachments"), /tools\.attachments\.max_bytes\|Max upload bytes\|\|undefined/);
+  assert.match(renderGeneralPage("limits", null, context, "attachments"), /tools\.attachments\.max_bytes\|Attachments · most bytes\|\|undefined/);
 });
 
 test("Profiles lists agent-layer memory with a named remove action", () => {

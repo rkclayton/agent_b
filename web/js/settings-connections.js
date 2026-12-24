@@ -44,13 +44,10 @@ export function connectionHealth(state, id) {
   const health = state?.connection_health?.[id];
   return health ? { lamp: health.lamp || "", word: health.word || "" } : { lamp: "", word: "checking" };
 }
-export function managedModelText(model) { return `${model.model} · ${(Number(model.bytes || 0) / 1024 ** 3).toFixed(1)} GB · ${model.state === "failed" ? "did not start" : model.state}`; }
+export function managedModelState(model) { return `${(Number(model.bytes || 0) / 1024 ** 3).toFixed(1)} GB · ${model.state === "failed" ? "did not start" : model.state}`; }
+export function managedModelText(model) { return `${model.model} · ${managedModelState(model)}`; }
 export function updateManagedModelRow(row, model) {
-  const state = model.state === "failed" ? "did not start" : model.state;
-  row.querySelector("[data-managed-status]").textContent = managedModelText(model);
-  const status = row.querySelector(`.model-row[data-id="${CSS.escape(model.connection_id)}"] .connection-state`);
-  if (status) status.textContent = state;
-  row.querySelector(".lamp").className = `lamp ${model.state === "running" ? "ready" : model.state === "loading" ? "amber" : model.state === "failed" ? "alarm" : ""}`;
+  row.querySelector("[data-managed-status]").textContent = managedModelState(model);
   const stop = model.state === "loading" || model.state === "running", button = row.querySelector('[data-action="model-start"],[data-action="model-stop"]');
   button.dataset.action = stop ? "model-stop" : "model-start"; button.textContent = stop ? "Stop" : "Start";
 }
@@ -151,12 +148,11 @@ function serverCard(key, connections, context) {
 // test that makes one picture the same way.
 export let imageTestLine = "";
 export function setImageTestLine(value) { imageTestLine = value; }
-let imageTiming = null, imageTimeoutDraft = "", imageTesting = false;
+let imageTiming = null, imageTesting = false;
 export let imageReadiness = null;
 // item 3bp: each says whether the value changed, so an unchanged answer does not rebuild Settings
 export function setImageReadiness(value) { const changed = JSON.stringify(value) !== JSON.stringify(imageReadiness); imageReadiness = value; return changed; }
 export function setImageTiming(value) { const changed = JSON.stringify(value) !== JSON.stringify(imageTiming); imageTiming = value; return changed; }
-export function setImageTimeoutDraft(value) { imageTimeoutDraft = value; }
 export function setImageTesting(value) { imageTesting = value; }
 
 export function imageReadinessText(state) {
@@ -185,39 +181,41 @@ export function imageReadinessText(state) {
 export function renderImageRouting(context) {
   useSettingsContext(context);
   const connections = connectionList();
+  const images = store.config?.images || {};
   const value = (path, fallback = "") => String(drafts.has(path) ? drafts.get(path) : fallback);
-  const provider = value("images.provider", store.config?.images?.provider || "");
-  const selectedConnection = value("images.connection", store.config?.images?.connection || "");
-  const selectedModel = value("images.model", store.config?.images?.model || "");
+  const provider = value("images.provider", images.provider || "");
+  const selectedConnection = value("images.connection", images.connection || "");
+  const selectedModel = value("images.model", images.model || "");
   const choice = provider === "comfyui" ? "comfyui" : selectedConnection;
   const imageConnection = connections.find((item) => item.id === selectedConnection);
-  const options = [`<option value="" ${choice ? "" : "selected"}>automatic</option>`]
-    .concat(connections.map((item) => `<option value="${attr(item.id)}" ${choice === item.id ? "selected" : ""}>${html(item.label)}</option>`))
-    .concat([`<option value="comfyui" ${choice === "comfyui" ? "selected" : ""}>ComfyUI</option>`]);
-  const modelOptions = [`<option value="" ${selectedModel ? "" : "selected"}>server default</option>`]
-    .concat((imageConnection?.models || []).map((item) => `<option value="${attr(item.model)}" ${selectedModel === item.model ? "selected" : ""}>${html(item.model)}</option>`));
-  const comfy = store.config?.images?.comfyui || {};
-  const field = (key, label, placeholder) => `<label class="image-comfy-label">${html(label.replace(" (API format)", ""))} <input class="setting-input image-comfy-field" data-path="images.comfyui.${key}" data-kind="text" aria-label="${attr(label)}" placeholder="${attr(placeholder)}" value="${attr(value(`images.comfyui.${key}`, comfy[key] || ""))}"></label>`;
-  const comfyFields = choice === "comfyui"
-    ? `<span class="choice-row image-comfy-row">${field("url", "ComfyUI address", "http://127.0.0.1:8188")}${field("workflow", "Workflow file (API format)", "workflow.json")}${field("prompt_node", "Prompt node", "prompt node")}${field("output_node", "Output node", "output node")}${field("image_node", "Image input node", "image node (optional)")}<button type="button" data-action="images-save">Save</button></span>`
-    : "";
-  const test = `<button type="button" data-action="image-test" ${!imageTesting && !imageReadiness?.can_test ? "disabled" : ""}>${imageTesting ? "Stop test" : "Generate test image"}</button>${imageTestLine ? `<span class="settings-note inline" role="status">${html(imageTestLine)}</span>` : ""}`;
-  const automatic = choice && imageReadiness?.state === "unavailable" ? '<button type="button" data-action="image-use-automatic">Use Automatic</button>' : "";
-  const scope = imageReadiness?.chat_override
-    ? `${imageReadiness.agent} · chat model override` : imageReadiness?.agent;
+  const select = (label, path, options, selected) => row(label, `<select class="setting-input" aria-label="${label}" data-path="${path}" data-kind="text">${options.map(([id, name]) => `<option value="${attr(id)}" ${selected === id ? "selected" : ""}>${html(name)}</option>`).join("")}</select>`);
+  const server = select("Image server", "images.connection", [["", "automatic"], ...connections.map((item) => [item.id, item.label]), ["comfyui", "ComfyUI"]], choice);
+  const model = choice && choice !== "comfyui" ? select("Image model", "images.model", [["", "server default"], ...(imageConnection?.models || []).map((item) => [item.model, item.model])], selectedModel) : "";
+  const comfy = images.comfyui || {};
+  const comfyRow = (key, label, placeholder) => row(label, `<input class="setting-input image-comfy-field" data-path="images.comfyui.${key}" data-kind="text" aria-label="${label}" placeholder="${placeholder}" value="${attr(value(`images.comfyui.${key}`, comfy[key] || ""))}">`);
+  const comfyRows = choice === "comfyui" ? comfyRow("url", "ComfyUI address", "http://127.0.0.1:8188") + comfyRow("workflow", "Workflow file (API format)", "workflow.json") + comfyRow("prompt_node", "Prompt node", "prompt node") + comfyRow("output_node", "Output node", "output node") + comfyRow("image_node", "Image input node", "image node") : "";
+  const scope = imageReadiness?.chat_override ? `${imageReadiness.agent} · chat model override` : imageReadiness?.agent;
   const operation = imageReadiness?.state === "illustration" ? "Edit offline SVG"
     : imageReadiness?.edit ? (imageReadiness.edit_state === "untested" ? "Provider edits untested"
       : imageReadiness.edit_state && imageReadiness.edit_state !== "ready" ? "Provider edits unavailable" : "Generate and edit")
       : imageReadiness?.can_test ? "Generate only" : "";
-  const contextLine = [scope, imageReadiness?.model, operation].filter(Boolean).join(" · ");
-  const timing = imageTiming && !drafts.has("images.provider") ? `<span class="choice-row image-timing-row">
-    <label>Timeout <input class="setting-input image-timeout" type="number" min="0.001" max="86400" step="0.001" aria-label="Image timeout in seconds" value="${attr(imageTimeoutDraft || (imageTiming.learning ? "" : imageTiming.timeout_ms / 1000))}"> s</label>
-    <button type="button" data-action="image-timeout-save">Save timeout</button>
-    <button type="button" data-action="image-timeout-learn">Learn</button>
-    ${imageTiming.learning ? `<span role="status">Learning ${imageTiming.samples}/5 · no agent_b timeout</span>` :
-      imageTiming.samples === 5 ? `<span role="status">5/5 · average ${Number((imageTiming.average_ms / 1000).toFixed(3))} s · limit ${imageTiming.timeout_ms / 1000} s</span>` : ""}
-  </span>` : "";
-  return row("Image routing · all agents", `<span class="choice-row image-route-options"><select class="setting-input" aria-label="Image server" data-path="images.connection" data-kind="text">${options.join("")}</select>${choice && choice !== "comfyui" ? `<select class="setting-input" aria-label="Image model" data-path="images.model" data-kind="text">${modelOptions.join("")}</select>` : ""}${test}${automatic}</span>${contextLine ? `<span class="settings-note">${html(contextLine)}</span>` : ""}${comfyFields}${timing}`, "image-routing-row");
+  const state = store.headless && imageReadiness?.state === "illustration" ? "Raster edits only · SVG renderer unavailable on this host" : imageReadinessText(imageReadiness);
+  const status = [state, scope, imageReadiness?.model, operation].filter(Boolean).join(" · ");
+  const statusRow = row("Status", `<span class="image-readiness" data-state="${attr(imageReadiness?.state || "")}" role="status">${html(status)}</span>${imageTestLine ? `<span class="settings-note inline" role="status">${html(imageTestLine)}</span>` : ""}`);
+  const actions = `<button type="button" data-action="image-test" ${!imageTesting && !imageReadiness?.can_test ? "disabled" : ""}>${imageTesting ? "Stop test" : "Generate test image"}</button>${choice && imageReadiness?.state === "unavailable" ? '<button type="button" data-action="image-use-automatic">Use Automatic</button>' : ""}`;
+  return patternGroup("Images", statusRow + server + model + comfyRows + imageTimeoutRow(context), actions);
+}
+
+// The time limit saves with the page's Save, like every other setting: typed, or learned from five pictures.
+export function savedImageTimeout() { return !imageTiming || imageTiming.learning ? "learn" : String(imageTiming.timeout_ms / 1000); }
+function imageTimeoutRow(context) {
+  if (!imageTiming || drafts.has("images.provider")) return "";
+  const chosen = context.pendingValue("image-timeout", savedImageTimeout());
+  const learning = chosen === "learn";
+  const note = learning ? `Learning ${imageTiming.learning ? imageTiming.samples : 0}/5 · no agent_b timeout`
+    : imageTiming.samples === 5 && chosen === savedImageTimeout() ? `5/5 · average ${Number((imageTiming.average_ms / 1000).toFixed(3))} s · limit ${imageTiming.timeout_ms / 1000} s` : "";
+  const problem = errors.get("image-timeout");
+  return row("Image timeout (s)", `<input class="setting-input number image-timeout" type="number" min="0.001" max="86400" step="0.001" aria-label="Image timeout in seconds" value="${learning ? "" : attr(chosen)}"><button type="button" data-action="image-timeout-learn" ${learning ? "disabled" : ""}>Learn</button>${note ? `<span class="settings-note inline" role="status">${html(note)}</span>` : ""}`) + (problem ? errorMarkup(problem, "field:image-timeout") : "");
 }
 
 
@@ -562,14 +560,18 @@ export function renderConnectionsPage(context) {
     const modelPicker = (discovery?.models || []).length || discovery?.modelListError ? sel("Model","model",connection.model,[...new Set([connection.model,...(discovery.models||[])])]) : txt("Model","model",connection.model);
     const samples = [["Temperature","temperature"],["Top P","top_p"],["Top K","top_k"],["Min P","min_p"],["Presence penalty","presence_penalty"],["Repeat penalty","repeat_penalty"]].map(([label,key])=>`<div class="model-sampling-row"><label>${label}</label>${["thinking","nonthinking"].map(mode=>`<div>${num(`sampling.${mode}.${key}`,connection.sampling?.[mode]?.[key],key==="top_k"?"1":"0.01","sampling")}</div>`).join("")}</div>`).join("");
     const panels = [
-      modelPicker+row("In use by",inUseBy(id,context))+txt("Address","base_url",connection.base_url)+context.secret(connection,id,id)+sel("Protocol","protocol",connection.protocol,["chat-completions","openai-responses","anthropic-messages"])+row("Status",modelStatus+(connection.measurement?renderMeasurement(connection.measurement):"")+currentFindings.map(value=>`<small>${html(value)}</small>`).join(""))+nr("Runs at once","max_concurrent",connection.max_concurrent || "","1",`<small>${html(connection.max_concurrent ? "" : caps.parallel_capacity ? "server "+caps.parallel_capacity : "auto")}</small>`)+nr("Timeout (s)","request_timeout_s",connection.request_timeout_s),
+      modelPicker+row("In use by",inUseBy(id,context))+txt("Address","base_url",connection.base_url)+row("Key",context.secret(connection,id,id))+sel("Protocol","protocol",connection.protocol,["chat-completions","openai-responses","anthropic-messages"])+row("Status",modelStatus+(connection.measurement?renderMeasurement(connection.measurement):"")+currentFindings.map(value=>`<small>${html(value)}</small>`).join(""))+nr("Runs at once","max_concurrent",connection.max_concurrent || "","1",`<small>${html(connection.max_concurrent ? "" : caps.parallel_capacity ? "server "+caps.parallel_capacity : "auto")}</small>`)+nr("Timeout (s)","request_timeout_s",connection.request_timeout_s),
       sw("reasoning.enabled",reasoning.enabled,"Thinking")+sw("reasoning.preserve",reasoning.preserve,"Keep thinking")+nr("Thinking budget","reasoning.max_tokens",reasoning.max_tokens || "")+sw("reads_images",connection.reads_images,"Reads images")+sel("File handling","attachment_handling",connection.attachment_handling || "auto",["auto","native","extract"]),
       nr("Usable context","context.n_ctx",ctx.n_ctx || "","1",`<small>${serverContext ? "server "+serverContext.toLocaleString():"auto"}</small>`)+row("Reply room",html(reserve ? reserve.toLocaleString()+" auto" : "auto"))+nr("Compact at","context.compact_at_pct",ctx.compact_at_pct || "",".01")+nr("Compact when done","context.compact_when_done_pct",ctx.compact_when_done_pct ?? "",".01")+nr("Answer limit (s)","context.answer_ceiling_seconds",ctx.answer_ceiling_seconds || "")+sel("Count tokens","context.accounting",ctx.accounting || "",[["","Installation default"],"auto","exact","estimated"]),
       `<div class="model-sampling-row model-sampling-head"><span></span><span>Thinking</span><span>Not thinking</span></div>${samples}`,
       txt("Model instructions","system_prompt_override",connection.system_prompt_override)+txt("Document extractor","extract_url",connection.extract_url)+txt("Start command","start_command",connection.start_command)+txt("Stop command","stop_command",connection.stop_command)+nr("Stop when idle","stop_when_idle_minutes",connection.stop_when_idle_minutes ?? 0)+sel("Check","probe_mode",connection.probe_mode || "full",["full","minimal","off"])
     ];
-    const actions = `<button type="button" data-action="probe" data-id="${attr(id)}">Test</button><button type="button" data-action="detect-connection-models" data-id="${attr(id)}">Detect</button><button type="button" data-action="measure-connection" data-id="${attr(id)}">Eval</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button><button type="button" data-action="remove-connection" data-id="${attr(id)}" data-confirm="${attr(connection.model)}">Remove</button>`;
-    return patternGroup("Models",`<div class="model-master-detail"><div class="model-list" aria-label="Models">${list}</div><div class="model-detail ${failure ? "refused" : ""}" data-id="${attr(id)}"><header class="model-detail-header"><strong>${html(modelChoice(connection).name || connection.model || id)}</strong><span>${html(status)}</span><div class="model-detail-actions">${actions}</div></header><div class="model-tabs" role="tablist">${tabs.map(label=>`<button type="button" role="tab" aria-selected="${label===activeTab}" class="${label===activeTab?"selected":""}" data-action="model-tab" data-id="${attr(label)}">${html(label)}</button>`).join("")}</div>${panels.map((panel,index)=>`<div role="tabpanel" aria-label="${attr(tabs[index])}" class="settings-pattern-card model-panel" ${tabs[index]===activeTab?"":"hidden"}>${panel}</div>`).join("")}</div></div>`,add);
+    const managed = store.model_states?.[id], installed = id === "installed-local";
+    const running = managed?.state === "running" || managed?.state === "loading";
+    const managedActions = (managed ? `<button type="button" data-action="${running ? "model-stop" : "model-start"}" data-id="${attr(id)}">${running ? "Stop" : "Start"}</button>` : "") + (installed ? '<button type="button" data-action="install-local-model">Change</button>' : "");
+    const remove = installed ? `data-action="model-remove" data-id="${attr(id)}" data-confirm="the downloaded model"` : `data-action="remove-connection" data-id="${attr(id)}" data-confirm="${attr(connection.model)}"`;
+    const actions = managedActions + `<button type="button" data-action="probe" data-id="${attr(id)}">Test</button><button type="button" data-action="detect-connection-models" data-id="${attr(id)}">Detect</button><button type="button" data-action="measure-connection" data-id="${attr(id)}">Eval</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button><button type="button" ${remove}>Remove</button>`;
+    return patternGroup("Models",`<div class="model-master-detail"><div class="model-list" aria-label="Models">${list}</div><div class="model-detail ${failure ? "refused" : ""}" data-id="${attr(id)}"${managed ? ` data-managed-model="${attr(id)}"` : ""}><header class="model-detail-header"><strong>${html(modelChoice(connection).name || connection.model || id)}</strong><span${managed ? " data-managed-status" : ""}>${html(managed ? managedModelState(managed) : status)}</span><div class="model-detail-actions">${actions}</div></header><div class="model-tabs" role="tablist">${tabs.map(label=>`<button type="button" role="tab" aria-selected="${label===activeTab}" class="${label===activeTab?"selected":""}" data-action="model-tab" data-id="${attr(label)}">${html(label)}</button>`).join("")}</div>${panels.map((panel,index)=>`<div role="tabpanel" aria-label="${attr(tabs[index])}" class="settings-pattern-card model-panel" ${tabs[index]===activeTab?"":"hidden"}>${panel}</div>`).join("")}</div></div>`,add);
 }
 
 // the Evaluation Harness screen renders the per-arm table and the

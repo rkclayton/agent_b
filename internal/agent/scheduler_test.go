@@ -24,6 +24,45 @@ import (
 	"harness/internal/tools"
 )
 
+func TestPortableRestartQueuesSubmissionsAndWaitsForActiveRuns(t *testing.T) {
+	started := make(chan struct{})
+	answer := make(chan struct{})
+	var first sync.Once
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		first.Do(func() { close(started) })
+		select {
+		case <-answer:
+		case <-r.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer model.Close()
+	finish := sync.OnceFunc(func() { close(answer) })
+	defer finish()
+	_, _, item, scheduler := schedulerFixture(t, model.URL)
+	release, idle := scheduler.HoldForRestart()
+	if !idle {
+		t.Fatal("idle scheduler could not be reserved")
+	}
+	result, err := scheduler.Submit(context.Background(), item.ID, "queued during an update")
+	if err != nil || !result.Queued || len(scheduler.RunsInSession()) != 0 {
+		t.Fatalf("submission during restart: %+v, %v", result, err)
+	}
+	release()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("queued run did not start after the restart was cancelled")
+	}
+	if _, idle := scheduler.HoldForRestart(); idle {
+		t.Fatal("restart was reserved while a run was active")
+	}
+	finish()
+	waitSchedulerIdle(t, scheduler, item.ID)
+}
+
 func TestSuccessiveRunsKeepTheOriginalFolder(t *testing.T) {
 	var calls atomic.Int32
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

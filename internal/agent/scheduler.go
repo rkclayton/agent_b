@@ -63,6 +63,7 @@ type Scheduler struct {
 	bus            *events.Bus
 	cfg            func() config.Config
 	active         map[string]*activeRun
+	restarting     bool
 	runEnded       func(chat *session.Session, runID, reason, detail string)
 	queue          []queuedRun
 	pending        map[string][]queuedRun
@@ -619,6 +620,9 @@ func (s *Scheduler) connectionRunsLocked(connectionID string) (int, string, stri
 }
 
 func (s *Scheduler) admitLocked(item *session.Session) bool {
+	if s.restarting {
+		return false
+	}
 	count, _, _ := s.connectionRunsLocked(item.ConnectionID)
 	return count < s.connectionLimit(item.ConnectionID)
 }
@@ -1228,6 +1232,24 @@ func (s *Scheduler) RunsInSession() []RunInSession {
 	}
 	sort.Slice(runs, func(i, j int) bool { return runs[i].Working > runs[j].Working })
 	return runs
+}
+
+// HoldForRestart reserves an idle scheduler for a portable update. Submissions
+// arriving during the handoff are still journaled and queued for the next start.
+func (s *Scheduler) HoldForRestart() (release func(), idle bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.active) != 0 || s.restarting {
+		return nil, false
+	}
+	s.restarting = true
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.restarting = false
+		s.drainLocked()
+		s.repositionLocked()
+	}, true
 }
 
 // EndForAppClose stops every run, working or queued, with reason app_closed, and returns once

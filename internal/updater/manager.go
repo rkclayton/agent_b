@@ -601,6 +601,7 @@ func (m *Manager) Install(ctx context.Context, sessionID string) (string, error)
 		asset, err = m.downloadPortable(ctx, release)
 		path = asset.Path
 		if err == nil {
+			defer os.Remove(path)
 			m.setStep("installing", "preparing the update", 0, 0)
 			if m.applyPortable == nil {
 				err = errors.New("update installation is unavailable in this build")

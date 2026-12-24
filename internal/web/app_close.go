@@ -42,6 +42,18 @@ func (s *Server) AppCloseRequested(source string) bool {
 	return false
 }
 
+// HoldRunsForUpdate reserves the idle scheduler after download and verification.
+func (s *Server) HoldRunsForUpdate() (func(), bool) {
+	if s.scheduler == nil {
+		return func() {}, true
+	}
+	release, idle := s.scheduler.HoldForRestart()
+	if !idle {
+		s.AppCloseRequested("update")
+	}
+	return release, idle
+}
+
 // EndRunsForAppClose ends every run with reason app_closed and returns once each is recorded.
 func (s *Server) EndRunsForAppClose() int {
 	if s.scheduler == nil {

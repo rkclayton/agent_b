@@ -984,7 +984,7 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 	}
 	registerPortableRestart(func() {
 		select {
-		case closeRequests <- "installer":
+		case closeRequests <- "portable-update":
 		default:
 		}
 	})
@@ -1062,10 +1062,13 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 		return nil
 	case cause := <-closeRequests:
 		log.Printf("stopping on a close request")
-		endRunsBeforeExit()
+		if cause != "portable-update" {
+			endRunsBeforeExit()
+		}
 		detail := "asked to close"
-		if cause == "installer" {
+		if cause == "installer" || cause == "portable-update" {
 			detail = "asked to close (the installer's graceful stop)"
+			cause = "installer"
 		}
 		if stopErr := stopHTTPServer(httpServer, cancelRequests); stopErr != nil {
 			detail += "; shutdown error: " + stopErr.Error()

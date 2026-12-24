@@ -66,11 +66,17 @@ func TestPortableUpdateVerifiesBeforeHandoff(t *testing.T) {
 			}))
 			defer server.Close()
 			var installed PortableAsset
+			var staged []byte
 			manager := New(Options{
 				CurrentVersion: "v1.1.0", DataRoot: t.TempDir(), LatestURL: server.URL + "/releases/latest",
-				Enabled:       func() bool { return false },
-				Portable:      &PortableTarget{Platform: "macos", Arch: "arm64", Kind: "headless", File: filename, PublicKey: key},
-				ApplyPortable: func(asset PortableAsset) error { installed = asset; return nil },
+				Enabled:  func() bool { return false },
+				Portable: &PortableTarget{Platform: "macos", Arch: "arm64", Kind: "headless", File: filename, PublicKey: key},
+				ApplyPortable: func(asset PortableAsset) error {
+					installed = asset
+					var err error
+					staged, err = os.ReadFile(asset.Path)
+					return err
+				},
 			})
 			err := manager.CheckNow(context.Background())
 			if test.checkError != "" {
@@ -92,9 +98,11 @@ func TestPortableUpdateVerifiesBeforeHandoff(t *testing.T) {
 			if err != nil || installed.Version != manifest.Version || installed.Commit != manifest.Commit {
 				t.Fatalf("handoff: %v, %+v", err, installed)
 			}
-			staged, err := os.ReadFile(installed.Path)
-			if err != nil || string(staged) != payload {
-				t.Fatalf("staged asset: %v, %q", err, staged)
+			if string(staged) != payload {
+				t.Fatalf("staged asset: %q", staged)
+			}
+			if _, err := os.Stat(installed.Path); !os.IsNotExist(err) {
+				t.Fatalf("temporary download was retained: %v", err)
 			}
 		})
 	}

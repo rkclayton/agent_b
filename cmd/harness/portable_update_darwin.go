@@ -165,11 +165,24 @@ func (a *harnessApp) stageMacUpdate(asset updater.PortableAsset, update macUpdat
 	if err := command.Start(); err != nil {
 		return fmt.Errorf("start the update helper: %w", err)
 	}
-	defer func() { go func() { _ = command.Wait() }() }()
-	if !a.web.AppCloseRequested("update") {
+	helperDone := make(chan struct{})
+	defer func() {
+		go func() {
+			_ = command.Wait()
+			close(helperDone)
+		}()
+	}()
+	release, idle := a.web.HoldRunsForUpdate()
+	if !idle {
 		updater.RecordStall(update.Data, update.From, update.Version, "run_in_progress")
 		return errors.New("the update waits for the run to end")
 	}
+	restarting := false
+	defer func() {
+		if !restarting {
+			release()
+		}
+	}()
 	backup := filepath.Join(dir, "previous")
 	if update.Job != "" {
 		err = os.Link(update.Target, backup)
@@ -202,6 +215,11 @@ func (a *harnessApp) stageMacUpdate(asset updater.PortableAsset, update macUpdat
 		return errors.New("the update helper could not take over")
 	}
 	keep = true
+	restarting = true
+	go func() {
+		<-helperDone
+		release()
+	}()
 	request()
 	return nil
 }
@@ -283,7 +301,7 @@ func finishMacUpdate(update macUpdate, executable string) error {
 	failure := ""
 	var child *exec.Cmd
 	if macProcessRunning(update.Parent) {
-		failure = "the old application did not close"
+		failure = "timed out waiting for the old application to close"
 	} else if update.Job == "" {
 		child = exec.Command(executable, update.Args...)
 		if err := child.Start(); err != nil {
@@ -305,7 +323,7 @@ func finishMacUpdate(update macUpdate, executable string) error {
 			}
 			time.Sleep(250 * time.Millisecond)
 		}
-		failure = "the new application did not become ready"
+		failure = "timed out waiting for the new application to become ready"
 	}
 	if child != nil {
 		_ = child.Process.Kill()
@@ -316,7 +334,7 @@ func finishMacUpdate(update macUpdate, executable string) error {
 		return err
 	}
 	updater.RecordPortableOutcome(update.Data, update.Version, failure+"; the previous version was restored")
-	updater.RecordAttempt(update.Data, "update", "restart", update.From, update.Version, "failed", failure, update.Started)
+	updater.RecordAttempt(update.Data, "update", "restarting", update.From, update.Version, "failed", failure, update.Started)
 	if !macProcessRunning(update.Parent) {
 		if update.Job != "" {
 			if err := exec.Command("/bin/launchctl", "kickstart", "-k", update.Job).Run(); err != nil {

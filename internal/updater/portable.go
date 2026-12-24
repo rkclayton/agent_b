@@ -107,7 +107,7 @@ func (m *Manager) downloadPortable(ctx context.Context, release availableRelease
 	if response.StatusCode != http.StatusOK {
 		return asset, fmt.Errorf("download update: HTTP %d", response.StatusCode)
 	}
-	dir := filepath.Join(m.dataRoot, "updates", release.Version)
+	dir := filepath.Join(m.dataRoot, "updates")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return asset, err
 	}
@@ -115,9 +115,12 @@ func (m *Manager) downloadPortable(ctx context.Context, release availableRelease
 	if err != nil {
 		return asset, err
 	}
+	ready := false
 	defer func() {
 		_ = file.Close()
-		_ = os.Remove(file.Name())
+		if !ready {
+			_ = os.Remove(file.Name())
+		}
 	}()
 	hash := sha256.New()
 	writer := &portableProgress{writer: io.MultiWriter(file, hash), total: manifest.Bytes, report: func(read int64) {
@@ -144,11 +147,8 @@ func (m *Manager) downloadPortable(ctx context.Context, release availableRelease
 	if err := file.Close(); err != nil {
 		return asset, err
 	}
-	final := filepath.Join(dir, filepath.Base(m.portable.File))
-	if err := os.Rename(file.Name(), final); err != nil {
-		return asset, err
-	}
-	return PortableAsset{Path: final, Version: release.Version, Commit: manifest.Commit}, nil
+	ready = true
+	return PortableAsset{Path: file.Name(), Version: release.Version, Commit: manifest.Commit}, nil
 }
 
 type portableProgress struct {

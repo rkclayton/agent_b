@@ -67,18 +67,20 @@ test("Automatic illustrates offline, exports PNG, edits, and honors Off on the n
     const toolsCalled = fixture.modelRequests.flatMap(entry => entry.messages.flatMap(message => message.tool_calls || [])).map(call => call.function.name);
     expect(toolsCalled.length).toBeGreaterThanOrEqual(5);
     expect([...new Set(toolsCalled)]).toEqual(["image"]);
-    await page.goto(chatURL + "#settings/skills?agent=agent_b");
-    const tool = page.locator('[data-capability-id="tool:image"]');
-    await expect(tool.locator(".image-readiness")).toContainText("Illustration only · No provider configured");
+    await page.goto(chatURL + "#settings/agents");
+    const readiness = page.locator("#settings-page .image-readiness");
+    await expect(readiness).toContainText("Illustration only · No provider configured");
     for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
       await page.setViewportSize({ width, height });
-      await tool.scrollIntoViewIfNeeded();
-      await expect(tool.getByRole("switch", { name: "image" })).toBeVisible();
-      expect(await tool.evaluate(node => node.getBoundingClientRect().right <= innerWidth + 1 && node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+      await readiness.scrollIntoViewIfNeeded();
+      expect(await readiness.evaluate(node => node.getBoundingClientRect().right <= innerWidth + 1 && node.scrollWidth <= node.clientWidth + 1)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath(`image-readiness-${width}.png`) });
     }
-    await tool.getByRole("switch", { name: "image" }).click();
-    await expect(tool.locator(".image-readiness")).toHaveText(/Off/);
+    await page.getByRole("button", { name: "Tools", exact: true }).click();
+    await page.locator('.agent-capability-menu:not([hidden])').getByText("image", { exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.poll(async () => (await fixture.getState()).config.agents[0].toolset.includes("image")).toBe(false);
     await page.goto(chatURL);
     await send("acceptance: illustration sky");
     await expect.poll(() => fixture.modelRequests.filter(entry => entry.stream && entry.messages.at(-1)?.content === "acceptance: illustration sky").length).toBeGreaterThan(1);

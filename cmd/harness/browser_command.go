@@ -299,13 +299,15 @@ func browserPageURL(ctx context.Context, port int) (string, error) {
 	defer response.Body.Close()
 	var pages []struct {
 		Type      string `json:"type"`
+		URL       string `json:"url"`
 		WebSocket string `json:"webSocketDebuggerUrl"`
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&pages); err != nil {
 		return "", err
 	}
 	for _, page := range pages {
-		if page.Type == "page" && page.WebSocket != "" {
+		// about a second after it starts Edge lists a dialog of its own first, and its pages refuse what is written to them
+		if page.Type == "page" && page.WebSocket != "" && !strings.HasPrefix(page.URL, "edge://") && !strings.HasPrefix(page.URL, "chrome://") {
 			return page.WebSocket, nil
 		}
 	}

@@ -995,6 +995,12 @@ paths and addresses before preview. Disable Send for detected secrets and
 allow editing, never silent redaction after confirmation. The receiver
 rejects detected secrets with a fixed code and returns no supplied text.
 
+When the person ticks Send additional diagnostics on a reply, a small archive goes with the comment. It holds the reply (`answer.txt`) and
+the message it answered (`question.txt`), both redacted; the run's timing and counts (`run.jsonl`, `chat.jsonl`); recent errors
+(`errors.jsonl`); and `app.json`: version, system, connection kind, model file name, sampling values, `scope`, `ended`,
+`tokens_per_second` and `permission_mode`. A failed tool, a model refusal and the end of a run carry a `reason` from a fixed list,
+never the event's own sentence, a path or an argument. The form's client is `windows`, `macos` or `linux`.
+
 Content is independent of the diagnostics switch and is private to authorized
 product maintainers handling feedback. Store accepted content in restricted
 storage with access auditing and encryption at rest. Exclude content and

@@ -179,10 +179,24 @@ func TestFeedbackDiagnosticTailAndScrubbing38v(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for i, e := range []struct {
+		kind string
+		data map[string]any
+	}{
+		{"model.response", map[string]any{"usage": map[string]any{"completion_tokens": 50}, "generation_ms": 2000}},
+		{"tool.result", map[string]any{"ok": false, "class": "not_found", "name": "read_file", "preview": secret}},
+		{"tool.result", map[string]any{"ok": false, "class": secret, "name": "read_file"}},
+		{"model.refused", map[string]any{"status": 429, "error_type": secret}},
+		{"run.stopped", map[string]any{"reason": "model_error", "detail": secret}},
+	} {
+		if err := enc.Encode(map[string]any{"seq": 12000 + i, "session_id": "s1", "run_id": "r1", "type": e.kind, "data": e.data}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := s.feedbackArchive("s1", "r1", answer)
+	raw, err := s.feedbackArchive("s1", "r1", answer, "Why did it stop?\n"+secret+"\npassword=fixturePass")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +204,7 @@ func TestFeedbackDiagnosticTailAndScrubbing38v(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(reader.File) != 5 || len(raw) > 1<<20 {
+	if len(reader.File) != 6 || len(raw) > 1<<20 {
 		t.Fatal("archive size")
 	}
 	t.Log("12000 events compressed bytes", len(raw))
@@ -214,14 +228,36 @@ func TestFeedbackDiagnosticTailAndScrubbing38v(t *testing.T) {
 			if !strings.Contains(string(data), "Summary\n[redacted]") || !strings.HasSuffix(string(data), "Done") {
 				t.Fatal("answer")
 			}
+		case "question.txt":
+			if string(data) != "Why did it stop?\n[redacted]\n[redacted]" {
+				t.Fatalf("question %q", data)
+			}
 		case "run.jsonl":
+			for _, reason := range []string{"not_found", "unknown", "rate_limited", "model_error"} {
+				if !bytes.Contains(data, []byte(`"reason":"`+reason+`"`)) {
+					t.Fatal("no reason", reason)
+				}
+			}
 			if len(data) > 512<<10 || !bytes.Contains(data, []byte(`"seq":11999`)) || bytes.Contains(data, []byte(`"seq":0,`)) {
 				t.Fatal("tail")
 			}
 		case "app.json":
+			for _, part := range []string{`"ended":"model_error"`, `"scope":"response"`, `"tokens_per_second":25`} {
+				if !bytes.Contains(data, []byte(part)) {
+					t.Fatal("snapshot lacks", part, string(data))
+				}
+			}
 			if !bytes.Contains(data, []byte(`"tail_only":true`)) || !bytes.Contains(data, []byte(`"temperature":0.4`)) {
 				t.Fatal("snapshot")
 			}
+		}
+	}
+}
+
+func TestFeedbackNamesTheSystemItCameFrom(t *testing.T) {
+	for goos, want := range map[string]string{"windows": "windows", "darwin": "macos", "linux": "linux"} {
+		if got := feedbackClient(goos); got != want {
+			t.Fatalf("%s: %s", goos, got)
 		}
 	}
 }

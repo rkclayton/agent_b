@@ -7,15 +7,20 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"mime/multipart"
 	"net/textproto"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 
 	"harness/internal/buildinfo"
+	"harness/internal/events"
 	"harness/internal/telemetry"
+	"harness/internal/tools"
 )
 
 var privateDiagnosticLine = regexp.MustCompile(`(?i)password|passwd|secret|(?:api|private|access|ssh|session)[ _-]*key|\bkey\b|token|authorization|bearer|cookie|credential|\b[a-z0-9_-]{28,}\b|[a-z0-9-]+\.[a-z]{2,}\b|\S+@\S+|://`)
@@ -31,6 +36,49 @@ func diagnosticText(text string) string {
 		}
 	}
 	return redactFeedback(telemetry.RedactFull(strings.Join(lines, "\n")), []string{os.Getenv("USERNAME"), os.Getenv("USER")})
+}
+
+// diagnosticReason says why in a fixed word, never in the event's own sentence.
+func diagnosticReason(kind string, data map[string]any) string {
+	switch kind {
+	case "tool.result":
+		if class, _ := data["class"].(string); data["ok"] == false {
+			if tools.ValidFailureClass(class) {
+				return class
+			}
+			return "unknown"
+		}
+	case "model.refused":
+		status, _ := data["status"].(float64)
+		switch {
+		case status == 400 || status == 422:
+			return "bad_request"
+		case status == 401 || status == 403:
+			return "sign_in_refused"
+		case status == 404:
+			return "not_found"
+		case status == 413:
+			return "too_large"
+		case status == 429:
+			return "rate_limited"
+		case status >= 500:
+			return "server_error"
+		}
+		return "refused"
+	case "run.stopped":
+		if reason, _ := data["reason"].(string); slices.Contains(events.StopReasons, reason) {
+			return reason
+		}
+		return "unknown"
+	}
+	return ""
+}
+
+func feedbackClient(goos string) string {
+	if goos == "darwin" {
+		return "macos"
+	}
+	return goos
 }
 
 // Keep event timing and counts. Raw tool arguments, prompts and returned data
@@ -53,6 +101,7 @@ func diagnosticEvents(path, chat, run string, limit int, app map[string]any) []b
 		app["tail_only"] = true
 	}
 	var buf bytes.Buffer
+	var written, generated float64
 	for scan.Scan() {
 		var e struct {
 			Seq     int64
@@ -80,6 +129,20 @@ func diagnosticEvents(path, chat, run string, limit int, app map[string]any) []b
 		}
 		if e.Data["error"] != nil {
 			row["error"] = true
+		}
+		if reason := diagnosticReason(e.Type, e.Data); reason != "" {
+			row["reason"] = reason
+			if run != "" && e.Type == "run.stopped" {
+				app["ended"] = reason
+			}
+		}
+		if run != "" && e.Type == "model.response" {
+			usage, _ := e.Data["usage"].(map[string]any)
+			tokens, _ := usage["completion_tokens"].(float64)
+			if ms, _ := e.Data["generation_ms"].(float64); ms > 0 && tokens > 0 {
+				written, generated = written+tokens, generated+ms
+				app["tokens_per_second"] = math.Round(written/generated*10000) / 10
+			}
 		}
 		if run != "" && e.Type == "model.request" {
 			for _, k := range []string{"connection_kind", "model_file"} {
@@ -113,9 +176,17 @@ func diagnosticEvents(path, chat, run string, limit int, app map[string]any) []b
 	return buf.Bytes()
 }
 
-func (s *Server) feedbackArchive(id, run, answer string) ([]byte, error) {
+func (s *Server) feedbackArchive(id, run, answer, question string) ([]byte, error) {
 	journal, chat, app := s.writers.FeedbackPaths(id)
-	snapshot := map[string]any{"version": buildinfo.Current().Tag, "windows": osVersion(), "tail_only": false}
+	snapshot := map[string]any{"version": buildinfo.Current().Tag, "windows": osVersion(), "tail_only": false, "scope": "response"}
+	if s.registry != nil {
+		if chat, ok := s.registry.Get(id); ok {
+			snapshot["permission_mode"] = chat.Permissions()
+		}
+	}
+	if len(question) > 128<<10 {
+		question = question[:128<<10]
+	}
 	if len(answer) > 128<<10 {
 		answer = answer[:128<<10]
 		snapshot["answer_truncated"] = true
@@ -133,7 +204,9 @@ func (s *Server) feedbackArchive(id, run, answer string) ([]byte, error) {
 	for _, key := range keys {
 		if strings.Contains(answer, key) {
 			answer = "[redacted]"
-			break
+		}
+		if strings.Contains(question, key) {
+			question = "[redacted]"
 		}
 	}
 	files := []struct {
@@ -145,6 +218,10 @@ func (s *Server) feedbackArchive(id, run, answer string) ([]byte, error) {
 		{"chat.jsonl", diagnosticEvents(chat, id, run, 192<<10, snapshot)},
 		{"errors.jsonl", diagnosticEvents(app, id, "", 64<<10, snapshot)},
 		{"app.json", nil},
+		{"question.txt", []byte(diagnosticText(question))},
+	}
+	if len(files[5].data) > 128<<10 {
+		files[5].data = files[5].data[:128<<10]
 	}
 	if len(files[0].data) > 128<<10 {
 		files[0].data = files[0].data[:128<<10]
@@ -184,7 +261,7 @@ func diagnosticForm(body feedbackContent, archive []byte) ([]byte, string, error
 		feedbackContent
 		Client string `json:"client"`
 		Build  string `json:"build"`
-	}{body, "windows", buildinfo.Current().Tag}); err != nil {
+	}{body, feedbackClient(runtime.GOOS), buildinfo.Current().Tag}); err != nil {
 		return nil, "", err
 	}
 	file, err := form.CreatePart(textproto.MIMEHeader{"Content-Type": {"application/zip"}, "Content-Disposition": {`form-data; name="diagnostics"; filename="diagnostics.zip"`}})

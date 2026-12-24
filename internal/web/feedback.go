@@ -140,7 +140,7 @@ func (s *Server) feedbackContent(w http.ResponseWriter, r *http.Request) {
 			writeFeedbackError(w, 404, "target_unavailable")
 			return
 		}
-		archive, err := s.feedbackArchive(request.Target.SessionID, run, answer)
+		archive, err := s.feedbackArchive(request.Target.SessionID, run, answer, s.projector.FeedbackQuestion(request.Target.SessionID, request.Target.EntryKey, *request.Target.Index))
 		if err != nil {
 			writeFeedbackError(w, 503, "unavailable")
 			return

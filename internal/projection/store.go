@@ -313,6 +313,22 @@ func (s *Store) FeedbackAnswer(sessionID, key string, index int) (string, string
 	return item.RunID, item.Text
 }
 
+// FeedbackQuestion is the person's message above an answer: the last one before it.
+func (s *Store) FeedbackQuestion(sessionID, key string, index int) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	chat := s.states[sessionID].Chat
+	if index < 0 || index >= len(chat) || chat[index].Key != key {
+		return ""
+	}
+	for index--; index >= 0; index-- {
+		if chat[index].Type == "user" {
+			return chat[index].Text
+		}
+	}
+	return ""
+}
+
 // FeedbackEntry checks the visible history position supplied by the client.
 // A stale position is refused without loading or searching another page.
 func (s *Store) FeedbackEntry(sessionID, key string, index int) bool {

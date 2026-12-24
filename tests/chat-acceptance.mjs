@@ -1425,7 +1425,7 @@ if (realModel) {
 		await card.waitFor({ state: "visible" });
 		assert.match(await card.innerText(), /Replace skill report-kit\?/);
 		await mkdir(join(args.evidence, "captures"), { recursive: true });
-		await card.locator("summary", { hasText: "Approval required" }).click();
+		await card.locator(".approval-command-more").click();
 		assert.match(await card.innerText(), /New acceptance skill/);
 		assert.equal(await readFile(join(stored, "SKILL.md"), "utf8"), before, "skill changed before approval");
 		for (const size of [{ width: 304, height: 254 }, { width: 1280, height: 860 }, { width: 1920, height: 1080 }]) {
@@ -1451,7 +1451,7 @@ if (realModel) {
 		const draftCard = page.locator("#chat-pending-approval .approval-card");
 		await draftCard.waitFor({ state: "visible" });
 		await draftCard.screenshot({ path: join(args.evidence, "captures", "skill-add-card-closed.png") });
-		await draftCard.locator("summary", { hasText: "Approval required" }).click();
+		await draftCard.locator(".approval-command-more").click();
 		await draftCard.screenshot({ path: join(args.evidence, "captures", "skill-add-card-open.png") });
 		await clickPendingApproval("Allow once", added.data.call_id);
 		await waitEvent(sessionID, (event) => event.seq > added.seq && event.type === "run.stopped" && event.data?.reason === "done", "operator-folder skill added");

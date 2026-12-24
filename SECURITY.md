@@ -371,7 +371,7 @@ Since item 2o0 (v1.42.0) every serving process owns that event for its whole lif
 and its DACL admits only the operator's account and SYSTEM (as the graceful-stop event does); before, the window created it with the default DACL.
 Signalling it raises the window, or creates one when the server has none, and does nothing else.
 
-When **Check for updates** is on (the default), the operator process makes one anonymous GET at startup and once per day to GitHub's latest-release API for
+On Windows, when **Check for updates** is on (the default), the operator process makes one anonymous GET at startup and once per day to GitHub's latest-release API for
 `someone/agent_b`. It sends no Agent_b state, identifier, credential, cookie, or model content.
 An administrator may instead name an organisation-owned HTTPS latest-release endpoint with `AGENTB_UPDATE_SOURCE_URL`; this changes location, not verification.
 A newer release is only reported; it is never downloaded or installed on a schedule. Pressing **Update** downloads `release.json` and `Agent_b-setup.exe`,
@@ -380,6 +380,11 @@ The outer Authenticode result is logged and only `HashMismatch` is refused.
 The installer separately requires the embedded CLI signature to have a valid Windows trust decision and the durable EKU of the release signing profile;
 disposable signing is accepted only under explicit TestMode or the non-mutating WhatIf preflight. Its transcript names both identities.
 Thus an organisation may re-sign the outer installer/runtime for publisher policy without replacing payload trust. A mismatch is named and the file is removed.
+
+macOS uses the same anonymous release feed and HTTPS source override. Its updater verifies the [portable release manifest](docs/portable-updates.md)
+against the public key embedded in the running build before offering an update. When the operator chooses Update, it checks the manifest again
+and stages only the exact signed byte count and SHA-256 digest. The staged executable must report the manifest's tag and commit.
+Desktop updates also pass macOS bundle signature verification. Only a dedicated acceptance build using a loopback fixture permits an unsigned bundle.
 
 Installed per-user startup and signature inspection use native Windows APIs. Execution policy is read for the installer log; normal startup neither executes PowerShell nor changes that policy. Windows Authenticode verification and the embedded payload profile pin still make the trust decision.
 Native launch readiness verifies the recorded process incarnation, its executable path and the Windows TCP listener owner before accepting a page response. It does not bypass the browser session guard or use a page response alone as proof of ownership.

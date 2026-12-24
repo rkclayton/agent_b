@@ -140,6 +140,24 @@ func (r DesktopRoster) Sequence() int                     { return len(r.entries
 func (r DesktopRoster) Entries() []string                 { return slices.Clone(r.entries) }
 func (r DesktopRoster) Members() map[string]DesktopMember { return maps.Clone(r.members) }
 
+// ReplayEntries excludes histories that cannot be replayed without changing
+// account membership. A v1 self-removal entry omits the request's keep_account
+// flag, so another machine has no signed evidence for which behavior to use.
+func (r DesktopRoster) ReplayEntries(after int) ([]string, error) {
+	if after < 0 || after > r.Sequence() {
+		return nil, ErrDesktopRosterEntry
+	}
+	pending := r.entries[after:]
+	for _, sealed := range pending {
+		raw, _, _ := splitDesktopSigned(sealed)
+		entry, _ := readDesktopEntry(raw)
+		if entry.Type == "remove" && entry.KeyID == entry.By {
+			return nil, errors.New("the broker's restored list needs the account decision for a self-removal")
+		}
+	}
+	return slices.Clone(pending), nil
+}
+
 func (r DesktopRoster) Sign(identity Identity, entry DesktopEntry, now time.Time) (string, error) {
 	entry.Version, entry.Seq, entry.Roster, entry.Prev = 1, r.Sequence()+1, r.id, r.head
 	entry.By, entry.At = hexID(identity.KeyID()), now.UTC().Format("2006-01-02T15:04:05Z")
@@ -402,7 +420,7 @@ func (r DesktopRoster) DesktopPairing(ticket, own, serverKey string, now time.Ti
 		return link, Pairing{}, ErrDesktopTicket
 	}
 	pairID, err := hex.DecodeString(link.Pairing)
-	if err != nil || len(pairID) != 16 || hexID(pairID) != link.Pairing || link.Issued.IsZero() || !link.Expires.After(link.Issued) ||
+	if err != nil || len(pairID) != 16 || hexID(pairID) != link.Pairing || link.Issued.IsZero() || link.Expires.Sub(link.Issued) != 7*24*time.Hour ||
 		now.Before(link.Issued.Add(-ticketClockSlack)) || !now.Before(link.Expires) {
 		return link, Pairing{}, ErrDesktopTicket
 	}

@@ -66,19 +66,18 @@ func (s *Server) desktopEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, desktopView{State: "sign_in"})
 		return
 	}
-	if !s.ConfigSnapshot().AgentNetwork.Enabled {
-		writeJSON(w, http.StatusOK, desktopView{State: "off"})
-		return
-	}
 	// Sign-in may be pending, in which case there is no available plan answer.
-	// A pending install can only ask to join. All other operations require Pro.
+	// An account-pending install can compare the join number before joining
+	// enables its Pro settings. This grants no link while the switch is off.
+	pending := false
 	if !c.paidPlan() && a.plan.Load() == nil {
 		account, err := c.accountState(r.Context())
 		if err != nil {
 			writeError(w, http.StatusBadGateway, accountError(err), "desktop")
 			return
 		}
-		if account.DeviceState != "pending" && !c.paidPlan() {
+		pending = account.DeviceState == "pending"
+		if !pending && !c.paidPlan() {
 			writeJSON(w, http.StatusOK, desktopView{State: "pro_required"})
 			return
 		}
@@ -86,11 +85,45 @@ func (s *Server) desktopEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, desktopView{State: "pro_required"})
 		return
 	}
+	enabled := s.ConfigSnapshot().AgentNetwork.Enabled
+	finishing := false
+	if !enabled && !pending {
+		if a.desktop.rosterStore != nil && a.desktop.rosterStore.Status().Stored {
+			trust, err := c.desktopTrustLocked()
+			if err == nil {
+				finishing = trust.joining.ID != ""
+			}
+		}
+		if !finishing {
+			writeJSON(w, http.StatusOK, desktopView{State: "off"})
+			return
+		}
+	}
+	if finishing && input.Action == "start_join" {
+		writeError(w, http.StatusForbidden, "Finish the machine check already in progress.", "desktop")
+		return
+	}
+	if pending || finishing {
+		switch input.Action {
+		case "", "start_join", "confirm_join", "cancel_join":
+		default:
+			writeError(w, http.StatusForbidden, "This install still needs approval.", "desktop")
+			return
+		}
+	}
 
 	view, err := c.desktopControlLocked(r.Context(), input, time.Now())
 	if err != nil {
 		writeError(w, http.StatusConflict, desktopError(err), "desktop")
 		return
+	}
+	if !enabled && !pending {
+		view.Machines, view.Joins = nil, nil
+		if view.Joining == nil {
+			view.State = "off"
+		} else {
+			view.State = "join"
+		}
 	}
 	writeJSON(w, http.StatusOK, view)
 }
@@ -189,6 +222,11 @@ func (c *BrokerClient) desktopControlLocked(ctx context.Context, input desktopAc
 	}
 	if !member {
 		current.State = "join"
+		if known && directory.Member && directory.Roster == trust.roster.ID() && !c.paidPlan() {
+			// A pending install has just pinned its admission. The normal
+			// account refresh supplies its now-approved plan.
+			current.State = "off"
+		}
 		if directory.Roster == "" && c.paidPlan() {
 			current.State = "create"
 		}

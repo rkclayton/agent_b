@@ -128,4 +128,13 @@ func TestDesktopJoinWaitsForBothMachinesAndRestoresPinnedTrust(t *testing.T) {
 	if pinned := control(rack, "", ""); pinned.State != "ready" || rack.account.desktop.roster.ID() != roster.ID() {
 		t.Fatalf("saved roster did not survive a restart")
 	}
+	desk.account.Lock()
+	removed, err := desk.removeListedDesktopLocked(context.Background(), keys(rack))
+	desk.account.Unlock()
+	if err != nil || !removed || len(roster.Members()) != 1 {
+		t.Fatalf("signed removal did not reach the account: %v", err)
+	}
+	if view := control(rack, "", ""); view.State == "ready" {
+		t.Fatal("the removed machine was still shown as ready")
+	}
 }

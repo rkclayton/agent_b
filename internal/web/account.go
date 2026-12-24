@@ -144,6 +144,7 @@ func (c *BrokerClient) startAccountPollingLocked() {
 				if ctx.Err() == nil && a.session.Token != "" {
 					if view, err := c.accountState(ctx); err == nil {
 						c.reconcileAccountPairing(ctx, &view, true)
+						c.reconcileDesktopTrustLocked(ctx)
 					}
 				}
 				a.Unlock()
@@ -452,6 +453,13 @@ func (c *BrokerClient) accountChange(ctx context.Context, action, device string,
 		a.attempted = ""
 		if action == "delete" {
 			c.revokeAccountPairing(ctx, "")
+			if store := a.desktop.rosterStore; store != nil {
+				if err := store.Clear(); err != nil {
+					_ = a.save()
+					return errors.New("Account deleted. This install could not erase its local machine list.")
+				}
+				a.desktop = desktopTrust{controlStore: a.desktop.controlStore, rosterStore: store}
+			}
 		}
 		return a.save()
 	}
@@ -462,6 +470,9 @@ func (c *BrokerClient) accountChange(ctx context.Context, action, device string,
 	path := accountPath + "/devices/" + device
 	switch action {
 	case "remove":
+		if handled, err := c.removeListedDesktopLocked(ctx, device); handled || err != nil {
+			return err
+		}
 		if err := send(http.MethodDelete, path, nil); err != nil {
 			return err
 		}

@@ -45,6 +45,7 @@ type desktopTrust struct {
 	roster       broker.DesktopRoster
 	forked       bool
 	loaded       bool
+	enabled      bool
 	joining      desktopJoinAttempt
 	approving    desktopJoinAttempt
 	candidate    broker.DesktopMember
@@ -196,6 +197,94 @@ func (c *BrokerClient) postDesktopEntryLocked(ctx context.Context, sealed string
 	}{sealed, keepAccount}, nil, true)
 }
 
+func (c *BrokerClient) removeDesktopMemberLocked(ctx context.Context, trust *desktopTrust, target string, keepAccount bool) error {
+	entry, err := trust.roster.Sign(c.identity, broker.DesktopEntry{Type: "remove", KeyID: target}, time.Now())
+	if err != nil {
+		return err
+	}
+	next, err := trust.roster.Accept([]string{entry})
+	if err != nil {
+		return err
+	}
+	if err := c.postDesktopEntryLocked(ctx, entry, keepAccount); err != nil {
+		return err
+	}
+	return c.saveDesktopTrustLocked(trust, next, false)
+}
+
+func (c *BrokerClient) removeListedDesktopLocked(ctx context.Context, target string) (bool, error) {
+	known := &c.account.desktop
+	if known.rosterStore == nil || !known.loaded && !known.rosterStore.Status().Stored {
+		return false, nil
+	}
+	trust, err := c.desktopTrustLocked()
+	if err != nil {
+		return false, nil
+	}
+	members := trust.roster.Members()
+	if _, listed := members[target]; !listed {
+		return false, nil
+	}
+	if _, authority := members[hex.EncodeToString(c.identity.KeyID())]; !authority {
+		return false, nil
+	}
+	directory, err := c.desktopDirectoryLocked(ctx)
+	if err != nil {
+		return true, err
+	}
+	if err := c.refreshDesktopTrustLocked(ctx, trust, directory); err != nil {
+		return true, err
+	}
+	if _, listed := trust.roster.Members()[target]; !listed {
+		return false, nil
+	}
+	return true, c.removeDesktopMemberLocked(ctx, trust, target, false)
+}
+
+// The existing account refresh also reconciles an explicitly disabled install
+// and removals the account learned before a machine signed them.
+func (c *BrokerClient) reconcileDesktopTrustLocked(ctx context.Context) {
+	trust := &c.account.desktop
+	if trust.rosterStore == nil || !trust.loaded && !trust.rosterStore.Status().Stored {
+		return
+	}
+	trust, err := c.desktopTrustLocked()
+	if err != nil || trust.forked {
+		return
+	}
+	own := hex.EncodeToString(c.identity.KeyID())
+	if _, known := trust.roster.Members()[own]; !known {
+		return
+	}
+	directory, err := c.desktopDirectoryLocked(ctx)
+	if err != nil || c.refreshDesktopTrustLocked(ctx, trust, directory) != nil {
+		return
+	}
+	c.mu.Lock()
+	server := c.server
+	c.mu.Unlock()
+	if server == nil {
+		return
+	}
+	if !server.ConfigSnapshot().AgentNetwork.Enabled {
+		if trust.enabled && c.removeDesktopMemberLocked(ctx, trust, own, true) == nil {
+			trust.enabled = false
+		}
+		return
+	}
+	trust.enabled = true
+	for _, target := range directory.ToRemove {
+		if target == own {
+			continue
+		}
+		if _, known := trust.roster.Members()[target]; known {
+			if err := c.removeDesktopMemberLocked(ctx, trust, target, false); err != nil {
+				return
+			}
+		}
+	}
+}
+
 // refreshDesktopTrustLocked never accepts an unsolicited genesis.
 func (c *BrokerClient) refreshDesktopTrustLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory) error {
 	current := trust.roster
@@ -213,7 +302,11 @@ func (c *BrokerClient) refreshDesktopTrustLocked(ctx context.Context, trust *des
 			}
 			return broker.ErrDesktopRosterMoved
 		}
-		for _, sealed := range current.Entries()[directory.Seq:] {
+		pending, err := current.ReplayEntries(directory.Seq)
+		if err != nil {
+			return err
+		}
+		for _, sealed := range pending {
 			if err := c.postDesktopEntryLocked(ctx, sealed, false); err != nil {
 				return err
 			}

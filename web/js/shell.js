@@ -310,7 +310,7 @@ function createShell(options = {}) {
         for (const id of ids) void requestAvailability(id).catch(() => {});
       }
       sessionHeading.setAttribute("aria-expanded", "true");
-      if (!store.replay && store.config.agent_network?.enabled) {
+      if (!store.replay) {
         void refreshDesktopMachines().then(() => {
           if (!connectionMenu.hidden) renderConnectionMenu();
         }).catch(error => report(error.message));
@@ -415,7 +415,8 @@ function createShell(options = {}) {
       connectionMenu.append(value);
       return value;
     };
-    const machines = store.config.agent_network?.enabled ? desktopMachineView() : {};
+    const directory = desktopMachineView();
+    const machines = store.config.agent_network?.enabled || directory.state === "join" ? directory : {};
     if (["ready", "create", "join"].includes(machines.state)) {
       heading("Your machines");
       const machineAction = (label, detail, run) => {

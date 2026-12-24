@@ -8,7 +8,7 @@ let inFlight;
 export const desktopMachineView = () => view;
 
 export function refreshDesktopMachines() {
-  if (store.replay || !store.config.agent_network?.enabled) {
+  if (store.replay) {
     view = {};
     return Promise.resolve(view);
   }
@@ -69,7 +69,7 @@ export async function showDesktopJoin(anchor, request = null) {
     if (!card.open) return;
     const active = joining ? view.joining : view.joins?.find(join => join.id === id);
     confirm.disabled = accepted || !!active?.confirmed || !active?.number;
-    if (joining && view.state === "ready") {
+    if (joining && (view.state === "ready" || view.state === "off" || view.state === "pro_required")) {
       card.close();
       return;
     }

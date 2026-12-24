@@ -104,6 +104,9 @@ func TestDesktopRosterAtItsBound(t *testing.T) {
 	if err != nil || restored.Sequence() != DesktopRosterLimit || len(restored.Members()) != 0 || restored.Head() != roster.Head() {
 		t.Fatalf("full roster did not restore: %v", err)
 	}
+	if entries, err := restored.ReplayEntries(240); err == nil || entries != nil {
+		t.Fatal("a self-removal with no signed account decision was replayed")
+	}
 	t.Logf("restored %d entries from %d encoded bytes in %s", restored.Sequence(), len(data), time.Since(start))
 }
 

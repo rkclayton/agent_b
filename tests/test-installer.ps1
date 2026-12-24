@@ -934,7 +934,10 @@ try {
         throw 'Installed batch launcher must detach the native executable without a script host or an indefinite wait.'
     }
     $installedInstallerSource = Get-Content -Raw -LiteralPath (Join-Path $testApplication 'scripts\install-Agent_b.ps1')
-    $expectedRuntimeScripts = @(@(Get-Content -LiteralPath (Join-Path $repositoryRoot 'runtime-scripts.txt') | Where-Object { $_ } | ForEach-Object { Split-Path -Leaf $_ }) + 'launch-installed.cat' | Sort-Object)
+    # Only a release-signed build carries the launcher catalog; its embedded list names it, and
+    # verify-deploy-candidate.ps1 requires the file and its signature there.
+    $releaseCatalog = @(Get-Content -LiteralPath (Join-Path $testApplication 'runtime-scripts.txt') | Where-Object { $_ -ceq 'scripts/launch-installed.cat' } | ForEach-Object { Split-Path -Leaf $_ })
+    $expectedRuntimeScripts = @(@(Get-Content -LiteralPath (Join-Path $repositoryRoot 'runtime-scripts.txt') | Where-Object { $_ } | ForEach-Object { Split-Path -Leaf $_ }) + $releaseCatalog | Sort-Object)
     $installedRuntimeScripts = @(Get-ChildItem -LiteralPath (Join-Path $testApplication 'scripts') -File | ForEach-Object Name | Sort-Object)
     if (($expectedRuntimeScripts -join "`n") -cne ($installedRuntimeScripts -join "`n")) {
         throw "Installed scripts do not exactly match runtime-scripts.txt. Expected: $($expectedRuntimeScripts -join ', '); installed: $($installedRuntimeScripts -join ', ')."

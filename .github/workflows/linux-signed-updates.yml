@@ -1,0 +1,33 @@
+name: Linux signed updates
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [linux-l9-portable-update]
+
+permissions:
+  contents: read
+
+jobs:
+  headless:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+      - name: Verify, refuse tampering, and restart the installed headless candidate
+        run: AGENTB_TEST_LINUX_UPDATE=1 go test ./cmd/harness -run '^TestLinuxHeadlessSignedUpdateJourney$' -count=1 -v -timeout 8m
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-0 libgtk-3-0t64 libnotify-bin libgomp1 librsvg2-bin xvfb x11-utils xauth
+      - name: Verify and install the real desktop package on an isolated runner
+        run: |
+          AGENTB_TEST_LINUX_DESKTOP_UPDATE=1 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11 xvfb-run -a +            go test ./cmd/harness -run '^TestLinuxDesktopSignedUpdateJourney$' -count=1 -v -timeout 10m

@@ -112,6 +112,7 @@ timer cmd/harness/cron.go 1
 timer cmd/harness/install_box_windows.go 1
 timer cmd/harness/install_mode.go 1
 timer cmd/harness/lifetime_windows.go 1
+timer cmd/harness/portable_update_linux.go 1
 timer cmd/harness/startup_failure.go 1
 timer internal/agent/agent_mail.go 1
 timer internal/agent/capacity.go 1
@@ -199,6 +200,8 @@ write cmd/harness/install_native_windows.go 6
 write cmd/harness/lifetime.go 7
 write cmd/harness/main.go 7
 write cmd/harness/portable_update_darwin.go 11
+write cmd/harness/portable_update_linux.go 8
+write cmd/harness/portable_update_package_linux.go 5
 write cmd/harness/startup_launch.go 1
 write cmd/harness/startup_stopped.go 3
 write cmd/harness/startup_tools.go 2

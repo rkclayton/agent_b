@@ -252,7 +252,7 @@ func inspectMacUpdate(executable string, update macUpdate) error {
 
 type macUpdateReady struct{ Version, Commit string }
 
-func writePortableReady() {
+func writePortableReady(_ string) {
 	executable, err := os.Executable()
 	if err != nil {
 		return

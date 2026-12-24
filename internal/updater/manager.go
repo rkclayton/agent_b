@@ -495,7 +495,7 @@ func (m *Manager) fetchRelease(ctx context.Context) (fetchedRelease, error) {
 	result.Available = currentOK && compareVersion(remoteVersion, current) > 0
 	if result.Available {
 		if m.portable != nil {
-			if _, err := m.verifiedPortableManifest(ctx, result.availableRelease); err != nil {
+			if _, _, err := m.portableReleaseProof(ctx, result.availableRelease); err != nil {
 				return fetchedRelease{}, err
 			}
 		}

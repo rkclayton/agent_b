@@ -1,17 +1,49 @@
 package updater
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 )
+
+func TestAuthorizedLinuxPackageChecksProofAndRejectsDowngrades(t *testing.T) {
+	public, private, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := PortableTarget{Platform: "linux", Arch: "amd64", Kind: "desktop", File: "agentb-desktop-amd64.deb", PublicKey: public}
+	packageBytes := []byte("stub Debian package")
+	digest := sha256.Sum256(packageBytes)
+	manifest, err := json.Marshal(portableManifest{Version: "v1.2.0", Commit: strings.Repeat("a", 40), Platform: target.Platform,
+		Arch: target.Arch, Kind: target.Kind, File: target.File, Bytes: int64(len(packageBytes)), SHA256: hex.EncodeToString(digest[:])})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := PortableProof{Manifest: manifest, Signature: ed25519.Sign(private, manifest)}
+	var staged bytes.Buffer
+	version, _, err := target.StageAuthorizedPackage(proof, "v1.1.0", &staged, bytes.NewReader(packageBytes))
+	if err != nil || version != "v1.2.0" || !bytes.Equal(staged.Bytes(), packageBytes) {
+		t.Fatalf("signed package did not stage: version=%q error=%v", version, err)
+	}
+	staged.Reset()
+	if _, _, err := target.StageAuthorizedPackage(proof, "v1.3.0", &staged, bytes.NewReader(packageBytes)); err == nil || staged.Len() != 0 {
+		t.Fatal("downgrade reached package staging")
+	}
+	tampered := bytes.Clone(packageBytes)
+	tampered[0] ^= 1
+	if _, _, err := target.StageAuthorizedPackage(proof, "v1.1.0", io.Discard, bytes.NewReader(tampered)); err == nil {
+		t.Fatal("tampered package crossed the installer verifier")
+	}
+}
 
 func TestPortableUpdateVerifiesBeforeHandoff(t *testing.T) {
 	key, signer, err := ed25519.GenerateKey(nil)

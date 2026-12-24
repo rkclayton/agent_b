@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,8 +62,12 @@ type accountView struct {
 	Entitlement accountPlan     `json:"entitlement,omitzero"`
 	Devices     []accountDevice `json:"devices,omitempty"`
 	Challenge   bool            `json:"challenge,omitempty"`
-	PC          string          `json:"pc"`
-	Paired      bool            `json:"paired"`
+	// the provider page of a sign-in waiting for its code, for the default browser (item 3cu)
+	Provider  string   `json:"provider,omitempty"`
+	Authorize string   `json:"authorize_url,omitempty"`
+	SignIn    []string `json:"sign_in,omitempty"`
+	PC        string   `json:"pc"`
+	Paired    bool     `json:"paired"`
 }
 type accountPlan struct {
 	Plan  string    `json:"plan"`
@@ -81,6 +86,8 @@ type accountClient struct {
 	store       *credential.Store
 	session     accountSession
 	challenge   string
+	provider    string
+	authorize   string
 	expires     time.Time
 	attempted   string
 	stopPolling context.CancelFunc
@@ -262,7 +269,7 @@ func (c *BrokerClient) accountRequest(ctx context.Context, method, path string, 
 					_ = a.save()
 				}
 				return problem
-			case "invalid_payload", "invalid_code", "device_pending", "device_missing", "pending_device_missing", "device_already_linked", "device_capacity", "offer_conflict", "rate_limited", "email_unavailable":
+			case "invalid_payload", "invalid_code", "device_pending", "device_missing", "pending_device_missing", "device_already_linked", "device_capacity", "offer_conflict", "rate_limited", "email_unavailable", "not_configured", "identity_conflict":
 				return problem
 			}
 		}
@@ -280,6 +287,10 @@ func accountError(err error) string {
 		return err.Error()
 	}
 	switch refused.Code {
+	case "not_configured":
+		return "This way to sign in is not available yet. Use the email code."
+	case "identity_conflict":
+		return "That sign-in belongs to another account."
 	case "email_unavailable":
 		return "Sign-in email is temporarily unavailable."
 	case "invalid_code":
@@ -325,11 +336,12 @@ func (s *Server) accountEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Action  string `json:"action"`
-		Email   string `json:"email"`
-		Code    string `json:"code"`
-		Device  string `json:"device"`
-		Approve bool   `json:"approve"`
+		Action   string `json:"action"`
+		Email    string `json:"email"`
+		Provider string `json:"provider"`
+		Code     string `json:"code"`
+		Device   string `json:"device"`
+		Approve  bool   `json:"approve"`
 	}
 	if !decode(w, r, &input) {
 		return
@@ -339,17 +351,31 @@ func (s *Server) accountEndpoint(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch input.Action {
 	case "cancel-code":
-		a.challenge = ""
+		a.challenge, a.provider, a.authorize = "", "", ""
+	case "provider":
+		if !slices.Contains(accountProviders, input.Provider) {
+			err = errors.New("Unknown account action.")
+			break
+		}
+		var started providerStart
+		started, err = c.startProvider(ctx, input.Provider, c.identity)
+		var refused accountProblem
+		if errors.As(err, &refused) && refused.Code == "not_configured" {
+			c.withdrawProvider(input.Provider)
+		}
+		if err == nil {
+			a.challenge, a.provider, a.authorize = started.Challenge, input.Provider, started.Authorize
+			a.expires = time.Now().Add(time.Duration(min(started.Seconds, 600)) * time.Second)
+		}
 	case "sign-in":
 		var challenge struct {
 			ID      string `json:"challenge_id"`
 			Seconds int    `json:"expires_in_s"`
 		}
-		identity := accountIdentity{pc, base64.RawURLEncoding.EncodeToString(c.identity.SigningPublic()), base64.RawURLEncoding.EncodeToString(c.identity.AgreementPublic())}
 		kind, name := accountInstallIdentity()
-		err = c.accountRequest(ctx, http.MethodPost, accountPath+"/sign-in", map[string]any{"email": strings.TrimSpace(input.Email), "name": name, "kind": kind, "identity": identity}, &challenge, false)
+		err = c.accountRequest(ctx, http.MethodPost, accountPath+"/sign-in", map[string]any{"email": strings.TrimSpace(input.Email), "name": name, "kind": kind, "identity": publicAccountIdentity(c.identity)}, &challenge, false)
 		if err == nil {
-			a.challenge = challenge.ID
+			a.challenge, a.provider, a.authorize = challenge.ID, "", ""
 			a.expires = time.Now().Add(time.Duration(min(challenge.Seconds, 600)) * time.Second)
 		}
 	case "verify":
@@ -367,7 +393,7 @@ func (s *Server) accountEndpoint(w http.ResponseWriter, r *http.Request) {
 			}
 			a.session = loggedIn
 			a.session.Origin = a.base
-			a.challenge = ""
+			a.challenge, a.provider, a.authorize = "", "", ""
 			a.attempted = ""
 			if a.save() != nil {
 				a.session = accountSession{}
@@ -463,6 +489,9 @@ func mobileAccountDevice(device accountDevice) bool {
 func (c *BrokerClient) accountState(ctx context.Context) (accountView, error) {
 	a := &c.account
 	view := accountView{PC: hex.EncodeToString(c.identity.KeyID()), Challenge: a.challenge != "" && time.Now().Before(a.expires)}
+	if view.Challenge {
+		view.Provider, view.Authorize = a.provider, a.authorize
+	}
 	c.mu.Lock()
 	view.Paired = c.pairing != nil || c.cancel != nil
 	c.mu.Unlock()

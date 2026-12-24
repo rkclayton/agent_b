@@ -9,8 +9,11 @@ let inFlight;
 let timer;
 let redraw;
 let joinCard;
+let providers = [];
 
-export const accountActions = actionTable(["account-sign-in", "account-verify", "account-cancel-code", "account-sign-out", "account-delete", "account-remove", "account-pair", "account-allow", "account-deny"]);
+const providerNames = { apple:"Apple", google:"Google" };
+
+export const accountActions = actionTable(["account-sign-in", "account-provider", "account-verify", "account-cancel-code", "account-sign-out", "account-delete", "account-remove", "account-pair", "account-allow", "account-deny"]);
 
 function setAccount(value) {
   account = value || {};
@@ -21,6 +24,7 @@ function setAccount(value) {
 
 export function refreshAccount(onChange) {
   if (onChange) redraw = onChange;
+  if (onChange && !account.device_state && !store.replay) void refreshProviders();
   if (inFlight || store.replay) return inFlight;
   inFlight = api("/api/broker/account", undefined, "GET").then(value => {
     error = "";
@@ -30,6 +34,13 @@ export function refreshAccount(onChange) {
     if (account.device_state) timer = setTimeout(() => void refreshAccount(redraw), 15000);
   }).finally(() => { inFlight = null; redraw?.(); });
   return inFlight;
+}
+
+async function refreshProviders() {
+  const shown = providers.join();
+  try { providers = (await api("/api/broker/account/methods", undefined, "GET")).providers || []; }
+  catch { providers = []; }
+  if (providers.join() !== shown) redraw?.();
 }
 
 export function mountAccountJoin(panel) {
@@ -81,20 +92,28 @@ export async function runAccountAction(action, button, sheet, onChange) {
   const name = action.slice("account-".length);
   const body = {action:name, device:button.dataset.id || ""};
   if (name === "sign-in") body.email = sheet.querySelector("#account-email")?.value.trim() || "";
+  if (name === "provider") body.provider = button.dataset.id;
   if (name === "verify") body.code = sheet.querySelector("#account-code")?.value.trim() || "";
   if (name === "allow" || name === "deny") Object.assign(body, {action:"decision", approve:name === "allow"});
   if (name === "delete" && !await requestConfirmation("Delete account, device links and relay usage? Chats and files stay on each device.", { anchor:button, danger:true, confirmLabel:"Delete account" })) return;
   button.disabled = true;
   try { await changeAccount(body); } finally { button.disabled = false; }
+  if (name === "provider") {
+    if (error) await refreshProviders();
+    else if (account.authorize_url) window.open(account.authorize_url, "_blank", "noopener");
+  }
 }
 
 export function renderAccountPage({html,attr,row}) {
   const problem = error ? `<p class="field-error" role="status">${html(error)}</p>` : "";
   const button = (action,label,id = "") => `<button type="button" data-action="account-${action}" data-id="${attr(id)}" ${action === "delete" ? 'class="alarm"' : ""}>${label}</button>`;
   if (!account.device_state) {
-    const email = row("Email", `<span class="account-controls"><input id="account-email" type="email" class="setting-input" aria-label="Email" autocomplete="email">${button("sign-in","Send code")}</span>`);
-    const code = row("Code", `<span class="account-controls"><input id="account-code" class="setting-input" aria-label="Code" inputmode="numeric" maxlength="6" autocomplete="one-time-code">${button("verify","Sign in")}${button("cancel-code","Back")}</span>`);
-    return patternGroup("Account",`${account.challenge ? code : email}${problem}`);
+    const typed = document.getElementById("account-email")?.value || "";
+    const email = row("Email", `<span class="account-controls"><input id="account-email" type="email" value="${attr(typed)}" class="setting-input" aria-label="Email" autocomplete="email">${button("sign-in","Send code")}</span>`);
+    const others = providers.map(id => button("provider",`Sign in with ${providerNames[id]}`,id)).join("");
+    const again = account.authorize_url ? row("Get the code", `<a class="account-code-link" href="${attr(account.authorize_url)}" target="_blank" rel="noopener noreferrer">Open ${providerNames[account.provider]}</a>`) : "";
+    const code = again + row("Code", `<span class="account-controls"><input id="account-code" class="setting-input" aria-label="Code" inputmode="numeric" maxlength="6" autocomplete="one-time-code">${button("verify","Sign in")}${button("cancel-code","Back")}</span>`);
+    return patternGroup("Account",`${account.challenge ? code : (others ? row("Sign in", `<span class="account-controls">${others}</span>`) : "") + email}${problem}`);
   }
   if (account.device_state !== "approved") return patternGroup("Account",row("Status","Waiting for approval on an existing device")+button("sign-out","Sign out")+problem);
   const relay = account.relay || {};
@@ -108,5 +127,5 @@ export function renderAccountPage({html,attr,row}) {
     const pair = !account.paired && ["ios","android"].includes(device.kind) ? button("pair","Connect",id) : "";
     return patternListRow(html(device.name),`${details}${id === account.pc ? " · This PC" : ""}`,pair+(id === account.pc ? "" : button("remove","Remove",id)));
   }).join("");
-  return patternGroup("Account",row("Email",html(account.email || ""))+usage+allowance+problem)+patternGroup("Devices on this account",devices || '<p class="settings-pattern-empty">No devices</p>')+`<div class="account-actions settings-pattern-account-actions">${button("sign-out","Sign out")}${button("delete","Delete account")}</div>`;
+  return patternGroup("Account",(account.email ? row("Email",html(account.email)) : row("Signed in with",(account.sign_in || []).map(id => providerNames[id] || "").filter(Boolean).join(", ")))+usage+allowance+problem)+patternGroup("Devices on this account",devices || '<p class="settings-pattern-empty">No devices</p>')+`<div class="account-actions settings-pattern-account-actions">${button("sign-out","Sign out")}${button("delete","Delete account")}</div>`;
 }

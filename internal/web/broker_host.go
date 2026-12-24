@@ -1,8 +1,8 @@
 package web
 
 import (
-	"cmp"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -50,6 +50,7 @@ type storedBrokerPairing struct {
 // BrokerClient is the live host Settings talks to.
 type BrokerClient struct {
 	account           accountClient
+	providers         providerAnswers
 	lan               brokerLAN // item 3ct
 	accountJoin       chan struct{}
 	accountRelayUntil time.Time

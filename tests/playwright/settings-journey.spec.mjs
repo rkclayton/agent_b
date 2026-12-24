@@ -2841,6 +2841,56 @@ test("395 capture flow Skills row reports a missing folder and keeps Pause", asy
   } finally { await f.stop(); }
 });
 
+test("3cu Apple and Google open their page and end at the code; one the service lacks shows no button", async () => {
+  const page = await harness.context.newPage();
+  let state = {}, providers = ["apple", "google"];
+  const posts = [];
+  const address = "https://provider.example/authorize?state=s";
+  await page.addInitScript(() => { window.opened = []; window.open = (...args) => { window.opened.push(args); return null; }; });
+  await page.route("**/api/broker/account/methods", route => route.fulfill({json:{providers}}));
+  await page.route("**/api/broker/account", async route => {
+    if (route.request().method() === "POST") {
+      const body = route.request().postDataJSON(); posts.push(body);
+      if (body.action === "provider") state = {challenge:true, provider:body.provider, authorize_url:address};
+      if (body.action === "cancel-code") state = {};
+      if (body.action === "verify") state = {device_state:"approved", sign_in:["google"], pc:"fixture-pc", devices:[], relay:{}};
+    }
+    await route.fulfill({json:state});
+  });
+  const content = page.locator("#settings-page .settings-content");
+  const capture = async name => {
+    for (const [width,height] of [[304,580],[1280,860],[1920,1080]]) {
+      await page.setViewportSize({width,height});
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot,"#settings-page .settings-content"))).toEqual([]);
+      if (process.env.PROOF) await page.screenshot({path:join(process.env.PROOF,`${name}-${width}.png`)});
+    }
+  };
+  try {
+    await page.goto(harness.base + "/chat?setup=skip#settings/account");
+    const apple = page.getByRole("button",{name:"Sign in with Apple"}), google = page.getByRole("button",{name:"Sign in with Google"});
+    await expect(apple).toBeVisible();
+    await expect(google).toBeVisible();
+    await expect(page.getByRole("button",{name:"Send code"})).toBeVisible();
+    await apple.scrollIntoViewIfNeeded();
+    await capture("3cu-ways");
+    await apple.click();
+    await expect(page.getByRole("textbox",{name:"Code"})).toBeVisible();
+    expect(await page.evaluate(() => window.opened)).toEqual([[address, "_blank", "noopener"]]);
+    await expect(page.getByRole("link",{name:"Open Apple"})).toHaveAttribute("href", address);
+    await capture("3cu-code");
+    await page.getByRole("button",{name:"Back"}).click();
+    await google.click();
+    await page.getByRole("textbox",{name:"Code"}).fill("024680");
+    await page.getByRole("button",{name:"Sign in",exact:true}).click();
+    await expect(content).toContainText("Signed in with");
+    expect(posts.map(post => post.provider || post.action)).toEqual(["apple","cancel-code","google","verify"]);
+    state = {}; providers = [];
+    await page.reload();
+    await expect(page.getByRole("button",{name:"Send code"})).toBeVisible();
+    await expect(page.getByRole("button",{name:/Sign in with/})).toHaveCount(0);
+  } finally { await page.close(); }
+});
+
 test("399 Account sign-in, pending join and deletion keep the chat", async () => {
   const page = await harness.context.newPage();
   let state = {};

@@ -1695,6 +1695,15 @@ Write-MatrixProof 'PROOF the check catches it: a shortcut aimed straight at Agen
                     continue
                 }
             }
+            # The number the next diagnostic report takes: it only moves forward, past every report still waiting.
+            if ($entry.Path -ieq (Join-Path $testData 'diagnostics\pending\next')) {
+                $next = (Get-Content -Raw -LiteralPath $entry.Path).Trim()
+                $waiting = @(Get-ChildItem -LiteralPath (Split-Path -Parent $entry.Path) -Filter '*.json' -File | ForEach-Object { [long]$_.BaseName } | Sort-Object)
+                if ($next -match '^\d+$' -and (-not $waiting.Count -or [long]$next -ge $waiting[-1])) {
+                    Write-MatrixProof "PROOF diagnostics queue: its next number is $next, past $($waiting.Count) waiting report(s)"
+                    continue
+                }
+            }
             throw "Upgrade changed an existing production-data prefix: $($entry.Path)"
         }
     }

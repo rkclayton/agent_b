@@ -18,6 +18,9 @@ type OneRuleInput struct {
 	HandOffID           string
 	RefusalSentence     string
 	RefusalAttempt      int
+	Interrupted         bool
+	RefreshRead         func(string, int) (string, bool)
+	MessageID           func() string
 	Summarize           func([]events.Message, int) (string, error)
 	Source              *events.CompactionSummaryData
 	// KeepSummaries is item 3c0 (operator 2026-12-20: "we cant do a copy of a copy of a
@@ -53,7 +56,13 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 		return result
 	}
 	messages := s.RunMessages()
-	keep := oneRuleKeep(messages, in.Pin, max(0, in.Window-in.Fixed)/4)
+	room := max(0, in.Window-in.Fixed)
+	quarter, reserve := room/4, 0
+	if in.RefreshRead != nil {
+		reserve = refreshAllowance(in.Window, room)
+	}
+	files := recentFiles(messages)
+	keep := oneRuleKeep(messages, in.Pin, quarter)
 	older, kept := splitOneRule(messages, keep)
 	handoffID := in.HandOffID
 	if handoffID == "" {
@@ -62,7 +71,7 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 	// Item 2we: older results that are at least PruneShare of the changeable
 	// context are stubbed first; the summary runs only if that is not enough.
 	prune := oneRulePrune{}
-	if changeable := in.Used - in.Fixed; changeable > 0 && float64(tokenSum(prunable(older))) >= PruneShare*float64(changeable) {
+	if changeable := in.Used - in.Fixed; !in.Interrupted && changeable > 0 && float64(tokenSum(prunable(older))) >= PruneShare*float64(changeable) {
 		// Item 36m: stale results first, then commands, fetched pages, reads and the task's
 		// own files; stop at the target. Too little to free writes the hand-off untouched; a
 		// target the results cannot reach is today's prune of every older result, then the
@@ -79,20 +88,34 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 		switch {
 		case freeable < minimum:
 		case in.Used-freeable <= target:
-			messages, prune, keptByTarget := pruneInOrder(messages, order, in.Used-target)
-			prune.files, prune.filesWithoutRead = filesWithoutRead(messages)
+			need := in.Used - target
+			extra := min(reserve, freeable-need)
+			messages, prune, keptByTarget := pruneInOrder(messages, order, need+extra)
+			var restored []events.Message
+			if in.RefreshRead != nil {
+				stats, additions := refreshCompactionFiles(in, files, messages, min(reserve, prune.saved-need))
+				prune.copyFiles(stats)
+				restored = additions
+			} else {
+				prune.files, prune.filesWithoutRead = filesWithoutRead(messages)
+			}
 			prune.keptByTarget = keptByTarget
 			result.KeptIDs = messageIDs(messages)
+			messages = append(messages, restored...)
 			result.AfterChangeable = tokenSum(messages)
 			s.ReplaceRunMessages(messages)
 			s.RecordCompaction(result.AfterChangeable - result.BeforeChangeable)
 			result.Changed, result.Retry = true, in.RefusalSentence != ""
-			c.publishOneRule(s, runID, in, result, "", prune, prune.ids, events.Message{}, true)
+			c.publishOneRule(s, runID, in, result, "", prune, prune.ids, events.Message{}, true, restored)
 			return result
 		default:
 			messages, prune = pruneOlder(messages, keep)
 			older, kept = splitOneRule(messages, keep)
 		}
+	}
+	if reserve > 0 && len(files) > 0 {
+		keep = oneRuleKeep(messages, in.Pin, quarter-reserve)
+		older, kept = splitOneRule(messages, keep)
 	}
 	var carried []events.Message
 	if in.KeepSummaries {
@@ -107,20 +130,26 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 	front := append([]events.Message{handoff}, carried...)
 	result.KeptIDs = append(messageIDs(carried), messageIDs(kept)...)
 	result.AfterChangeable = tokenSum(front) + tokenSum(kept)
-	s.ReplaceRunMessages(append(front, kept...))
-	s.RecordCompaction(result.AfterChangeable - result.BeforeChangeable)
 	result.Changed, result.Retry = true, in.RefusalSentence != ""
 	if result.AfterChangeable > in.Window-in.Fixed {
-		priorAfter := result.AfterChangeable
 		kept = newestOneRule(messages, in.Pin)
 		result.AfterChangeable = tokenSum(front) + tokenSum(kept)
 		result.KeptIDs = append(messageIDs(carried), messageIDs(kept)...)
-		s.ReplaceRunMessages(append(front, kept...))
-		s.RecordCompactionDelta(result.AfterChangeable - priorAfter)
 		result.Stop = oneRuleTooBig(kept, in.Fixed, in.Window, result.AfterChangeable)
 	}
+	retainedWork := 0
+	for _, message := range kept {
+		if message.Role != "user" && !IsSummary(message) {
+			retainedWork += message.ContextTokens()
+		}
+	}
+	stats, restored := refreshCompactionFiles(in, files, kept, min(reserve, quarter-retainedWork, room-result.AfterChangeable))
+	prune.copyFiles(stats)
+	result.AfterChangeable += tokenSum(restored)
+	s.ReplaceRunMessages(append(append(front, kept...), restored...))
+	s.RecordCompaction(result.AfterChangeable - result.BeforeChangeable)
 	removed, _ := splitOneRule(messages, indexSet(result.KeptIDs, messages))
-	c.publishOneRule(s, runID, in, result, reason, prune, messageIDs(removed), handoff, false)
+	c.publishOneRule(s, runID, in, result, reason, prune, messageIDs(removed), handoff, false, restored)
 	return result
 }
 
@@ -134,12 +163,19 @@ type oneRulePrune struct {
 	// item 36m: results the target left in place, files with no read left and their first names
 	keptByTarget, filesWithoutRead int
 	files                          []string
+	restoredFiles                  int
+	restoredNames                  []string
+}
+
+func (p *oneRulePrune) copyFiles(stats oneRulePrune) {
+	p.files, p.filesWithoutRead = stats.files, stats.filesWithoutRead
+	p.restoredFiles, p.restoredNames = stats.restoredFiles, stats.restoredNames
 }
 
 func prunable(messages []events.Message) []events.Message {
 	out := []events.Message{}
 	for _, message := range messages {
-		if message.Role == "tool" && !message.Elided && (message.Category == "files" || message.Category == "results" || message.Category == "fetched") {
+		if message.Role == "tool" && !message.Elided && (message.Category == "files" || message.Category == "results" || message.Category == "fetched" || message.Category == RefreshedRead) {
 			out = append(out, message)
 		}
 	}
@@ -188,6 +224,9 @@ func oneRuleKeep(messages []events.Message, pin string, allowance int) map[int]b
 		index++
 		for index < len(messages) && messages[index].Role != "user" && messages[index].Role != "assistant" {
 			index++
+		}
+		if messages[begin].Category == RefreshedRead {
+			continue
 		}
 		work = append(work, span{begin, index})
 	}
@@ -297,7 +336,7 @@ func indexSet(ids []string, messages []events.Message) map[int]bool {
 	return out
 }
 
-func (c *Compactor) publishOneRule(s *session.Session, runID string, in OneRuleInput, result OneRuleResult, reason string, prune oneRulePrune, affected []string, handoff events.Message, pruneOnly bool) {
+func (c *Compactor) publishOneRule(s *session.Session, runID string, in OneRuleInput, result OneRuleResult, reason string, prune oneRulePrune, affected []string, handoff events.Message, pruneOnly bool, restored []events.Message) {
 	if c.bus == nil {
 		return
 	}
@@ -318,8 +357,15 @@ func (c *Compactor) publishOneRule(s *session.Session, runID string, in OneRuleI
 	if kind != "prune" {
 		c.bus.Publish(events.New(events.CompactionSummary, s.ID, runID, source))
 	}
-	c.bus.Publish(events.New(events.Compaction, s.ID, runID, map[string]any{"kind": kind, "pruned_results": len(prune.ids), "pruned_tokens": prune.tokens, "trigger": source.Trigger, "before": result.BeforeChangeable, "after": result.AfterChangeable, "affected_ids": affected, "summary_message_id": handoff.ID, "role": source.Role, "connection_id": source.ConnectionID, "model": source.Model, "fallback_reason": source.FallbackReason, "usage": source.Usage, "results_kept_by_target": prune.keptByTarget, "files_without_read": prune.filesWithoutRead, "files_without_read_named": prune.files}))
+	data := map[string]any{"kind": kind, "pruned_results": len(prune.ids), "pruned_tokens": prune.tokens, "trigger": source.Trigger, "before": result.BeforeChangeable, "after": result.AfterChangeable, "affected_ids": affected, "summary_message_id": handoff.ID, "role": source.Role, "connection_id": source.ConnectionID, "model": source.Model, "fallback_reason": source.FallbackReason, "usage": source.Usage, "results_kept_by_target": prune.keptByTarget, "files_without_read": prune.filesWithoutRead, "files_without_read_named": prune.files}
+	if prune.restoredFiles > 0 {
+		data["files_restored"], data["files_restored_named"] = prune.restoredFiles, prune.restoredNames
+	}
+	c.bus.Publish(events.New(events.Compaction, s.ID, runID, data))
 	if handoff.Content != "" {
 		c.bus.Publish(events.New(events.MessageAppended, s.ID, runID, map[string]any{"message": handoff}))
+	}
+	for _, message := range restored {
+		c.bus.Publish(events.New(events.MessageAppended, s.ID, runID, events.MessageAppendData{Message: message}))
 	}
 }

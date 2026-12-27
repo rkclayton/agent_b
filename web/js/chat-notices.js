@@ -161,18 +161,6 @@ export function noticeContent(session, entry, actionable) {
     else if (data.trigger === "byte_limit_trim") content.textContent = `trimmed ${data.trimmed_results || 0} old result(s) · removed ${formatBytes(data.bytes_removed || 0)} · server size limit`;
     else if (data.kind === "prune") {
       content.textContent = `compacted · ${counts}${pruned}`;
-      const files = compactionFilesSummary(data); // item 36m: opened, the files with no read left
-      if (files) {
-        const fold = document.createElement("details"), summary = document.createElement("summary");
-        summary.textContent = files.label;
-        fold.append(summary);
-        for (const path of [...files.files, ...(files.more ? [files.more] : [])]) {
-          const line = document.createElement("div");
-          line.textContent = path;
-          fold.append(line);
-        }
-        content.append(fold);
-      }
     }
     else if (data.fallback_reason) content.textContent = `fresh context · ${{ refusal: "summary refused", empty: "empty summary", error: "summary failed" }[data.fallback_reason] || "summary unavailable"} · ${counts}${pruned} · earlier turns searchable`;
     else if (["fresh", "prune+fresh"].includes(data.kind)) {
@@ -180,6 +168,25 @@ export function noticeContent(session, entry, actionable) {
       content.textContent = `fresh context · ${counts}${pruned} · ${trigger} · earlier turns searchable`;
     }
     else content.textContent = `compacted · ${counts} · older tool output and file-write bodies stubbed`;
+    if (data.files_restored) {
+      const line = document.createElement("div");
+      const names = Array.isArray(data.files_restored_named) ? data.files_restored_named : [];
+      const more = data.files_restored - names.length;
+      line.textContent = `Restored ${data.files_restored} ${data.files_restored === 1 ? "file" : "files"}${names.length ? " · " + names.join(", ") : ""}${more > 0 ? " · and " + more + " more" : ""}`;
+      content.append(line);
+    }
+    const files = compactionFilesSummary(data);
+    if (files) {
+      const fold = document.createElement("details"), summary = document.createElement("summary");
+      summary.textContent = files.label;
+      fold.append(summary);
+      for (const path of [...files.files, ...(files.more ? [files.more] : [])]) {
+        const line = document.createElement("div");
+        line.textContent = path;
+        fold.append(line);
+      }
+      content.append(fold);
+    }
     if (Array.isArray(data.retained_results)) {
       for (const result of data.retained_results) {
         const line = document.createElement("div");

@@ -284,3 +284,9 @@ func filesWithoutRead(messages []events.Message) ([]string, int) {
 	}
 	return names, len(gone)
 }
+
+// FileReadGaps reports the file reads made unavailable by a compaction.
+func FileReadGaps(before, after []events.Message) ([]string, int) {
+	stats, _ := refreshCompactionFiles(OneRuleInput{}, recentFiles(before), after, 0)
+	return stats.files, stats.filesWithoutRead
+}

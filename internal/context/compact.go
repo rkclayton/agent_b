@@ -116,6 +116,7 @@ func (c *Compactor) Settle(s *session.Session, runID, pointer string, ids []stri
 		return false
 	}
 	messages, affected := s.RunMessages(), []string{}
+	original := append([]events.Message(nil), messages...)
 	before := tokenSum(messages)
 	for index, message := range messages {
 		if !wanted[message.ID] || message.Elided || (message.Role != "user" && message.Role != "assistant") {
@@ -136,7 +137,8 @@ func (c *Compactor) Settle(s *session.Session, runID, pointer string, ids []stri
 	after := tokenSum(messages)
 	s.RecordCompaction(after - before)
 	if c.bus != nil {
-		c.bus.Publish(events.New(events.Compaction, s.ID, runID, map[string]any{"kind": "settled", "trigger": "settle", "before": before, "after": after, "affected_ids": affected}))
+		files, count := FileReadGaps(original, messages)
+		c.bus.Publish(events.New(events.Compaction, s.ID, runID, map[string]any{"kind": "settled", "trigger": "settle", "before": before, "after": after, "affected_ids": affected, "files_without_read": count, "files_without_read_named": files}))
 	}
 	return true
 }
@@ -204,7 +206,7 @@ func number(value any, fallback int) int {
 func tokenSum(messages []events.Message) int {
 	total := 0
 	for _, message := range messages {
-		total += message.Tokens
+		total += message.ContextTokens()
 	}
 	return total
 }

@@ -47,7 +47,8 @@ func (x *runState) mergeSummaries(summaries []events.Message, line float64) {
 	})
 	data := map[string]any{
 		"kind": "merge", "trigger": "merge_summaries", "merged": len(summaries), "recalls": recalls,
-		"duration_ms": time.Since(started).Milliseconds(),
+		"duration_ms":        time.Since(started).Milliseconds(),
+		"files_without_read": 0, "files_without_read_named": []string{},
 	}
 	if err == nil && text == "" {
 		err = fmt.Errorf("empty merged summary")
@@ -66,7 +67,7 @@ func (x *runState) mergeSummaries(summaries []events.Message, line float64) {
 	carried, rest := contextmgr.CarriedSummaries(messages)
 	before := 0
 	for _, message := range messages {
-		before += message.Tokens
+		before += message.ContextTokens()
 	}
 	merged := events.Message{ID: x.r.id("m"), Role: "harness", Category: "summary", Content: text, Tokens: estimatedTokenCount(text), Estimated: true}
 	x.s.ReplaceRunMessages(append([]events.Message{merged}, rest...))

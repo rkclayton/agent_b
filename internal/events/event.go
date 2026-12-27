@@ -284,6 +284,22 @@ type AgentMail struct {
 	Outside   string `json:"outside,omitempty"` // what the sender's chat had read from outside
 }
 
+// ToolCallTokens estimates the function name, arguments, identifier and request framing.
+func ToolCallTokens(calls []ToolCall) int {
+	total := 0
+	for _, call := range calls {
+		total += 14 + (len(call.Name)+len(call.ID)+len(call.Arguments)+3)/4
+	}
+	return total
+}
+
+func (m Message) ContextTokens() int {
+	if m.Tokens == 0 {
+		return ToolCallTokens(m.ToolCalls)
+	}
+	return m.Tokens
+}
+
 type MessageAppendData struct {
 	Message     Message  `json:"message"`
 	Reply       *Message `json:"reply,omitempty"`

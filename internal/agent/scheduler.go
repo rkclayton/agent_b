@@ -312,7 +312,7 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 	entry := queuedRun{s: item, runID: runID, userMessageID: message.ID, source: source, phonePairing: phonePairing}
 	s.queue = append(s.queue, entry)
 	position := len(s.queue)
-	item.SetRun(session.RunState{Status: "queued", RunID: runID, QueuePosition: position})
+	queueRunState(item, runID, position)
 	s.bus.Publish(events.New(events.RunQueued, sessionID, runID, s.queuedDataLocked(item, runID, position)))
 	return SubmitResult{RunID: runID, Queued: true, Position: position, ScheduledText: scheduledText}, nil
 }
@@ -359,9 +359,15 @@ func (s *Scheduler) Retry(ctx context.Context, id, old, user string, files *tool
 	}
 	s.queue = append(s.queue, entry)
 	position := len(s.queue)
-	item.SetRun(session.RunState{Status: "queued", RunID: runID, QueuePosition: position})
+	queueRunState(item, runID, position)
 	s.bus.Publish(events.New(events.RunQueued, id, runID, s.queuedDataLocked(item, runID, position)))
 	return SubmitResult{RunID: runID, Queued: true, Position: position}, nil
+}
+
+func queueRunState(item *session.Session, runID string, position int) {
+	previous := item.Snapshot().Run
+	item.SetRun(session.RunState{Status: "queued", RunID: runID, QueuePosition: position,
+		LastStopReason: previous.LastStopReason, LastStopDetail: previous.LastStopDetail})
 }
 
 func (s *Scheduler) startLocked(entry queuedRun) {
@@ -386,6 +392,9 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 		parent = entry.owned.ctx
 	}
 	ctx, cancel := context.WithCancel(parent)
+	if entry.owned == nil && previous.LastStopReason != "" && previous.LastStopReason != "done" {
+		ctx = context.WithValue(ctx, compactInterruptedRunKey{}, true)
+	}
 	ctx = tools.WithLoginSource(ctx, entry.source)
 	if entry.phonePairing != "" {
 		ctx = WithPhoneOutput(ctx, entry.phonePairing)
@@ -886,7 +895,7 @@ func (s *Scheduler) releaseModelHoldLocked(item *session.Session, reachableConne
 		return
 	}
 	s.queue = append(s.queue, next)
-	item.SetRun(session.RunState{Status: "queued", RunID: next.runID, QueuePosition: len(s.queue)})
+	queueRunState(item, next.runID, len(s.queue))
 	s.bus.Publish(events.New(events.RunQueued, sessionID, next.runID, s.queuedDataLocked(item, next.runID, len(s.queue))))
 }
 

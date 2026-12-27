@@ -30,6 +30,13 @@ func (*ReadFile) Name() string                      { return "read_file" }
 func (*ReadFile) Description() string {
 	return "Read a large UTF-8 file a range of numbered lines at a time. Continue at next_line, or pass returned next_offset as offset to advance. Use a saved result ID or <archive>.zip/<member>."
 }
+
+type compactionReadKey struct{}
+
+// WithCompactionRead restricts automatic refresh to bounded, ordinary workspace files.
+func WithCompactionRead(ctx context.Context) context.Context {
+	return context.WithValue(ctx, compactionReadKey{}, true)
+}
 func (r *ReadFile) Schema() map[string]any {
 	return r.SchemaForWindow(0)
 }
@@ -59,6 +66,20 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	path, ok := args["path"].(string)
 	if !ok || strings.TrimSpace(path) == "" {
 		return "", failuref(FailureInvalidArgs, "path is required; use {\"path\":\"file.txt\"}")
+	}
+	refresh, _ := ctx.Value(compactionReadKey{}).(bool)
+	if refresh {
+		workspace, _ := s.WorkspaceLocation()
+		_, _, zipped := splitZIPPath(path)
+		if zipped || session.IsRetainedResultPath(path) || s.IsCaptureIndex(path) || s.IsSkillPath(path) ||
+			args["visualization_only"] == true || args["structured_only"] == true {
+			return "", failuref(FailureDenied, "this file requires an explicit read")
+		}
+		resolved, err := Resolve(workspace, s.ResolveOperatorPath(path))
+		if err != nil {
+			return "", err
+		}
+		path = resolved
 	}
 	if session.IsRetainedResultPath(path) {
 		detail := r.retained(ctx, s, path, args)
@@ -132,6 +153,11 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 			return "", failuref(FailureDenied, "zip member refused: %s", member)
 		}
 		data = file.Data
+	} else if refresh {
+		data, err = readCompactionFile(resolved)
+		if err != nil {
+			return "", err
+		}
 	} else {
 		data, err = os.ReadFile(resolved)
 		if err != nil {
@@ -175,6 +201,27 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	}
 	s.Touch(resolved)
 	return ContentDigestLine(data) + result, nil
+}
+
+func readCompactionFile(path string) ([]byte, error) {
+	const maxSource = 1 << 20
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxSource {
+		return nil, failuref(FailureTooLarge, "file is unavailable for compaction refresh")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxSource+1))
+	if len(data) > maxSource {
+		return nil, failuref(FailureTooLarge, "file is unavailable for compaction refresh")
+	}
+	return data, err
 }
 
 func renderReadWindows(windows []any, read func(map[string]any) (string, error)) (string, bool) {

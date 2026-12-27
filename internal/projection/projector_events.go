@@ -881,6 +881,9 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	} else {
 		next.Messages = append(next.Messages, wrapper.Message)
 	}
+	if wrapper.Message.Category == contextmgr.RefreshedRead {
+		return next, nil
+	}
 	if wrapper.Message.Role == "user" && slices.Contains(next.QueuedMessageIDs, wrapper.Message.ID) {
 		// Queued delivery moves the message in model history. The existing
 		// transcript row keeps the position at which the operator typed it.

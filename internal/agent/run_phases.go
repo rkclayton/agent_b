@@ -20,6 +20,7 @@ import (
 
 	"harness/internal/capture"
 	"harness/internal/config"
+	contextmgr "harness/internal/context"
 	"harness/internal/cron"
 	"harness/internal/delivery"
 	"harness/internal/events"
@@ -83,6 +84,7 @@ type runState struct {
 	modelRetries                         *atomic.Int32
 	speed                                helperSpeed // item 357
 	toolCalls, durableToolCalls          []events.ToolCall
+	interruptedChecked                   bool
 	toolArgumentMS                       map[string]int
 	assistant                            events.Message
 	results                              []runToolResult
@@ -437,6 +439,12 @@ func (x *runState) buildRequest() runOutcome {
 			}
 			message = r.revalidateRecall(x.ctx, x.s, message)
 			converted := requestMessageAt(x.connection, x.s, message, current[message.ID])
+			if message.Category == contextmgr.RefreshedRead {
+				message.Category = "history"
+				if message.Role == "tool" {
+					message.Category = "files"
+				}
+			}
 			if preserveReasoning(x.connection) {
 				converted.ReasoningContent = message.Reasoning
 			}
@@ -1075,6 +1083,8 @@ func (x *runState) readAnswer() runOutcome {
 
 	x.currentReasoning[x.assistant.ID] = true
 	x.assistant.ToolCalls = x.durableToolCalls
+	x.assistant.Tokens += events.ToolCallTokens(x.assistant.ToolCalls)
+	x.assistant.Estimated = true
 	x.assistant.ScheduledDraft = x.ownedSchedule
 	return runGoOnOutcome
 }

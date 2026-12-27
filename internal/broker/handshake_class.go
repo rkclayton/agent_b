@@ -39,7 +39,7 @@ func handshakeErrorClass(step string, err error) (string, string) {
 		return "tls", ""
 	case errors.As(err, &netErr) && netErr.Timeout():
 		return "timeout", ""
-	case errors.Is(err, websocket.ErrBadStatus):
+	case errors.Is(err, websocket.ErrBadStatus), errors.Is(err, errUpgradeRefused):
 		return "upgrade", ""
 	case errors.As(err, &protocol):
 		return "protocol", ""

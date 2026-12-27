@@ -6,14 +6,13 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"net"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
 
-	fhttp "github.com/Noooste/fhttp"
-	"github.com/Noooste/websocket"
+	"github.com/coder/websocket"
 )
 
 // the live transport. One outbound WebSocket to the broker's
@@ -21,6 +20,8 @@ import (
 //
 // The WebSocket implementation exposes peer close codes. TLS still uses the
 // standard Go dialer and certificate verification.
+
+var errUpgradeRefused = errors.New("broker: WebSocket upgrade refused")
 
 // Dial builds a Dialer for a broker address. An empty address is not an error here: it
 // is the caller's business to not dial at all, which is what means by
@@ -33,46 +34,23 @@ func Dial(address string) Dialer {
 		if err != nil {
 			return nil, err
 		}
-		tlsDialer := &tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS12}}
-		var stopUpgrade func() bool
-		interruptible := func(dial func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
-			return func(ctx context.Context, network, address string) (net.Conn, error) {
-				connection, err := dial(ctx, network, address)
-				if err == nil {
-					// The WebSocket dialer applies a deadline to the HTTP upgrade,
-					// but cancellation alone does not interrupt that read.
-					stopUpgrade = context.AfterFunc(ctx, func() {
-						if err := connection.SetDeadline(time.Now()); err != nil && !errors.Is(err, net.ErrClosed) {
-							_ = connection.Close()
-						}
-					})
-				}
-				return connection, err
-			}
-		}
-		dialer := websocket.Dialer{NetDialContext: interruptible((&net.Dialer{}).DialContext), NetDialTLSContext: interruptible(tlsDialer.DialContext)}
-		header := fhttp.Header{"User-Agent": {"Agent_b"}, "Origin": {"https://" + hostOf(endpoint)}}
-		connection, response, err := dialer.DialContext(ctx, endpoint, header, nil)
-		if stopUpgrade != nil {
-			stopUpgrade()
-		}
-		if response != nil && response.Body != nil {
-			if closeErr := response.Body.Close(); closeErr != nil && err != nil {
-				err = errors.Join(err, closeErr)
-			}
-		}
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			if connection != nil {
-				err = errors.Join(err, connection.Close())
-			}
-			return nil, fmt.Errorf("broker dial: %w", errors.Join(ctxErr, err))
-		}
+		transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}
+		defer transport.CloseIdleConnections()
+		client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		header := http.Header{"User-Agent": {"Agent_b"}, "Origin": {"https://" + hostOf(endpoint)}}
+		connection, response, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPClient: client, HTTPHeader: header})
 		if err != nil {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return nil, fmt.Errorf("broker dial timeout: %w", err)
+				return nil, fmt.Errorf("broker dial timeout: %w", errors.Join(ctx.Err(), err))
+			}
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("broker dial: %w", errors.Join(ctx.Err(), err))
 			}
 			if isTLSFailure(err) {
 				return nil, &handshakeFailure{step: "tls", err: fmt.Errorf("broker dial: %w", err)}
+			}
+			if response != nil && response.StatusCode != http.StatusSwitchingProtocols {
+				return nil, fmt.Errorf("broker dial: %w", errors.Join(errUpgradeRefused, err))
 			}
 			return nil, fmt.Errorf("broker dial: %w", err)
 		}
@@ -341,7 +319,7 @@ func (t *socketTransport) write() {
 }
 
 func (t *socketTransport) writeFrame(frame []byte) error {
-	if err := brokerSocketError(t.connection.WriteMessage(websocket.BinaryMessage, frame)); err != nil {
+	if err := brokerSocketError(t.connection.Write(context.Background(), websocket.MessageBinary, frame)); err != nil {
 		return err
 	}
 	t.mu.Lock()
@@ -368,7 +346,7 @@ func (t *socketTransport) end(err error) {
 			t.written.Broadcast()
 		}
 		t.mu.Unlock()
-		_ = t.connection.Close()
+		_ = t.connection.CloseNow()
 		if observe != nil {
 			observe(gap)
 		}
@@ -407,15 +385,11 @@ const socketReadLimit = 90 * time.Second
 
 func (t *socketTransport) read() {
 	for {
-		deadlineErr := t.connection.SetReadDeadline(time.Now().Add(socketReadLimit))
-		var frame []byte
-		err := deadlineErr
-		if err == nil {
-			var kind int
-			kind, frame, err = t.connection.ReadMessage()
-			if err == nil && kind != websocket.BinaryMessage {
-				err = errors.New("broker: expected a binary WebSocket message")
-			}
+		ctx, cancel := context.WithTimeout(context.Background(), socketReadLimit)
+		kind, frame, err := t.connection.Read(ctx)
+		cancel()
+		if err == nil && kind != websocket.MessageBinary {
+			err = errors.New("broker: expected a binary WebSocket message")
 		}
 		err = brokerSocketError(err)
 		if err != nil {
@@ -433,8 +407,7 @@ func (t *socketTransport) read() {
 }
 
 func brokerSocketError(err error) error {
-	var closed *websocket.CloseError
-	if errors.As(err, &closed) && closed.Code == CloseConnectionReplaced {
+	if websocket.CloseStatus(err) == websocket.StatusCode(CloseConnectionReplaced) {
 		return &Problem{Code: "connection_replaced", Detail: "a newer connection for this key", Fatal: true}
 	}
 	return err

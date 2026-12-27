@@ -2609,7 +2609,7 @@ test("3di New chat repeats its last folder, including its own folder", async ({}
   const fixed = page.locator(".chat-folder-fixed");
   const create = async (button, expected) => {
     const created = page.waitForResponse(response =>
-      new URL(response.url()).pathname === "/api/sessions" && response.request().method() === "POST");
+      new URL(response.url()).pathname === "/api/sessions" && response.request().method() === "POST", { timeout: 5000 });
     await button.click();
     const response = await created;
     expect(response.ok()).toBe(true);
@@ -2638,7 +2638,8 @@ test("3di New chat repeats its last folder, including its own folder", async ({}
     }, projects);
     await picker.click();
     await expect(menu.getByRole("button", { name: "Studio", exact: true })).toBeVisible();
-    await expect(menu.getByRole("button", { name: "Workshop", exact: true })).toBeVisible();
+    await create(menu.getByRole("button", { name: "Workshop", exact: true }), projects[1]);
+    await picker.click();
     const ownChoice = menu.getByRole("button", { name: own, exact: true });
     await expect(ownChoice).toBeVisible();
     await expect(ownChoice).toHaveJSProperty("title", "");

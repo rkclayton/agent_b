@@ -249,6 +249,7 @@ type Snapshot struct {
 	RunAsYou             bool               `json:"run_as_you,omitempty"`
 	Closed               bool               `json:"closed"`
 	TitleRetry           bool               `json:"title_retry,omitempty"`
+	NameProvisional      bool               `json:"name_provisional,omitempty"`
 	NamePinned           bool               `json:"name_pinned,omitempty"`
 	Origin               string             `json:"origin,omitempty"`
 	Owner                string             `json:"owner,omitempty"`
@@ -439,6 +440,9 @@ func nextState(previous Snapshot, record Record, live bool) (Snapshot, error) {
 		next = projectSessionRenamed(next, data)
 	case events.ChatNamed:
 		next.TitleRetry = data["outcome"] == "failed"
+		if data["outcome"] == "named" {
+			next.NameProvisional = false
+		}
 	case events.SessionUpdated:
 		next = projectSessionUpdated(next, record, data)
 	case events.ProjectInstructions:

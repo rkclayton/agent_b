@@ -258,7 +258,8 @@ test("file-configured and profile-owned tools have no duplicate Settings control
 test("new chats use the composer folder selection without a modal", () => {
   assert.doesNotMatch(consoleHTML, /new-chat-workspace|New chat…/);
   assert.doesNotMatch(shell, /pick-folder|Folder path|Browse|Last plan|planRepoEditor|pending_bind/);
-	assert.match(shell, /\{ agent_id: configuredID \|\| agentID, connection_id:/);
+  assert.match(shell, /const body = \{ agent_id: configuredID \|\| agentID \};/);
+  assert.match(shell, /if \(chosenModel \|\| configured \|\| startupAgentID\) body\.connection_id = connectionID;/);
   assert.doesNotMatch(shell, /source_session_id/);
   assert.match(chat, /mountFolderChoices\(composer,/);
 });
@@ -478,7 +479,7 @@ test("the 2qe palette has a signal green and accessible ink and mute contrast", 
     assert.ok(contrast(colours.mute, background) >= 4.5);
   }
   assert.match(tokens, /\.shell-session-lamp\[data-state=ready\]\{background:var\(--signal\)\}/);
-  assert.match(css, /\.chat-list-name\.working \{[^}]*linear-gradient\([^}]*var\(--signal\)/);
+  assert.match(css, /\.chat-list \.chat-list-working \{[^}]*color:var\(--signal\)/);
   assert.match(css, /\.chat-list-row\.selected \{[^}]*background:rgba\(232,238,244,\.10\)/);
   assert.match(tokens, /focus-visible[^}]*outline:1px solid var\(--signal\)/);
 });

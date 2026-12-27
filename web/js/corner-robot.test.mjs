@@ -27,9 +27,10 @@ const modes = ["ask", "skip", "contained"], statuses = ["idle", "running"];
 const steps = statuses.flatMap((status, round) => modes.map((mode, at) => [`${mode} ${status}`, chat("a", { permissions: mode === "ask" ? "" : mode, run: { status }, cursor: { generation: 1, offset: 2 + round * modes.length + at } })]));
 const open = (width, reducedMotion = "no-preference") => measurePage({
   state: { sessions: { a: chat("a") }, config: { agents: [{ name: "agent_b", id: "agent_b", b: "one" }], connections: [] }, connections: [{ id: "one", model: "stand-in" }] },
+  api: { "/api/connections/one/availability": { next_ms: 60000, health: { lamp: "ready", word: "ready" } } },
   tree: { folders: [], chats: [chat("a")] }, selected: "a", width, reducedMotion, measure, argument: steps,
 }).then(({ value }) => value);
-const pages = Promise.all([open(1280), open(520)]);
+const pages = open(1280).then(async desktop => [desktop, await open(520)]);
 
 test("the press bar is as long as the base line 3cf", async () => {
   const [{ "ask idle": got }] = await pages;

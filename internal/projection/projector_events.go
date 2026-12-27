@@ -115,8 +115,18 @@ func finishProjection(next Snapshot, record Record, data map[string]any, live bo
 }
 
 func projectSessionRenamed(next Snapshot, data map[string]any) Snapshot {
+	by := stringValue(data["by"])
+	if (by == "c" || by == "aux") && next.NamePinned {
+		return next
+	}
+	provisional, known := data["provisional"].(bool)
+	if !known {
+		// Older journals use the same author for the immediate name and the later model name.
+		provisional = by == "c" && strings.TrimSpace(next.Label) == ""
+	}
+	next.NameProvisional = provisional
 	next.Label = stringValue(data["label"])
-	if stringValue(data["by"]) == "user" {
+	if by == "user" {
 		next.NamePinned = true
 	}
 	return next
@@ -416,6 +426,9 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 		applyToolWorkspaces(next.Chat, wrapper.ToolWorkspaces)
 	} else if previous.ID == next.ID && previous.CreatedAt != "" && previous.CreatedAt == next.CreatedAt {
 		next.Chat, next.Timeline = previous.Chat, previous.Timeline
+	}
+	if previous.ID == next.ID && previous.CreatedAt != "" && previous.CreatedAt == next.CreatedAt {
+		next.NameProvisional, next.TitleRetry = previous.NameProvisional, previous.TitleRetry
 	}
 	if previous.ID == next.ID {
 		next.ExternalContentSeen = next.ExternalContentSeen || previous.ExternalContentSeen

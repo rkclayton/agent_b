@@ -40,6 +40,7 @@ type activeRun struct {
 	owned                 bool
 	modelRetries          atomic.Int32
 	titleConnection       string
+	titleUser, titleReply string
 	started               time.Time // item 36r: how long a run in session has been working
 }
 
@@ -410,7 +411,10 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 	}
 	active := &activeRun{cancel: cancel, runID: entry.runID, done: make(chan struct{}), userMessageID: entry.userMessageID, source: entry.source, started: time.Now(), owned: entry.owned != nil}
 	if s.runner.renameSession != nil {
-		active.titleConnection = firstTitleConnection(snapshot, entry.userMessageID, entry.source)
+		active.titleConnection = firstTitleConnection(snapshot, entry.source)
+		if active.titleConnection != "" {
+			active.titleUser, _ = entry.s.TitleExchange()
+		}
 	}
 	s.active[entry.s.ID] = active
 	entry.s.SetRun(session.RunState{Status: "running", RunID: entry.runID})
@@ -520,11 +524,6 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 	state := session.RunState{Status: "idle", LastStopReason: reason, LastStopDetail: detail, LastRunID: entry.runID}
 	entry.s.SetRun(state)
 	s.publishRunStoppedLocked(entry.s.ID, entry.runID, reason, detail, turns, false, entry.source, active.modelRetries.Load())
-	connection := active.titleConnection
-	var titleUser, titleReply string
-	if reason == "done" && connection != "" && !s.namingChats[entry.s.ID] {
-		titleUser, titleReply = entry.s.TitleExchange()
-	}
 	answered, answeredConnection := s.runAnswered, ""
 	if answered != nil && reason == "done" && turns > 0 && entry.userMessageID != "" && entry.source != "scheduled" {
 		if _, reply := entry.s.TitleExchange(); reply != "" {
@@ -541,12 +540,10 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 			s.queue = append(s.queue, next)
 		}
 	}
-	if titleUser != "" && titleReply != "" {
+	if active.titleReply != "" && active.titleConnection != "" {
 		// The ordinary run has finished. Keep its connection slot for the
 		// title request so queuing still honors the saved concurrency.
-		s.naming[connection]++
-		s.namingChats[entry.s.ID] = true
-		go s.nameChat(entry.s, entry.runID, connection, titleUser, titleReply)
+		s.startTitleLocked(entry.s, active)
 	}
 	s.notifyAgentIdleLocked(entry.s.Snapshot().AgentID)
 	s.drainLocked()
@@ -557,9 +554,48 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 	}
 }
 
+func (s *Scheduler) noteTitleReply(item *session.Session, runID, reply string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	active := s.active[item.ID]
+	if active == nil || active.runID != runID || active.titleConnection == "" || active.titleReply != "" {
+		return
+	}
+	active.titleReply = reply
+	if count, _, _ := s.connectionRunsLocked(active.titleConnection); count < s.connectionLimit(active.titleConnection) {
+		s.startTitleLocked(item, active)
+	}
+}
+
+func (s *Scheduler) startTitleLocked(item *session.Session, active *activeRun) {
+	connection := active.titleConnection
+	active.titleConnection = ""
+	s.naming[connection]++
+	s.namingChats[item.ID] = true
+	go s.nameChat(item, active.runID, connection, active.titleUser, active.titleReply)
+}
+
+// A tool turn has returned its model request. Naming can use that run's slot
+// before the next request when no separate slot was available during streaming.
+func (s *Scheduler) nameBetweenRequests(ctx context.Context, item *session.Session, runID, reply string) {
+	s.mu.Lock()
+	active := s.active[item.ID]
+	if active == nil || active.runID != runID || active.titleConnection == "" || active.titleReply == "" {
+		s.mu.Unlock()
+		return
+	}
+	connection, user := active.titleConnection, active.titleUser
+	if strings.TrimSpace(reply) == "" {
+		reply = active.titleReply
+	}
+	active.titleConnection = ""
+	s.mu.Unlock()
+	s.runner.nameAfterReply(ctx, item, runID, connection, user, reply)
+}
+
 // nameChat asks for the name and then gives back the connection slot its caller took.
 func (s *Scheduler) nameChat(item *session.Session, runID, connection, user, reply string) {
-	s.runner.nameAfterReply(item, runID, connection, user, reply)
+	s.runner.nameAfterReply(context.Background(), item, runID, connection, user, reply)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.namingChats, item.ID)
@@ -584,7 +620,7 @@ func (s *Scheduler) NameRetained(ctx context.Context) {
 			continue
 		}
 		user, reply := item.TitleExchange()
-		connection := firstTitleConnection(item.Snapshot(), "retained", "")
+		connection := firstTitleConnection(item.Snapshot(), "")
 		s.mu.Lock()
 		if connection == "" || reply == "" || s.active[item.ID] != nil || s.namingChats[item.ID] || !s.admitLocked(item) {
 			s.mu.Unlock()
@@ -639,7 +675,7 @@ func (s *Scheduler) connectionRunsLocked(connectionID string) (int, string, stri
 }
 
 func (s *Scheduler) admitLocked(item *session.Session) bool {
-	if s.restarting {
+	if s.restarting || s.namingChats[item.ID] && s.active[item.ID] == nil {
 		return false
 	}
 	count, _, _ := s.connectionRunsLocked(item.ConnectionID)
@@ -664,6 +700,17 @@ func (s *Scheduler) drainLocked() {
 		s.resuming = append(s.resuming[:index], s.resuming[index+1:]...)
 		delete(s.paused, waiter.sessionID)
 		close(waiter.ready)
+	}
+	for id, active := range s.active {
+		if active.titleConnection == "" || active.titleReply == "" {
+			continue
+		}
+		count, _, _ := s.connectionRunsLocked(active.titleConnection)
+		if count < s.connectionLimit(active.titleConnection) {
+			if item, ok := s.registry.Loaded(id); ok {
+				s.startTitleLocked(item, active)
+			}
+		}
 	}
 	for index := 0; index < len(s.queue); {
 		next := s.queue[index]

@@ -61,7 +61,7 @@ func TestSamplingAndThinkingCapMatchSettings32w(t *testing.T) {
 						t.Fatalf("run=%s %s", reason, detail)
 					}
 					user, reply := item.TitleExchange()
-					runner.nameAfterReply(item, "r1", "main", user, reply)
+					runner.nameAfterReply(t.Context(), item, "r1", "main", user, reply)
 					state := runState{r: runner, ctx: t.Context(), s: item, runID: "r1", connection: &connection, budget: events.Budget{NCtx: 2000, Ceiling: 2000, UsedEst: 1950}}
 					item.Append(events.Message{ID: "extra", Role: "user", Category: "history", Content: "Fixture follow-up."})
 					if result := state.compactBeforeRequest(); !result.Triggered {

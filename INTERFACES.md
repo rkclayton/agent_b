@@ -335,14 +335,14 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   or was canceled. It is never part of the result content the model reads (which is exactly what the tool returned);
   Chat draws it as its own `harness · <note>` line above the tool row. The byte-window, line-window and context-clamp headers remain in the content.
 
-- `session.created` [prompt 3] `{session}`; `session.renamed` [3] `{session_id,label}`;
+- `session.created` [prompt 3] `{session}`; `session.renamed` [3] `{session_id,label,by,provisional?}`. A provisional name comes from the chat's first message. Older journals can identify it from the first automatic rename of an unnamed chat.
   `session.updated` `{session_id,connection_id,agent_name,main_connection,runnable,not_runnable_reason,memory_path,memory_content,permissions?}`; permissions is ask or skip, absent is ask; local verified-user change only. A started chat whose model or agent changed also carries `notice` (`Model · old → new` or `Agent · old → new`) and `notice_kind:"switched"`; its transcript row is a notice whose key starts `switched:`, drawn as a full-width rule (item 3cv).
   `session.reset` [3] `{session_id,log_path,predecessor?:{generation,offset}}`; `session.closed` [3] `{session_id}`; `session.reopened` `{session_id}`.
   Closing refuses any active/queued/paused/stopping run and retains the chat without deleting, resetting, or stopping anything.
   Closed sessions remain in projected state and in the desktop chat list; selecting one reopens it before showing it.
   New reset generations identify the exact complete-record boundary of their predecessor.
   Historical reset generations without this field remain honestly incomplete and do not receive invented lineage.
-- `chat.named` `{outcome:named|failed|skipped,reason,name,duration_ms?}` records model naming after an ordinary chat's first completed reply and after a later reply if naming failed. It uses that chat's connection and its existing model slot, the latest message and reply, a 1024-token output limit (a thinking model spends part of it before the name), and a ten-second deadline. At the first start with `chat-names-v1.done` absent from the profile, each open chat whose last naming failed is tried once, in turn, when its connection has a free slot. The local first-message name stays until a model name is saved. User names take precedence.
+- `chat.named` `{outcome:named|failed|skipped,reason,name,duration_ms?}` records model naming for an ordinary chat with a blank or provisional name or a failed naming attempt. The first reply text offers the job to the chat's connection. It runs in a free slot during streaming, in the run's own slot between a tool turn and its next model request, or when the run returns its slot. It uses the latest user message and reply. A one-word or empty message uses the reply and folder. The request retains the 1024-token output limit and ten-second deadline. The one-time startup retry for failed titles remains. User names take precedence.
   The request uses that chat's connection, first user/reply pair, five-word instruction, and ten-second timeout;
   a failure retains the mechanical name until a later reply is tried. Worker sessions do not make it.
 - `server.probed` [3] `{connection_id,capabilities,findings}`; `config.changed` [3] `{config,notice?}` (masked;

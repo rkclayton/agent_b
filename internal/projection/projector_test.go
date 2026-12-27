@@ -722,6 +722,43 @@ func TestSessionRenameReplaysAuthorAndUserPin(t *testing.T) {
 	}
 }
 
+func TestLegacyFirstMessageNameSurvivesAChatReseed3dn(t *testing.T) {
+	state := Empty("main")
+	state.Label = ""
+	const created = "2026-01-01T00:00:00Z"
+	state.CreatedAt = created
+	var seq int64
+	apply := func(kind string, data map[string]any) {
+		t.Helper()
+		seq++
+		event := events.New(kind, "main", "", data)
+		next, _, err := Next(state, Record{Cursor: Cursor{Generation: "title.jsonl", Offset: seq}, Event: event})
+		if err != nil {
+			t.Fatal(err)
+		}
+		state = next
+	}
+	apply(events.SessionRenamed, map[string]any{"label": "Check the fixture", "by": "c"})
+	apply(events.ChatNamed, map[string]any{"outcome": "failed", "reason": "empty_or_unusable_title"})
+	apply(events.SessionCreated, map[string]any{"session": map[string]any{
+		"id": "main", "created_at": created, "label": "Check the fixture",
+	}})
+	if !state.NameProvisional || !state.TitleRetry {
+		t.Fatal("restoring a chat lost its provisional name or outstanding retry")
+	}
+	apply(events.SessionRenamed, map[string]any{"label": "Fixture ready", "by": "c", "provisional": false})
+	apply(events.ChatNamed, map[string]any{"outcome": "named"})
+	if state.NameProvisional || state.TitleRetry || state.Label != "Fixture ready" {
+		t.Fatal("a successful title still looks provisional")
+	}
+	apply(events.SessionRenamed, map[string]any{"label": "My own label", "by": "user"})
+	apply(events.SessionRenamed, map[string]any{"label": "Late model title", "by": "c", "provisional": false})
+	apply(events.SessionRenamed, map[string]any{"label": "Late legacy title", "by": "aux"})
+	if !state.NamePinned || state.Label != "My own label" {
+		t.Fatal("an automatic rename replaced a user name during replay")
+	}
+}
+
 func TestRetainedWorkspaceBoundEventReconstructs(t *testing.T) {
 	state := seeded(t)
 	dir := `acmebound`

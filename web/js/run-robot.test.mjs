@@ -77,7 +77,7 @@ test("the running robot uses palette tokens only and no glow", () => {
 });
 
 test("the live robot and chat list use the signal palette", () => {
-  assert.match(styles, /\.chat-list-name\.working \{[^}]*var\(--signal\)/);
+  assert.match(styles, /\.chat-list \.chat-list-working \{[^}]*color:var\(--signal\)/);
   assert.match(styles, /\.chat-list-name\.offline \{[^}]*color:var\(--alarm\)/);
   assert.match(styles, /\.agent-robot-eye\s*\{[^}]*fill:currentColor/);
   // The class the renderer picks mirrors chatState's own vocabulary.

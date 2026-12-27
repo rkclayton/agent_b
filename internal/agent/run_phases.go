@@ -43,6 +43,7 @@ type runState struct {
 	publishFinalBudget                        bool
 	turn                                      int
 	answeredThisRun                           bool
+	offeredTitle                              bool
 	taskNudges                                int
 	lastNudgedTasks                           []events.TaskItem
 	startTasks                                []events.TaskItem // item 3c9: the list as the run found it; carried-over tasks are not reminded
@@ -669,6 +670,9 @@ func (x *runState) callModelStep() runOutcome {
 					data["argument_tokens"] = int(math.Ceil(float64(call.runes) / 3.6))
 				}
 				r.bus.Publish(events.New(events.ModelDelta, x.s.ID, x.runID, data))
+				if delta.Kind == "content" {
+					x.offerTitle(delta.Text)
+				}
 			}, func() {
 				streamBusy.Store(true)
 				kind := x.connection.Capabilities.Server
@@ -887,6 +891,14 @@ func (x *runState) callModelStep() runOutcome {
 	return runGoOnOutcome
 }
 
+func (x *runState) offerTitle(reply string) {
+	if x.offeredTitle || x.r.scheduler == nil || strings.TrimSpace(reply) == "" {
+		return
+	}
+	x.offeredTitle = true
+	x.r.scheduler.noteTitleReply(x.s, x.runID, reply)
+}
+
 func (x *runState) readAnswer() runOutcome {
 	r := x.r
 	r.budget.RecordUsage(x.s.ID, x.response.Usage.PromptTokens, x.response.Usage.CachedTokens)
@@ -956,6 +968,7 @@ func (x *runState) readAnswer() runOutcome {
 	responseEvent.ModelTiming = x.outputTiming.result(x.response.Content, x.answerEnded)
 	responseEvent.Raw = redactToolCallHeaders(string(x.response.Raw), rawToolCalls)
 	r.bus.Publish(responseEvent)
+	x.offerTitle(x.response.Content)
 	if x.s.Role == "e" && x.s.ParentSessionID != "" {
 		r.recordHelperAnswer(x.s.ID, x.turn, x.answerStarted, x.firstOutput, x.answerEnded, x.response.Usage)
 		if helper := helperDeliveryFrom(x.ctx); helper != nil {
@@ -976,6 +989,9 @@ func (x *runState) readAnswer() runOutcome {
 	}
 	if x.response.FinishReason == "length" && len(x.toolCalls) > 0 {
 		return x.stop("length", "The model's tool call was cut off", x.turn)
+	}
+	if len(x.toolCalls) > 0 && r.scheduler != nil {
+		r.scheduler.nameBetweenRequests(x.ctx, x.s, x.runID, x.response.Content)
 	}
 	if len(x.toolCalls) == 0 && x.response.FinishReason != "tool_calls" {
 		if x.response.FinishReason == "length" {

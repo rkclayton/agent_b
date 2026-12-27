@@ -460,7 +460,7 @@ func (r *Registry) RestoreWithTranscript(saved Snapshot, transcript any, fileWor
 		AgentName: saved.AgentName, BConnection: connectionLabel, Role: role, SkillsRoot: r.skillsRoot, SkillStateRoot: r.skillStateRoot, OperatorRoot: r.operatorRoot, PromptAddendum: agent.Prompt, NetworkBoundary: "", NetworkBoundarySet: true, MediaCapabilities: saved.MediaCapabilities, MediaCapabilitiesSet: saved.MediaCapabilitiesSet,
 		Workspace: workspace, WorkspaceMissing: workspaceMissing, Scratch: saved.Scratch,
 		Run: run, ToolsEnabled: tools, ToolCalls: calls, LastSeen: map[string]time.Time{}, CreatedAt: createdAt,
-		Closed: saved.Closed, ReadOnlyHistory: readOnlyHistory, NamePinned: saved.NamePinned, TitleRetry: saved.TitleRetry, Origin: saved.Origin, Owner: saved.Owner, Messages: append([]events.Message(nil), saved.Messages...), Budget: saved.Budget,
+		Closed: saved.Closed, ReadOnlyHistory: readOnlyHistory, NamePinned: saved.NamePinned, TitleRetry: saved.TitleRetry, NameProvisional: saved.NameProvisional, Origin: saved.Origin, Owner: saved.Owner, Messages: append([]events.Message(nil), saved.Messages...), Budget: saved.Budget,
 		tasks:               append([]events.TaskItem(nil), saved.Tasks...),
 		AgentSkillsBase:     r.agentSkillsBase,
 		externalContentSeen: saved.ExternalContentSeen,
@@ -989,6 +989,9 @@ func (r *Registry) ReconcileChatHomes(entries []chatstore.Entry) {
 		}
 	}
 }
+
+const FirstMessageNameAuthor = "first_message"
+
 func (r *Registry) Rename(id, label string) error { return r.RenameBy(id, label, "user") }
 func (r *Registry) RenameBy(id, label, by string) error {
 	s, ok := r.Get(id)
@@ -1008,20 +1011,25 @@ func (r *Registry) RenameBy(id, label, by string) error {
 	if by == "aux" {
 		by = "c"
 	}
+	provisional := by == FirstMessageNameAuthor
+	if provisional {
+		by = "c"
+	}
 	if by != "user" && by != "c" {
 		return fmt.Errorf("rename author is invalid")
 	}
 	s.mu.Lock()
-	if by == "c" && s.NamePinned {
+	if by == "c" && (s.NamePinned || s.Closed || provisional && strings.TrimSpace(s.Label) != "") {
 		s.mu.Unlock()
 		return nil
 	}
 	s.Label = label
+	s.NameProvisional = provisional
 	if by == "user" {
 		s.NamePinned = true
 	}
 	s.mu.Unlock()
-	r.bus.Publish(events.New(events.SessionRenamed, id, "", map[string]any{"session_id": id, "label": label, "by": by}))
+	r.bus.Publish(events.New(events.SessionRenamed, id, "", map[string]any{"session_id": id, "label": label, "by": by, "provisional": provisional}))
 	return nil
 }
 func (r *Registry) SetConnection(id, connectionID string) error {

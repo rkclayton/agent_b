@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -84,35 +85,24 @@ func (r *Runner) nameFromFirstMessage(item *session.Session, text string) {
 	if name == "" {
 		return
 	}
-	_ = r.renameSession(item.ID, name, "c")
+	_ = r.renameSession(item.ID, name, session.FirstMessageNameAuthor)
 }
 
-func firstTitleConnection(snapshot session.Snapshot, userMessageID, source string) string {
-	if snapshot.Role != "b" || snapshot.NamePinned || snapshot.Origin == "scheduled" || source == "scheduled" {
+func firstTitleConnection(snapshot session.Snapshot, source string) string {
+	if snapshot.Role != "b" || snapshot.NamePinned || snapshot.Closed || snapshot.Origin == "scheduled" || source == "scheduled" {
 		return ""
 	}
-	if userMessageID != "" && snapshot.TitleRetry {
+	if snapshot.NameProvisional || snapshot.TitleRetry || strings.TrimSpace(snapshot.Label) == "" {
 		return snapshot.ConnectionID
-	}
-	if snapshot.ModelTurns > 0 {
-		return ""
-	}
-	for _, message := range snapshot.Messages {
-		if message.Role == llm.RoleUser {
-			if message.ID == userMessageID {
-				return snapshot.ConnectionID
-			}
-			break
-		}
 	}
 	return ""
 }
 
-func (r *Runner) nameAfterReply(item *session.Session, runID, connectionID, user, reply string) {
+func (r *Runner) nameAfterReply(parent context.Context, item *session.Session, runID, connectionID, user, reply string) {
 	if _, allowed := item.AutomaticName(); !allowed {
 		return
 	}
-	if strings.TrimSpace(user) == "" || strings.TrimSpace(reply) == "" {
+	if strings.TrimSpace(reply) == "" {
 		return
 	}
 	started := time.Now()
@@ -125,16 +115,26 @@ func (r *Runner) nameAfterReply(item *session.Session, runID, connectionID, user
 		record("failed", "connection_unavailable", "")
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	defer cancel()
+	topic := "Message:\n" + user + "\n\n"
+	if len(strings.Fields(user)) < 2 {
+		folder := "Own folder"
+		if workspace, scratch := item.WorkspaceLocation(); !scratch && workspace != "" {
+			folder = filepath.Base(workspace)
+		}
+		topic = "Folder:\n" + folder + "\n\n"
+	}
 	response, err := llm.New(connection).Chat(ctx, llm.Request{Messages: []llm.Message{
 		{Role: llm.RoleSystem, Content: chatNameInstruction},
-		{Role: llm.RoleUser, Content: "Message:\n" + user + "\n\nReply:\n" + reply},
+		{Role: llm.RoleUser, Content: topic + "Reply:\n" + reply},
 	}, MaxTokens: chatNameTokens})
 	if err != nil {
 		reason := "request_failed"
 		if ctx.Err() == context.DeadlineExceeded {
 			reason = "timeout"
+		} else if ctx.Err() == context.Canceled {
+			reason = "canceled"
 		}
 		record("failed", reason, "")
 		return

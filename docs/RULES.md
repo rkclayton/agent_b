@@ -168,6 +168,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Chat authorship | Recall names the author of each message. Internal notes stay separate from your words and the agent’s replies. After a compaction or a restart one sentence names what failed, by message ID, without repeating your words. A partial read alone does not keep an old task open. | Recall author | always | you 2026-12-15 “agent b put a harness note in a chat, thought it was from me and answered it”, item 38s |
 | Chat switch notice | A started chat shows one line between messages for the agent and model choices made in that gap. The line compares the route at the preceding message with the current route. Returning to that route removes the line. | `Agent · A → B · Model · X → Y` | chat | you 2026-12-27 “that should be covered in 1 line when switching”, item 3dl |
 | New chat folder and model | New chat opens in its own folder. Each folder row opens a chat in that folder. When the agent's default connection is unavailable, a new chat without an explicit model choice uses the configured connection that last answered successfully. | New chat, folder-row plus, Choose folder… | chat list | you 2026-12-27 “i want all folders to be treated equally” and “yes” to the last working model, item 3dm |
+| Chat names | A blank or first-message name gets a model name when an ordinary chat receives reply text. A later answered turn can name it if the earlier turn or request failed. A name typed by the user stays pinned. | chat title | chat list | you 2026-12-27 “they are supposed to get named on the second attempt” and “we should be naming the chat after the first turn”, item 3dn |
 | **Tool output** |  |  |  |  |
 | Cursor-paged reads | A page with no records repeats the cursor just used. The read ends as partial. | `empty page repeated its cursor` | service batch reads | planner, item 36w |
 | Command output | Capture reaches 1 MiB, or output exceeds the configured head and tail line allowance. | `output bytes omitted at the 1 MiB capture bound`, `lines omitted` | shell → output line limits; fixed capture bound | not asked for; found 2026-11-29 |
@@ -211,7 +212,7 @@ cmd/harness 1828 6085c380d6d2a4ed95532f72dd3b67c7b34f0e955774a8f02b9d2babe280cf7
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1907 cd07cf25e24f5c8efc34321d939bd04d5078f0904f03743c07cbd7e3ca3122b0
+internal/agent 1910 036deaa1ef631d37f196063cdfc59032e56a7302b76547b22073d8adec475f7f
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1336 d9c2eab8638f4766e6ce02acac8817a731016b2b19603d26a50651d585b063e3
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -244,12 +245,12 @@ internal/permissionpolicy 16 e428529c4d97ff1d3c88d702bd1e6a9fa3467304aeb8568839a
 internal/phoneaccess 231 acb84461c451ccd5161cfd6cd90c38cdaef643b70e355048fedccae8b37c0de1
 internal/probe 166 a15a73b65b71cc64f717ce2bc18910cd43c79b2a715eaa0373830e80e46549e2
 internal/profiles 140 e1fcd9138f8d87a85917ee2a855e742502d46c9940cbe2c822ba744c8874226e
-internal/projection 546 21a4fe37aec95b5c3c62be7c2de8e6bf94b0d038707c34e9da3e2ca7ecac3fe7
+internal/projection 547 9d4dee3944ee141848b8f95dd6d1c7f46336fe25b9dc6b656228d85f8e979e61
 internal/projectorpins 147 2bcb3de2c55df558ec4c2fb752681b66f96f269db19d0c01d00effb3e02ac822
 internal/quietproc 11 c2346112392b5bec3dcaec831af3b8a2d19ceb3a41b3760dbbbedb6a7483de6f
 internal/recorder 121 e2914cbb3dd0c58c368d969a902ed723752a3eb110f91b714df756412061d899
 internal/runner 528 f371b23ccb2566672327e03be71bfdc5a40527a89bc02c67d4afe1703fd106dd
-internal/session 674 42a5c3e81aea550cc8733971aa9538a0f833a3ddce68cb2755ac219902551635
+internal/session 674 4b54d9ad628716bcef44010d8726e53a3dca1323ffd4b6e3dcb0c2448e58c61b
 internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe1062678b6
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 154 eaeb8edb924af7a9d110a2e4bf07f6b542864f930a823a4267276d3c4d96662d

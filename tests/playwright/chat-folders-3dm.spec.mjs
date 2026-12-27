@@ -81,11 +81,25 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
   await expect(page.locator('[data-session="beta"] .chat-list-working')).toHaveCount(0);
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 860 });
-    for (const button of await folders.locator(".chat-list-folder-new").all()) {
-      await expect(button).toBeVisible();
-      const box = await button.boundingBox();
-      expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+    const geometry = await folders.locator(":scope > summary").evaluateAll(headings => headings.map(heading => {
+      const button = heading.querySelector(".chat-list-folder-new");
+      const name = heading.querySelector(".chat-list-folder-name");
+      return {
+        visible: getComputedStyle(button).visibility === "visible" && button.getBoundingClientRect().width > 0,
+        left: button.getBoundingClientRect().left,
+        right: button.getBoundingClientRect().right,
+        nameRight: name.getBoundingClientRect().right,
+        textRight: name.getBoundingClientRect().right - parseFloat(getComputedStyle(name).paddingInlineEnd),
+        rowRight: heading.getBoundingClientRect().right,
+      };
+    }));
+    expect(geometry).toHaveLength(3);
+    for (const row of geometry) {
+      expect(row.visible).toBe(true);
+      expect(row.left).toBeGreaterThanOrEqual(0);
+      expect(row.right).toBeLessThanOrEqual(width + 1);
+      expect(Math.abs(row.rowRight - row.nameRight)).toBeLessThanOrEqual(1);
+      expect(row.textRight).toBeLessThanOrEqual(row.left + 1);
     }
     await page.screenshot({ path: info.outputPath(`folders-${width}.png`) });
   }

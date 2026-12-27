@@ -39,8 +39,7 @@ body.chat-list-visible .etch-current {
 .chat-list-group-name,.chat-list-folder > summary { position:relative;display:flex;align-items:center;gap:8px;min-height:calc(var(--lead-tight) + 4px);padding-inline:8px;color:color-mix(in srgb,var(--ink) 65%,var(--mute));font:600 calc(var(--ct) * 5 / 6)/var(--lead-tight) var(--sans);letter-spacing:.09em;text-transform:uppercase; }
 .chat-list-group-name::after,.chat-list-folder > summary::after { content:"";flex:1;min-width:0;height:1px;background:rgba(112,125,139,.28); }
 .chat-list-folder-name { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
-.chat-list-folder > summary { cursor:pointer; padding-inline-end:32px; }
-.chat-list-folder > summary:has(> .chat-list-group-more) { padding-inline-end:56px; }
+.chat-list-folder > summary { cursor:pointer; }
 .chat-list .chat-list-folder-action,.chat-list .chat-list-folder-delete { align-self:stretch; margin-left:auto; min-width:24px; min-height:0; padding:0 4px; background:transparent; }
 .chat-list .chat-list-folder-action:hover,.chat-list .chat-list-folder-delete:hover { background:transparent; }
 .chat-list-group-name > .chat-list-folder-action { position:absolute;top:50%;width:24px;height:24px;min-height:24px;transform:translateY(-50%); }
@@ -1499,13 +1498,13 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 }
 .chat-list-folder > summary { gap:6px;padding-inline:8px 0;color:var(--ink);font:500 var(--ct)/var(--lead-tight) var(--sans);letter-spacing:0;text-transform:none; }
 .chat-list-folder > summary::after { content:none; }
-.chat-list-folder > summary .chat-list-folder-name { flex:1; }
+.chat-list-folder > summary .chat-list-folder-name { flex:1; padding-inline-end:28px; }
 .chat-list-folder > .chat-list-row .chat-list-name { padding-inline-start:36px; }
 .chat-list-row .chat-list-name .chat-list-icon { display:inline-block;width:14px;height:14px;margin-inline-end:6px;vertical-align:-2px; }
 .chat-list-row.selected { box-shadow:inset 2px 0 0 var(--signal); }
 .chat-list-row.selected .chat-list-name .chat-list-icon { color:var(--signal); }
-/* item 3ch: one rule for every row kind — a name takes the row's whole width to the panel's edge, and
-   a control lies over the end of it while shown and takes no width while not (list-names.test.mjs) */
+/* item 3ch: a name's box reaches the panel edge. The persistent plus has space
+   inside that box; the menu only covers the end of the name while it is shown. */
 .chat-list .chat-list-group-more,.chat-list-folder > summary > .chat-list-folder-new { position:absolute;top:0;right:4px;width:24px;height:24px;min-height:24px;margin:0;padding:0;visibility:hidden;background:var(--bezel);text-align:center;letter-spacing:0; }
 .chat-list-folder > summary > .chat-list-folder-new { visibility:visible; }
 .chat-list-folder > summary > .chat-list-group-more { right:28px; }

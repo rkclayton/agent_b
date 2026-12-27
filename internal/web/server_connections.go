@@ -50,7 +50,13 @@ func (s *Server) StartConnectionHealth(ctx context.Context) {
 			case events.ConfigChanged:
 				s.checks.Retain(s.ConfigSnapshot().Connections)
 			case events.RunStopped:
-				go s.applyPendingChatModels()
+				go func() {
+					for _, id := range s.applyPendingChatModels() {
+						if s.scheduler != nil {
+							s.scheduler.ModelChanged(id)
+						}
+					}
+				}()
 			}
 		}
 	}()

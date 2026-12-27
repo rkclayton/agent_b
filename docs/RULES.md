@@ -25,7 +25,7 @@ Reviewed on 2026-12-17.
 | Malformed turn | The model declares a tool call but sends none, or returns calls with no offered name. The run ends at that reply. | `malformed_turn` · The model started a tool call and sent none / The model named a tool that is not offered | always | not asked for; found 2026-12-17 |
 | Model error | The model server returns an ordinary model error. | `model_error` | connection | not asked for; found 2026-12-17 |
 | Stream recovery exhausted | The model stream is empty or interrupted and the inference reaches its attempt or time limit. Continue uses the retained chat and completed tool results. | `model_stream_exhausted` | connection timeout | planner, item 37q |
-| Model unreachable | The configured model server cannot be reached. | `model_unreachable` | connection | not asked for; found 2026-12-17 |
+| Model unreachable | The configured model server cannot be reached. Messages waiting on that connection resume when its probe succeeds or the chat switches to another connection. | `model_unreachable` | connection | you 2026-12-27 “im just trying to swithc to a working model and the harness wont le tme”, item 3dk |
 | Reasoning-only reply | The model returns reasoning but no final reply. | `reply_empty_reasoning_shown` | always | not asked for; found 2026-12-17 |
 | Reply empty | The model returns no usable reply. | `reply_empty` | always | not asked for; found 2026-12-17 |
 | **Scheduling** |  |  |  |  |
@@ -208,7 +208,7 @@ cmd/harness 1828 6085c380d6d2a4ed95532f72dd3b67c7b34f0e955774a8f02b9d2babe280cf7
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1889 a3122a8a8e074284e2b65e298b1a1162249a28777f7422e9b72a36d0e9f59b06
+internal/agent 1891 aab2401303499db524c01b627a5b82b57473c12ce7cdb27d3098e37392c6cf7c
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1336 d9c2eab8638f4766e6ce02acac8817a731016b2b19603d26a50651d585b063e3
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -246,13 +246,13 @@ internal/projectorpins 147 2bcb3de2c55df558ec4c2fb752681b66f96f269db19d0c01d00ef
 internal/quietproc 11 c2346112392b5bec3dcaec831af3b8a2d19ceb3a41b3760dbbbedb6a7483de6f
 internal/recorder 121 e2914cbb3dd0c58c368d969a902ed723752a3eb110f91b714df756412061d899
 internal/runner 528 f371b23ccb2566672327e03be71bfdc5a40527a89bc02c67d4afe1703fd106dd
-internal/session 673 770614bee353a1f6df888f4bd6845ea93fded307d5572967aef07053a48b9418
+internal/session 674 542ca88f39f38af5c4cc9bb21248e0bb5d657f1f48299b71d58875b79585af5b
 internal/skills 159 02060e5480d45e4aaaf3e05b4d199f87ccf474feebd1fcfdd19bcbe1062678b6
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 154 eaeb8edb924af7a9d110a2e4bf07f6b542864f930a823a4267276d3c4d96662d
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 3967 3688f2bae845cae29485149c4d43816de954872d4890730e0808804de5a9c24d
 internal/updater 332 8facf93a7b6e96cf5c4aa08d764e46de12e6f3c278ac5c6be336d3eac9296a34
-internal/web 4000 244a938048147b90cad13337f7121d56e1f27266577b959900ecd679c0fbf1d0
+internal/web 4005 ff39dbde529f721611a2b9da273f48a4cabd98a714ed81b6cc7fe9ea42ca81ff
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

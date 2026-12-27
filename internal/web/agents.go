@@ -275,13 +275,17 @@ func (s *Server) setOrQueueSessionAgent(sessionID, agentID string) bool {
 	return true
 }
 
-func (s *Server) applyPendingSessionAgents() {
+func (s *Server) applyPendingSessionAgents() []string {
 	pending := s.pendingConnections.takeSessionAgents()
+	var changed []string
 	for sessionID, agentID := range pending {
 		if err := s.registry.SetAgent(sessionID, agentID); err != nil {
 			s.pendingConnections.queueSessionAgent(sessionID, agentID)
+		} else {
+			changed = append(changed, sessionID)
 		}
 	}
+	return changed
 }
 
 func (s *Server) setOrQueueSessionConnection(sessionID, connectionID string) bool {
@@ -292,26 +296,34 @@ func (s *Server) setOrQueueSessionConnection(sessionID, connectionID string) boo
 	return true
 }
 
-func (s *Server) applyPendingSessionConnections() {
+func (s *Server) applyPendingSessionConnections() []string {
 	pending := s.pendingConnections.takeSessionConnections()
+	var changed []string
 	for sessionID, connectionID := range pending {
 		if err := s.registry.SetConnection(sessionID, connectionID); err != nil {
 			s.pendingConnections.queueSessionConnection(sessionID, connectionID)
+		} else {
+			changed = append(changed, sessionID)
 		}
 	}
+	return changed
 }
 
 // applyPendingChatModels applies "Model for this chat" choices made during a
 // run, for every chat that is no longer running (item 345).
-func (s *Server) applyPendingChatModels() {
+func (s *Server) applyPendingChatModels() []string {
 	if s.registry == nil {
-		return
+		return nil
 	}
+	var changed []string
 	for _, item := range s.registry.List() {
 		if snapshot := item.Snapshot(); snapshot.PendingModel != "" && !item.IsRunning() {
-			_ = s.registry.ApplyPendingModel(snapshot.ID)
+			if err := s.registry.ApplyPendingModel(snapshot.ID); err == nil {
+				changed = append(changed, snapshot.ID)
+			}
 		}
 	}
+	return changed
 }
 
 func (s *Server) hasConnectionLocked(id string) bool {

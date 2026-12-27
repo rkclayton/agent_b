@@ -67,7 +67,7 @@ type Scheduler struct {
 	runEnded       func(chat *session.Session, runID, reason, detail string)
 	queue          []queuedRun
 	pending        map[string][]queuedRun
-	unreachable    map[string]bool
+	unreachable    map[string]string // chat ID → the connection that failed
 	stoppedRuns    map[string]bool
 	naming         map[string]int
 	namingChats    map[string]bool
@@ -79,7 +79,7 @@ type Scheduler struct {
 	paused      map[string]bool
 	resuming    []resumeWaiter
 	ids         atomic.Int64
-	agentIdle   func(string)
+	agentIdle   func(string) []string
 	runAnswered func(string)
 }
 
@@ -87,7 +87,7 @@ type Scheduler struct {
 func (s *Scheduler) ReserveIDs(floor int64) { reserveCounter(&s.ids, floor) }
 
 func NewScheduler(runner *Runner, registry *session.Registry, bus *events.Bus, cfg func() config.Config) *Scheduler {
-	s := &Scheduler{runner: runner, registry: registry, bus: bus, cfg: cfg, active: map[string]*activeRun{}, pending: map[string][]queuedRun{}, unreachable: map[string]bool{}, stoppedRuns: map[string]bool{}, paused: map[string]bool{}, naming: map[string]int{}, namingChats: map[string]bool{}}
+	s := &Scheduler{runner: runner, registry: registry, bus: bus, cfg: cfg, active: map[string]*activeRun{}, pending: map[string][]queuedRun{}, unreachable: map[string]string{}, stoppedRuns: map[string]bool{}, paused: map[string]bool{}, naming: map[string]int{}, namingChats: map[string]bool{}}
 	if runner != nil {
 		s.helperSlots = make(map[helperSlot]int)
 		s.helperCapacity = make(chan struct{})
@@ -101,7 +101,7 @@ func NewScheduler(runner *Runner, registry *session.Registry, bus *events.Bus, c
 	}
 	return s
 }
-func (s *Scheduler) SetAgentIdleCallback(callback func(string)) {
+func (s *Scheduler) SetAgentIdleCallback(callback func(string) []string) {
 	s.mu.Lock()
 	s.agentIdle = callback
 	s.mu.Unlock()
@@ -117,9 +117,7 @@ func (s *Scheduler) TryAgentIdle(agentID string) bool {
 	if s.agentActiveLocked(agentID) {
 		return false
 	}
-	if s.agentIdle != nil {
-		s.agentIdle(agentID)
-	}
+	s.applyIdleChangesLocked(agentID)
 	return true
 }
 func (s *Scheduler) agentActiveLocked(agentID string) bool {
@@ -131,8 +129,19 @@ func (s *Scheduler) agentActiveLocked(agentID string) bool {
 	return false
 }
 func (s *Scheduler) notifyAgentIdleLocked(agentID string) {
-	if agentID != "" && !s.agentActiveLocked(agentID) && s.agentIdle != nil {
-		s.agentIdle(agentID)
+	if agentID != "" && !s.agentActiveLocked(agentID) {
+		s.applyIdleChangesLocked(agentID)
+	}
+}
+
+func (s *Scheduler) applyIdleChangesLocked(agentID string) {
+	if s.agentIdle == nil {
+		return
+	}
+	for _, id := range s.agentIdle(agentID) {
+		if item, ok := s.registry.Loaded(id); ok {
+			s.releaseChangedModelLocked(item)
+		}
 	}
 }
 
@@ -241,11 +250,12 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 		s.runner.AppendUser(item, message)
 		return message, nil
 	}
-	if _, active := s.active[sessionID]; agentMailFrom(ctx) != nil && (active || item.IsRunning() || s.unreachable[sessionID] || len(s.pending[sessionID]) > 0) {
+	s.releaseChangedModelLocked(item)
+	if _, active := s.active[sessionID]; agentMailFrom(ctx) != nil && (active || item.IsRunning() || s.unreachable[sessionID] != "" || len(s.pending[sessionID]) > 0) {
 		// item 3cj: another agent's message has its own card, so it never joins a run under way
 		return SubmitResult{}, ErrChatBusy
 	}
-	if s.unreachable[sessionID] {
+	if s.unreachable[sessionID] != "" {
 		if position := identicalPendingPosition(s.pending[sessionID], text); requestID == "" && position > 0 {
 			return SubmitResult{Queued: true, Position: position}, nil
 		}
@@ -496,7 +506,7 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 		reason = active.stopReason
 	}
 	if reason == "model_unreachable" && entry.owned == nil {
-		s.unreachable[entry.s.ID] = true
+		s.unreachable[entry.s.ID] = entry.s.ConnectionIDCopy()
 	}
 	state := session.RunState{Status: "idle", LastStopReason: reason, LastStopDetail: detail, LastRunID: entry.runID}
 	entry.s.SetRun(state)
@@ -512,7 +522,7 @@ func (s *Scheduler) finish(entry queuedRun, reason, detail string, turns int) {
 			answeredConnection = entry.s.Snapshot().ConnectionID
 		}
 	}
-	if waiting := s.pending[entry.s.ID]; len(waiting) > 0 && !s.unreachable[entry.s.ID] && active.stopReason == "" {
+	if waiting := s.pending[entry.s.ID]; len(waiting) > 0 && s.unreachable[entry.s.ID] == "" && active.stopReason == "" {
 		runID, err := s.registry.AllocateRunID(s.ids.Load())
 		if err != nil {
 			log.Printf("reserve queued run ID: %v", err)
@@ -768,7 +778,7 @@ func (s *Scheduler) WithdrawQueued(sessionID, messageID string) (events.Message,
 		s.pending[sessionID] = waiting
 	}
 	item.SetQueuedMessages(len(waiting))
-	if s.unreachable[sessionID] && state.Run.Status == "idle" {
+	if s.unreachable[sessionID] != "" && state.Run.Status == "idle" {
 		state.Run.QueuePosition = len(waiting)
 		item.SetRun(state.Run)
 	}
@@ -808,7 +818,7 @@ func (s *Scheduler) takeQueuedAtBoundary(item *session.Session, runID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	active := s.active[item.ID]
-	if active == nil || active.runID != runID || active.stopReason != "" || s.unreachable[item.ID] {
+	if active == nil || active.runID != runID || active.stopReason != "" || s.unreachable[item.ID] != "" {
 		return
 	}
 	s.deliverPendingLocked(item.ID)
@@ -820,49 +830,75 @@ func (s *Scheduler) ReleaseModel(connectionID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for sessionID, held := range s.unreachable {
-		if !held {
+		if held != connectionID {
 			continue
 		}
-		item, ok := s.registry.Get(sessionID)
-		if !ok || item.ConnectionID != connectionID {
+		item, ok := s.registry.Loaded(sessionID)
+		if !ok || item.IsClosed() {
+			delete(s.unreachable, sessionID)
 			continue
 		}
-		ready := len(s.pending[sessionID]) > 0 && s.active[sessionID] == nil
-		var runID string
-		if ready {
-			var err error
-			runID, err = s.registry.AllocateRunID(s.ids.Load())
-			if err != nil {
-				log.Printf("reserve resumed run ID: %v", err)
-				continue
-			}
-		}
-		delete(s.unreachable, sessionID)
-		s.bus.Publish(events.New(events.ModelReachable, sessionID, "", map[string]any{"connection_id": connectionID}))
-		if !ready {
-			continue
-		}
-
-		delivered := s.deliverPendingLocked(sessionID)
-		next := delivered[0]
-		next.runID = runID
-		if s.admitLocked(item) {
-			s.startLocked(next)
-		} else {
-			s.queue = append(s.queue, next)
-			item.SetRun(session.RunState{Status: "queued", RunID: next.runID, QueuePosition: len(s.queue)})
-			s.bus.Publish(events.New(events.RunQueued, sessionID, next.runID, s.queuedDataLocked(item, next.runID, len(s.queue))))
+		if item.ConnectionIDCopy() == connectionID {
+			s.releaseModelHoldLocked(item, connectionID)
 		}
 	}
+}
+
+// ModelChanged releases a hold left by a different connection. The waiting
+// run, rather than the route change, establishes whether the new model answers.
+func (s *Scheduler) ModelChanged(sessionID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if item, ok := s.registry.Loaded(sessionID); ok {
+		s.releaseChangedModelLocked(item)
+	}
+}
+
+func (s *Scheduler) releaseChangedModelLocked(item *session.Session) {
+	if held := s.unreachable[item.ID]; held != "" && held != item.ConnectionIDCopy() {
+		s.releaseModelHoldLocked(item, "")
+	}
+}
+
+func (s *Scheduler) releaseModelHoldLocked(item *session.Session, reachableConnection string) {
+	sessionID := item.ID
+	ready := len(s.pending[sessionID]) > 0 && s.active[sessionID] == nil && !item.IsRunning() && !item.IsClosed()
+	var runID string
+	if ready {
+		var err error
+		runID, err = s.registry.AllocateRunID(s.ids.Load())
+		if err != nil {
+			log.Printf("reserve resumed run ID: %v", err)
+			return
+		}
+	}
+	delete(s.unreachable, sessionID)
+	if reachableConnection != "" {
+		s.bus.Publish(events.New(events.ModelReachable, sessionID, "", map[string]any{"connection_id": reachableConnection}))
+	}
+	if !ready {
+		return
+	}
+	next := s.deliverPendingLocked(sessionID)[0]
+	next.runID = runID
+	if s.admitLocked(item) {
+		s.startLocked(next)
+		return
+	}
+	s.queue = append(s.queue, next)
+	item.SetRun(session.RunState{Status: "queued", RunID: next.runID, QueuePosition: len(s.queue)})
+	s.bus.Publish(events.New(events.RunQueued, sessionID, next.runID, s.queuedDataLocked(item, next.runID, len(s.queue))))
 }
 
 // HoldModel records reachability discovered outside a running request, such as
 // the initial budget measurement, so submissions wait for the same recovery
 // event as an in-run dial failure.
-func (s *Scheduler) HoldModel(sessionID string) {
+func (s *Scheduler) HoldModel(sessionID, connectionID string) {
 	s.mu.Lock()
-	s.unreachable[sessionID] = true
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	if item, ok := s.registry.Loaded(sessionID); ok && !item.IsClosed() && item.ConnectionIDCopy() == connectionID {
+		s.unreachable[sessionID] = connectionID
+	}
 }
 func (s *Scheduler) repositionLocked() {
 	for index, entry := range s.queue {

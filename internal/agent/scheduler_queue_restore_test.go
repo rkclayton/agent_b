@@ -21,7 +21,7 @@ func TestAQueuedMessageKeepsItsPlaceAcrossARestart(t *testing.T) {
 	// What the journal said when the process ended: two of the three were queued.
 	item.SetQueuedMessageIDs([]string{"m-2", "m-3"})
 
-	scheduler := &Scheduler{pending: map[string][]queuedRun{}, unreachable: map[string]bool{}, active: map[string]*activeRun{}}
+	scheduler := &Scheduler{pending: map[string][]queuedRun{}, unreachable: map[string]string{}, active: map[string]*activeRun{}}
 	if count := scheduler.RestoreQueue(item); count != 2 {
 		t.Fatalf("restored %d queued message(s), want 2", count)
 	}

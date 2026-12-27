@@ -123,7 +123,7 @@ func TestWithdrawQueuedMessagePersistsWhileModelIsUnreachable338(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scheduler.HoldModel(item.ID)
+	scheduler.HoldModel(item.ID, item.Snapshot().ConnectionID)
 	for _, text := range []string{"keep queued", "return this draft"} {
 		if result, err := scheduler.Submit(context.Background(), item.ID, text); err != nil || !result.Queued {
 			t.Fatalf("queue: %+v, %v", result, err)

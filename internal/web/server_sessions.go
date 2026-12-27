@@ -631,6 +631,9 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, err.Error(), "connection_id")
 			return
 		}
+		if s.scheduler != nil {
+			s.scheduler.ModelChanged(id)
+		}
 		updated, _ := s.registry.Get(id)
 		writeJSON(w, http.StatusOK, map[string]any{"session": updated.Snapshot()})
 		return
@@ -713,6 +716,9 @@ type chatChange struct {
 func (s *Server) changeChat(c caller, id string, body chatChange) reply {
 	if body.Label == nil && body.AgentID == nil && body.ConnectionID == nil && body.Notify == nil && body.Model == nil {
 		return errorReply(400, "label, agent_id, connection_id, model, or notify is required", "session")
+	}
+	if s.scheduler != nil && (body.Model != nil || body.AgentID != nil || body.ConnectionID != nil) {
+		defer s.scheduler.ModelChanged(id)
 	}
 	if body.Model != nil {
 		pending, err := s.registry.SetChatModel(id, *body.Model)

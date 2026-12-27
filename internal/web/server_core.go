@@ -310,10 +310,10 @@ func (s *Server) SetRuntime(scheduler *agent.Scheduler, runner *agent.Runner, pr
 	s.prompt = prompt
 	if scheduler != nil {
 		scheduler.SetRunAnsweredCallback(s.measureInitialCapacity)
-		scheduler.SetAgentIdleCallback(func(agentID string) {
-			s.applyPendingSessionAgents()
-			s.applyPendingSessionConnections()
-			s.applyPendingChatModels()
+		scheduler.SetAgentIdleCallback(func(string) []string {
+			changed := s.applyPendingSessionAgents()
+			changed = append(changed, s.applyPendingSessionConnections()...)
+			return append(changed, s.applyPendingChatModels()...)
 		})
 		s.tryAgentIdle = scheduler.TryAgentIdle
 	}
@@ -328,7 +328,7 @@ func (s *Server) SetRuntime(scheduler *agent.Scheduler, runner *agent.Runner, pr
 		runner.SetReportedWindow(s.checks.ReportedWindow)
 		runner.SetModelUnreachable(func(sessionID, connectionID string) {
 			if scheduler != nil {
-				scheduler.HoldModel(sessionID)
+				scheduler.HoldModel(sessionID, connectionID)
 			}
 			s.checks.ScheduleReachability(connectionID)
 			s.checks.RealResult(connectionID, false)

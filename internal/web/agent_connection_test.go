@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -29,6 +30,115 @@ type agentConnectionFixture struct {
 	session   *session.Session
 	oldID     string
 	newID     string
+}
+
+func TestUnreachableChatCanMoveToAnotherModel3dk(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		queued bool
+	}{
+		{name: "model"},
+		{name: "agent"},
+		{name: "queued", queued: true},
+		{name: "probe", queued: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			address := listener.Addr().String()
+			_ = listener.Close()
+			var streamed atomic.Int32
+			ready := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/v1/models" {
+					_, _ = io.WriteString(w, `{"data":[{"id":"fixture"}]}`)
+					return
+				}
+				var body struct{ Stream bool }
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if body.Stream {
+					streamed.Add(1)
+				}
+				writeModelDone(w)
+			})
+			model := httptest.NewServer(ready)
+			defer model.Close()
+			f := newAgentConnectionFixture(t, "http://"+address, model.URL)
+			callbacks := make(chan func(), 2)
+			f.server.checks.After = func(_ time.Duration, probe func()) operatorTimer {
+				callbacks <- probe
+				return &reachabilityTestTimer{}
+			}
+			id := f.session.ID
+			submit := func(text string) agent.SubmitResult {
+				t.Helper()
+				result, err := f.scheduler.Submit(t.Context(), id, text)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+			first := submit("First request fails")
+			deadline := time.After(45 * time.Second)
+			events, unsubscribe := f.server.bus.Subscribe()
+			defer unsubscribe()
+			for f.session.Snapshot().Run.LastRunID != first.RunID {
+				select {
+				case <-events:
+				case <-deadline:
+					t.Fatal("unreachable request did not finish")
+				}
+			}
+			if reason := f.session.Snapshot().Run.LastStopReason; reason != "model_unreachable" {
+				t.Fatalf("first run ended %q", reason)
+			}
+			if tc.queued {
+				if result := submit("Waiting request"); !result.Queued || result.Position != 1 || f.scheduler.Active(id) {
+					t.Fatalf("request did not wait: %+v", result)
+				}
+			}
+			switch tc.name {
+			case "probe":
+				recovered := httptest.NewUnstartedServer(ready)
+				_ = recovered.Listener.Close()
+				recovered.Listener, err = net.Listen("tcp", address)
+				if err != nil {
+					t.Fatal(err)
+				}
+				recovered.Start()
+				defer recovered.Close()
+				(<-callbacks)()
+			case "agent":
+				agentID := "alternate"
+				f.server.mu.Lock()
+				f.server.cfg.Agents = append(f.server.cfg.Agents, config.Agent{
+					ID: agentID, Name: "Alternate", OwnerID: config.NewAgentOwnerID(), B: f.newID,
+				})
+				f.server.mu.Unlock()
+				if result := f.server.changeChat(caller{ctx: t.Context()}, id, chatChange{AgentID: &agentID}); result.status != http.StatusOK {
+					t.Fatalf("agent change: %+v", result)
+				}
+			default:
+				if result := f.server.changeChat(caller{ctx: t.Context()}, id, chatChange{Model: &f.newID}); result.status != http.StatusOK {
+					t.Fatalf("model change: %+v", result)
+				}
+			}
+			if !tc.queued {
+				if result := submit("Next request"); result.RunID == "" || result.Queued {
+					t.Fatalf("new request stayed held: %+v", result)
+				}
+			}
+			waitFor(t, func() bool {
+				snapshot := f.session.Snapshot()
+				return snapshot.Run.LastStopReason == "done" && snapshot.QueuedMessages == 0
+			}, "after the route change or recovery, the request never ran")
+			if got := streamed.Load(); got != 1 {
+				t.Fatalf("model got %d streamed requests, want 1", got)
+			}
+		})
+	}
 }
 
 func TestVisualizationToggleAndAgentEditKeepChatModel3au(t *testing.T) {

@@ -31,6 +31,14 @@ function Get-ArtifactCliDirectory {
     Join-Path $env:LOCALAPPDATA 'Agent_b-release-signing\azure'
 }
 
+function Get-ArtifactSigningPath {
+    $cli = Get-Command az -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (!$cli) { throw 'SIGNING REFUSED: [cli_missing] Azure CLI is unavailable to the signing process.' }
+    # AzureCliCredential invokes cmd.exe, which drops a PATH wider than its
+    # environment limit. The CLI installation supplies its own runtime.
+    @((Split-Path -Parent $cli.Source), (Join-Path $env:SystemRoot 'System32'), $env:SystemRoot) -join ';'
+}
+
 function Get-ArtifactLoginCommand($Pin) {
     '& { $previous = $env:AZURE_CONFIG_DIR; try { $env:AZURE_CONFIG_DIR = Join-Path $env:LOCALAPPDATA ''Agent_b-release-signing\azure''; az config set core.login_experience_v2=off core.enable_broker_on_windows=false; az login --tenant ' + $Pin.Tenant + ' --output none; if ($LASTEXITCODE -eq 0) { az account set --subscription ' + $Pin.Subscription + ' } } finally { $env:AZURE_CONFIG_DIR = $previous } }'
 }
@@ -151,9 +159,11 @@ function Invoke-ArtifactSigning {
         $metadata = [IO.Path]::GetTempFileName()
         $previousCliDirectory = $env:AZURE_CONFIG_DIR
         $previousCliBroker = $env:AZURE_CORE_ENABLE_BROKER_ON_WINDOWS
+        $previousPath = $env:Path
         try {
             $env:AZURE_CONFIG_DIR = Get-ArtifactCliDirectory
             $env:AZURE_CORE_ENABLE_BROKER_ON_WINDOWS = 'false'
+            $env:Path = Get-ArtifactSigningPath
             Assert-ArtifactCliLogin $pin
             @{Endpoint='https://ncus.codesigning.azure.net/'; CodeSigningAccountName=$pin.SigningAccount; CertificateProfileName=$pin.Profile; ExcludeCredentials=$exclude} | ConvertTo-Json | Set-Content -LiteralPath $metadata -Encoding ascii
             if ($PayloadOnly) { $null = New-FileCatalog -Path $batch -CatalogFilePath $catalog -CatalogVersion 2.0 }
@@ -177,6 +187,7 @@ function Invoke-ArtifactSigning {
                 throw "Artifact Signing failed for $($affected -join ', ') (exit $LASTEXITCODE)."
             }
         } finally {
+            $env:Path = $previousPath
             $env:AZURE_CONFIG_DIR = $previousCliDirectory
             $env:AZURE_CORE_ENABLE_BROKER_ON_WINDOWS = $previousCliBroker
             Remove-Item -LiteralPath $metadata -Force

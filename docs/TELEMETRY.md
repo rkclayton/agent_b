@@ -335,6 +335,8 @@ These schema 1 event types carry the normal type and at fields. No messages, add
 
 - `install.result` has action install|update|uninstall, stage download|verify|stop-old|copy|register|start, outcome ok|failed|cancelled, failure_class none|access|locked|disk_full|network|timeout|signature|port_busy|settings|process_exit|other, from and to (numeric vN.N.N or unknown), duration_ms (0–86400000).
 - `setup.step` has step opened|address_entered|models_listed|model_chosen|test_sent|test_answered|connection_saved|first_chat_sent, outcome ok|failed, server_kind llama.cpp|vLLM|Ollama|OpenAI-compatible|unknown, failure_class none|unreachable|tls|auth|http_4xx|http_5xx|timeout|refused_params|model_missing|other. Only refused_params includes field temperature|top_p|top_k|min_p|seed|max_tokens|max_completion_tokens|presence_penalty|frequency_penalty|repeat_penalty|reasoning_effort|stream_options|tools|tool_choice.
-- `update.stall` has from and to as above and reason auto_update_off|user_postponed|run_in_progress|download_failed|other. Auto check is distinct from automatic installation. An unanswered offer does not prove a postponement.
+### `update.stall`
+
+`from` and `to` carry numeric versions or `unknown`. `reason` is one of `auto_update_off`, `user_postponed`, `run_in_progress`, `download_failed`, or `other`. Auto check is distinct from automatic installation. An unanswered offer does not prove a postponement.
 
 At most 64 local entries survive. A data purge removes them. Setup collection requires diagnostics to be on. Delivery requires consent and acknowledgement before clearing an entry. The existing install event reports a retained install or update using only step, class, from and to. An accepted batch clears the corresponding slot. Existing install successes without a phase use step finish.

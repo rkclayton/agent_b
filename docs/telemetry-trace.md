@@ -1141,6 +1141,7 @@ field the allow-list does not keep is dropped in `internal/telemetry` before it 
 | `model.refused` | `status`, `error_type`, `connection_kind`, `count` |
 | `connection.state` | `from`, `to`, `cause` |
 | `update` | `check`, `install`, `from`, `to` |
+| `update.stall` | `from`, `to`, `reason` |
 | `settings.shape` | `connections`, `telemetry`, `os_version` |
 | `app.start` | `listen_ms`, `window_ms`, `first_answer_ms`, `previous_exit` |
 | `app.lifecycle` | `phase`, `previous_exit`, `cause`, `uptime_s` |

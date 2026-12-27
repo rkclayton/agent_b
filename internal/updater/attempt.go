@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"harness/internal/events"
 )
 
 // A fixed slot ring survives a failed setup, without rewriting older entries.
@@ -102,7 +104,7 @@ func RecordAttempt(root, action, phase, from, to, outcome, detail string, starte
 	savePending(root, map[string]any{"type": "install.result", "action": fixed(action, "update uninstall", "install"), "stage": stage, "from": resultVersion(from), "to": resultVersion(to), "outcome": outcome, "failure_class": failure, "duration_ms": max(0, min(time.Since(started).Milliseconds(), 86400000))})
 }
 func RecordStall(root, from, to, reason string) {
-	savePending(root, map[string]any{"type": "update.stall", "from": resultVersion(from), "to": resultVersion(to), "reason": fixed(reason, stallReasons, "other")})
+	savePending(root, map[string]any{"type": events.UpdateStall, "from": resultVersion(from), "to": resultVersion(to), "reason": fixed(reason, stallReasons, "other")})
 }
 
 const setupFields = "temperature top_p top_k min_p seed max_tokens max_completion_tokens presence_penalty frequency_penalty repeat_penalty reasoning_effort stream_options tools tool_choice"
@@ -190,7 +192,7 @@ func ReplayAttempts(root string, offer func(kind, at string, data map[string]any
 		var kind string
 		data := map[string]any{"from": resultVersion(row.From), "to": resultVersion(row.To)}
 		switch row.Type {
-		case "update.stall":
+		case events.UpdateStall:
 			kind = row.Type
 			data["reason"] = fixed(row.Reason, stallReasons, "other")
 		case "install.result":

@@ -150,6 +150,7 @@ const (
 	ApprovalWait    = "approval.wait"
 	ConnectionState = "connection.state"
 	UpdateResult    = "update"
+	UpdateStall     = "update.stall"
 	SettingsShape   = "settings.shape"
 	// the app around the runs, aggregated per hour by the recorder.
 	AppStart      = "app.start"
@@ -368,4 +369,3 @@ func AttachedFileSource(path string) string {
 	}
 	return "the attached file " + name
 }
-

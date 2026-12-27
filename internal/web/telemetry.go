@@ -558,7 +558,7 @@ func (s *Server) updateTelemetryDelivered(body []byte, receipts *sync.Map) {
 		return
 	}
 	for _, event := range batch.Events {
-		if event.Type == events.Install || event.Type == "update.stall" {
+		if event.Type == events.Install || event.Type == events.UpdateStall {
 			if ack, ok := receipts.LoadAndDelete(event.At); ok {
 				ack.(func())()
 			}

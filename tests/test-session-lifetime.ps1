@@ -17,6 +17,7 @@ param(
 # logoff path is proved by the harness's WM_ENDSESSION test.
 
 $ErrorActionPreference = 'Stop'
+$env:AGENTB_FIXTURE_TELEMETRY = '1'
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\windows-tools.ps1')
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\agentb-stop.ps1')
 $executable = Join-Path $ApplicationDirectory 'Agent_b.exe'

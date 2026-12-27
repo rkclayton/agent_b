@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -55,6 +56,9 @@ func (a *harnessApp) openJournal() {
 	a.bus.SetDurableSink(retainedSink(a.writers), applyWithListRecord(a.writers, a.projector), a.projector.MarkStale)
 	a.bus.SetTransientSink(a.projector.ApplyTransient)
 	a.web = webserver.New(a.cfg, a.paths.Config, filepath.Join(a.paths.Application, "web"), a.roots, a.bus)
+	if installedTelemetryRun(a.paths) {
+		a.web.AllowInstalledTelemetry()
+	}
 	a.web.SetProfiles(a.profileManager)
 	if !hostplatform.Desktop {
 		a.web.SetHeadless()
@@ -86,6 +90,22 @@ func (a *harnessApp) openJournal() {
 	for _, notice := range a.cfg.LoadNotices {
 		a.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": a.cfg.Masked(), "notice": notice}))
 	}
+}
+
+func installedTelemetryRun(paths startupPaths) bool {
+	if agentBReleaseProfile == "" || os.Getenv("LOCALAPPDATA") == "" {
+		return false
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(executable)
+	if err != nil || !canonicalInstallRoot(filepath.Dir(resolved)) || !strings.EqualFold(filepath.Dir(resolved), paths.Application) {
+		return false
+	}
+	data := filepath.Join(os.Getenv("LOCALAPPDATA"), "Agent_b")
+	return strings.EqualFold(paths.Data, data) && strings.EqualFold(paths.Config, filepath.Join(data, "harness.json"))
 }
 
 // wireServices builds memory, the session registry, notifications, the operator's files,

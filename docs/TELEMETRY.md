@@ -232,11 +232,13 @@ Any remaining string is cut to 200 characters.
 - When the endpoint is unreachable the batch is queued on disk under the data
   root. The backlog is bounded to **24 hours**; older batches are dropped oldest
   first, with a log line saying how many.
-- With no endpoint override, batches go without a credential to
-  `https://broker.agentb.app/v1/telemetry`. An operator-set endpoint wins.
-- Disposable test profiles can send only to their configured literal loopback
-  sink and carry `X-Agentb-Synthetic: 1`. Test requests forwarded to the live
-  intake retain this header and are excluded from actual install and run counts.
+- The Windows release has access to the configured endpoint when it runs from
+  the standard installation and uses its standard configuration and data root.
+  Its default endpoint is `https://broker.agentb.app/v1/telemetry`.
+- Development builds, candidate runs and disposable installations can send only
+  to a configured literal HTTP loopback sink. The same restriction applies
+  whenever fixture mode is set. These batches carry `X-Agentb-Synthetic: 1`,
+  follow no redirects, and have no persistent queue.
 - A receiver refusal (any 4xx, including 429) is dropped and counted rather
   than queued for retry. The count is present only in Export diagnostics.
 

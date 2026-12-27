@@ -9,6 +9,7 @@ param(
     [string]$EvidenceDirectory
 )
 $ErrorActionPreference = 'Stop'
+$env:AGENTB_FIXTURE_TELEMETRY = '1'
 if ([string]::IsNullOrWhiteSpace($RepositoryExe)) { $RepositoryExe = $Exe }
 if ([string]::IsNullOrWhiteSpace($RepositoryRoot)) { $RepositoryRoot = $ApplicationRoot }
 . (Join-Path $PSScriptRoot 'suite-production-guard.ps1')

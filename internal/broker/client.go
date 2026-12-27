@@ -184,7 +184,7 @@ type Client struct {
 	// connectedAt and shownRoute say whether a phone's route has settled (routeShownLocked)
 	connectedAt time.Time
 	shownRoute  string
-	routes     routeTally // under mu
+	routes      routeTally // under mu
 	// establishing is when the handshake under way began; the read loop alone uses it
 	establishing time.Time
 	connection   context.Context
@@ -1205,6 +1205,10 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 		stopRead()
 		var lost *brokerLost
 		if errors.As(err, &lost) && ctx.Err() == nil {
+			var problem *Problem
+			if errors.As(lost, &problem) && problem.Code == "connection_replaced" {
+				return problem
+			}
 			if route := asRoute(transport); route != nil {
 				c.holdDirect(ctx, route, lost)
 				continue

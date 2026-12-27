@@ -82,6 +82,8 @@ type BrokerClient struct {
 	// the server whose handlers answer the phone, and the paired session's stop.
 	server          *Server
 	stopSession     context.CancelFunc
+	sessionDone     <-chan struct{}
+	sessionEpoch    uint64
 	mirrorPending   map[string]chan appResponseUnit
 	deviceSnapshots map[string]projection.Snapshot
 }

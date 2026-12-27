@@ -38,6 +38,24 @@ func TestDisposableProfileCannotStartTelemetry37m(t *testing.T) {
 	}
 }
 
+func TestUnmarkedNonreleaseCannotStartLiveTelemetry(t *testing.T) {
+	t.Setenv("AGENTB_FIXTURE_TELEMETRY", "")
+	root := t.TempDir()
+	cfg := config.Config{Telemetry: config.Telemetry{Enabled: true}}
+	server := &Server{bus: events.NewBus(), cfg: &cfg}
+	server.roots.Profile = root
+	before := server.bus.SubscriberCount()
+	server.applyTelemetry(cfg)
+	t.Cleanup(func() { server.applyTelemetry(config.Config{}) })
+	if server.TelemetryRunning() || server.bus.SubscriberCount() != before {
+		t.Fatal("a nonrelease executable could subscribe for live telemetry")
+	}
+	server.ApplyTelemetry()
+	if cfg.Telemetry.InstallID != "" {
+		t.Fatal("a nonrelease executable created an install identity")
+	}
+}
+
 func TestDisposableTelemetrySinkCannotRedirect37m(t *testing.T) {
 	t.Setenv("AGENTB_FIXTURE_TELEMETRY", "1")
 	var reached, redirected atomic.Int32

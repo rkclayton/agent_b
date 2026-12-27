@@ -144,6 +144,18 @@ func TestASignaledAttemptOpensTheRoute(t *testing.T) {
 // Item 34d check 2: an answer signed by another key, an incompatible version and
 // a peer that never answers each end the attempt with their class.
 func TestAttemptsEndWithTheirClass(t *testing.T) {
+	t.Run("device timed out before an offer was answered", func(t *testing.T) {
+		attempt := &Attempt{
+			config:  Config{Role: Device, Send: func(byte, Frame) error { return nil }},
+			started: time.Now().Add(-SetupBudget),
+			stage:   StageOffered,
+			remote:  make(chan Local),
+			done:    make(chan struct{}),
+		}
+		if endpoint, result := attempt.Wait(t.Context()); endpoint != nil || result.Class != ClassPeerTimeout {
+			t.Fatalf("result=%+v", result)
+		}
+	})
 	t.Run("forged answer", func(t *testing.T) {
 		pair := newTestPair(t)
 		_, impostor, _ := ed25519.GenerateKey(rand.Reader)

@@ -69,6 +69,7 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		return
 	}
 	c.stopSessionLocked()
+	epoch := c.sessionEpoch
 	if c.planExpiredLocked() {
 		c.pausedLocked()
 		c.mu.Unlock()
@@ -138,17 +139,27 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		c.mu.Unlock()
 	})
 	c.mu.Lock()
-	if pairing.AccountLinked && (c.pairing == nil || !bytes.Equal(c.pairing.PairingID, pairing.PairingID)) {
+	if c.sessionEpoch != epoch || pairing.AccountLinked && (c.pairing == nil || !bytes.Equal(c.pairing.PairingID, pairing.PairingID)) {
 		c.mu.Unlock()
 		stop()
 		return
 	}
 	server.phone.Access.SetPeer(device)
+	previous := c.sessionDone
+	done := make(chan struct{})
+	c.sessionDone = done
 	c.client, c.stopSession, c.openChat = client, stop, live
 	c.lan.session = ctx
 	c.listenLANLocked()
 	c.mu.Unlock()
 	go func() {
+		defer close(done)
+		if previous != nil {
+			<-previous
+		}
+		if ctx.Err() != nil {
+			return
+		}
 		if err := client.Run(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("broker: the paired session ended: %v", err)
 		}
@@ -157,6 +168,7 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 
 // stopSessionLocked ends the session; the caller holds c.mu.
 func (c *BrokerClient) stopSessionLocked() {
+	c.sessionEpoch++
 	if c.stopSession != nil {
 		c.stopSession()
 	}

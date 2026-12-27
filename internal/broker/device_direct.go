@@ -160,7 +160,7 @@ func (d *DeviceClient) answerDirect(ctx context.Context, t Transport, offer dire
 	d.mu.Unlock()
 	sessionID, err := hex.DecodeString(session.SessionID())
 	if err != nil {
-		d.directDone(state, direct.Result{Stage: direct.StageOffered, Class: direct.ClassUnknown})
+		d.directDone(state, direct.Result{Stage: direct.StageOffered, Class: direct.ClassProof})
 		return
 	}
 	config := direct.Config{Role: direct.Device, STUN: stun,
@@ -180,7 +180,7 @@ func (d *DeviceClient) answerDirect(ctx context.Context, t Transport, offer dire
 	}
 	attempt, err := direct.Answer(config, offer)
 	if err != nil {
-		d.directDone(state, direct.Result{Stage: direct.StageOffered, Class: direct.ClassProof})
+		d.directDone(state, direct.Result{Stage: direct.StageOffered, Class: direct.SetupClass(err)})
 		return
 	}
 	d.mu.Lock()
@@ -191,13 +191,22 @@ func (d *DeviceClient) answerDirect(ctx context.Context, t Transport, offer dire
 		d.directDone(state, result)
 		return
 	}
+	if result, ended := attempt.Ended(); ended {
+		d.directDone(state, result)
+		return
+	}
 	route.attach(endpoint)
+	if result, ended := attempt.Ended(); ended && result.Stage != direct.StagePinned {
+		route.detach()
+		d.directDone(state, result)
+		return
+	}
 	// the agent runs the Noise session; give up if it has not pinned in time
 	select {
 	case <-state.decided:
 	case <-time.After(handshakeLimit):
 		route.detach()
-		d.directDone(state, attempt.Fail(direct.ClassUnknown))
+		d.directDone(state, attempt.Fail(direct.ClassPeerTimeout))
 	case <-ctx.Done():
 	}
 }
@@ -225,14 +234,12 @@ func (d *DeviceClient) directFrame(ctx context.Context, t Transport, frame Frame
 	if attempt != nil {
 		attempt.Handle(frame.Type, signal)
 		if frame.Type == direct.FrameEnd {
-			go func() {
-				// the agent ended the attempt (its Noise session did not complete)
-				time.Sleep(10 * time.Millisecond)
-				if attempt.Stage() != direct.StagePinned {
+			if result, ended := attempt.Ended(); ended && result.Stage != direct.StagePinned {
+				go func() {
 					state.route.detach()
-					d.directDone(state, direct.Result{Stage: attempt.Stage(), Class: direct.ClassUnknown})
-				}
-			}()
+					d.directDone(state, result)
+				}()
+			}
 		}
 	}
 	return nil

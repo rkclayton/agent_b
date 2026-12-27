@@ -6,21 +6,21 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"net/http"
+	"net"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
 
-	"golang.org/x/net/websocket"
+	fhttp "github.com/Noooste/fhttp"
+	"github.com/Noooste/websocket"
 )
 
 // the live transport. One outbound WebSocket to the broker's
 // /v1/connect, and nothing listens on this machine for it.
 //
-// golang.org/x/net/websocket is already a dependency of this repository; the one new
-// dependency the item allows went to the Noise implementation, where being byte-exact
-// with another implementation matters.
+// The WebSocket implementation exposes peer close codes. TLS still uses the
+// standard Go dialer and certificate verification.
 
 // Dial builds a Dialer for a broker address. An empty address is not an error here: it
 // is the caller's business to not dial at all, which is what means by
@@ -33,16 +33,15 @@ func Dial(address string) Dialer {
 		if err != nil {
 			return nil, err
 		}
-		config, err := websocket.NewConfig(endpoint, "https://"+hostOf(endpoint))
-		if err != nil {
-			return nil, fmt.Errorf("broker dial: %w", err)
+		tlsDialer := &tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS12}}
+		dialer := websocket.Dialer{NetDialContext: (&net.Dialer{}).DialContext, NetDialTLSContext: tlsDialer.DialContext}
+		header := fhttp.Header{"User-Agent": {"Agent_b"}, "Origin": {"https://" + hostOf(endpoint)}}
+		connection, response, err := dialer.DialContext(ctx, endpoint, header, nil)
+		if response != nil && response.Body != nil {
+			if closeErr := response.Body.Close(); closeErr != nil && err != nil {
+				err = errors.Join(err, closeErr)
+			}
 		}
-		config.Header = http.Header{}
-		config.Header.Set("User-Agent", "Agent_b")
-		// The broker presents an ordinary certificate for its own name; nothing here
-		// weakens verification.
-		config.TlsConfig = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: strings.Split(hostOf(endpoint), ":")[0]}
-		connection, err := config.DialContext(ctx)
 		if err != nil {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				return nil, fmt.Errorf("broker dial timeout: %w", err)
@@ -194,6 +193,7 @@ func (t *socketTransport) SendFor(generation uint64, frame []byte) error {
 }
 
 func newSocketTransport(connection *websocket.Conn) *socketTransport {
+	connection.SetReadLimit(32 << 20)
 	t := &socketTransport{connection: connection, control: make(chan []byte, maxQueuedFrames), data: make(chan []byte, maxQueuedFrames), done: make(chan struct{}), drained: make(chan struct{}, 1)}
 	t.written = sync.NewCond(&t.mu)
 	go t.write()
@@ -316,7 +316,7 @@ func (t *socketTransport) write() {
 }
 
 func (t *socketTransport) writeFrame(frame []byte) error {
-	if err := websocket.Message.Send(t.connection, frame); err != nil {
+	if err := brokerSocketError(t.connection.WriteMessage(websocket.BinaryMessage, frame)); err != nil {
 		return err
 	}
 	t.mu.Lock()
@@ -382,9 +382,17 @@ const socketReadLimit = 90 * time.Second
 
 func (t *socketTransport) read() {
 	for {
-		_ = t.connection.SetReadDeadline(time.Now().Add(socketReadLimit))
+		deadlineErr := t.connection.SetReadDeadline(time.Now().Add(socketReadLimit))
 		var frame []byte
-		err := websocket.Message.Receive(t.connection, &frame)
+		err := deadlineErr
+		if err == nil {
+			var kind int
+			kind, frame, err = t.connection.ReadMessage()
+			if err == nil && kind != websocket.BinaryMessage {
+				err = errors.New("broker: expected a binary WebSocket message")
+			}
+		}
+		err = brokerSocketError(err)
 		if err != nil {
 			frame = nil
 		}
@@ -397,6 +405,14 @@ func (t *socketTransport) read() {
 			return
 		}
 	}
+}
+
+func brokerSocketError(err error) error {
+	var closed *websocket.CloseError
+	if errors.As(err, &closed) && closed.Code == CloseConnectionReplaced {
+		return &Problem{Code: "connection_replaced", Detail: "a newer connection for this key", Fatal: true}
+	}
+	return err
 }
 
 func (t *socketTransport) Close(int, string) error {

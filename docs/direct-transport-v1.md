@@ -315,16 +315,16 @@ that could be either is ours until telemetry shows otherwise.
 
 | Class | Decided by | Owner | User sentence (D10) |
 | --- | --- | --- | --- |
-| `no_candidates` | the end that gathered none, while it has no network interface up | user | This device has no network connection. |
+| `no_candidates` | the end that cannot initialize or gather candidates. Lack of an active network interface is the case reported to the user. | user or ours | This device has no network connection. |
 | `udp_blocked` | the end whose STUN requests got no answer while its broker connection works | ours | — |
 | `nat_both_dependent` | the agent, when the route fails to form and both ends report `address_dependent` | ours | — |
-| `peer_timeout` | the agent, when no answer arrives before `expires_at` | ours | — |
-| `signaling_lost` | either end, when its broker connection closes mid-setup | ours | — |
+| `peer_timeout` | either end, when the signaling or direct-session deadline expires | ours | — |
+| `signaling_lost` | either end, when its broker connection closes or refuses to forward an attempt | ours | — |
 | `proof_rejected` | the end whose open or verification failed | ours | — |
 | `version_mismatch` | the device, from the offer's `version` and `caps` | user | Update agent_b on both devices to connect directly. |
 | `pairing_revoked` | the broker's existing revocation | user | This PC is no longer paired. |
-| `route_lost` | either end, after 45 seconds silent on a pinned route | ours | — |
-| `unknown` | either end, when no other class fits | ours | — |
+| `route_lost` | either end, when a transport or session fails during setup or the pinned route remains silent for 45 seconds | ours | — |
+| `unknown` | accepted from older peers. A verified legacy end with this value is recorded locally as `route_lost`. | ours | — |
 
 Each end decides its own class from what it saw and sends it in `DIRECT_END`. When the two ends
 name different classes, each end's telemetry record carries its own; the earlier stage wins for the

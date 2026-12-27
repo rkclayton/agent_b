@@ -7,6 +7,7 @@ param(
     [switch]$Lifecycle
 )
 $ErrorActionPreference = 'Stop'
+$env:AGENTB_FIXTURE_TELEMETRY = '1'
 $repository = Split-Path -Parent $PSScriptRoot
 . (Join-Path $repository 'tests/suite-production-guard.ps1')
 . (Join-Path $repository 'scripts/removal-guard.ps1')

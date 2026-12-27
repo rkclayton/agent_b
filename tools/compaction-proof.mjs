@@ -398,7 +398,7 @@ async function runGroup(app, sourceData, window, specs, startOnly = false, timin
     const prepared = await prepare(sourceData, root, window, model?.url);
     let lastLine = "";
     const startupAt = Date.now();
-    child = spawn(app, ["--config", join(prepared.data, "harness.json"), "--app-root", here, "--data-root", prepared.data], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+    child = spawn(app, ["--config", join(prepared.data, "harness.json"), "--app-root", here, "--data-root", prepared.data], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, AGENTB_FIXTURE_TELEMETRY: "1" } });
     child.stderr.on("data", (part) => { lastLine = String(part).trim().split(/\r?\n/).filter(Boolean).at(-1)?.replaceAll(root, "<isolated root>") || lastLine; for (const value of prepared.redactions) lastLine = lastLine.replaceAll(value, "<connection>"); });
     await scratch.setWriter(child.pid);
     const base = `http://127.0.0.1:${prepared.port}`;

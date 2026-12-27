@@ -1655,6 +1655,10 @@ func TestPairingAgainStopsTheOldSessionBeforeTheNewDial2t1(t *testing.T) {
 	var mu sync.Mutex
 	var first context.Context
 	secondSawStopped := make(chan bool, 1)
+	firstCanceled := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	release := sync.OnceFunc(func() { close(releaseFirst) })
+	defer release()
 	dials := 0
 	client := &BrokerClient{status: broker.Status{State: "not paired"}, dial: func(ctx context.Context) (broker.Transport, error) {
 		mu.Lock()
@@ -1668,6 +1672,10 @@ func TestPairingAgainStopsTheOldSessionBeforeTheNewDial2t1(t *testing.T) {
 		}
 		mu.Unlock()
 		<-ctx.Done()
+		if call == 1 {
+			close(firstCanceled)
+			<-releaseFirst
+		}
 		return nil, ctx.Err()
 	}}
 	server.SetBrokerHost(client)
@@ -1683,6 +1691,17 @@ func TestPairingAgainStopsTheOldSessionBeforeTheNewDial2t1(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	client.startSession(broker.Pairing{DeviceKeyID: []byte{2}})
+	select {
+	case <-firstCanceled:
+	case <-time.After(time.Second):
+		t.Fatal("the first session was not canceled")
+	}
+	select {
+	case <-secondSawStopped:
+		t.Fatal("the next session dialed before the previous dial returned")
+	case <-time.After(100 * time.Millisecond):
+	}
+	release()
 	select {
 	case stopped := <-secondSawStopped:
 		if !stopped {

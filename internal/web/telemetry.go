@@ -51,10 +51,25 @@ type telemetryState struct {
 type telemetryHost struct {
 	mu    sync.Mutex
 	state *telemetryState
+	// Set during startup after the executable and data roots are resolved.
+	liveAllowed bool
 	// transport is a test seam. In the product it is nil and the sender posts.
 	transport func(body []byte) error
 	// shapeSent is the last settings.shape sent ).
 	shapeSent string
+}
+
+// AllowInstalledTelemetry selects the production transport for an installed release.
+func (s *Server) AllowInstalledTelemetry() { s.telemetry.liveAllowed = true }
+
+func (s *Server) telemetryRoute(endpoint string) (allowed, synthetic bool) {
+	if os.Getenv("AGENTB_FIXTURE_TELEMETRY") == "1" {
+		return !fixtureTelemetryBlocked(endpoint), true
+	}
+	if s.telemetry.liveAllowed || s.telemetry.transport != nil {
+		return true, false
+	}
+	return loopbackTelemetryEndpoint(endpoint), true
 }
 
 // applyTelemetry starts, stops or restarts collection to match the
@@ -63,7 +78,8 @@ type telemetryHost struct {
 func (s *Server) applyTelemetry(cfg config.Config) {
 	s.telemetry.mu.Lock()
 	defer s.telemetry.mu.Unlock()
-	if !cfg.Telemetry.Enabled || fixtureTelemetryBlocked(cfg.Telemetry.Endpoint) {
+	allowed, synthetic := s.telemetryRoute(cfg.Telemetry.Endpoint)
+	if !cfg.Telemetry.Enabled || !allowed {
 		s.stopTelemetryLocked()
 		return
 	}
@@ -72,7 +88,6 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 		endpoint = telemetry.DefaultEndpoint
 	}
 	root := s.profileRoot()
-	synthetic := os.Getenv("AGENTB_FIXTURE_TELEMETRY") == "1"
 	if state := s.telemetry.state; state != nil && state.endpoint == endpoint && state.installID == cfg.Telemetry.InstallID && state.dataRoot == root && state.synthetic == synthetic {
 		// Ordinary settings saves must not discard a pending startup or run batch.
 		s.queueSettingsShapeLocked(state.sender, cfg)
@@ -89,6 +104,7 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 		Delivered:    func(body []byte) { s.updateTelemetryDelivered(body, &receipts) },
 	}
 	if synthetic {
+		options.DataRoot = ""
 		options.Client = &http.Client{
 			Timeout:       30 * time.Second,
 			Transport:     &http.Transport{},
@@ -110,7 +126,7 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 	outcomes := newOutcomeTracker()
 	go func() {
 		defer close(done)
-		if updater.ReplayAttempts(s.roots.Data, func(kind, at string, data map[string]any, ack func()) bool {
+		if !synthetic && updater.ReplayAttempts(s.roots.Data, func(kind, at string, data map[string]any, ack func()) bool {
 			receipts.Store(at, ack)
 			return sender.Observe(kind, at, data)
 		}) {
@@ -216,7 +232,10 @@ func (s *Server) stopTelemetryLocked() {
 func (s *Server) ApplyTelemetry() {
 	s.mu.Lock()
 	cfg := *s.cfg
-	if cfg.Telemetry.Enabled && !fixtureTelemetryBlocked(cfg.Telemetry.Endpoint) && !telemetry.ValidInstallID(cfg.Telemetry.InstallID) {
+	allowed, synthetic := s.telemetryRoute(cfg.Telemetry.Endpoint)
+	if cfg.Telemetry.Enabled && allowed && synthetic && !telemetry.ValidInstallID(cfg.Telemetry.InstallID) {
+		cfg.Telemetry.InstallID = telemetry.NewInstallID()
+	} else if cfg.Telemetry.Enabled && allowed && !telemetry.ValidInstallID(cfg.Telemetry.InstallID) {
 		cfg.Telemetry.InstallID = telemetry.NewInstallID()
 		if err := s.saveMachineConfig(cfg); err != nil {
 			cfg.Telemetry.Enabled = false
@@ -239,11 +258,12 @@ func (s *Server) ApplyTelemetry() {
 // A disposable test profile may inherit an enabled configuration. It can send
 // only to an explicitly configured, literal loopback address for its test sink.
 func fixtureTelemetryBlocked(endpoint string) bool {
-	if os.Getenv("AGENTB_FIXTURE_TELEMETRY") != "1" {
-		return false
-	}
+	return os.Getenv("AGENTB_FIXTURE_TELEMETRY") == "1" && !loopbackTelemetryEndpoint(endpoint)
+}
+
+func loopbackTelemetryEndpoint(endpoint string) bool {
 	u, err := url.Parse(endpoint)
-	return err != nil || u.Scheme != "http" || !net.ParseIP(u.Hostname()).IsLoopback()
+	return err == nil && u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback()
 }
 
 // TelemetryRunning reports whether anything is collecting. It exists for the

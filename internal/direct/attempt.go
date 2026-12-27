@@ -138,7 +138,7 @@ type Attempt struct {
 func Offer(config Config) (*Attempt, error) {
 	attemptID := make([]byte, 16)
 	if _, err := rand.Read(attemptID); err != nil {
-		return nil, err
+		return nil, &setupFailure{ClassProof, err}
 	}
 	now := config.now()
 	header := Header{PairingID: hex.EncodeToString(config.Peer.PairingID), AttemptID: hex.EncodeToString(attemptID),
@@ -150,13 +150,11 @@ func Offer(config Config) (*Attempt, error) {
 	}
 	local, err := attempt.endpoint.Local()
 	if err != nil {
-		attempt.endpoint.Close()
-		return nil, err
+		return nil, &setupFailure{ClassNoCandidates, errors.Join(err, attempt.endpoint.Close())}
 	}
 	description := Description{Type: "offer", Version: Version, Caps: config.caps(), ICEUfrag: local.ICEUfrag, ICEPwd: local.ICEPwd, DTLSFingerprint: local.DTLSFingerprint}
 	if err := attempt.sendDescription(description); err != nil {
-		attempt.endpoint.Close()
-		return nil, err
+		return nil, &setupFailure{ClassSignalingLost, errors.Join(err, attempt.endpoint.Close())}
 	}
 	attempt.setStage(StageOffered)
 	attempt.flushCandidates()
@@ -189,7 +187,7 @@ func Answer(config Config, offer Frame) (*Attempt, error) {
 	}
 	local, err := attempt.endpoint.Local()
 	if err != nil {
-		attempt.fail(StageOffered, ClassUnknown)
+		attempt.fail(StageOffered, ClassNoCandidates)
 		return attempt, nil
 	}
 	answer := Description{Type: "answer", Version: Version, Caps: config.caps(), ICEUfrag: local.ICEUfrag, ICEPwd: local.ICEPwd, DTLSFingerprint: local.DTLSFingerprint}
@@ -215,7 +213,7 @@ func newAttempt(config Config, header Header, now time.Time) (*Attempt, error) {
 	attemptID, _ := hex.DecodeString(header.AttemptID)
 	key, err := SignalKey(config.Relay.ChannelBinding, pairingID, attemptID)
 	if err != nil {
-		return nil, err
+		return nil, &setupFailure{ClassProof, err}
 	}
 	sendDir, openDir := AgentToDevice, DeviceToAgent
 	if config.Role == Device {
@@ -225,10 +223,27 @@ func newAttempt(config Config, header Header, now time.Time) (*Attempt, error) {
 		remote: make(chan Local, 1), done: make(chan struct{}), stage: StageEligible, class: ClassNone}
 	endpoint, err := NewEndpoint(config.Role, Options{STUN: config.STUN, Loopback: config.Loopback, Receive: config.Receive, Candidate: attempt.localCandidate, ObserveNAT: attempt.observeNAT, AcceptMax: config.acceptMax()})
 	if err != nil {
-		return nil, err
+		return nil, &setupFailure{ClassNoCandidates, err}
 	}
 	attempt.endpoint = endpoint
 	return attempt, nil
+}
+
+type setupFailure struct {
+	class string
+	err   error
+}
+
+func (e *setupFailure) Error() string { return e.err.Error() }
+func (e *setupFailure) Unwrap() error { return e.err }
+
+// SetupClass reports a fixed reason when initial signaling cannot start.
+func SetupClass(err error) string {
+	var failure *setupFailure
+	if errors.As(err, &failure) {
+		return failure.class
+	}
+	return ClassProof
 }
 
 // localCandidate queues a candidate until the description has gone out, then
@@ -402,7 +417,7 @@ func (a *Attempt) Handle(frameType byte, frame Frame) {
 		switch end.Class {
 		case ClassNoCandidates, ClassUDPBlocked, ClassPeerTimeout, ClassSignalingLost, ClassProof, ClassVersion, ClassRevoked, ClassRouteLost:
 		default:
-			end.Class = ClassUnknown
+			end.Class = ClassRouteLost
 		}
 		a.finish(a.Stage(), end.Class, false)
 	}
@@ -413,11 +428,7 @@ func (a *Attempt) Refused(refused Refused) {
 	if refused.AttemptID != a.header.AttemptID {
 		return
 	}
-	class := ClassUnknown
-	if refused.Reason == "peer_absent" {
-		class = ClassSignalingLost
-	}
-	a.fail(a.Stage(), class)
+	a.fail(a.Stage(), ClassSignalingLost)
 }
 
 // Lost is the broker connection closing mid-setup.
@@ -436,11 +447,7 @@ func (a *Attempt) Wait(ctx context.Context) (*Endpoint, Result) {
 	case <-a.done:
 		return nil, a.result()
 	case <-ctx.Done():
-		class := ClassPeerTimeout
-		if a.config.Role == Device {
-			class = ClassUnknown
-		}
-		a.fail(a.Stage(), class)
+		a.fail(a.Stage(), ClassPeerTimeout)
 		return nil, a.result()
 	}
 	a.setStage(StageChecking)
@@ -450,13 +457,16 @@ func (a *Attempt) Wait(ctx context.Context) (*Endpoint, Result) {
 			return nil, a.result()
 		default:
 		}
-		stage, class := StageChecking, ClassUnknown
+		stage, class := StageChecking, ClassRouteLost
 		if errors.Is(err, ErrFingerprint) {
 			class = ClassProof
 		} else if len(err.Error()) >= 10 && err.Error()[:10] == "connecting" {
 			stage = StageConnect
 		}
-		if stage == StageChecking && a.endpoint.Counts()["srflx"] == 0 && a.config.STUN != "" {
+		if ctx.Err() != nil {
+			class = ClassPeerTimeout
+		}
+		if class != ClassProof && stage == StageChecking && a.endpoint.Counts()["srflx"] == 0 && a.config.STUN != "" {
 			class = ClassUDPBlocked
 		}
 		a.fail(stage, class)
@@ -464,6 +474,16 @@ func (a *Attempt) Wait(ctx context.Context) (*Endpoint, Result) {
 	}
 	a.setStage(StageSession)
 	return a.endpoint, a.result()
+}
+
+// Ended returns the reason of a finished attempt, including a verified peer end.
+func (a *Attempt) Ended() (Result, bool) {
+	select {
+	case <-a.done:
+		return a.result(), true
+	default:
+		return Result{}, false
+	}
 }
 
 // Pinned marks the setup complete once the Noise session on the channel is ready.
@@ -490,7 +510,7 @@ func (a *Attempt) finish(stage, class string, tell bool) {
 		return
 	}
 	if a.config.Role == Agent && (stage == StageChecking || stage == StageConnect) &&
-		(class == ClassUnknown || class == ClassUDPBlocked) && a.localNAT == NATAddressDependent && a.peerNAT == NATAddressDependent {
+		(class == ClassPeerTimeout || class == ClassUDPBlocked) && a.localNAT == NATAddressDependent && a.peerNAT == NATAddressDependent {
 		class = ClassNATBoth
 	}
 	a.finished = true

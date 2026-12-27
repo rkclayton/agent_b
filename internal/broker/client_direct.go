@@ -201,7 +201,7 @@ func (c *Client) offerDirect(ctx context.Context, transport Transport, hello hel
 	}
 	attempt, err := direct.Offer(config)
 	if err != nil {
-		c.directDone(state, direct.Result{Stage: direct.StageEligible, Class: direct.ClassUnknown})
+		c.directDone(state, direct.Result{Stage: direct.StageEligible, Class: direct.SetupClass(err)})
 		return
 	}
 	c.mu.Lock()
@@ -275,7 +275,7 @@ func (c *Client) directOpened(ctx context.Context, transport Transport) error {
 			return ctx.Err()
 		}
 		state.route.detach()
-		c.directDone(state, attempt.Fail(direct.ClassUnknown))
+		c.directDone(state, attempt.Fail(direct.ClassRouteLost))
 		return nil
 	}
 	state.route.pin()

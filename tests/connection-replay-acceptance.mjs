@@ -3,6 +3,9 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium, request } from "playwright";
+import { bindTestProcesses, windowsTestBrowserArgs } from "../tools/test-process-job.mjs";
+
+await bindTestProcesses();
 
 function argumentsOf(argv) {
   const result = {};
@@ -182,7 +185,7 @@ for (const row of replayCursors) {
   assert.equal(row.cursor_offset, row.bytes, `${row.id}: replay did not reach the journal's final byte`);
 }
 
-const browser = await chromium.launch({ channel: "msedge", headless: true });
+const browser = await chromium.launch({ channel: "msedge", headless: true, args: windowsTestBrowserArgs });
 const productionPage = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
 const candidatePage = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
 const comparePage = await browser.newPage();

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -26,6 +27,93 @@ import (
 	"harness/internal/session"
 	"harness/internal/tools"
 )
+
+func TestBrowserDiesWithItsWindowsOwner(t *testing.T) {
+	const helper = "AGENTB_BROWSER_PARENT_TEST"
+	if mode := os.Getenv(helper); mode != "" {
+		root := os.Getenv("AGENTB_BROWSER_PARENT_ROOT")
+		statePath, profile := filepath.Join(root, "state.json"), filepath.Join(root, "profile")
+		switch mode {
+		case "reader":
+			if _, _, err := startKeptBrowser(statePath, profile, root); err != nil {
+				t.Fatal(err)
+			}
+		case "workspace":
+			if _, err := openWorkspaceBrowser(statePath, profile, root, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		fmt.Println("browser-ready")
+		_, _ = bufio.NewReader(os.Stdin).ReadByte()
+		return
+	}
+	for _, mode := range []string{"reader", "workspace"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+			defer cancel()
+			cmd := quietproc.Quiet(exec.CommandContext(ctx, os.Args[0], "-test.run=^TestBrowserDiesWithItsWindowsOwner$"))
+			cmd.Env = append(os.Environ(), helper+"="+mode, "AGENTB_BROWSER_PARENT_ROOT="+root)
+			cmd.Stderr = os.Stderr
+			input, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer input.Close()
+			output, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if cmd.ProcessState == nil {
+					cancel()
+					if err := cmd.Wait(); err != nil {
+						t.Logf("stop fixture owner: %v", err)
+					}
+				}
+			}()
+			ready, err := bufio.NewReader(output).ReadString('\n')
+			if err != nil || strings.TrimSpace(ready) != "browser-ready" {
+				t.Fatalf("owner never reported a running browser: %q, %v", ready, err)
+			}
+			state, err := readBrowserState(filepath.Join(root, "state.json"))
+			if err != nil || !processRunning(state.PID, state.Created) {
+				t.Fatalf("browser was never alive: %v", err)
+			}
+			t.Cleanup(func() {
+				if processRunning(state.PID, state.Created) {
+					killBrowserProcess(state.PID)
+				}
+			})
+			if err := cmd.Process.Kill(); err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Wait(); err == nil {
+				t.Fatal("owner unexpectedly exited normally")
+			}
+			deadline := time.Now().Add(browserCloseGrace)
+			for processRunning(state.PID, state.Created) && time.Now().Before(deadline) {
+				time.Sleep(25 * time.Millisecond)
+			}
+			if processRunning(state.PID, state.Created) {
+				t.Fatal("browser survived its owner's death")
+			}
+		})
+	}
+}
+
+func TestPictureRendersThroughOwnedBrowser(t *testing.T) {
+	png, err := renderPicturePNG(context.Background(), `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="red"/></svg>`, 10, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(png, []byte("\x89PNG\r\n\x1a\n")) {
+		t.Fatal("picture renderer returned an invalid PNG")
+	}
+}
 
 func TestBrowserReadsDrivesAndCapturesScriptedPage2qt(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -425,10 +513,11 @@ func TestBrowserProfileOnlyContainsBrowserFiles2yj(t *testing.T) {
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	listener.Close()
-	pid, err := startBrowserDetached(edge, browserLaunchArgs(port, bare), root)
+	pid, stopTree, err := startBrowserOwned(edge, browserLaunchArgs(port, bare), root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer stopTree()
 	defer stopBrowser(filepath.Join(root, "absent-state"), bare, browserState{PID: pid, Port: port, Created: processCreated(pid)}, true)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

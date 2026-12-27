@@ -21,7 +21,7 @@ import (
 func TestMain(m *testing.M) {
 	startsHelpers = false
 	// item 3ce: whatever a test starts, a browser included, ends with the test run, even a killed one
-	if self, err := os.FindProcess(os.Getpid()); err == nil {
+	if self, err := os.FindProcess(os.Getpid()); err == nil && os.Getenv("AGENTB_BROWSER_PARENT_TEST") == "" {
 		if _, err := quietproc.BindLifetime(&exec.Cmd{Process: self}); err != nil {
 			fmt.Fprintln(os.Stderr, "bind the test run's processes:", err)
 		}

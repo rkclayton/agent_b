@@ -19,3 +19,6 @@ internal/projection/testdata/tapes/*.json text eol=lf
 # changes those bytes without changing their meaning, which is the same failure
 # 2lo's tapes had.
 internal/appmessage/testdata/*.json text eol=lf
+
+# The packaged compaction proof hashes the Go source bytes.
+internal/context/*.go text eol=lf

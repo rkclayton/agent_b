@@ -13,6 +13,9 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeTreeWithinAllowedRoots } from "../tools/removal-guard.mjs";
+import { bindTestProcesses } from "../tools/test-process-job.mjs";
+
+await bindTestProcesses();
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(here, "..");

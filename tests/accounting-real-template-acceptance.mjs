@@ -5,6 +5,9 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { bindTestProcesses } from "../tools/test-process-job.mjs";
+
+await bindTestProcesses();
 
 const argv = process.argv.slice(2);
 const args = Object.fromEntries(Array.from({ length: Math.floor(argv.length / 2) }, (_, index) => [argv[index * 2].replace(/^--/, ""), argv[index * 2 + 1]]));

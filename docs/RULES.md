@@ -183,6 +183,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Fetch paywall or 403 | A non-success response looks like a paywall, or returns 403. | `paywall: `, `HTTP status 403; retry with via: browser` | fetch_url | not asked for; found 2026-11-29 |
 | Cursor-paged reads | A page with no records repeats the cursor just used. The read ends as partial. | `empty page repeated its cursor` | service batch reads | planner, item 36w |
 | Command output | A script or command exits while a background process holds its output open. The call returns with the captured output. | `A background process kept the output pipe open.` | shell, run_script, process | planner, item 36z |
+| Owned browsers | The reader closes its browser when a run ends. On Windows, the reader, picture and workspace browser processes are bound to their owners. The desktop host binds its own WebView2 browser. | — | reader, picture, workspace browser, desktop host | you 2026-12-27 “if it needs it fine i just want it to clean up it keeps bogging shit down”, item rel-1.71.3 |
 | **Evaluate** |  |  |  |  |
 | Evaluate's requests | Pressing Eval runs capability checks, ten one-call briefs with reasoning off, then short requests sent one, two, four and eight at once. The measurement stops at the first refused or dropped request or when total tokens per second rises by at most a tenth. The evaluation log keeps the details. | `runs at once: measured` | Models → model → Eval | planner, item 356 |
 | Values Evaluate sets | When Eval ends it shows one grade: A, all ten briefs answered with a well-formed call; B, eight or nine; C, five to seven; F, fewer, or the test could not run. Runs at once you have not typed uses the measured number; a number you typed is kept and the measured one is shown beside it as recommended, which Recommended applies. The context window the server reports is recommended beside the context size; when it reports none, none is recommended. | `grade ` | Models → model → Eval, Recommended | planner, item 356 |
@@ -208,7 +209,7 @@ Existing program outcomes have a structural inventory. A new deliberate refusal 
 
 <!-- inventory
 cmd/agentb 67 4b360826d3da59e185bfe1fad26afb2612e839aaf863c0a00b4e5aa7a2fc04c4
-cmd/harness 1828 6085c380d6d2a4ed95532f72dd3b67c7b34f0e955774a8f02b9d2babe280cf70
+cmd/harness 1866 d38370b805b0e76282bf0610cc8bf68e110cb6a602d03c1c09256decff4575c7
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
@@ -233,7 +234,7 @@ internal/entra 65 40d9cc9e322cf13fc30a313035102b9100bc970f1f4da46832399729608e92
 internal/events 464 892781301b9668d414ca30dc18842cec33a37866ee07fa5445d7b310584621df
 internal/frame 217 d949b801b8069467f0e1008bcbec812ed529b36f59ee90bba3ed21d0bb3876a0
 internal/google 76 89183382ec5aff817f541d98c54e2656fb87493d1723fd6e032e0cf1fc9f92af
-internal/hostplatform 246 03bb494e4237a72c838fc77cba5a219ec3ecc2eac6827972cc2e8a8e3ed28d4d
+internal/hostplatform 271 e93a8d0448a569a43ab62ae231bc761188e9c7c21a82d0fe476eea221f70dbb6
 internal/llm 346 a9dd164f8d3a9e6ca3c1cb7cfb7fa24e759cbaa8507302697164ddebf2fb40e7
 internal/mcp 54 a522edeaf928e9f40a849c2e46f7cbb1f4121604ab42ab97523ace42bd3a1e00
 internal/memory 582 6f1bd94efd28694a391005db273bf74d90e739321182047633097d06d7079351

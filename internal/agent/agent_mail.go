@@ -29,6 +29,17 @@ func (s *Scheduler) SetRunEnded(ended func(chat *session.Session, runID, reason,
 	s.runEnded = ended
 }
 
+// AddRunEnded registers cleanup alongside the existing run observer.
+func (s *Scheduler) AddRunEnded(ended func()) {
+	previous := s.runEnded
+	s.runEnded = func(chat *session.Session, runID, reason, detail string) {
+		if previous != nil {
+			previous(chat, runID, reason, detail)
+		}
+		ended()
+	}
+}
+
 // SetAgentMail decides, before the model is called, whether a run another agent's message
 // started goes on. A sentence ends the run with it.
 func (r *Runner) SetAgentMail(admit func(context.Context, *session.Session, string, events.Message) string) {

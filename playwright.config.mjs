@@ -1,4 +1,7 @@
 import { defineConfig } from "@playwright/test";
+import { bindTestProcesses, windowsTestBrowserArgs } from "./tools/test-process-job.mjs";
+
+await bindTestProcesses();
 
 export default defineConfig({
   testDir: "./tests/playwright",
@@ -10,6 +13,7 @@ export default defineConfig({
     browserName: "chromium",
     channel: "msedge",
     headless: true,
+    launchOptions: { args: windowsTestBrowserArgs },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

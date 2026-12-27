@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { removeTreeWithinAllowedRoots } from "../tools/removal-guard.mjs";
+import { bindTestProcesses, stopTestBrowser, windowsTestBrowserArgs } from "../tools/test-process-job.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".ico": "image/x-icon", ".woff2": "font/woff2" };
@@ -67,10 +68,11 @@ export async function servePage({ state = {}, tree = { folders: [], chats: [] },
 export async function measurePage({ width = 1280, height = 860, scale = 1, timeout = 15000, reducedMotion, ...options }) {
   const browser = browsers.find((file) => fs.existsSync(file));
   if (!browser) throw new Error("no Edge or Chrome is installed for the page fixture");
+  await bindTestProcesses();
   const page = await servePage(options);
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "agentb-page-"));
-  const child = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--disable-component-update", ...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${profile}`, `--window-size=${width},${height}`, `--force-device-scale-factor=${scale}`, ...(reducedMotion ? ["--remote-debugging-port=0", "about:blank"] : [page.url])], { windowsHide: true, stdio: "ignore" });
-  const exited = new Promise((done) => child.once("exit", done));
+  const child = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--disable-component-update", ...windowsTestBrowserArgs, ...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${profile}`, `--window-size=${width},${height}`, `--force-device-scale-factor=${scale}`, ...(reducedMotion ? ["--remote-debugging-port=0", "about:blank"] : [page.url])], { windowsHide: true, stdio: "ignore" });
+  const exited = new Promise((done) => child.once("close", done));
   child.once("error", page.fail);
   const timer = setTimeout(() => page.fail(new Error(`the page gave no measurement in ${timeout} ms; it asked for ${page.asked.join(", ") || "nothing"}`)), timeout);
   let mediaSocket;
@@ -81,9 +83,13 @@ export async function measurePage({ width = 1280, height = 860, scale = 1, timeo
   finally {
     clearTimeout(timer);
     mediaSocket?.close?.();
-    child.kill(); await exited;
-    await page.close();
-    for (let left = 20; left; left--) try { removeTreeWithinAllowedRoots(profile, [os.tmpdir()]); break; } catch (error) { if (left === 1) process.stderr.write(`page fixture profile kept: ${error.message}\n`); await new Promise((done) => setTimeout(done, 250)); }
+    try {
+      await stopTestBrowser(child);
+      await exited;
+    } finally {
+      await page.close();
+      for (let left = 20; left; left--) try { removeTreeWithinAllowedRoots(profile, [os.tmpdir()]); break; } catch (error) { if (left === 1) process.stderr.write(`page fixture profile kept: ${error.message}\n`); await new Promise((done) => setTimeout(done, 250)); }
+    }
   }
 }
 

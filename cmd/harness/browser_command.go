@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +27,8 @@ import (
 )
 
 const browserIdle = 10 * time.Minute
+const browserCloseGrace = 10 * time.Second
+const browserOwnerEnv = "AGENTB_BROWSER_HOST"
 
 type browserState struct {
 	PID, Port      int
@@ -54,13 +57,21 @@ func runBrowserCommand(args []string) int {
 		return 1
 	}
 	if args[0] == "watch" && len(args) == 2 {
-		browserWatch(args[1])
+		browserWatch(args[1], nil)
 		return 0
 	}
 	if args[0] == "watch-owned" && len(args) == 4 {
 		owner, _ := strconv.Atoi(args[2])
 		created, _ := strconv.ParseInt(args[3], 10, 64)
 		browserWatchOwner(args[1], owner, created)
+		return 0
+	}
+	if args[0] == "serve-workspace" && len(args) == 1 && runtime.GOOS == "windows" {
+		statePath, profile := browserPaths(cwd)
+		if err := serveWorkspaceBrowser(statePath, profile, cwd); err != nil {
+			fmt.Fprintln(os.Stderr, "browser workspace:", err)
+			return 1
+		}
 		return 0
 	}
 	statePath, profile := browserPaths(cwd)
@@ -125,7 +136,7 @@ func stopBrowser(statePath, profile string, state browserState, kept ...bool) {
 	// Edge closing its profile can take several seconds on a busy machine; killing
 	// it sooner leaves its child processes holding the profile, and the next start
 	// on that profile then never opens its endpoint (item 34v).
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(browserCloseGrace)
 	for processRunning(state.PID, created) && time.Now().Before(deadline) {
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -210,34 +221,82 @@ func startKeptBrowser(statePath, profile, cwd string) (browserState, *browserPip
 }
 
 func startBrowser(statePath, profile, cwd string) error {
+	if startsHelpers && runtime.GOOS == "windows" {
+		watcher, err := startBrowserDetached(os.Args[0], []string{"browser", "serve-workspace"}, cwd)
+		if err != nil {
+			return fmt.Errorf("start browser workspace owner: %w", err)
+		}
+		created := processCreated(watcher)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		for ctx.Err() == nil && processRunning(watcher, created) {
+			state, err := readBrowserState(statePath)
+			if err == nil && state.WatcherPID == watcher && state.WatcherCreated == created {
+				if _, err := browserPageURL(ctx, state.Port); err == nil {
+					return nil
+				}
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if processRunning(watcher, created) {
+			killBrowserProcess(watcher)
+		}
+		return errors.New("browser workspace owner did not open its endpoint")
+	}
+	_, err := openWorkspaceBrowser(statePath, profile, cwd, false)
+	return err
+}
+
+func serveWorkspaceBrowser(statePath, profile, cwd string) error {
+	closeTree, err := openWorkspaceBrowser(statePath, profile, cwd, true)
+	if err != nil {
+		return err
+	}
+	defer closeTree()
+	browserWatch(statePath, closeTree)
+	return nil
+}
+
+func openWorkspaceBrowser(statePath, profile, cwd string, owned bool) (func(), error) {
 	prior, _ := readBrowserState(statePath)
 	if prior.Created != 0 && processRunning(prior.PID, prior.Created) {
 		stopBrowser(statePath, profile, prior)
 	}
 	if err := os.MkdirAll(filepath.Dir(statePath), 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	if err := os.RemoveAll(profile); err != nil {
-		return err
+		return nil, err
 	}
 	edge, err := findEdge()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
-	pid, err := startBrowserDetached(edge, browserLaunchArgs(port, profile), cwd)
+	args := browserLaunchArgs(port, profile)
+	var pid int
+	var closeTree func()
+	if runtime.GOOS == "windows" {
+		pid, closeTree, err = startBrowserOwned(edge, args, cwd)
+	} else {
+		pid, err = startBrowserDetached(edge, args, cwd)
+		closeTree = func() { killBrowserProcess(pid) }
+	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	state := browserState{PID: pid, Port: port, Created: processCreated(pid)}
+	if owned {
+		state.WatcherPID, state.WatcherCreated = os.Getpid(), processCreated(os.Getpid())
+	}
 	if err := writeBrowserState(statePath, state); err != nil {
-		killBrowserProcess(pid)
-		return err
+		closeTree()
+		return nil, err
 	}
 	// a cold Edge start on a busy machine took more than 15 s (item 34v).
 	deadline := time.Now().Add(30 * time.Second)
@@ -246,29 +305,56 @@ func startBrowser(statePath, profile, cwd string) error {
 		_, err = browserPageURL(ctx, port)
 		cancel()
 		if err == nil {
-			if startsHelpers {
-				_, _ = startBrowserDetached(os.Args[0], []string{"browser", "watch", statePath}, cwd)
+			if startsHelpers && !owned {
+				if _, err := startBrowserDetached(os.Args[0], []string{"browser", "watch", statePath}, cwd); err != nil {
+					closeTree()
+					return nil, fmt.Errorf("start browser idle watcher: %w", err)
+				}
 			}
-			return nil
+			return closeTree, nil
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	killBrowserProcess(pid)
-	return errors.New("Browser did not open its debugging endpoint")
+	closeTree()
+	return nil, errors.New("Browser did not open its debugging endpoint")
 }
 
-func browserWatch(statePath string) {
+func browserWatch(statePath string, stop func()) {
+	original, err := readBrowserState(statePath)
+	if err != nil {
+		return
+	}
+	var owner int
+	var ownerCreated int64
+	if value := os.Getenv(browserOwnerEnv); value != "" {
+		if _, err := fmt.Sscanf(value, "%d:%d", &owner, &ownerCreated); err != nil {
+			log.Printf("workspace browser owner identity: %v", err)
+			owner = 0
+		}
+	}
 	for {
 		info, err := os.Stat(statePath)
 		if err != nil {
 			return
 		}
-		if time.Since(info.ModTime()) >= browserIdle {
-			if state, err := readBrowserState(statePath); err == nil {
+		state, err := readBrowserState(statePath)
+		if err != nil || state != original {
+			return
+		}
+		running := processRunning(state.PID, state.Created)
+		ownerEnded := owner > 0 && ownerCreated > 0 && !processRunning(owner, ownerCreated)
+		if !running || ownerEnded || time.Since(info.ModTime()) >= browserIdle {
+			if stop != nil {
+				stop()
+			} else if running {
 				killBrowserProcess(state.PID)
 			}
-			_ = os.Remove(statePath)
-			_ = os.RemoveAll(filepath.Join(filepath.Dir(statePath), "profile"))
+			if err := os.Remove(statePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+				log.Printf("remove workspace browser state: %v", err)
+			}
+			if err := os.RemoveAll(filepath.Join(filepath.Dir(statePath), "profile")); err != nil {
+				log.Printf("remove workspace browser profile: %v", err)
+			}
 			return
 		}
 		time.Sleep(5 * time.Second)
@@ -460,16 +546,22 @@ func renderPicturePNG(ctx context.Context, svg string, width, height int) ([]byt
 		return nil, errors.New("picture cache is outside the temporary directory")
 	}
 	defer os.RemoveAll(root)
-	statePath, profile := filepath.Join(root, "state.json"), filepath.Join(root, "profile")
-	if err := startBrowser(statePath, profile, root); err != nil {
-		return nil, err
-	}
-	state, err := readBrowserState(statePath)
+	edge, err := findEdge()
 	if err != nil {
 		return nil, err
 	}
-	defer stopBrowser(statePath, profile, state)
-	socket, err := connectBrowser(ctx, state.Port)
+	profile := filepath.Join(root, "profile")
+	pid, pipe, err := startBrowserPiped(edge, profile, root)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		pipe.Close()
+		if runtime.GOOS != "windows" {
+			killBrowserProcess(pid)
+		}
+	}()
+	socket, err := pipe.openTab(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -659,6 +751,7 @@ type keptBrowser struct {
 	generation uint64
 	timer      *time.Timer
 	closed     bool
+	release    bool
 }
 
 func (b *keptBrowser) paths() (string, string) {
@@ -724,6 +817,19 @@ func trimBrowserCache(statePath, profile string, state browserState) error {
 	return nil
 }
 func (b *keptBrowser) Close() { b.mu.Lock(); defer b.mu.Unlock(); b.closed = true; b.stopLocked() }
+
+func (b *keptBrowser) releaseAfterRun() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.pipe == nil || b.closed {
+		return
+	}
+	if b.active != 0 {
+		b.release = true
+		return
+	}
+	b.stopLocked()
+}
 func (b *keptBrowser) Data(clear bool) (int64, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -796,6 +902,11 @@ func (b *keptBrowser) Fetch(ctx context.Context, address string) (string, error)
 		defer b.mu.Unlock()
 		b.active--
 		if b.active == 0 && !b.closed {
+			if b.release {
+				b.release = false
+				b.stopLocked()
+				return
+			}
 			generation := b.generation
 			b.timer = time.AfterFunc(browserIdle, func() { b.idle(generation) })
 		}

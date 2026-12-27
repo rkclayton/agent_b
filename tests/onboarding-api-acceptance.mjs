@@ -11,6 +11,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { auditLayoutSnapshot, collectLayoutSnapshot } from "./layout-gate.mjs";
+import { bindTestProcesses, windowsTestBrowserArgs } from "../tools/test-process-job.mjs";
+
+await bindTestProcesses();
 
 const args = Object.fromEntries(Array.from({ length: Math.floor(process.argv.slice(2).length / 2) }, (_, index) => [process.argv[index * 2 + 2].replace(/^--/, ""), process.argv[index * 2 + 3]]));
 for (const key of ["app", "data", "config", "port"]) assert.ok(args[key], `missing --${key}`);
@@ -90,7 +93,7 @@ try {
     try { if ((await fetch(`${baseURL}/chat`)).ok) break; } catch {}
     if (Date.now() > deadline) throw new Error("the fresh install never answered");
   }
-  browser = await chromium.launch({ channel: "msedge", headless: true });
+  browser = await chromium.launch({ channel: "msedge", headless: true, args: windowsTestBrowserArgs });
   page = await browser.newPage({ viewport: { width: 1250, height: 975 } });
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(String(error.stack || error)));

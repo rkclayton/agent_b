@@ -13,6 +13,7 @@ import { createServer } from "node:http";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
+import { bindTestProcesses, stopTestBrowser, windowsTestBrowserArgs } from "../tools/test-process-job.mjs";
 
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -37,11 +38,9 @@ export async function waitFor(check, label, timeout = 15000) {
 }
 
 async function stopChild(child) {
-  // Hard stop (12): a process this harness started is ended by its PID and by
-  // nothing else. child.kill() signals exactly that PID.
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  const exited = new Promise(done => child.once("exit", done));
-  child.kill();
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise(done => child.once("close", done));
+  await stopTestBrowser(child);
   await Promise.race([exited, sleep(3000)]);
 }
 
@@ -92,6 +91,7 @@ function configFor({ appPort, modelPort, data, workspace, agents = [], connectio
 // which is what the operator had. `routeFailures` is a set of API path prefixes
 // the browser context fails, so a scenario can break `/api/plan` alone.
 export async function start({ exe, appRoot, data, reachable = true, viewport = { width: 1250, height: 975 }, readyTimeout = 15000, agents = [], modelIDs = ["ui-harness"], connectionModel = "ui-harness", brokerURL = "", streamDelayMs = 0, memoryEnabled = false, reuseConfig = false, validEfforts = [], contextSize = 32768, reportedContext = 32768, runtimeWindow, freshSetup = false, browserSite = "", isolatedBrowser = false, modelHandler, configure, tokenCounts = false, browserArgs = [], nativeDesktop = false }) {
+  await bindTestProcesses();
   const dataRoot = resolve(data);
   const workspace = join(dataRoot, "workspace");
   await mkdir(workspace, { recursive: true });
@@ -440,103 +440,115 @@ export async function start({ exe, appRoot, data, reachable = true, viewport = {
     await new Promise((done) => model.listen(modelPort, "127.0.0.1", done));
   }
 
-  const appPort = await freePort();
-  const configPath = join(dataRoot, "harness.json");
-  let config = configFor({ appPort, modelPort, data: dataRoot, workspace, agents, connectionModel, brokerURL, memoryEnabled, validEfforts });
-  config.connections[0].context.n_ctx = contextSize;
-  config.connections[0].capabilities.n_ctx = reportedContext;
-  if (freshSetup) { config.connections = []; config.agents = []; }
-  if (reuseConfig) {
-		config = JSON.parse(await readFile(configPath, "utf8"));
-		config.listen = `127.0.0.1:${appPort}`;
-		for (const connection of config.connections || []) connection.base_url = `http://127.0.0.1:${modelPort}`;
-	}
-  if (configure) configure(config);
-  config.telemetry = { enabled: false };
-  await writeFile(configPath, JSON.stringify(config, null, 2));
-
-  let stderr = "";
-  const unixDesktop = nativeDesktop && process.platform !== "win32";
-  const args = ["-config", configPath, "-app-root", resolve(appRoot), "-data-root", dataRoot];
-  if (unixDesktop) args.push("--window");
-  const app = spawn(resolve(exe), args, { windowsHide: true, stdio: ["ignore", unixDesktop ? "pipe" : "ignore", "pipe"], env: { ...process.env, AGENTB_FIXTURE_TELEMETRY: "1" } });
-  let bootstrapToken = "";
-  if (unixDesktop) {
-    let output = "";
-    app.stdout.on("data", chunk => {
-      if (bootstrapToken) return;
-      output += String(chunk);
-      const match = output.match(/#agentb-bootstrap=([^\s]+)\s/);
-      if (match) { bootstrapToken = match[1]; output = ""; }
+  let app, browserServer, browser;
+  const stop = async () => {
+    const modelClosed = model?.listening && new Promise((done, reject) => {
+      model.close(error => error ? reject(error) : done());
+      model.closeAllConnections?.();
     });
-  }
-  app.stderr.on("data", (chunk) => { stderr += String(chunk); });
-
-  const base = `http://127.0.0.1:${appPort}`;
-  const getDocument = async () => {
-    const response = await fetch(`${base}/chat`);
-    assert.equal(response.status, 200);
-    return true;
+    const results = await Promise.allSettled([
+      stopChild(app), browserServer ? browserServer.close() : browser?.close(), modelClosed,
+    ]);
+    const failures = results.filter(result => result.status === "rejected").map(result => result.reason);
+    if (failures.length) throw new AggregateError(failures, "UI fixture cleanup failed");
   };
-  // Restoring many retained journals takes longer than a bare start, so the
-  // caller can wait longer; the stderr is carried into the failure either way.
-  await waitFor(getDocument, "the harness became ready", readyTimeout).catch((error) => {
-    throw new Error(`${error.message}; stderr: ${stderr.slice(-800)}`);
-  });
+  try {
+    const appPort = await freePort();
+    const configPath = join(dataRoot, "harness.json");
+    let config = configFor({ appPort, modelPort, data: dataRoot, workspace, agents, connectionModel, brokerURL, memoryEnabled, validEfforts });
+    config.connections[0].context.n_ctx = contextSize;
+    config.connections[0].capabilities.n_ctx = reportedContext;
+    if (freshSetup) { config.connections = []; config.agents = []; }
+    if (reuseConfig) {
+      config = JSON.parse(await readFile(configPath, "utf8"));
+      config.listen = `127.0.0.1:${appPort}`;
+      for (const connection of config.connections || []) connection.base_url = `http://127.0.0.1:${modelPort}`;
+    }
+    if (configure) configure(config);
+    config.telemetry = { enabled: false };
+    await writeFile(configPath, JSON.stringify(config, null, 2));
 
-  const launchOptions = { channel: unixDesktop ? "chrome" : "msedge", headless: true, args: browserArgs };
-  const browserServer = isolatedBrowser ? await chromium.launchServer(launchOptions) : null;
-  const browser = browserServer ? await chromium.connect(browserServer.wsEndpoint()) : await chromium.launch(launchOptions);
-  const context = await browser.newContext({ viewport });
-  if (unixDesktop) {
-    await waitFor(() => bootstrapToken, "the desktop bootstrap became ready", readyTimeout);
-    const response = await context.request.post(`${base}/api/browser-session`, {
-      headers: { Origin: base, "X-AgentB-Mutation-Token": bootstrapToken }, data: null,
+    let stderr = "";
+    const unixDesktop = nativeDesktop && process.platform !== "win32";
+    const args = ["-config", configPath, "-app-root", resolve(appRoot), "-data-root", dataRoot];
+    if (unixDesktop) args.push("--window");
+    app = spawn(resolve(exe), args, { windowsHide: true, stdio: ["ignore", unixDesktop ? "pipe" : "ignore", "pipe"], env: { ...process.env, AGENTB_FIXTURE_TELEMETRY: "1" } });
+    let bootstrapToken = "";
+    app.once("error", error => { stderr += error.message; });
+    if (unixDesktop) {
+      let output = "";
+      app.stdout.on("data", chunk => {
+        if (bootstrapToken) return;
+        output += String(chunk);
+        const match = output.match(/#agentb-bootstrap=([^\s]+)\s/);
+        if (match) { bootstrapToken = match[1]; output = ""; }
+      });
+    }
+    app.stderr.on("data", (chunk) => { stderr += String(chunk); });
+
+    const base = `http://127.0.0.1:${appPort}`;
+    const getDocument = async () => {
+      const response = await fetch(`${base}/chat`);
+      assert.equal(response.status, 200);
+      return true;
+    };
+    // Restoring many retained journals takes longer than a bare start, so the
+    // caller can wait longer; the stderr is carried into the failure either way.
+    await waitFor(getDocument, "the harness became ready", readyTimeout).catch((error) => {
+      throw new Error(`${error.message}; stderr: ${stderr.slice(-800)}`);
     });
-    assert.equal(response.status(), 204);
-  }
-  const bootstrap = await context.newPage();
-  await bootstrap.goto(`${base}/chat`, { waitUntil: "domcontentloaded" });
-  const mutationToken = await bootstrap.locator('meta[name="agentb-mutation-token"]').getAttribute("content");
-  const getState = async () => {
-    const response = await context.request.get(`${base}/api/state`);
-    assert.equal(response.status(), 200);
-    return response.json();
-  };
-  let initial = await waitFor(getState, "the authenticated harness became ready", readyTimeout).catch((error) => {
-    throw new Error(`${error.message}; stderr: ${stderr.slice(-800)}`);
-  });
-  // Item 2qd: production startup no longer invents a chat. UI scenarios that
-  // need one create it through the same operator route the browser uses.
-  if (!freshSetup && !Object.keys(initial.sessions || {}).length) {
-    const created = await context.request.post(`${base}/api/sessions`, {
-      data: { label: "UI harness" },
-      headers: { "X-AgentB-Mutation-Token": mutationToken },
-    });
-    assert.equal(created.status(), 201);
-    initial = await waitFor(async () => {
-      const state = await getState();
-      return Object.keys(state.sessions || {}).length ? state : null;
-    }, "the UI harness chat was created", readyTimeout);
-  }
-  await bootstrap.close();
 
-  return {
-    base, appPort, modelPort, modelRequests, mutationToken, app, context, browser, initial, getState, dataRoot,
-    stderr: () => stderr,
-    // failRoute breaks one API path for every page in this context, which is
-    // how 2gf reproduces "with `/api/plan` failing" without touching the server.
-    async failRoute(pattern, status = 500) {
-      await context.route(pattern, (route) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ title: "failed for the scenario" }) }));
-    },
-    async stop() {
-      await stopChild(app);
-      if (browserServer) await stopChild(browserServer.process());
-      else await browser.close().catch(() => {});
-      if (model) {
-        model.closeAllConnections?.();
-        await new Promise((done) => model.close(done));
-      }
-    },
-  };
+    const launchOptions = { channel: unixDesktop ? "chrome" : "msedge", headless: true, args: [...windowsTestBrowserArgs, ...browserArgs] };
+    browserServer = isolatedBrowser ? await chromium.launchServer(launchOptions) : null;
+    browser = browserServer ? await chromium.connect(browserServer.wsEndpoint()) : await chromium.launch(launchOptions);
+    const context = await browser.newContext({ viewport });
+    if (unixDesktop) {
+      await waitFor(() => bootstrapToken, "the desktop bootstrap became ready", readyTimeout);
+      const response = await context.request.post(`${base}/api/browser-session`, {
+        headers: { Origin: base, "X-AgentB-Mutation-Token": bootstrapToken }, data: null,
+      });
+      assert.equal(response.status(), 204);
+    }
+    const bootstrap = await context.newPage();
+    await bootstrap.goto(`${base}/chat`, { waitUntil: "domcontentloaded" });
+    const mutationToken = await bootstrap.locator('meta[name="agentb-mutation-token"]').getAttribute("content");
+    const getState = async () => {
+      const response = await context.request.get(`${base}/api/state`);
+      assert.equal(response.status(), 200);
+      return response.json();
+    };
+    let initial = await waitFor(getState, "the authenticated harness became ready", readyTimeout).catch((error) => {
+      throw new Error(`${error.message}; stderr: ${stderr.slice(-800)}`);
+    });
+    // Item 2qd: production startup no longer invents a chat. UI scenarios that
+    // need one create it through the same operator route the browser uses.
+    if (!freshSetup && !Object.keys(initial.sessions || {}).length) {
+      const created = await context.request.post(`${base}/api/sessions`, {
+        data: { label: "UI harness" },
+        headers: { "X-AgentB-Mutation-Token": mutationToken },
+      });
+      assert.equal(created.status(), 201);
+      initial = await waitFor(async () => {
+        const state = await getState();
+        return Object.keys(state.sessions || {}).length ? state : null;
+      }, "the UI harness chat was created", readyTimeout);
+    }
+    await bootstrap.close();
+
+    return {
+      base, appPort, modelPort, modelRequests, mutationToken, app, context, browser, initial, getState, dataRoot,
+      stderr: () => stderr,
+      // failRoute breaks one API path for every page in this context, which is
+      // how 2gf reproduces "with `/api/plan` failing" without touching the server.
+      async failRoute(pattern, status = 500) {
+        await context.route(pattern, (route) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ title: "failed for the scenario" }) }));
+      },
+      stop,
+    };
+  } catch (error) {
+    try { await stop(); } catch (cleanup) {
+      throw new AggregateError([error, cleanup], "UI fixture startup and cleanup failed");
+    }
+    throw error;
+  }
 }

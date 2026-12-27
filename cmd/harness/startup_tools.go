@@ -132,6 +132,9 @@ func (a *harnessApp) wireTools() {
 	a.cronManager.SetReportPublisher(a.web.PublishOwnedScheduleReport)
 	a.web.SetSchedules(a.cronManager)
 	a.web.SetRuntime(a.scheduler, a.runner, a.renderer)
+	if a.browser != nil {
+		a.scheduler.AddRunEnded(a.browser.releaseAfterRun)
+	}
 	a.web.StartConnectionHealth(context.Background())
 }
 

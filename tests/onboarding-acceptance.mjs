@@ -4,6 +4,9 @@ import { createServer } from "node:http";
 import { access, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import { bindTestProcesses, windowsTestBrowserArgs } from "../tools/test-process-job.mjs";
+
+await bindTestProcesses();
 
 const args = Object.fromEntries(Array.from({ length: Math.floor(process.argv.slice(2).length / 2) }, (_, index) => {
   const offset = index * 2 + 2;
@@ -131,7 +134,7 @@ try {
     }
   }
   assert.ok(retentionEvents.some((event) => event.data?.days === 1 && event.data?.files?.includes("retention-expired-working.jsonl")), "startup tape must record the expired working log");
-  browser = await chromium.launch({ channel: "msedge", headless: true });
+  browser = await chromium.launch({ channel: "msedge", headless: true, args: windowsTestBrowserArgs });
   const page = await browser.newPage({ viewport: { width: 1250, height: 975 } });
   const pageErrors = [];
   page.on("response", async (response) => {

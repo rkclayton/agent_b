@@ -5,6 +5,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { gateArm, summarizeGate } from "./gate-result.mjs";
+import { bindTestProcesses } from "../tools/test-process-job.mjs";
+
+await bindTestProcesses();
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const roots = [path.join(root, "web", "js"), path.join(root, "tools"), path.join(root, "tests")];

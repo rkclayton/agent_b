@@ -4,10 +4,14 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"strconv"
 	"syscall"
+	"time"
+
+	"harness/internal/hostplatform"
 )
 
 const (
@@ -29,6 +33,26 @@ func startBrowserDetached(executable string, args []string, cwd string) (int, er
 	return pid, nil
 }
 
+func startBrowserOwned(executable string, args []string, cwd string) (int, func(), error) {
+	cmd := exec.Command(executable, append([]string{"--edge-skip-compat-layer-relaunch", "--do-not-de-elevate"}, args...)...)
+	cmd.Dir = cwd
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: createNoWindow, HideWindow: true}
+	tree, err := hostplatform.StartOwnedCommand(cmd)
+	if err != nil {
+		return 0, nil, err
+	}
+	pid := cmd.Process.Pid
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer tree.Stop()
+		if err := cmd.Wait(); err != nil {
+			log.Printf("workspace browser process: %v", err)
+		}
+	}()
+	return pid, func() { tree.Stop(); <-done }, nil
+}
+
 // startBrowserPiped gives Edge the two pipe ends it needs and nothing else.
 func startBrowserPiped(executable, profile, cwd string) (int, *browserPipe, error) {
 	commands, input, err := os.Pipe()
@@ -48,11 +72,13 @@ func startBrowserPiped(executable, profile, cwd string) (int, *browserPipe, erro
 			err = syscall.SetHandleInformation(handle, syscall.HANDLE_FLAG_INHERIT, syscall.HANDLE_FLAG_INHERIT)
 		}
 	}
-	cmd := exec.Command(executable, keptBrowserArgs(fmt.Sprintf("%d,%d", handles[0], handles[1]), profile)...)
+	args := keptBrowserArgs(fmt.Sprintf("%d,%d", handles[0], handles[1]), profile)
+	cmd := exec.Command(executable, append([]string{"--edge-skip-compat-layer-relaunch", "--do-not-de-elevate"}, args...)...)
 	cmd.Dir = cwd
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP | createNoWindow | detachedProcess, HideWindow: true, AdditionalInheritedHandles: handles}
+	var tree *hostplatform.ManagedCommandTree
 	if err == nil {
-		err = cmd.Start()
+		tree, err = hostplatform.StartOwnedCommand(cmd)
 	}
 	if err != nil {
 		input.Close()
@@ -60,8 +86,24 @@ func startBrowserPiped(executable, profile, cwd string) (int, *browserPipe, erro
 		return 0, nil, err
 	}
 	pid := cmd.Process.Pid
-	_ = cmd.Process.Release()
-	return pid, newBrowserPipe(input, output), nil
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := cmd.Wait(); err != nil {
+			log.Printf("browser pipe process: %v", err)
+		}
+	}()
+	stop := func() {
+		// Allow Edge to write its cookies before ending any remaining descendants.
+		timer := time.NewTimer(browserCloseGrace)
+		defer timer.Stop()
+		select {
+		case <-done:
+		case <-timer.C:
+		}
+		tree.Stop()
+	}
+	return pid, newBrowserPipe(input, output, stop), nil
 }
 
 func killBrowserProcess(pid int) {

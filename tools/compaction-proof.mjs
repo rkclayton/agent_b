@@ -8,6 +8,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openTestScratch } from "./test-scratch.mjs";
 import { startStubModel, stubModel } from "./stub-model.mjs";
+import { bindTestProcesses } from "./test-process-job.mjs";
 
 const here = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -388,6 +389,7 @@ async function prepare(sourceData, root, window, stubURL = "") {
 export const stubOptions = (spec) => spec.lowered ? { calls: [spec.files, 0] } : spec.interrupt ? { calls: [spec.files, 3], delayMs: 100 } : spec.queue ? { calls: [12, 3], delayMs: 100 } : { calls: [3] };
 
 async function runGroup(app, sourceData, window, specs, startOnly = false, timing = {}, evidenceRoot = "", stub = false) {
+  await bindTestProcesses();
   const scratch = await openTestScratch();
   const root = scratch.path;
   let child, eventsAbort, model;

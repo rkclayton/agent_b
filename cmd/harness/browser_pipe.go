@@ -23,6 +23,7 @@ type browserPipe struct {
 	waiting        map[int]chan pipeReply
 	closed         bool
 	startupFailure func() string
+	stopProcess    func()
 }
 
 type pipeReply struct {
@@ -35,8 +36,8 @@ type pipeReply struct {
 
 var errBrowserPipeClosed = errors.New("the browser closed")
 
-func newBrowserPipe(input, output *os.File) *browserPipe {
-	p := &browserPipe{input: input, waiting: map[int]chan pipeReply{}}
+func newBrowserPipe(input, output *os.File, stopProcess func()) *browserPipe {
+	p := &browserPipe{input: input, waiting: map[int]chan pipeReply{}, stopProcess: stopProcess}
 	go p.read(output)
 	return p
 }
@@ -77,6 +78,9 @@ func (p *browserPipe) Close() {
 	}
 	p.closed = true
 	_ = p.input.Close()
+	if p.stopProcess != nil {
+		p.stopProcess()
+	}
 	for id, waiter := range p.waiting {
 		close(waiter)
 		delete(p.waiting, id)

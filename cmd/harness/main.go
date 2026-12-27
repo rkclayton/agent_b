@@ -108,6 +108,9 @@ func runApplication() {
 	if runOneShotMode(flags) {
 		return
 	}
+	if err := os.Setenv(browserOwnerEnv, fmt.Sprintf("%d:%d", os.Getpid(), processCreated(os.Getpid()))); err != nil {
+		log.Printf("record workspace browser owner: %v", err)
+	}
 	// Item 2wm: the composition root. Each step takes what an earlier one made and keeps its
 	// order and its log lines; the cleanups run in the order the defers they replace ran.
 	a := &harnessApp{flags: flags, phases: phases}

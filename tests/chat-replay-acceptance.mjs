@@ -4,6 +4,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { chromium } from "@playwright/test";
+import { bindTestProcesses, windowsTestBrowserArgs } from "../tools/test-process-job.mjs";
+
+await bindTestProcesses();
 
 const args = Object.fromEntries(Array.from({ length: Math.floor(process.argv.slice(2).length / 2) }, (_, index) => {
   const offset = index * 2 + 2;
@@ -75,7 +78,7 @@ try {
   const finalSession = finalState.sessions?.[sessionID];
   assert.ok(finalSession, `session ${sessionID} missing from replay`);
 
-  browser = await chromium.launch({ channel: "msedge", headless: true });
+  browser = await chromium.launch({ channel: "msedge", headless: true, args: windowsTestBrowserArgs });
   const context = await browser.newContext({ viewport: { width: 1250, height: 975 } });
   const [cookieName, cookieValue] = browserCookie.split("=", 2);
   await context.addCookies([{ name: cookieName, value: cookieValue, url: origin }]);

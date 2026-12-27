@@ -6,6 +6,9 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { auditLayoutSnapshot, collectLayoutSnapshot } from "./layout-gate.mjs";
+import { bindTestProcesses, windowsTestBrowserArgs } from "../tools/test-process-job.mjs";
+
+await bindTestProcesses();
 
 const root = resolve(process.argv[2] || "captures/parity/pc/current");
 const web = fileURLToPath(new URL("../web/", import.meta.url));
@@ -43,7 +46,7 @@ const states = {
   "answer-work-open": { chat: [...work, answer, stopped], open: true },
 };
 const sizes = [[304, 254], [1280, 860], [1920, 1080]];
-const browser = await chromium.launch({ channel: "msedge", headless: true });
+const browser = await chromium.launch({ channel: "msedge", headless: true, args: windowsTestBrowserArgs });
 const index = [], findings = [];
 
 async function captureWidth([width, height]) {

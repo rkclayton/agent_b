@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { chromium } from "@playwright/test";
+import { bindTestProcesses, windowsTestBrowserArgs } from "../tools/test-process-job.mjs";
+
+await bindTestProcesses();
 
 assert.equal(process.argv.length, 4, "usage: node tests/compare-screenshots.mjs BASELINE.png CANDIDATE.png");
 const images = await Promise.all(process.argv.slice(2).map(async (path) => `data:image/png;base64,${(await readFile(path)).toString("base64")}`));
-const browser = await chromium.launch({ channel: "msedge", headless: true });
+const browser = await chromium.launch({ channel: "msedge", headless: true, args: windowsTestBrowserArgs });
 try {
   const page = await browser.newPage();
   const result = await page.evaluate(async ([baselineURL, candidateURL]) => {

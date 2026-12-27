@@ -9,6 +9,9 @@ import { decodePNG } from "./png.mjs";
 import { compareMasked } from "./screenshot-gate.mjs";
 import { rebuildRequests } from "./jsonl-extract.mjs";
 import { auditLayoutSnapshot, collectLayoutSnapshot } from "./layout-gate.mjs";
+import { bindTestProcesses, windowsTestBrowserArgs } from "../tools/test-process-job.mjs";
+
+await bindTestProcesses();
 
 const args = Object.fromEntries(Array.from({ length: Math.floor(process.argv.slice(2).length / 2) }, (_, index) => {
   const offset = index * 2 + 2;
@@ -742,7 +745,7 @@ edgeContext = await chromium.launchPersistentContext(join(args.data, "..", "..",
   viewport: { width: 1250, height: 975 },
   // Item 2ga: software rendering, so an antialiased edge is painted the same
   // way in every run and the screenshot gate compares like with like.
-  args: [`--app=http://127.0.0.1:${appPort}/chat`, "--window-size=1250,975", "--disable-gpu"],
+  args: [...windowsTestBrowserArgs, `--app=http://127.0.0.1:${appPort}/chat`, "--window-size=1250,975", "--disable-gpu"],
 });
 await edgeContext.addInitScript(() => {
   const timing = window.__agentbLoadTiming = { dom_content_loaded: null, load: null, event_source_constructed: null, event_source_open: null, snapshot: null, first_surface_content: null, state_fetches: [] };

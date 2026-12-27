@@ -39,6 +39,7 @@ import (
 	"time"
 	"unsafe"
 
+	"harness/internal/hostplatform"
 	webserver "harness/internal/web"
 )
 
@@ -220,9 +221,10 @@ type point struct{ x, y int32 }
 // hostWindow is the whole of our side of the window. One per process: the
 // product is one process and one binary, and the window is a mode of it.
 type hostWindow struct {
-	hwnd       uintptr
-	controller unsafe.Pointer
-	webview    unsafe.Pointer
+	hwnd        uintptr
+	controller  unsafe.Pointer
+	webview     unsafe.Pointer
+	browserTree *hostplatform.ManagedCommandTree
 
 	environmentHandler      *comHandler
 	controllerHandler       *comHandler
@@ -911,6 +913,11 @@ func (w *hostWindow) attach() error {
 	var browser uint32
 	if comCall(webview, 37, uintptr(unsafe.Pointer(&browser))) == 0 { // get_BrowserProcessId
 		webserver.SetWindowBrowserProcess(browser)
+		tree, err := hostplatform.OwnWebViewProcess(browser)
+		w.browserTree = tree
+		if err != nil {
+			log.Printf("WebView2 process ownership: %v", err)
+		}
 	}
 	w.installAnswerPrinter()
 
@@ -966,6 +973,14 @@ func (w *hostWindow) dispose() {
 		comCall(w.controller, 24) // Close
 		comRelease(w.controller)
 		w.controller = nil
+	}
+	if w.webview != nil {
+		comRelease(w.webview)
+		w.webview = nil
+	}
+	if w.browserTree != nil {
+		w.browserTree.Stop()
+		w.browserTree = nil
 	}
 	if w.hwnd != 0 {
 		procDestroyWindow.Call(w.hwnd)

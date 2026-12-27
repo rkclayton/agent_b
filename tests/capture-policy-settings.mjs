@@ -1,8 +1,11 @@
 import { chromium } from "playwright";
+import { bindTestProcesses, windowsTestBrowserArgs } from "../tools/test-process-job.mjs";
+
+await bindTestProcesses();
 
 const [url, output, wording] = process.argv.slice(2);
 if (!url || !output || !wording) throw new Error("usage: capture-policy-settings.mjs <url> <output> <wording>");
-const browser = await chromium.launch({ channel: "msedge", headless: true });
+const browser = await chromium.launch({ channel: "msedge", headless: true, args: windowsTestBrowserArgs });
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
   await page.goto(url);

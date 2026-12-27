@@ -1233,8 +1233,21 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string, selectAg
 	} else if notice := r.modelSwitch(snapshot, connection); notice != "" {
 		data["notice"], data["notice_kind"] = notice, "switched"
 	}
+	if data["notice_kind"] == "switched" {
+		before := events.ChatRoute{AgentID: snapshot.AgentID, AgentName: snapshot.AgentName, ConnectionID: snapshot.ConnectionID, ConnectionLabel: snapshot.BConnection, Model: snapshot.BConnection}
+		if old, ok := r.connections(snapshot.ConnectionID); ok {
+			before.ConnectionLabel, before.Model = old.Label, switchModelName(old)
+		}
+		after := events.ChatRoute{AgentID: agentID, AgentName: agent.Name, ConnectionID: connectionID, ConnectionLabel: connection.Label, Model: switchModelName(connection)}
+		data["route_change"] = events.ChatRouteChange{Before: before, After: after}
+	}
 	r.bus.Publish(events.New(events.SessionUpdated, id, "", data).WithSessionPrompt(agent.Prompt))
 	return nil
+}
+
+func switchModelName(connection *config.Connection) string {
+	value := strings.ReplaceAll(strings.TrimSpace(connection.Model), "\\", "/")
+	return cmp.Or(value[strings.LastIndex(value, "/")+1:], connection.Label)
 }
 
 // modelSwitch is the line a started chat shows when its model changes (item 3cv).
@@ -1242,13 +1255,9 @@ func (r *Registry) modelSwitch(before Snapshot, next *config.Connection) string 
 	if !before.started() || before.ConnectionID == "" || before.ConnectionID == next.ID {
 		return ""
 	}
-	name := func(connection *config.Connection) string {
-		value := strings.ReplaceAll(strings.TrimSpace(connection.Model), "\\", "/")
-		return cmp.Or(value[strings.LastIndex(value, "/")+1:], connection.Label)
-	}
-	was, now := before.BConnection, name(next)
+	was, now := before.BConnection, switchModelName(next)
 	if old, ok := r.connections(before.ConnectionID); ok {
-		if was = name(old); was == now {
+		if was = switchModelName(old); was == now {
 			was, now = old.Label, next.Label // one model on two connections
 		}
 	}

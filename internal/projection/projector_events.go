@@ -441,6 +441,7 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 }
 
 func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Snapshot {
+	previousRoute := projectedChatRoute(next)
 	if mode := stringValue(data["permissions"]); mode == "ask" || mode == "skip" || mode == "contained" {
 		next.Permissions = mode
 	}
@@ -533,11 +534,72 @@ func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Sn
 			key = "agent-network:"
 		case "switched":
 			key = "switched:"
+			var change events.ChatRouteChange
+			if data["route_change"] != nil && decode(data["route_change"], &change) == nil {
+				return projectChatRouteChange(next, key+strconv.FormatInt(record.Event.Seq, 10), change)
+			}
+			if after := projectedChatRoute(next); previousRoute.AgentID != "" && previousRoute.ConnectionID != "" &&
+				(previousRoute.AgentID != after.AgentID || previousRoute.ConnectionID != after.ConnectionID) {
+				if names, modelOnly := strings.CutPrefix(notice, "Model · "); modelOnly {
+					if from, to, found := strings.Cut(names, " → "); found {
+						previousRoute.Model, after.Model = from, to
+					}
+				}
+				return projectChatRouteChange(next, key+strconv.FormatInt(record.Event.Seq, 10), events.ChatRouteChange{Before: previousRoute, After: after})
+			}
 		}
 		next.Chat = next.appendChat(ChatEntry{Type: "notice", Key: key + strconv.FormatInt(record.Event.Seq, 10), Text: notice})
 	}
 	if boolValue(data["initial_agent_pending"]) {
 		next.InitialAgentPending = true
+	}
+	return next
+}
+
+func projectedChatRoute(chat Snapshot) events.ChatRoute {
+	return events.ChatRoute{AgentID: chat.AgentID, AgentName: chat.AgentName, ConnectionID: chat.ConnectionID,
+		ConnectionLabel: chat.BConnection, Model: chat.BConnection}
+}
+
+// A notice describes the route across the whole gap between chat messages.
+// The individual selections remain in the session.updated events.
+func projectChatRouteChange(next Snapshot, key string, change events.ChatRouteChange) Snapshot {
+	priorIndex := -1
+	for index := len(next.Chat) - 1; index >= 0; index-- {
+		entry := next.Chat[index]
+		if entry.Type == "user" || entry.Type == "agent" {
+			break
+		}
+		if entry.routeChange != nil {
+			priorIndex = index
+			key = entry.Key
+			change.Before = entry.routeChange.Before
+			break
+		}
+	}
+	var parts []string
+	if change.Before.AgentID != change.After.AgentID {
+		parts = append(parts, "Agent · "+change.Before.AgentName+" → "+change.After.AgentName)
+	}
+	if change.Before.ConnectionID != change.After.ConnectionID {
+		before, after := change.Before.Model, change.After.Model
+		if before == after {
+			before, after = change.Before.ConnectionLabel, change.After.ConnectionLabel
+		}
+		parts = append(parts, "Model · "+before+" → "+after)
+	}
+	if priorIndex < 0 {
+		if len(parts) > 0 {
+			next.Chat = next.appendChat(ChatEntry{Type: "notice", Key: key, Text: strings.Join(parts, " · "), routeChange: &change})
+		}
+		return next
+	}
+	next.Chat = next.mutableChat()
+	if len(parts) == 0 {
+		next.Chat = slices.Delete(next.Chat, priorIndex, priorIndex+1)
+	} else {
+		next.Chat[priorIndex].Text = strings.Join(parts, " · ")
+		next.Chat[priorIndex].routeChange = &change
 	}
 	return next
 }

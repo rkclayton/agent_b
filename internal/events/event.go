@@ -300,6 +300,20 @@ func (m Message) ContextTokens() int {
 	return m.Tokens
 }
 
+// ChatRouteChange is the route selected before and after one chat switch.
+type ChatRouteChange struct {
+	Before ChatRoute `json:"before"`
+	After  ChatRoute `json:"after"`
+}
+
+type ChatRoute struct {
+	AgentID         string `json:"agent_id"`
+	AgentName       string `json:"agent_name"`
+	ConnectionID    string `json:"connection_id"`
+	ConnectionLabel string `json:"connection_label"`
+	Model           string `json:"model"`
+}
+
 type MessageAppendData struct {
 	Message     Message  `json:"message"`
 	Reply       *Message `json:"reply,omitempty"`

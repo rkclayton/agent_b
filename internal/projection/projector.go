@@ -154,6 +154,7 @@ type ChatEntry struct {
 	PlaceLabel               string              `json:"place_label,omitempty"`
 	AgentMail                *events.AgentMail   `json:"agent_mail,omitempty"`
 	AgentRole                string              `json:"agent_role,omitempty"`
+	routeChange              *events.ChatRouteChange
 }
 
 // Snapshot is the serializable session projection. Complete is false when the log has no

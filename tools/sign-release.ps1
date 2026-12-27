@@ -154,7 +154,7 @@ if ($Artifact -or $VerifyArtifact) {
     try {
         $count = Invoke-ArtifactSigning -Root $root -PayloadOnly:$PayloadOnly -BinaryOnly:$BinaryOnly -CliOnly:$CliOnly -VerifyOnly:$VerifyArtifact
     } catch {
-        if ($_.Exception.Message -notlike 'SIGNING REFUSED: run *') { throw }
+        if ($_.Exception.Message -notlike 'SIGNING REFUSED: *') { throw }
         Write-Host $_.Exception.Message
         exit 4
     }

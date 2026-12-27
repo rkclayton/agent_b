@@ -6,9 +6,23 @@ function Get-ArtifactRoot {
 }
 
 function Get-ArtifactProfile {
-    $pin = Get-Content -LiteralPath (Join-Path (Get-ArtifactRoot) 'profile.json') -Raw | ConvertFrom-Json
+    $pinPath = Join-Path (Get-ArtifactRoot) 'profile.json'
+    try {
+        $contents = [IO.File]::ReadAllText($pinPath)
+    } catch {
+        $cause = $_.Exception.GetBaseException()
+        if ($cause -is [IO.FileNotFoundException] -or $cause -is [IO.DirectoryNotFoundException]) {
+            throw 'SIGNING REFUSED: [profile_missing] Release signing profile pin is missing.'
+        }
+        throw 'SIGNING REFUSED: [profile_unreadable] Release signing profile pin could not be read.'
+    }
+    try {
+        $pin = ConvertFrom-Json -InputObject $contents -ErrorAction Stop
+    } catch {
+        throw 'SIGNING REFUSED: [profile_mismatch] Release signing profile pin is invalid.'
+    }
     if (!$pin.Account -or $pin.Tenant -notmatch '^[0-9a-f-]{36}$' -or $pin.Subscription -notmatch '^[0-9a-f-]{36}$' -or $pin.EKU -notmatch '^1\.3\.6\.1\.4\.1\.311\.97\.\d+\.\d+\.\d+\.\d+$') {
-        throw 'Missing Artifact Signing profile pin.'
+        throw 'SIGNING REFUSED: [profile_mismatch] Release signing profile pin is invalid.'
     }
     $pin
 }
@@ -21,19 +35,76 @@ function Get-ArtifactLoginCommand($Pin) {
     '& { $previous = $env:AZURE_CONFIG_DIR; try { $env:AZURE_CONFIG_DIR = Join-Path $env:LOCALAPPDATA ''Agent_b-release-signing\azure''; az config set core.login_experience_v2=off core.enable_broker_on_windows=false; az login --tenant ' + $Pin.Tenant + ' --output none; if ($LASTEXITCODE -eq 0) { az account set --subscription ' + $Pin.Subscription + ' } } finally { $env:AZURE_CONFIG_DIR = $previous } }'
 }
 
-function Assert-ArtifactCliLogin($Pin) {
-    try {
-        $profile = Get-Content -LiteralPath (Join-Path $env:AZURE_CONFIG_DIR 'azureProfile.json') -Raw -ErrorAction Stop | ConvertFrom-Json
-        $active = @($profile.subscriptions | Where-Object isDefault)
-        if ($active.Count -eq 1 -and $active[0].user.type -eq 'user' -and $active[0].user.name -eq $Pin.Account -and
-            $active[0].tenantId -eq $Pin.Tenant -and $active[0].id -eq $Pin.Subscription) {
-            & az account get-access-token --subscription $Pin.Subscription --scope 'https://codesigning.azure.net/.default' --output none --only-show-errors *> $null
-            if ($LASTEXITCODE -eq 0) { return }
+function Get-ArtifactAuthenticationFailure([string]$Detail) {
+    if ($Detail -match '\bAADSTS[0-9]{4,9}\b') {
+        $code = $Matches[0].ToUpperInvariant()
+        $reasons = @{
+            AADSTS50058 = 'Azure requires an interactive sign-in.'
+            AADSTS50076 = 'Azure requires multifactor authentication.'
+            AADSTS50078 = 'Multifactor authentication has expired.'
+            AADSTS50079 = 'Azure requires multifactor authentication enrollment.'
+            AADSTS50173 = 'The cached sign-in was revoked.'
+            AADSTS700082 = 'The cached sign-in expired through inactivity.'
+            AADSTS700084 = 'The cached sign-in reached its fixed lifetime.'
+            AADSTS70043 = 'Azure requires sign-in under its sign-in frequency policy.'
         }
-    } catch {
-        # A missing profile, unavailable CLI or failed token request uses the same recovery command.
+        $reason = $reasons[$code]
+        if (!$reason) { $reason = 'Azure refused the token request.' }
+        return @{Class='azure_refused'; Reason="$code. $reason"; Login=$reasons.ContainsKey($code)}
     }
-    throw "SIGNING REFUSED: run $(Get-ArtifactLoginCommand $Pin)"
+    if ($Detail -match 'NameResolutionError|name resolution|could not resolve|no such host|getaddrinfo|nodename nor servname') {
+        return @{Class='network'; Reason='Azure hostname lookup failed.'; Login=$false}
+    }
+    if ($Detail -match 'ConnectionError|ConnectTimeout|ReadTimeout|connection (error|refused|reset|aborted|closed)|network is unreachable|timed out|certificate verify failed|TLS handshake') {
+        return @{Class='network'; Reason='The connection to Azure failed.'; Login=$false}
+    }
+    if ($Detail -match 'CryptUnprotectData|DataProtection|failed to decrypt|credential cache|WinError 5\b|PermissionError') {
+        return @{Class='cache_unavailable'; Reason='The signing process could not open its cached sign-in.'; Login=$false}
+    }
+    if ($Detail -match 'Azure CLI (is |was )?not (installed|found)|Azure CLI could not be found') {
+        return @{Class='cli_missing'; Reason='Azure CLI is unavailable to the signing process.'; Login=$false}
+    }
+    return @{Class='cli_error'; Reason='Credential verification failed without an Azure refusal code.'; Login=$false}
+}
+
+function Stop-ArtifactAuthentication($Failure, $Pin, [string]$Step) {
+    $message = "SIGNING REFUSED: [$($Failure.Class)] $Step. $($Failure.Reason)"
+    if ($Failure.Login) { $message += " To refresh the release sign-in, run $(Get-ArtifactLoginCommand $Pin)" }
+    throw $message
+}
+
+function Assert-ArtifactCliLogin($Pin) {
+    $cli = Get-Command az -ErrorAction SilentlyContinue
+    if (!$cli) { throw 'SIGNING REFUSED: [cli_missing] Azure CLI is unavailable to the signing process.' }
+    try {
+        $contents = [IO.File]::ReadAllText((Join-Path $env:AZURE_CONFIG_DIR 'azureProfile.json'))
+    } catch {
+        throw 'SIGNING REFUSED: [profile_missing] The dedicated Azure CLI profile is missing or unreadable.'
+    }
+    try {
+        $profile = ConvertFrom-Json -InputObject $contents -ErrorAction Stop
+    } catch {
+        throw 'SIGNING REFUSED: [profile_mismatch] The dedicated Azure CLI profile is invalid.'
+    }
+    $active = @($profile.subscriptions | Where-Object isDefault)
+    if ($active.Count -ne 1 -or $active[0].user.type -ne 'user' -or $active[0].user.name -ne $Pin.Account -or
+        $active[0].tenantId -ne $Pin.Tenant -or $active[0].id -ne $Pin.Subscription) {
+        throw 'SIGNING REFUSED: [profile_mismatch] The dedicated Azure CLI profile does not match the release pin.'
+    }
+
+    # Capture CLI diagnostics without printing raw account details or token data.
+    $ErrorActionPreference = 'Continue'
+    for ($attempt = 0; $attempt -lt 2; $attempt++) {
+        try {
+            $detail = & $cli account get-access-token --subscription $Pin.Subscription --scope 'https://codesigning.azure.net/.default' --output none --only-show-errors 2>&1
+            if ($LASTEXITCODE -eq 0) { return }
+        } catch {
+            $detail = $_.Exception.Message
+        }
+        $failure = Get-ArtifactAuthenticationFailure ($detail -join "`n")
+        if ($failure.Class -ne 'network' -or $attempt -ne 0) { Stop-ArtifactAuthentication $failure $Pin 'Azure CLI token check' }
+        Start-Sleep -Seconds 1
+    }
 }
 
 function Confirm-ArtifactFile($File,$Pin,[string]$Catalog='') {
@@ -100,7 +171,9 @@ function Invoke-ArtifactSigning {
             $detail = & $tool sign @options /dlib $plugin /dmdf $metadata @files 2>&1
             if ($LASTEXITCODE) {
                 $affected = @($files | Where-Object { ($detail -join ' ') -like "*$([IO.Path]::GetFileName($_))*" } | ForEach-Object { [IO.Path]::GetFileName($_) })
-                if (($detail -join ' ') -match 'AADSTS|AuthenticationFailed|CredentialUnavailable|expired') { throw "SIGNING REFUSED: run $(Get-ArtifactLoginCommand $pin)" }
+                if (($detail -join ' ') -match 'AADSTS|AuthenticationFailed|CredentialUnavailable|NameResolutionError|could not resolve|CryptUnprotectData') {
+                    Stop-ArtifactAuthentication (Get-ArtifactAuthenticationFailure ($detail -join "`n")) $pin 'Artifact Signing client'
+                }
                 throw "Artifact Signing failed for $($affected -join ', ') (exit $LASTEXITCODE)."
             }
         } finally {

@@ -193,7 +193,7 @@ Read-aloud uses a local system or browser voice by default. On Windows x64 and L
 
 The project owner authorized Artifact Signing on 2026-12-15 (38z). Deployment requires the pinned Azure sign-in, the release profile and a valid timestamp for every shipped executable and script, including catalog coverage for the batch launcher. A missing signature or timestamp refuses deployment and identifies the file. The installer verifies the embedded CLI by durable profile EKU. Expired subscriptions prevent new signing. Previously timestamped releases remain valid unless revoked.
 
-You requested a dedicated Azure CLI login for release signing on 2026-12-17 (3ad). An absent, expired or mismatched login stops signing and prints one command to sign in through the browser with the pinned tenant and subscription.
+You requested a dedicated Azure CLI login for release signing on 2026-12-17 (3ad). An unavailable CLI, missing or mismatched profile, inaccessible cache, or Azure refusal stops signing with its cause. A network failure is retried once. The browser sign-in command appears when Azure reports that the cached sign-in needs to be refreshed.
 
 ## WHAT IS NOT A RULE
 

@@ -4,49 +4,92 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\tools\artifact-signing.ps1"
 . "$PSScriptRoot\..\tools\deploy-candidate-state.ps1"
 
+function Test-ArtifactProfilePin {
+    $directory = Join-Path ([IO.Path]::GetTempPath()) ('artifact-pin-' + [guid]::NewGuid())
+    $null = New-Item -ItemType Directory -Path $directory
+    $path = Join-Path $directory 'profile.json'
+    function Get-ArtifactRoot { $directory }
+    try {
+        try { Get-ArtifactProfile; throw 'Missing pin was accepted' }
+        catch { if ($_.Exception.Message -notlike 'SIGNING REFUSED: [[]profile_missing[]]*') { throw } }
+        Set-Content -LiteralPath $path -Value 'invalid JSON fixture'
+        try { Get-ArtifactProfile; throw 'Invalid pin was accepted' }
+        catch { if ($_.Exception.Message -notlike 'SIGNING REFUSED: [[]profile_mismatch[]]*') { throw } }
+        @{Account='someone@example.org'; Tenant='00000000-0000-4000-8000-000000000001'; Subscription='00000000-0000-4000-8000-000000000002'; EKU='1.3.6.1.4.1.311.97.1.2.3.4'} |
+            ConvertTo-Json | Set-Content -LiteralPath $path
+        if ((Get-ArtifactProfile).Account -ne 'someone@example.org') { throw 'The release pin was not read' }
+    } finally {
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
+        Remove-Item -LiteralPath $directory
+    }
+    Write-Output 'Test-ArtifactProfilePin PASS'
+}
+
 function Test-DedicatedCliLogin {
     $pin = @{Account='personal-fixture'; Tenant='personal'; Subscription='expected'}
     $dedicated = Join-Path ([IO.Path]::GetTempPath()) ('artifact-login-' + [guid]::NewGuid())
     $null = New-Item -ItemType Directory -Path $dedicated
     $profilePath = Join-Path $dedicated 'azureProfile.json'
     $previous = $env:AZURE_CONFIG_DIR
-    $fake = @{Calls=0; Exit=0}
+    $fake = @{Calls=0; Exit=0; Detail=''; Missing=$false}
     function Get-ArtifactProfile { $pin }
     function Get-ArtifactCliDirectory { $dedicated }
     function Get-AzContext { throw 'The PowerShell context was consulted' }
+    function Get-Command($Name, $ErrorAction) {
+        if ($Name -eq 'az' -and $fake.Missing) { return }
+        Microsoft.PowerShell.Core\Get-Command -Name $Name -ErrorAction $ErrorAction
+    }
+    function Start-Sleep { }
     function az {
         if ($env:AZURE_CONFIG_DIR -ne $dedicated -or $args -notcontains 'get-access-token' -or $args -contains '--tenant' -or
             $args -notcontains $pin.Subscription -or $args -notcontains 'none') { throw 'Unexpected CLI invocation' }
         $fake.Calls++
         $global:LASTEXITCODE = $fake.Exit
+        if ($fake.Detail) { $fake.Detail }
     }
-    function Assert-LoginRefused([scriptblock]$Action) {
+    function Assert-LoginRefused([scriptblock]$Action, [string]$Class, [string]$Code = '', [switch]$NeedsLogin) {
         try { & $Action; throw 'Login unexpectedly accepted' }
         catch {
             $message = $_.Exception.Message
-            if ($message -notlike 'SIGNING REFUSED: run *' -or $message -match '[\r\n]' -or
-                $message -notmatch 'az login --tenant personal --output none' -or $message -match '--use-device-code' -or
-                $message -notmatch 'core.enable_broker_on_windows=false' -or $message -notmatch '--subscription expected') { throw }
+            if (!$message.StartsWith("SIGNING REFUSED: [$Class] ") -or $message -match '[\r\n]|private-fixture') { throw }
+            if ($Code -and !$message.Contains($Code)) { throw }
+            if ($NeedsLogin) {
+                if ($message -notmatch 'az login --tenant personal --output none' -or $message -match '--use-device-code' -or
+                    $message -notmatch 'core.enable_broker_on_windows=false' -or $message -notmatch '--subscription expected') { throw }
+            } elseif ($message -match 'az login') { throw }
         }
     }
     try {
         $env:AZURE_CONFIG_DIR = Join-Path $dedicated 'other-tenant'
-        Assert-LoginRefused { Invoke-ArtifactSigning -Root $PSScriptRoot -BinaryOnly }
+        Assert-LoginRefused { Invoke-ArtifactSigning -Root $PSScriptRoot -BinaryOnly } 'profile_missing'
         if ($env:AZURE_CONFIG_DIR -ne (Join-Path $dedicated 'other-tenant') -or $fake.Calls) { throw 'Missing profile did not fail before authentication' }
         $env:AZURE_CONFIG_DIR = $dedicated
+        $fake.Missing = $true
+        Assert-LoginRefused { Assert-ArtifactCliLogin $pin } 'cli_missing'
+        $fake.Missing = $false
         $profile = @{isDefault=$true; id=$pin.Subscription; tenantId=$pin.Tenant; user=@{type='user'; name=$pin.Account}}
         foreach ($field in 'id','tenantId','user') {
             $wrong = $profile.Clone()
             $wrong[$field] = 'wrong'
             @{subscriptions=@($wrong)} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $profilePath
-            Assert-LoginRefused { Assert-ArtifactCliLogin $pin }
+            Assert-LoginRefused { Assert-ArtifactCliLogin $pin } 'profile_mismatch'
         }
         if ($fake.Calls) { throw 'A mismatched profile reached the token request' }
         @{subscriptions=@($profile)} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $profilePath
         Assert-ArtifactCliLogin $pin
         $fake.Exit = 1
-        Assert-LoginRefused { Assert-ArtifactCliLogin $pin }
-        if ($fake.Calls -ne 2) { throw 'Expected a token check for each matching profile' }
+        $fake.Detail = 'NameResolutionError: private-fixture'
+        Assert-LoginRefused { Assert-ArtifactCliLogin $pin } 'network'
+        if ($fake.Calls -ne 3) { throw 'The network check did not retry exactly once' }
+        $fake.Detail = 'AADSTS70043: private-fixture'
+        Assert-LoginRefused { Assert-ArtifactCliLogin $pin } 'azure_refused' 'AADSTS70043' -NeedsLogin
+        $fake.Detail = 'AADSTS70011: private-fixture'
+        Assert-LoginRefused { Assert-ArtifactCliLogin $pin } 'azure_refused' 'AADSTS70011'
+        $fake.Detail = 'CryptUnprotectData failed: private-fixture'
+        Assert-LoginRefused { Assert-ArtifactCliLogin $pin } 'cache_unavailable'
+        $fake.Detail = 'Unknown diagnostic: private-fixture'
+        Assert-LoginRefused { Assert-ArtifactCliLogin $pin } 'cli_error'
+        if ($fake.Calls -ne 7) { throw 'A failure unrelated to the network was retried' }
     } finally {
         $env:AZURE_CONFIG_DIR = $previous
         if (Test-Path -LiteralPath $profilePath) { Remove-Item -LiteralPath $profilePath }
@@ -88,6 +131,7 @@ function Test-UpdateSigners([string]$Old,[string]$New) {
     Write-Output 'Test-UpdateSigners PASS'
 }
 
+Test-ArtifactProfilePin
 Test-DedicatedCliLogin
 if ($TimestampedProbe) { Test-MissingTimestamp $TimestampedProbe }
 if ($Previous -and $Candidate) { Test-UpdateSigners $Previous $Candidate }

@@ -34,13 +34,38 @@ func Dial(address string) Dialer {
 			return nil, err
 		}
 		tlsDialer := &tls.Dialer{Config: &tls.Config{MinVersion: tls.VersionTLS12}}
-		dialer := websocket.Dialer{NetDialContext: (&net.Dialer{}).DialContext, NetDialTLSContext: tlsDialer.DialContext}
+		var stopUpgrade func() bool
+		interruptible := func(dial func(context.Context, string, string) (net.Conn, error)) func(context.Context, string, string) (net.Conn, error) {
+			return func(ctx context.Context, network, address string) (net.Conn, error) {
+				connection, err := dial(ctx, network, address)
+				if err == nil {
+					// The WebSocket dialer applies a deadline to the HTTP upgrade,
+					// but cancellation alone does not interrupt that read.
+					stopUpgrade = context.AfterFunc(ctx, func() {
+						if err := connection.SetDeadline(time.Now()); err != nil && !errors.Is(err, net.ErrClosed) {
+							_ = connection.Close()
+						}
+					})
+				}
+				return connection, err
+			}
+		}
+		dialer := websocket.Dialer{NetDialContext: interruptible((&net.Dialer{}).DialContext), NetDialTLSContext: interruptible(tlsDialer.DialContext)}
 		header := fhttp.Header{"User-Agent": {"Agent_b"}, "Origin": {"https://" + hostOf(endpoint)}}
 		connection, response, err := dialer.DialContext(ctx, endpoint, header, nil)
+		if stopUpgrade != nil {
+			stopUpgrade()
+		}
 		if response != nil && response.Body != nil {
 			if closeErr := response.Body.Close(); closeErr != nil && err != nil {
 				err = errors.Join(err, closeErr)
 			}
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			if connection != nil {
+				err = errors.Join(err, connection.Close())
+			}
+			return nil, fmt.Errorf("broker dial: %w", errors.Join(ctxErr, err))
 		}
 		if err != nil {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {

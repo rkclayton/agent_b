@@ -4,13 +4,50 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestCancelInterruptsStalledWebSocketUpgrade(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		_, err := Dial("ws://" + listener.Addr().String())(ctx)
+		done <- err
+	}()
+	_ = listener.(*net.TCPListener).SetDeadline(time.Now().Add(2 * time.Second))
+	connection, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer connection.Close()
+	_ = connection.SetReadDeadline(time.Now().Add(2 * time.Second))
+	var request [1]byte
+	if _, err := connection.Read(request[:]); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("stalled upgrade returned %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cancel did not interrupt the stalled upgrade")
+	}
+}
 
 func TestWebSocketCloseReplacedStopsBrokerRedial(t *testing.T) {
 	var dials atomic.Int32

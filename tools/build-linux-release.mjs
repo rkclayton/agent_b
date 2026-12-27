@@ -9,6 +9,7 @@ import { removeTreeWithinAllowedRoots } from "./removal-guard.mjs";
 const root = path.resolve(import.meta.dirname, "..");
 const output = path.resolve(process.argv[2]);
 const scan = process.argv.includes("--privacy");
+const release = process.argv.includes("--release");
 const windowsGo = [path.join(root, ".tools", "go", "bin", "go.exe"), "C:\\Go\\bin\\go.exe"].find(candidate => fs.existsSync(candidate));
 const binaryBuilder = process.platform === "win32" && windowsGo ? windowsGo : "go";
 const staging = fs.mkdtempSync(path.join(os.tmpdir(), "agentb-linux-release-"));
@@ -19,7 +20,8 @@ try {
   const sums = [];
   for (const [architecture, machine] of [["amd64", 62], ["arm64", 183]]) {
     const binary = path.join(staging, "agentb");
-    execFileSync(binaryBuilder, ["build", "-trimpath", "-ldflags=-s -w", "-o", binary, "./cmd/harness"], {
+    const ldflags = release ? "-s -w -X harness/internal/buildinfo.PortableHeadlessRelease=1" : "-s -w";
+    execFileSync(binaryBuilder, ["build", "-trimpath", `-ldflags=${ldflags}`, "-o", binary, "./cmd/harness"], {
       cwd: root, windowsHide: true, stdio: "inherit",
       env: { ...process.env, GOOS: "linux", GOARCH: architecture, CGO_ENABLED: "0" },
     });

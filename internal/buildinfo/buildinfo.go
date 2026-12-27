@@ -21,6 +21,8 @@ var (
 	PortableReleaseKey = "0504f5afb9268481f53e7ec4ae3a8eb6fb08136e01876929d01842f74aa232a8"
 	// PortableUpdateFixture is set exclusively in isolated acceptance builds.
 	PortableUpdateFixture string
+	// PortableHeadlessRelease is stamped by the publisher's headless build steps.
+	PortableHeadlessRelease string
 )
 
 type Info struct {

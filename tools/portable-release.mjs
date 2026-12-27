@@ -37,7 +37,7 @@ export function writeManifest(output, asset, target, { tag, commit, key, pinned 
 function buildMac(output, commit, privacy) {
   const go = [path.join(root, ".tools", "go", "bin", "go.exe"), "C:\\Go\\bin\\go.exe"].find(item => fs.existsSync(item)) || "go";
   const binary = path.join(output, macHeadless);
-  execFileSync(go, ["build", "-trimpath", "-ldflags=-s -w", "-o", binary, "./cmd/harness"], {
+  execFileSync(go, ["build", "-trimpath", "-ldflags=-s -w -X harness/internal/buildinfo.PortableHeadlessRelease=1", "-o", binary, "./cmd/harness"], {
     cwd: root, windowsHide: true, stdio: "inherit", env: { ...process.env, GOOS: "darwin", GOARCH: "arm64", CGO_ENABLED: "0" },
   });
   const bytes = fs.readFileSync(binary);

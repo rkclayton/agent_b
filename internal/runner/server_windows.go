@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -118,8 +119,8 @@ func (w *replyWriter) Write(data []byte) (int, error) {
 func serveCommand(conn net.Conn, owner, home string, log *eventlog.Log) {
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var request Request
-	decoder := json.NewDecoder(io.LimitReader(conn, maxRequestBytes))
-	if err := decoder.Decode(&request); err != nil {
+	inputStream := bufio.NewReader(conn)
+	if err := readCommandRequest(inputStream, &request); err != nil {
 		return
 	}
 	if err := authenticate(conn, owner); err != nil {
@@ -133,7 +134,7 @@ func serveCommand(conn net.Conn, owner, home string, log *eventlog.Log) {
 		return
 	}
 	if request.ToolSession != nil {
-		serveTools(conn, decoder.Buffered(), request, owner, log)
+		serveTools(conn, inputStream, request, owner, log)
 		return
 	}
 	if request.Executable == "" {
@@ -181,14 +182,14 @@ func serveCommand(conn net.Conn, owner, home string, log *eventlog.Log) {
 	}
 	go func() {
 		if input != nil {
-			_, _ = io.Copy(input, io.MultiReader(decoder.Buffered(), conn))
+			_, _ = io.Copy(input, inputStream)
 			_ = input.Close()
 			stop()
 			return
 		}
 		// The client closes its connection for Stop or when the harness exits.
 		var b [1]byte
-		_, _ = conn.Read(b[:])
+		_, _ = inputStream.Read(b[:])
 		stop()
 	}()
 	err = cmd.Wait()
@@ -201,4 +202,23 @@ func serveCommand(conn net.Conn, owner, home string, log *eventlog.Log) {
 		return
 	}
 	_ = writer.send(Reply{Done: true, ExitCode: exitCode})
+}
+
+// The JSON request is one line. Its delimiter is not part of the child input.
+func readCommandRequest(reader *bufio.Reader, request *Request) error {
+	var payload []byte
+	for {
+		fragment, err := reader.ReadSlice('\n')
+		if len(payload)+len(fragment) > maxRequestBytes {
+			return errors.New("runner request too large")
+		}
+		payload = append(payload, fragment...)
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		return json.Unmarshal(payload, request)
+	}
 }

@@ -210,7 +210,7 @@ try {
 }
 Complete-ReleaseStep 'signed-upgrade-window'
 $linuxOutput = Join-Path $candidate 'linux'
-& node (Join-Path $repository 'tools\build-linux-release.mjs') $linuxOutput --privacy
+& node (Join-Path $repository 'tools\build-linux-release.mjs') $linuxOutput --privacy --release
 if ($LASTEXITCODE -ne 0) { throw 'DEPLOY REFUSED: Linux archives could not be built and verified.' }
 $linuxAssets = @('agentb-linux-amd64.tar.gz','agentb-linux-arm64.tar.gz','agentb-linux-SHA256SUMS' | ForEach-Object { Join-Path $linuxOutput $_ })
 Complete-ReleaseStep 'linux-archives'

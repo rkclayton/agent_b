@@ -198,15 +198,17 @@ func (c *Client) offerDirect(ctx context.Context, transport Transport, hello hel
 		},
 		Receive:  route.fromDirect,
 		Loopback: c.directLoop,
+		Ready: func(attempt *direct.Attempt) {
+			c.mu.Lock()
+			state.attempt = attempt
+			c.mu.Unlock()
+		},
 	}
 	attempt, err := direct.Offer(config)
 	if err != nil {
 		c.directDone(state, direct.Result{Stage: direct.StageEligible, Class: direct.SetupClass(err)})
 		return
 	}
-	c.mu.Lock()
-	state.attempt = attempt
-	c.mu.Unlock()
 	c.recordEvent("direct offered")
 	endpoint, result := attempt.Wait(ctx)
 	if endpoint == nil {

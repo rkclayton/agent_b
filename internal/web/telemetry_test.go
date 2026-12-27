@@ -25,6 +25,7 @@ func TestDisposableProfileCannotStartTelemetry37m(t *testing.T) {
 	cfg := config.Config{Telemetry: config.Telemetry{Enabled: true}}
 	server := &Server{bus: bus, cfg: &cfg}
 	server.roots.Profile = t.TempDir()
+	server.AllowInstalledTelemetry()
 	server.telemetry.transport = func([]byte) error { sent.Add(1); return nil }
 	before := bus.SubscriberCount()
 	server.ApplyTelemetry()

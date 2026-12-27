@@ -141,6 +141,27 @@ func TestASignaledAttemptOpensTheRoute(t *testing.T) {
 	}
 }
 
+func TestOfferRegistersBeforeSending(t *testing.T) {
+	pair := newTestPair(t)
+	var registered *Attempt
+	attempt, err := Offer(Config{
+		Role: Agent, Peer: pair.agentPeer, Relay: pair.relay, Loopback: true,
+		Ready: func(a *Attempt) { registered = a },
+		Send: func(kind byte, frame Frame) error {
+			if kind == FrameOffer && (registered == nil || registered.ID() != frame.AttemptID) {
+				t.Error("the reader could receive a response before the outgoing attempt was registered")
+			}
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := attempt.endpoint.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Item 34d check 2: an answer signed by another key, an incompatible version and
 // a peer that never answers each end the attempt with their class.
 func TestAttemptsEndWithTheirClass(t *testing.T) {

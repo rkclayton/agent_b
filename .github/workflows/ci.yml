@@ -45,6 +45,13 @@ jobs:
       - run: node tests/run-node-tests.mjs
       - run: go vet ./...
       - run: node tools/privacy-gate.mjs --general-only
+      - name: Verify interactive and direct-link regressions twenty times
+        shell: pwsh
+        run: |
+          go test -p 1 ./internal/runner -run '^TestInteractiveCommand$' -count=20
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -p 1 ./internal/broker -run '^TestDirectAndRelayLossStillClosesTheDeviceLink362$' -count=20
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run every package and report each package
         shell: pwsh
         run: |

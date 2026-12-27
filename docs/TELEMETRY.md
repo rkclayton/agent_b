@@ -234,7 +234,8 @@ Any remaining string is cut to 200 characters.
   first, with a log line saying how many.
 - The Windows release has access to the configured endpoint when it runs from
   the standard installation and uses its standard configuration and data root.
-  Its default endpoint is `https://broker.agentb.app/v1/telemetry`.
+  The headless Linux and macOS binaries built by the publisher also have access.
+  The default endpoint is `https://broker.agentb.app/v1/telemetry`.
 - Development builds, candidate runs and disposable installations can send only
   to a configured literal HTTP loopback sink. The same restriction applies
   whenever fixture mode is set. These batches carry `X-Agentb-Synthetic: 1`,

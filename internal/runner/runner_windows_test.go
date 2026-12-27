@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -94,11 +95,13 @@ func TestInteractiveCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
-	// The transport test waits for PowerShell's normal startup on loaded CI
-	// machines. The command must still preserve and report the variable.
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	request := Request{Chat: "test", Tool: "process", Executable: filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), Arguments: []string{"-NoProfile", "-NonInteractive", "-Command", "-"}, Directory: dir, Interactive: true}
+	request := Request{Chat: "test", Tool: "process", Executable: executable, Arguments: []string{"-test.run=^TestInteractiveCommandChild$", "--", "runner-stdin-fixture"}, Directory: dir, Interactive: true}
 	var output bytes.Buffer
 	p, err := startOnPipe(ctx, client, request, &output)
 	if err != nil {
@@ -107,16 +110,32 @@ func TestInteractiveCommand(t *testing.T) {
 	defer p.KillTree()
 	stop := context.AfterFunc(ctx, p.KillTree)
 	defer stop()
-	if err := p.WriteInput([]byte("$value = 73\r\n")); err != nil {
+	if err := p.WriteInput([]byte("first 73\n")); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.WriteInput([]byte("Write-Output $value\r\nexit\r\n")); err != nil {
+	if err := p.WriteInput([]byte("show value\n")); err != nil {
 		t.Fatal(err)
 	}
 	exit, err := p.Wait()
-	if err != nil || exit != 0 || !bytes.Contains(output.Bytes(), []byte("73")) {
+	if err != nil || exit != 0 || !bytes.Contains(output.Bytes(), []byte("runner-input-value=73")) {
 		t.Fatalf("exit %d error %v output %q", exit, err, output.String())
 	}
+}
+
+func TestInteractiveCommandChild(t *testing.T) {
+	if os.Args[len(os.Args)-1] != "runner-stdin-fixture" {
+		return
+	}
+	input := bufio.NewReader(os.Stdin)
+	first, err := input.ReadString('\n')
+	if err != nil || first != "first 73\n" {
+		t.Fatalf("first input %q, err %v", first, err)
+	}
+	second, err := input.ReadString('\n')
+	if err != nil || second != "show value\n" {
+		t.Fatalf("second input %q, err %v", second, err)
+	}
+	fmt.Println("runner-input-value=73")
 }
 
 func TestDisconnectStopsCommand(t *testing.T) {

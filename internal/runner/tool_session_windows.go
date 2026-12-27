@@ -26,7 +26,7 @@ type toolReply struct {
 	Progress string
 }
 
-func serveTools(conn net.Conn, buffered io.Reader, request Request, owner string, audit *eventlog.Log) {
+func serveTools(conn net.Conn, input io.Reader, request Request, owner string, audit *eventlog.Log) {
 	gitFolders := map[string]func() error{}
 	grantGit := func(folder string) {
 		if gitFolders[folder] != nil {
@@ -82,7 +82,7 @@ func serveTools(conn net.Conn, buffered io.Reader, request Request, owner string
 	requests := make(chan ToolRequest, 1)
 	go func() {
 		defer cancel()
-		scanner := bufio.NewScanner(io.MultiReader(buffered, conn))
+		scanner := bufio.NewScanner(input)
 		scanner.Buffer(make([]byte, 32<<10), maxRequestBytes)
 		for scanner.Scan() {
 			if len(bytes.TrimSpace(scanner.Bytes())) == 0 {

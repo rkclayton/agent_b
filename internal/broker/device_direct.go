@@ -140,8 +140,8 @@ func (d *DeviceClient) sayHello(ctx context.Context, t Transport) {
 	go func() { _ = d.sendNow(ctx, DirectHello) }()
 }
 
-// answerDirect takes the agent's offer (§ 4) and runs the route to an open
-// channel; the agent then runs the Noise session on it.
+// answerDirect records the offer on the broker reader before it can receive the
+// following candidates. Opening the channel runs separately from the reader.
 func (d *DeviceClient) answerDirect(ctx context.Context, t Transport, offer direct.Frame) {
 	route := asRoute(t)
 	agent := d.Pairing()
@@ -186,6 +186,11 @@ func (d *DeviceClient) answerDirect(ctx context.Context, t Transport, offer dire
 	d.mu.Lock()
 	state.attempt = attempt
 	d.mu.Unlock()
+	go d.openDirectAnswer(ctx, state, attempt)
+}
+
+func (d *DeviceClient) openDirectAnswer(ctx context.Context, state *deviceDirect, attempt *direct.Attempt) {
+	route := state.route
 	endpoint, result := attempt.Wait(ctx)
 	if endpoint == nil {
 		d.directDone(state, result)
@@ -221,7 +226,7 @@ func (d *DeviceClient) directFrame(ctx context.Context, t Transport, frame Frame
 		return err
 	}
 	if frame.Type == direct.FrameOffer {
-		go d.answerDirect(ctx, t, signal)
+		d.answerDirect(ctx, t, signal)
 		return nil
 	}
 	d.mu.Lock()

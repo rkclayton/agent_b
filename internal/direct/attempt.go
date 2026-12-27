@@ -74,7 +74,9 @@ type Config struct {
 	Send    Send
 	STUN    string
 	Receive func([]byte) // session-channel messages once open
-	Now     func() time.Time
+	// Ready registers the agent attempt before any offer or candidates leave.
+	Ready func(*Attempt)
+	Now   func() time.Time
 	// Loopback is for tests: candidates from loopback addresses only.
 	Loopback bool
 	// AcceptMax is the largest session-channel message this end accepts and states;
@@ -153,10 +155,13 @@ func Offer(config Config) (*Attempt, error) {
 		return nil, &setupFailure{ClassNoCandidates, errors.Join(err, attempt.endpoint.Close())}
 	}
 	description := Description{Type: "offer", Version: Version, Caps: config.caps(), ICEUfrag: local.ICEUfrag, ICEPwd: local.ICEPwd, DTLSFingerprint: local.DTLSFingerprint}
+	attempt.setStage(StageOffered)
+	if config.Ready != nil {
+		config.Ready(attempt)
+	}
 	if err := attempt.sendDescription(description); err != nil {
 		return nil, &setupFailure{ClassSignalingLost, errors.Join(err, attempt.endpoint.Close())}
 	}
-	attempt.setStage(StageOffered)
 	attempt.flushCandidates()
 	return attempt, nil
 }

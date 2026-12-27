@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"harness/internal/agent"
@@ -93,6 +94,9 @@ func (a *harnessApp) openJournal() {
 }
 
 func installedTelemetryRun(paths startupPaths) bool {
+	if portableTelemetryRelease(runtime.GOOS, buildinfo.PortableHeadlessRelease) {
+		return true
+	}
 	if agentBReleaseProfile == "" || os.Getenv("LOCALAPPDATA") == "" {
 		return false
 	}
@@ -106,6 +110,10 @@ func installedTelemetryRun(paths startupPaths) bool {
 	}
 	data := filepath.Join(os.Getenv("LOCALAPPDATA"), "Agent_b")
 	return strings.EqualFold(paths.Data, data) && strings.EqualFold(paths.Config, filepath.Join(data, "harness.json"))
+}
+
+func portableTelemetryRelease(platform, marker string) bool {
+	return marker == "1" && (platform == "linux" || platform == "darwin")
 }
 
 // wireServices builds memory, the session registry, notifications, the operator's files,

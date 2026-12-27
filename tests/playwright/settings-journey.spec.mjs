@@ -658,9 +658,9 @@ test("a live run keeps drawing beneath Settings 2sy", async () => {
 	// this 1.6 s stream still has to finish, but the suite's 30 s cap is not it.
 	test.setTimeout(120_000);
 	const page = await harness.context.newPage(); await page.goto(`${harness.base}/chat`); const original = await page.locator(".chat-list-row.selected").getAttribute("data-session"); await page.locator(".chat-list-new").click(); await expect(page.locator(".chat-list-row.selected")).not.toHaveAttribute("data-session", original); const streamed = await page.locator(".chat-list-row.selected").getAttribute("data-session"); await page.locator("#chat-task").fill("stream behind Settings"); await page.locator("#chat-send").click();
-	await expect(page.locator("#chat-log")).toContainText("ui harness "); await toggleSettings(page); await expect(page.locator(".chat-list-name.working")).toBeVisible();
+	await expect(page.locator("#chat-log")).toContainText("ui harness "); await toggleSettings(page); await expect(page.locator(".chat-list-working")).toBeVisible();
 	const before = (await page.locator("#chat-log").innerText()).length; await page.screenshot({ path: join(repo, "test-results", "2sy-settings-streaming.png"), fullPage: true });
-	await expect(page.locator("#chat-log")).toContainText("ui harness reply"); await expect.poll(async () => (await page.locator("#chat-log").innerText()).length).toBeGreaterThan(before); await expect(page.locator(".chat-list-name.working")).toHaveCount(0); await page.getByTitle("Close").click(); await page.locator(`.chat-list-row[data-session="${original}"] .chat-list-name`).click(); const streamRow = page.locator(`.chat-list-row[data-session="${streamed}"]`); await streamRow.hover(); await streamRow.locator(".chat-list-more").click(); await streamRow.locator(".chat-list-row-menu").getByRole("button", { name: "Delete", exact: true }).click(); await streamRow.locator(".chat-list-delete-confirm").getByRole("button", { name: "Delete", exact: true }).click(); await expect(streamRow).toHaveCount(0); await page.close();
+	await expect(page.locator("#chat-log")).toContainText("ui harness reply"); await expect.poll(async () => (await page.locator("#chat-log").innerText()).length).toBeGreaterThan(before); await expect(page.locator(".chat-list-working")).toHaveCount(0); await page.getByTitle("Close").click(); await page.locator(`.chat-list-row[data-session="${original}"] .chat-list-name`).click(); const streamRow = page.locator(`.chat-list-row[data-session="${streamed}"]`); await streamRow.hover(); await streamRow.locator(".chat-list-more").click(); await streamRow.locator(".chat-list-row-menu").getByRole("button", { name: "Delete", exact: true }).click(); await streamRow.locator(".chat-list-delete-confirm").getByRole("button", { name: "Delete", exact: true }).click(); await expect(streamRow).toHaveCount(0); await page.close();
 });
 
 test("39j Detect lists models and Test selects a model when blank", async () => {
@@ -798,7 +798,7 @@ test("the settings journey: type a host, pick a model, Test, save, chat, delete,
   await page.locator("#chat-task").fill("journey: say something");
   await page.locator("#chat-send").click();
   await expect(page.locator("#chat-log")).toContainText("ui harness reply", { timeout: 60000 });
-  await expect(page.locator(".chat-list-name.working")).toHaveCount(0);
+  await expect(page.locator(".chat-list-working")).toHaveCount(0);
 
   // 2ry W0: replay the reported sequence in the disposable harness before the
   // held-response case below: switch, answer, Settings > Chats, choose a face.
@@ -2598,13 +2598,13 @@ test("3ba retired identity controls are absent and folder approvals remain", asy
   } finally { await page.close(); }
 });
 
-test("3di New chat repeats its last folder, including its own folder", async ({}, testInfo) => {
+test("3di New chat opens its own folder and folder-row buttons open projects (3dm)", async ({}, testInfo) => {
   const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: process.env.AGENTB_TEST_APP_ROOT || repo, data: join(root, "data-3di") });
   const page = await f.context.newPage();
   const projects = [join(root, "Studio"), join(root, "Workshop")];
   const own = "This chat's own folder";
   const picker = page.getByRole("button", { name: "New chat folder", exact: true });
-  const newChat = page.getByRole("button", { name: "New chat", exact: true });
+  const newChat = page.locator(".chat-list-new");
   const menu = page.locator(".chat-new-folder-menu");
   const fixed = page.locator(".chat-folder-fixed");
   const create = async (button, expected) => {
@@ -2630,32 +2630,33 @@ test("3di New chat repeats its last folder, including its own folder", async ({}
     for (const folder of projects) {
       await mkdir(folder, { recursive: true });
     }
+    let picked = projects[0];
+    await page.route("**/api/folder-picker", route => route.fulfill({ json: { path: picked } }));
     await page.goto(`${f.base}/chat?setup=skip`);
-    await page.evaluate(async folders => {
-      const bus = await import("/static/js/bus.js");
-      for (const folder of folders) await bus.api("/api/sessions", { folder });
-      bus.reduce({ type: "snapshot", data: await bus.api("/api/state", undefined, "GET") });
-    }, projects);
-    await picker.click();
-    await expect(menu.getByRole("button", { name: "Studio", exact: true })).toBeVisible();
-    await create(menu.getByRole("button", { name: "Workshop", exact: true }), projects[1]);
-    await picker.click();
-    const ownChoice = menu.getByRole("button", { name: own, exact: true });
-    await expect(ownChoice).toBeVisible();
-    await expect(ownChoice).toHaveJSProperty("title", "");
+    for (const folder of projects) {
+      picked = folder;
+      await picker.click();
+      await expect(menu.getByRole("button")).toHaveCount(1);
+      const project = await create(menu.getByRole("button", { name: "Choose folder…", exact: true }), folder);
+      await sendTurn(project);
+    }
+    const first = await create(newChat, own);
+    await sendTurn(first);
+    const folders = page.locator(".chat-list-group.recent .chat-list-folder");
     for (const [width, height] of [[390, 720], [1280, 860]]) {
       await page.setViewportSize({ width, height });
-      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".chat-new-folder-menu"))).toEqual([]);
+      for (const label of ["Studio", "Workshop", "Own folder"]) {
+        const plus = folders.getByRole("button", { name: `New chat in ${label}`, exact: true });
+        await expect(plus).toBeVisible();
+        const box = await plus.boundingBox();
+        expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
+      }
       await page.screenshot({ path: testInfo.outputPath(`new-chat-own-folder-${width}.png`) });
     }
-    const first = await create(ownChoice, own);
-    await sendTurn(first);
+    const project = await create(folders.getByRole("button", { name: "New chat in Studio", exact: true }), projects[0]);
+    await sendTurn(project);
     await page.reload();
     expect(await create(newChat, own)).not.toBe(first);
-    await picker.click();
-    const project = await create(menu.getByRole("button", { name: "Studio", exact: true }), projects[0]);
-    await sendTurn(project);
-    expect(await create(newChat, projects[0])).not.toBe(project);
   } finally {
     await f.stop();
   }

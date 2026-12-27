@@ -39,12 +39,13 @@ body.chat-list-visible .etch-current {
 .chat-list-group-name,.chat-list-folder > summary { position:relative;display:flex;align-items:center;gap:8px;min-height:calc(var(--lead-tight) + 4px);padding-inline:8px;color:color-mix(in srgb,var(--ink) 65%,var(--mute));font:600 calc(var(--ct) * 5 / 6)/var(--lead-tight) var(--sans);letter-spacing:.09em;text-transform:uppercase; }
 .chat-list-group-name::after,.chat-list-folder > summary::after { content:"";flex:1;min-width:0;height:1px;background:rgba(112,125,139,.28); }
 .chat-list-folder-name { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
-.chat-list-folder > summary { cursor: pointer; }
+.chat-list-folder > summary { cursor:pointer; padding-inline-end:32px; }
+.chat-list-folder > summary:has(> .chat-list-group-more) { padding-inline-end:56px; }
 .chat-list .chat-list-folder-action,.chat-list .chat-list-folder-delete { align-self:stretch; margin-left:auto; min-width:24px; min-height:0; padding:0 4px; background:transparent; }
 .chat-list .chat-list-folder-action:hover,.chat-list .chat-list-folder-delete:hover { background:transparent; }
 .chat-list-group-name > .chat-list-folder-action { position:absolute;top:50%;width:24px;height:24px;min-height:24px;transform:translateY(-50%); }
 .chat-list-group-name > .chat-list-folder-action:not(.chat-list-new) { right:0; }
-.chat-list-folder > summary .chat-list-folder-action,.chat-list-folder > summary .chat-list-folder-delete { visibility:hidden; }
+.chat-list-folder > summary .chat-list-folder-action:not(.chat-list-folder-new),.chat-list-folder > summary .chat-list-folder-delete { visibility:hidden; }
 .chat-list-folder > summary:hover .chat-list-folder-action,.chat-list-folder > summary:hover .chat-list-folder-delete,.chat-list-folder > summary:focus .chat-list-folder-action,.chat-list-folder > summary:focus .chat-list-folder-delete,.chat-list-folder > summary:focus-within .chat-list-folder-action,.chat-list-folder > summary:focus-within .chat-list-folder-delete { visibility:visible; }
 .chat-list-folder-action svg { display: block; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: square; stroke-linejoin: miter; }
 .chat-list-folder-action + .chat-list-folder-action,.chat-list-folder-action + .chat-list-folder-delete { margin-left: 0; }
@@ -86,8 +87,8 @@ html[data-chat-list-wrap="true"] .chat-list-group-name,
 html[data-chat-list-wrap="true"] .chat-list-folder > summary { height:calc(var(--lead-tight) * 2 + 4px); }
 html[data-chat-list-wrap="true"] .chat-list-row .chat-list-name { height:100%; overflow-wrap:anywhere; text-overflow:clip; white-space:normal; }
 html[data-chat-list-wrap="true"] .chat-list-row .chat-list-more { height:100%; }
-.chat-list-row .chat-list-name.working { color:transparent;background-image:linear-gradient(90deg,var(--ink) 0 38%,var(--signal) 47%,var(--signal) 53%,var(--ink) 62% 100%);background-position:75% 0;background-size:300% 100%;background-clip:text;animation:chat-name-pulse 1.6s ease-in-out infinite alternate;animation-delay:var(--chat-pulse-delay,0ms); }
-@keyframes chat-name-pulse { from { background-position:75% 0; } to { background-position:25% 0; } }
+.chat-list .chat-list-working { flex:none; margin-inline-start:8px; color:var(--signal); }
+.chat-list .chat-list-working i { width:.23em; height:.23em; }
 .agent-chat-rename-form { min-width:0; height:calc(var(--lead-tight) + 4px); }
 .agent-chat-rename-input { display:block; width:100%; height:100%; min-width:0; padding:2px 4px 1px; color:var(--ink); background:transparent; border:0; border-bottom:1px solid var(--signal); border-radius:0; outline:0; font:400 var(--ct)/var(--lead-tight) var(--sans); }
 .chat-list-folder-editor { margin:0 4px; }
@@ -1506,7 +1507,8 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 /* item 3ch: one rule for every row kind — a name takes the row's whole width to the panel's edge, and
    a control lies over the end of it while shown and takes no width while not (list-names.test.mjs) */
 .chat-list .chat-list-group-more,.chat-list-folder > summary > .chat-list-folder-new { position:absolute;top:0;right:4px;width:24px;height:24px;min-height:24px;margin:0;padding:0;visibility:hidden;background:var(--bezel);text-align:center;letter-spacing:0; }
-.chat-list-folder > summary > .chat-list-folder-new { right:28px; }
+.chat-list-folder > summary > .chat-list-folder-new { visibility:visible; }
+.chat-list-folder > summary > .chat-list-group-more { right:28px; }
 .chat-list-folder > summary > .chat-list-folder-new:hover { background:var(--bezel); }
 .chat-list .chat-list-group-more { color:var(--mute); }
 .chat-list-group > summary { padding-inline-end:0; }

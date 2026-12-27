@@ -68,6 +68,13 @@ func (s *Chats) Create(ctx context.Context, body CreateInput, paired bool) (int,
 	if runnable, reason := s.registry.AgentRoleRunnable(body.AgentID, role); body.ConnectionID == "" && !runnable {
 		return 0, nil, refuse(400, reason, "agent_id")
 	}
+	if !paired && body.ConnectionID == "" && role == "b" && d.NewChatFallback != nil {
+		if alternate := d.NewChatFallback(body.AgentID, role); alternate != "" {
+			if runnable, _ := s.registry.ConnectionRunnable(alternate); runnable {
+				body.ConnectionID = alternate
+			}
+		}
+	}
 	var item *session.Session
 	var err error
 	if body.Folder != "" {

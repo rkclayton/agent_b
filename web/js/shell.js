@@ -6,7 +6,7 @@ import { requestNavigation } from "./navigation-guard.js";
 import { surfaceForPage } from "./surfaces.js";
 import { connectionHealth } from "./settings-connections.js";
 import { beginNavigation } from "./navigation-telemetry.js";
-import { arrangeChats, chatFolder, locationAction, menuLabels, OWN_FOLDER, panelDrag, recentFirst } from "./chat-list.js";
+import { arrangeChats, chatFolder, locationAction, menuLabels, panelDrag, recentFirst } from "./chat-list.js";
 import { registerMenu } from "./menu-behavior.js";
 import { requestConfirmation } from "./card.js";
 import { createAppMenus } from "./app-menus.js";
@@ -105,46 +105,20 @@ function createShell(options = {}) {
   const menuControllers = new WeakMap();
   const newFolderController = registerMenu(newFolderMenu, { anchor: newFolderButton });
   menuControllers.set(newFolderMenu, newFolderController);
-  const folderHistoryKey = "agentb.new-chat-folders";
-  let folderHistory = [];
-  try {
-    const saved = JSON.parse(localStorage.getItem(folderHistoryKey) || "[]");
-    if (Array.isArray(saved)) folderHistory = saved.filter(path => typeof path === "string").slice(0, 6);
-  } catch {}
   const folderKey = path => path.replace(/\\/g, "/").replace(/\/$/, "").toLowerCase();
-  const recentFolders = () => {
-    const paths = new Map();
-    let projectCount = 0;
-    for (const path of [...folderHistory, ...Object.values(store.sessions).sort(recentFirst).map(chat => chatFolder(chat).path)]) {
-      const key = folderKey(path);
-      if (paths.has(key) || (path && projectCount === 5)) continue;
-      paths.set(key, path);
-      if (path) projectCount++;
-      if (paths.size === 6) break;
-    }
-    paths.set("", "");
-    return [...paths.values()];
-  };
   const newInFolder = path => void createChat("agent_b", null, path);
-  newChatButton.onclick = () => newInFolder(recentFolders()[0]);
+  newChatButton.onclick = () => newInFolder("");
   newFolderButton.onclick = () => {
     if (!newFolderMenu.hidden) return void newFolderController.close();
-    const folders = recentFolders();
-    const options = folders.map(path => {
-      const name = path ? path.split(/[\\/]/).filter(Boolean).at(-1) || path : OWN_FOLDER;
-      const choice = button(name, path || name, "chat-list-menu-action");
-      choice.prepend(shapeIcon("folder")); choice.onclick = () => { newFolderController.close(); newInFolder(path); };
-      return choice;
-    });
     const choose = button("Choose folder…", "Choose folder…", "chat-list-menu-action");
     choose.onclick = async () => {
       newFolderController.close();
       try {
-        const { path } = await api("/api/folder-picker", { initial: folders.find(Boolean) || "" });
+        const { path } = await api("/api/folder-picker", { initial: chatFolder(store.sessions[store.selection.session_id]).path });
         if (path) newInFolder(path);
       } catch (error) { report(error.message); }
     };
-    newFolderMenu.replaceChildren(...options, choose);
+    newFolderMenu.replaceChildren(choose);
     revealMenu(newFolderMenu, newFolderButton);
   };
   let chatTree = { folders: [], chats: [] };
@@ -549,7 +523,6 @@ function createShell(options = {}) {
     const arranged = arrangeChats(store.sessions, chatTree);
     // The keyed row nodes persist, but their groups are detached briefly while order is reconciled.
     // Keep a working row on the wall-clock phase through that detach (2wn).
-    const pulseDelay = `-${performance.now() % 4800}ms`;
     chatList.replaceChildren();
     listTop = node("div", "chat-list-top-row"); listTop.append(listActions); chatList.append(listTop);
     const clearListError = () => { listError = null; for (const error of chatList.querySelectorAll(".chat-list-row-error")) error.remove(); };
@@ -644,8 +617,11 @@ function createShell(options = {}) {
       const label = node("span", "chat-list-folder-name"); label.textContent = item.label;
       const tile = node("span", "chat-list-icon-tile");
       bindGroupToggle(details, heading, tile);
+      const addChat = iconButton("plus", `New chat in ${item.label}`, "chat-list-folder-action chat-list-folder-new");
+      addChat.disabled = newChatButton.disabled;
+      addChat.onclick = (event) => { event.preventDefault(); event.stopPropagation(); newInFolder(item.path); };
       if (item.base) {
-        heading.append(tile, label);
+        heading.append(tile, label, addChat);
         details.append(heading);
         parent.append(details);
         return details;
@@ -665,15 +641,12 @@ function createShell(options = {}) {
         const removal = button("Remove from category", "Remove this folder from the category", "chat-list-menu-action"); removal.onclick = () => { menuControllers.get(menu)?.close(); void assign(subject, place)({}); };
         menu.append(move, removal);
       });
-      const addChat = iconButton("plus", `New chat in ${item.label}`, "chat-list-folder-action chat-list-folder-new");
-      addChat.onclick = (event) => { event.preventDefault(); event.stopPropagation(); newInFolder(item.path); };
-      heading.append(tile, label, addChat, more);
+      heading.append(tile, label, more, addChat);
       details.append(heading, menu); parent.append(details); return details;
     };
     const renderRow = (session, parent, place, standalone = false) => {
       const meta = (chatTree.chats || []).find((chat) => chat.id === session.id) || {};
       const status = chatState(session);
-      const schedule = scheduleSummary(session.id);
       const renaming = !!renameState && renameState.id === session.id && (renameState.place || "recent") === place;
       const signature = JSON.stringify([session.id, place, standalone, chatRowText(session), displayedName(session), status, session.permissions, session.id === store.selection.session_id, (meta.categories || []).join(","), renaming]);
       const openRun = run => {
@@ -686,8 +659,6 @@ function createShell(options = {}) {
         existing._session = session; existing._meta = meta; oldRows.delete(`${place}|${session.id}`); parent.append(existing);
         const title = existing.querySelector(".chat-list-title");
         if (title) patchScheduleRobot(title, session.id, openRun);
-        existing.querySelector(".chat-list-name")?.classList.toggle("working", status === "running" && schedule.status !== "running");
-        if (status === "running") existing.querySelector(".chat-list-name")?.style.setProperty("--chat-pulse-delay", pulseDelay);
         const menu = existing.querySelector(".chat-list-row-menu"), more = existing.querySelector(".chat-list-more");
         if (menu && more) menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => { existing.classList.remove("menu-open"); listMenuClosed(); } }));
         return existing;
@@ -697,10 +668,7 @@ function createShell(options = {}) {
       const name = button(optimisticNames.has(session.id) ? displayedName(session) : chatRowText(session), displayedName(session), "chat-list-name");
 
       if (status === "offline") { name.classList.add("offline"); name.setAttribute("aria-description", "Model unreachable"); }
-      if (status === "running" && schedule.status !== "running") {
-        name.classList.add("working");
-        name.style.setProperty("--chat-pulse-delay", pulseDelay);
-      }
+      if (status === "running") name.setAttribute("aria-description", "Agent working");
       name.removeAttribute("title");
       const updateNameTitle = () => {
         const cut = name.scrollWidth > name.clientWidth;
@@ -750,6 +718,12 @@ function createShell(options = {}) {
       } else {
         const title = node("div", "chat-list-title");
         if(session.permissions==="contained"){const icon=createAgentRobot(document,{place:"chat"});updateAgentRobot(icon,{state:"running",contained:true});title.append(icon);}
+        if (status === "running") {
+          const pulse = node("span", "chat-list-working chat-queued-state");
+          pulse.setAttribute("aria-hidden", "true");
+          pulse.append(node("i"), node("i"), node("i"));
+          title.append(pulse);
+        }
         title.append(name);
         patchScheduleRobot(title, session.id, openRun);
         row.append(title);
@@ -1025,14 +999,10 @@ function createShell(options = {}) {
         sessionHeading.setAttribute("aria-expanded", "true");
         return null;
       }
-      const body = { agent_id: configuredID || agentID, connection_id: connectionID };
+      const body = { agent_id: configuredID || agentID };
+      if (chosenModel || configured || startupAgentID) body.connection_id = connectionID;
       if (folder) body.folder = folder;
       const result = await api("/api/sessions", body);
-      const usedFolder = folder || "";
-      const folders = [usedFolder, ...folderHistory.filter(path => folderKey(path) !== folderKey(usedFolder))];
-      const projects = folders.filter(Boolean).slice(0, 5);
-      folderHistory = folders.filter(path => !path || projects.includes(path));
-      try { localStorage.setItem(folderHistoryKey, JSON.stringify(folderHistory)); } catch {}
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
       startupAgentID = "";
       chosenModel = "";

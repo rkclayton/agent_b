@@ -26,6 +26,7 @@ type ProbeRun struct{ Cancel context.CancelFunc }
 type Checks struct {
 	availabilityMu sync.Mutex
 	availability   map[string]*availabilityState
+	answerOrder    uint64
 	Now            func() time.Time
 	probeMu        sync.Mutex
 	ProbeCancels   map[string]*ProbeRun

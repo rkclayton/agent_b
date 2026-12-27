@@ -167,6 +167,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Answer cut off | Output that reached its limit or ceiling is kept and marked. When thinking consumes the full output limit before an answer, the stop detail names that limit. | `[truncated]` | connection context | not asked for; found 2026-11-29 |
 | Chat authorship | Recall names the author of each message. Internal notes stay separate from your words and the agent’s replies. After a compaction or a restart one sentence names what failed, by message ID, without repeating your words. A partial read alone does not keep an old task open. | Recall author | always | you 2026-12-15 “agent b put a harness note in a chat, thought it was from me and answered it”, item 38s |
 | Chat switch notice | A started chat shows one line between messages for the agent and model choices made in that gap. The line compares the route at the preceding message with the current route. Returning to that route removes the line. | `Agent · A → B · Model · X → Y` | chat | you 2026-12-27 “that should be covered in 1 line when switching”, item 3dl |
+| New chat folder and model | New chat opens in its own folder. Each folder row opens a chat in that folder. When the agent's default connection is unavailable, a new chat without an explicit model choice uses the configured connection that last answered successfully. | New chat, folder-row plus, Choose folder… | chat list | you 2026-12-27 “i want all folders to be treated equally” and “yes” to the last working model, item 3dm |
 | **Tool output** |  |  |  |  |
 | Cursor-paged reads | A page with no records repeats the cursor just used. The read ends as partial. | `empty page repeated its cursor` | service batch reads | planner, item 36w |
 | Command output | Capture reaches 1 MiB, or output exceeds the configured head and tail line allowance. | `output bytes omitted at the 1 MiB capture bound`, `lines omitted` | shell → output line limits; fixed capture bound | not asked for; found 2026-11-29 |
@@ -220,7 +221,7 @@ internal/chats 211 3aea01e9c2a84d1be7f831f6e3cd2ff4584a295dec5019a48ba3e82f6f267
 internal/chatstore 332 dc240d06e81447724e098d9b0bcd916dd609be185142eebcc1b7d0c9ccd57c32
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
 internal/config 527 5e074bfdde867fcbde668827ed60ad1a4a417b0b6a6d34f617f0b83666595819
-internal/connections 84 c10f10c30f4e78ccb1cbeda1e4152a1bc17d7ee68bd62acb40219425b2536e99
+internal/connections 88 9474c6a08ee9bfcede954974729ad8b653dfcc69466567c85a3eac4d48c7e844
 internal/context 120 73650ab6d83cd6d4dbec7094c4c88fb02b3f843e71a6028e54b58ea437fd38b1
 internal/credential 382 56f4dc861248f3e2d42663c8ee2d5f5d063d46ec8faa18f1951c59f80c000e6c
 internal/cron 341 14c8bbd118bfcbff955392d1dc87d6b870c8654ecb1c9cf32442508d9e4d1cd8
@@ -255,6 +256,6 @@ internal/telemetry 154 eaeb8edb924af7a9d110a2e4bf07f6b542864f930a823a4267276d3c4
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 3981 1360f50e85dc47ffbb4ab22fa56f1a98682a3ea8cca9f02c1c8231347bfbfcf0
 internal/updater 332 8facf93a7b6e96cf5c4aa08d764e46de12e6f3c278ac5c6be336d3eac9296a34
-internal/web 4005 ff39dbde529f721611a2b9da273f48a4cabd98a714ed81b6cc7fe9ea42ca81ff
+internal/web 4005 6e4f91864badd0da464ad643e56ab9cee9ed0c4ae50f4abd4215a7e65c73746d
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

@@ -30,8 +30,9 @@ type Deps struct {
 	// Root is the profile's chats folder.
 	Root string
 	// View is the projection and its writers, read under the server's lock.
-	View         func() (*projection.Store, *events.Writers)
-	DefaultAgent func() string
+	View            func() (*projection.Store, *events.Writers)
+	DefaultAgent    func() string
+	NewChatFallback func(agentID, role string) string
 	// RemoveCaptures removes the capture copies a chat put in workspace.
 	RemoveCaptures func(workspace string, item *session.Session) error
 }

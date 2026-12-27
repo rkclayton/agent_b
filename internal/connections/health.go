@@ -45,10 +45,12 @@ type Health struct {
 const healthEvery = time.Minute
 
 type availabilityState struct {
-	route    [sha256.Size]byte
-	at       time.Time
-	revision uint64
-	waiting  chan struct{}
+	route      [sha256.Size]byte
+	at         time.Time
+	revision   uint64
+	waiting    chan struct{}
+	lastAnswer uint64
+	realResult bool
 }
 
 func (s *Checks) time() time.Time {
@@ -82,6 +84,12 @@ func (s *Checks) RealResult(id string, answered bool) {
 	e := s.entry(c)
 	e.at = s.time()
 	e.revision++
+	e.realResult = true
+	e.lastAnswer = 0
+	if answered {
+		checks.answerOrder++
+		e.lastAnswer = checks.answerOrder
+	}
 	health := checks.Current(id)
 	if !answered {
 		health.Lamp, health.Word = "alarm", "unreachable"
@@ -90,6 +98,32 @@ func (s *Checks) RealResult(id string, answered bool) {
 	}
 	s.set(id, health)
 	checks.availabilityMu.Unlock()
+}
+
+// NewChatFallback selects a configured route that answered a real request.
+// Listing models can update availability but cannot make a route the last answer.
+func (s *Checks) NewChatFallback(preferred *config.Connection, candidates []config.Connection) string {
+	if preferred == nil {
+		return ""
+	}
+	s.availabilityMu.Lock()
+	defer s.availabilityMu.Unlock()
+	primary := s.availability[preferred.ID]
+	unanswered := primary != nil && primary.route == healthRoute(preferred) && primary.realResult && primary.lastAnswer == 0
+	if !unanswered && s.Current(preferred.ID).Lamp != "alarm" {
+		return ""
+	}
+	var best uint64
+	choice := ""
+	for _, candidate := range candidates {
+		state := s.availability[candidate.ID]
+		if candidate.ID == preferred.ID || state == nil || state.lastAnswer <= best ||
+			state.route != healthRoute(&candidate) || s.Current(candidate.ID).Lamp == "alarm" {
+			continue
+		}
+		best, choice = state.lastAnswer, candidate.ID
+	}
+	return choice
 }
 
 // The shared result cannot overwrite a newer real request or an edited route.

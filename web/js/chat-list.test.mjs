@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { arrangeChats, folderGroups, menuLabels, panelDrag, OWN_FOLDER } from "./chat-list.js";
+import { arrangeChats, folderGroups, menuLabels, panelDrag } from "./chat-list.js";
 
 const chat = (id, at, extra = {}) => ({ id, role: "b", last_activity: at, ...extra });
 
@@ -14,8 +14,9 @@ test("Recent is every chat by turn, categorized ones included, and workers absen
   const tree = { categories: [{ id: "pinned", name: "Pinned" }, { id: "t1", name: "Clients" }], chats: [{ id: "a", categories: ["pinned"] }, { id: "b" }, { id: "c", categories: ["t1"] }] };
   const list = arrangeChats(sessions, tree);
   assert.deepEqual(list.recent.map(({ id }) => id), ["b", "a", "c"]);
-  assert.deepEqual(list.recentGroups.map((item) => item.kind === "chat" ? item.chat.id : item.name), ["chats", "app"]);
-  assert.deepEqual(list.recentGroups[1].chats.map(({ id }) => id), ["b", "a"]);
+  assert.deepEqual(list.recentGroups.map(({ name }) => name), ["app", "Own folder"]);
+  assert.deepEqual(list.recentGroups[0].chats.map(({ id }) => id), ["b", "a"]);
+  assert.deepEqual(list.recentGroups[1].chats.map(({ id }) => id), ["c"]);
   assert.deepEqual(list.categories.map(({ id }) => id), ["pinned", "t1"]);
   assert.deepEqual(list.categories[0].chats.map(({ id }) => id), ["a"]);
   assert.equal(list.recentGroups.some((item) => item.kind === "folder" && /scratch/.test(item.path)), false, "a scratch path is never a group");
@@ -40,7 +41,6 @@ test("folder groups rank by newest chat, tell same-named folders apart, ties sta
   assert.equal(groups.find((group) => group.path === "C:/one/site").label, "site · one");
   assert.deepEqual(groups.find((group) => group.path === "C:/one/site").chats.map(({ id }) => id), ["x3", "x1"]);
   assert.ok(groups.some((group) => group.label === "nested"), "a nested workspace stays its own group");
-  assert.equal(OWN_FOLDER, "This chat's own folder");
 });
 
 test("archived chats are omitted everywhere 2xt", () => {

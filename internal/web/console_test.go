@@ -147,6 +147,45 @@ func TestTwoNewChatClicksRecordTwoChatsCreated2qd(t *testing.T) {
 	}
 }
 
+func TestNewChatUsesMostRecentAnswerWhenDefaultIsUnreachable3dm(t *testing.T) {
+	server, _, writers, _, cfg, _ := consoleServer(t)
+	defer writers.Close()
+	cfg.Connections = append(cfg.Connections, runnableTestConnection("older"), runnableTestConnection("recent"))
+	server.checks.RealResult("older", true)
+	server.checks.RealResult("recent", true)
+	server.checks.RealResult("local", false)
+
+	create := func(body string) string {
+		t.Helper()
+		response := httptest.NewRecorder()
+		server.sessions(response, httptest.NewRequest(http.MethodPost, "/api/sessions", strings.NewReader(body)))
+		if response.Code != http.StatusCreated {
+			t.Fatalf("new chat: %d %s", response.Code, response.Body.String())
+		}
+		var created struct {
+			Session session.Snapshot
+		}
+		if err := json.NewDecoder(response.Body).Decode(&created); err != nil {
+			t.Fatal(err)
+		}
+		return created.Session.ConnectionID
+	}
+	if got := create(`{}`); got != "recent" {
+		t.Fatalf("unreachable default selected %q, want recent", got)
+	}
+	if got := create(`{"connection_id":"local"}`); got != "local" {
+		t.Fatalf("explicit selection changed to %q", got)
+	}
+	server.checks.RealResult("recent", false)
+	if got := create(`{}`); got != "older" {
+		t.Fatalf("failed alternate selected %q, want older", got)
+	}
+	server.checks.RealResult("local", true)
+	if got := create(`{}`); got != "local" {
+		t.Fatalf("answering default selected %q, want local", got)
+	}
+}
+
 func TestMissingSourceCreatesTheDefaultChat2sc(t *testing.T) {
 	server, registry, writers, _, _, _ := consoleServer(t)
 	defer writers.Close()

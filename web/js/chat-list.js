@@ -16,22 +16,26 @@ export function chatFolder(chat = {}, meta = {}) {
   return { key: meta.workspace_key || path.replace(/\\/g, "/").toLowerCase(), path, name: parts.at(-1) || path, parent: parts.at(-2) || "" };
 }
 
-// The private chat group comes first. Workspace groups rank by their newest
-// chat, with the parent name disambiguating equal workspace names.
+// Folder groups rank by their newest chat. An empty own folder stays available.
 export function folderGroups(chats, metadata = new Map(), includeBase = false) {
-  const base = { kind: "folder", base: true, key: "default", path: "", name: "chats", label: "chats", chats: [] };
+  const base = { kind: "folder", base: true, key: "default", path: "", name: "Own folder", label: "Own folder", chats: [] };
   const groups = new Map();
   for (const chat of [...chats].sort(recentFirst)) {
     const folder = chatFolder(chat, metadata.get(chat.id));
-    if (!folder.key) { base.chats.push(chat); continue; }
+    if (!folder.key) {
+      if (!groups.has(base.key)) groups.set(base.key, base);
+      base.chats.push(chat);
+      continue;
+    }
     if (!groups.has(folder.key)) groups.set(folder.key, { kind: "folder", ...folder, chats: [] });
     groups.get(folder.key).chats.push(chat);
   }
-  const items = [...groups.values()].sort((a, b) => recentFirst(a.chats[0], b.chats[0]) || a.key.localeCompare(b.key));
+  if (includeBase && !groups.has(base.key)) groups.set(base.key, base);
+  const items = [...groups.values()];
   const names = new Map();
   for (const item of items) names.set(item.name.toLowerCase(), (names.get(item.name.toLowerCase()) || 0) + 1);
   for (const item of items) item.label = names.get(item.name.toLowerCase()) > 1 && item.parent ? `${item.name} · ${item.parent}` : item.name;
-  return includeBase || base.chats.length ? [base, ...items] : items;
+  return items;
 }
 
 // The sidebar: Recent (automatic, by turn activity), then each category —

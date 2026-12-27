@@ -78,10 +78,10 @@ test("a phone's message shows on the PC as it happens 3df", async ({}, testInfo)
 
     // Stopped from the phone, both show it.
     await phone("message", { session_id: chat, text: "follow fixture 9 1000" });
-    await expect(page.locator(".chat-list-row .chat-list-name.working")).toHaveCount(1);
+    await expect(page.locator(".chat-list-row .chat-list-working")).toHaveCount(1);
     await phone("stop", { session_id: chat });
     await expect.poll(() => running(chat)).toBe(false);
-    await expect(page.locator(".chat-list-row .chat-list-name.working")).toHaveCount(0);
+    await expect(page.locator(".chat-list-row .chat-list-working")).toHaveCount(0);
 
     // Sent at the PC, it is drawn once.
     await page.locator("#chat-task").fill("typed at the PC"); await page.keyboard.press("Enter");
@@ -92,7 +92,7 @@ test("a phone's message shows on the PC as it happens 3df", async ({}, testInfo)
     // Another chat is open: its row says it runs, and the open chat does not move.
     await open(other);
     await phone("message", { session_id: chat, text: "follow fixture 3 1000" });
-    await expect(page.locator(".chat-list-row .chat-list-name.working")).toHaveCount(1);
+    await expect(page.locator(".chat-list-row .chat-list-working")).toHaveCount(1);
     await shot("4-other-chat");
     await expect(log).not.toContainText("follow fixture");
   } finally {

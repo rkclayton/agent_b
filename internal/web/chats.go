@@ -24,6 +24,11 @@ func (s *Server) chatDeps() chats.Deps {
 			defer s.mu.RUnlock()
 			return s.cfg.DefaultAgentID()
 		},
+		NewChatFallback: func(agentID, role string) string {
+			cfg := s.ConfigSnapshot()
+			preferred, _ := cfg.AgentConnection(agentID, role)
+			return s.checks.NewChatFallback(preferred, cfg.Connections)
+		},
 		RemoveCaptures: func(workspace string, item *session.Session) error {
 			return capturing.RemoveCopies(workspace, capturing.CopyOwner(item.ID, item.CreatedAt.UTC().Format(time.RFC3339Nano)))
 		},

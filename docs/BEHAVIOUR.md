@@ -32,6 +32,7 @@
 | A registered Windows installation starts or closes with Contained enabled | The dedicated runner service starts or stops. Folder entries and Git safe.directory entries that a crashed run left behind are taken away at start. An update that fails puts the earlier runner back. Pipe operations wait for a bounded startup transition and authenticate the service process. | Settings → Permissions. |
 | You sign in to Windows or Linux, or start agent_b by hand | The Windows startup entry launches in the background. A native Close can leave a local marker that skips Windows sign-in launch until a manual start or enabling Start when I sign in clears it. The Linux desktop's per-user XDG autostart entry opens the native desktop window with its configured data root. | About shows the current platform's startup entry. It does not currently show the Windows marker. |
 | A model health check runs | It refreshes availability and server capacity from the configured connection. Queued runs can start when slots open. | Runs at once and connection status. No health interval setting. |
+| The Windows reader or picture browser closes | Edge has up to ten seconds to close its profile before its remaining processes are ended. | Reader and picture tools. |
 | A managed server starts, becomes idle or agent_b closes | agent_b checks readiness at its local server or configured host. It can stop a managed server it started and close its managed processes on shutdown. | Stop when idle and the connection's start and stop controls. |
 | A schedule becomes due | A minute check can dispatch the saved job. A job with "Only run when" set first sends one GET to the saved service you chose, with its stored credential and no model, and starts only when that returns something. The run waits for a model, enforces the job time limit and records the result. | Schedules and scheduled run time. |
 | A task waits or times out | Run, approval, network retry, shell, connector and cleanup timers advance or end local work. Connector and model requests use their configured hosts. | The corresponding run, command or connection limits. |
@@ -108,6 +109,7 @@ model internal/web/measure.go 2
 model internal/web/server_connections.go 4
 model internal/web/skill_author.go 1
 timer cmd/harness/browser_command.go 3
+timer cmd/harness/browser_spawn_windows.go 1
 timer cmd/harness/cron.go 1
 timer cmd/harness/install_box_windows.go 1
 timer cmd/harness/install_mode.go 1

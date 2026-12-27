@@ -211,7 +211,8 @@ export function toolTick(sessionID, entry, thought = null, change = null) {
       }
       const detail = change ? changeDetail(entry, content) : { args: entry.args, content };
       const runtime = entry.result?.execution_identity;
-      view.pre.textContent = child ? delegateDetail(detail.args, child) : `${entry.name}${runtime ? ` · ${runtime}` : ""}${result ? ` · ${result}` : ""}${commandStatus ? ` · ${commandStatus}` : ""}${partial ? " · partial" : ""}${shortened}${providers}\narguments\n${JSON.stringify(detail.args, null, 2)}${detail.content ? `\n\nresult\n${detail.content}` : ""}`;
+      const executed = entry.result?.executed_command;
+      view.pre.textContent = child ? delegateDetail(detail.args, child) : `${entry.name}${runtime ? ` · ${runtime}` : ""}${result ? ` · ${result}` : ""}${commandStatus ? ` · ${commandStatus}` : ""}${partial ? " · partial" : ""}${shortened}${providers}\narguments\n${JSON.stringify(detail.args, null, 2)}${executed ? `\n\nPowerShell as run\n${executed}` : ""}${detail.content ? `\n\nresult\n${detail.content}` : ""}`;
       view.displayedResult = view.loaded;
       view.displayedError = view.loadError;
     }

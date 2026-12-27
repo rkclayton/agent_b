@@ -64,8 +64,8 @@ func (s *Shell) Description() string {
 func (s *Shell) Schema() map[string]any {
 	cfg := s.config()
 	properties := map[string]any{
-		"command":   map[string]any{"description": "Command text to execute in the working folder.", "type": "string"},
-		"timeout_s": map[string]any{"description": "Execution time limit in seconds; omit for the configured command timeout.", "type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS},
+		"command":      map[string]any{"description": "Command text to execute in the working folder.", "type": "string"},
+		"timeout_s":    map[string]any{"description": "Execution time limit in seconds; omit for the configured command timeout.", "type": "integer", "default": cfg.TimeoutS, "maximum": cfg.MaxTimeoutS},
 		"deliverables": deliverablesSchema(), "purpose": purposeSchema(), "intent": commandIntentSchema()}
 	addDirectLaunchSchema(properties)
 	return map[string]any{"type": "object", "properties": properties}
@@ -165,6 +165,9 @@ func (s *Shell) call(ctx context.Context, item *session.Session, args map[string
 	}
 	detail = waitShellProcess(ctx, process, timeout, cfg, output)
 	annotateCommandOutcome(&detail, item, args, command, workspace, commandExecutionScope(workspace, host.Executable, commandActor()), nil)
+	if executed != command {
+		detail.Metadata["executed_command"] = executed
+	}
 	changes.finish(ctx, detail)
 	return powerShellTextWriteNotice(host, command, detail)
 }

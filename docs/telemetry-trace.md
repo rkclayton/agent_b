@@ -1187,13 +1187,17 @@ awaiting the intake; the PC's allow-list does not send them:
 | `phone.chat_folder` | `result`, `reason` |
 | `visualization.frame` | `outcome`, `filled`, `not_drawn`, `reason`, `elapsed_ms` |
 
-## Install and setup diagnostics (397, local until receiver admission)
+## Install and setup diagnostics (397)
 
-The following three schema 1 event types await receiver admission. Each carries the normal type and at fields. Do not enable delivery before admission. No messages, addresses, paths, identifiers, models, request values or server text are allowed.
+These schema 1 event types carry the normal type and at fields. No messages, addresses, paths, identifiers, models, request values or server text are allowed. The Windows client sends retained update.stall records when its diagnostics sender starts.
 
 - `install.result` has action install|update|uninstall, stage download|verify|stop-old|copy|register|start, outcome ok|failed|cancelled, failure_class none|access|locked|disk_full|network|timeout|signature|port_busy|settings|process_exit|other, from and to (numeric vN.N.N or unknown), duration_ms (0–86400000).
 - `first_run.step` carries only the fixed O180 step, outcome, duration and optional way, reason and counts. `first_run.score` carries only the formula revision, score bands, token-count band and load state (see docs/TELEMETRY.md).
 - `setup.step` has step opened|address_entered|models_listed|model_chosen|test_sent|test_answered|connection_saved|first_chat_sent, outcome ok|failed, server_kind llama.cpp|vLLM|Ollama|OpenAI-compatible|unknown, failure_class none|unreachable|tls|auth|http_4xx|http_5xx|timeout|refused_params|model_missing|other. Only refused_params includes field temperature|top_p|top_k|min_p|seed|max_tokens|max_completion_tokens|presence_penalty|frequency_penalty|repeat_penalty|reasoning_effort|stream_options|tools|tool_choice.
 - `update.stall` has from and to as above and reason auto_update_off|user_postponed|run_in_progress|download_failed|other. Auto check is distinct from automatic installation. An unanswered offer does not prove a postponement.
+
+```json vector:update.stall
+{"type":"update.stall","at":"2026-12-16T03:02:00Z","from":"v1.62.545","to":"v1.62.546","reason":"download_failed"}
+```
 
 At most 64 local entries survive. A data purge removes them. Setup collection requires diagnostics to be on. Delivery requires consent and acknowledgement before clearing an entry. The existing install event reports a retained install or update using only step, class, from and to. An accepted batch clears the corresponding slot. Existing install successes without a phase use step finish.

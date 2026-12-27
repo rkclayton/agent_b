@@ -14,9 +14,10 @@ import (
 	"time"
 )
 
-// These records stay local until the receiver admits the three event types.
 // A fixed slot ring survives a failed setup, without rewriting older entries.
 const pendingSlots = 64
+
+const stallReasons = "auto_update_off user_postponed run_in_progress download_failed other"
 
 var pendingMu sync.Mutex
 var lastAttempt time.Time
@@ -101,7 +102,7 @@ func RecordAttempt(root, action, phase, from, to, outcome, detail string, starte
 	savePending(root, map[string]any{"type": "install.result", "action": fixed(action, "update uninstall", "install"), "stage": stage, "from": resultVersion(from), "to": resultVersion(to), "outcome": outcome, "failure_class": failure, "duration_ms": max(0, min(time.Since(started).Milliseconds(), 86400000))})
 }
 func RecordStall(root, from, to, reason string) {
-	savePending(root, map[string]any{"type": "update.stall", "from": resultVersion(from), "to": resultVersion(to), "reason": fixed(reason, "auto_update_off user_postponed run_in_progress download_failed", "other")})
+	savePending(root, map[string]any{"type": "update.stall", "from": resultVersion(from), "to": resultVersion(to), "reason": fixed(reason, stallReasons, "other")})
 }
 
 const setupFields = "temperature top_p top_k min_p seed max_tokens max_completion_tokens presence_penalty frequency_penalty repeat_penalty reasoning_effort stream_options tools tool_choice"
@@ -159,9 +160,9 @@ func SetupFailure(detail string) (string, string) {
 	return "other", ""
 }
 
-// ReplayAttempts projects only the already admitted install fields. Recheck
+// ReplayAttempts projects only admitted install and update stall fields. Recheck
 // every word read from disk. Never forward a local record wholesale.
-func ReplayAttempts(root string, offer func(string, map[string]any, func()) bool) bool {
+func ReplayAttempts(root string, offer func(kind, at string, data map[string]any, ack func()) bool) bool {
 	if root == "" {
 		return false
 	}
@@ -176,22 +177,33 @@ func ReplayAttempts(root string, offer func(string, map[string]any, func()) bool
 		if err != nil {
 			continue
 		}
-		var row struct{ Type, At, Action, Stage, Outcome, From, To string }
+		var row struct{ Type, At, Action, Stage, Outcome, From, To, Reason string }
 		err = json.NewDecoder(io.LimitReader(f, 1024)).Decode(&row)
 		f.Close()
-		if err != nil || row.Type != "install.result" || (row.Action != "install" && row.Action != "update") || (row.Outcome != "ok" && row.Outcome != "failed") {
+		if err != nil {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, row.At)
 		if err != nil || at.UTC().Format(time.RFC3339Nano) != row.At {
 			continue
 		}
-		stage := fixed(row.Stage, "download verify stop-old copy register start", "")
-		if stage == "" {
+		var kind string
+		data := map[string]any{"from": resultVersion(row.From), "to": resultVersion(row.To)}
+		switch row.Type {
+		case "update.stall":
+			kind = row.Type
+			data["reason"] = fixed(row.Reason, stallReasons, "other")
+		case "install.result":
+			stage := fixed(row.Stage, "download verify stop-old copy register start", "")
+			if stage == "" || (row.Action != "install" && row.Action != "update") || (row.Outcome != "ok" && row.Outcome != "failed") {
+				continue
+			}
+			kind = "install"
+			data["step"], data["class"] = stage, row.Outcome
+		default:
 			continue
 		}
-		data := map[string]any{"step": stage, "class": row.Outcome, "from": resultVersion(row.From), "to": resultVersion(row.To)}
-		if offer(row.At, data, func() {
+		if offer(kind, row.At, data, func() {
 			pendingMu.Lock()
 			defer pendingMu.Unlock()
 			f, err := os.Open(path)

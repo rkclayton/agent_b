@@ -1,7 +1,9 @@
 package tools
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -10,8 +12,7 @@ import (
 	"harness/internal/session"
 )
 
-// The PowerShell that runs is the PowerShell the card shows: the only thing before it is
-// the fixed line that makes the console write UTF-8.
+// The tool detail shows the same command the PowerShell process reports.
 func TestTheCommandThatRunsIsTheCommandShown3dh(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows PowerShell hosts")
@@ -25,14 +26,22 @@ func TestTheCommandThatRunsIsTheCommandShown3dh(t *testing.T) {
 	chat := &session.Session{ID: "fixture", Workspace: root, Run: session.RunState{RunID: "fixture"}}
 	// each command prints its own command line, as Windows started it
 	const ownLine = `(Get-CimInstance Win32_Process -Filter "ProcessId=$PID").CommandLine`
-	for _, command := range []string{
-		`cmd.exe /d /c 'exit /b 0'; cmd.exe /d /c 'exit /b 0'; ` + ownLine,
-		`cmd.exe /d /c 'echo one' | Select-Object -Last 1; ` + ownLine,
+	for _, tc := range []struct{ host, command, executed string }{
+		{"pwsh.exe", `Write-Output one; ` + ownLine, `Write-Output one; ` + ownLine},
+		{filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+			`Write-Output one && ` + ownLine,
+			`Write-Output one; if ($?) { ` + ownLine + ` }`},
 	} {
-		detail := NewShell(cfg).CallDetailed(t.Context(), chat, map[string]any{"command": command})
-		want := strings.ReplaceAll(powerShellUTF8Output+command, `"`, `\"`)
-		if detail.Err != nil || !strings.Contains(strings.ReplaceAll(detail.Content, "\r\n", "\n"), want) {
-			t.Fatalf("ran something else than %q: %v\n%s", command, detail.Err, detail.Content)
+		if shellCommandName(tc.host) == "powershell" {
+			findInstalled := powerShell7
+			powerShell7 = func() string { return "" }
+			t.Cleanup(func() { powerShell7 = findInstalled })
+		}
+		cfg.Command[0] = tc.host
+		detail := NewShell(cfg).CallDetailed(t.Context(), chat, map[string]any{"command": tc.command})
+		shown, _ := detail.Metadata["executed_command"].(string)
+		if detail.Err != nil || shown != powerShellUTF8Output+tc.executed || !strings.Contains(detail.Content, strings.ReplaceAll(shown, `"`, `\"`)) {
+			t.Fatalf("host %s, command shown %q: %v\n%s", tc.host, shown, detail.Err, detail.Content)
 		}
 	}
 }

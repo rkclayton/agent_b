@@ -329,9 +329,9 @@ First run (3cx, server O180) sends `first_run.step` when leaving a step. `step`:
 {"type":"first_run.score","at":"2026-12-23T00:01:00Z","formula":1,"score":7,"speed":5,"first_answer":6,"context":4,"tools":9,"memory":3,"prompt":"1k_4k","load":"warm"}
 ```
 
-## Install and setup diagnostics (397, local until receiver admission)
+## Install and setup diagnostics (397)
 
-The following three schema 1 event types await receiver admission. Each carries the normal type and at fields. Do not enable delivery before admission. No messages, addresses, paths, identifiers, models, request values or server text are allowed.
+These schema 1 event types carry the normal type and at fields. No messages, addresses, paths, identifiers, models, request values or server text are allowed. The Windows client sends retained update.stall records when its diagnostics sender starts.
 
 - `install.result` has action install|update|uninstall, stage download|verify|stop-old|copy|register|start, outcome ok|failed|cancelled, failure_class none|access|locked|disk_full|network|timeout|signature|port_busy|settings|process_exit|other, from and to (numeric vN.N.N or unknown), duration_ms (0–86400000).
 - `setup.step` has step opened|address_entered|models_listed|model_chosen|test_sent|test_answered|connection_saved|first_chat_sent, outcome ok|failed, server_kind llama.cpp|vLLM|Ollama|OpenAI-compatible|unknown, failure_class none|unreachable|tls|auth|http_4xx|http_5xx|timeout|refused_params|model_missing|other. Only refused_params includes field temperature|top_p|top_k|min_p|seed|max_tokens|max_completion_tokens|presence_penalty|frequency_penalty|repeat_penalty|reasoning_effort|stream_options|tools|tool_choice.

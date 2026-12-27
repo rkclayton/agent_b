@@ -223,6 +223,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   on PATH or at the standard install path, and the description says `&&` and `||` work;
   with only Windows PowerShell 5.1 the tool rewrites those two operators before execution — `a && b` to `a; if ($?) { b }` and `a || b` to `a;
   if (-not $?) { b }` — at the top level only, never inside quotes, parentheses or script blocks, and the description says so.
+  The local tool detail shows the PowerShell command supplied to the process, including the console encoding setup and any chain rewrite.
   A command that is not PowerShell is run and described exactly as configured.
   The capability probe's findings carry one host line naming which shell backs the tool. `run_script powershell` uses the same resolved interpreter;
   script source is never rewritten. The tool uses the current user network access;

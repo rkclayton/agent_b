@@ -6,7 +6,7 @@ import { requestNavigation } from "./navigation-guard.js";
 import { surfaceForPage } from "./surfaces.js";
 import { connectionHealth } from "./settings-connections.js";
 import { beginNavigation } from "./navigation-telemetry.js";
-import { arrangeChats, chatFolder, locationAction, menuLabels, panelDrag, recentFirst } from "./chat-list.js";
+import { arrangeChats, chatFolder, locationAction, menuLabels, OWN_FOLDER, panelDrag, recentFirst } from "./chat-list.js";
 import { registerMenu } from "./menu-behavior.js";
 import { requestConfirmation } from "./card.js";
 import { createAppMenus } from "./app-menus.js";
@@ -109,24 +109,30 @@ function createShell(options = {}) {
   let folderHistory = [];
   try {
     const saved = JSON.parse(localStorage.getItem(folderHistoryKey) || "[]");
-    if (Array.isArray(saved)) folderHistory = saved.filter(path => typeof path === "string").slice(0, 5);
+    if (Array.isArray(saved)) folderHistory = saved.filter(path => typeof path === "string").slice(0, 6);
   } catch {}
   const folderKey = path => path.replace(/\\/g, "/").replace(/\/$/, "").toLowerCase();
   const recentFolders = () => {
     const paths = new Map();
+    let projectCount = 0;
     for (const path of [...folderHistory, ...Object.values(store.sessions).sort(recentFirst).map(chat => chatFolder(chat).path)]) {
-      if (path && !paths.has(folderKey(path))) paths.set(folderKey(path), path);
-      if (paths.size === 5) break;
+      const key = folderKey(path);
+      if (paths.has(key) || (path && projectCount === 5)) continue;
+      paths.set(key, path);
+      if (path) projectCount++;
+      if (paths.size === 6) break;
     }
+    paths.set("", "");
     return [...paths.values()];
   };
   const newInFolder = path => void createChat("agent_b", null, path);
-  newChatButton.onclick = () => newInFolder(recentFolders()[0] || "");
+  newChatButton.onclick = () => newInFolder(recentFolders()[0]);
   newFolderButton.onclick = () => {
     if (!newFolderMenu.hidden) return void newFolderController.close();
     const folders = recentFolders();
     const options = folders.map(path => {
-      const choice = button(path.split(/[\\/]/).filter(Boolean).at(-1) || path, path, "chat-list-menu-action");
+      const name = path ? path.split(/[\\/]/).filter(Boolean).at(-1) || path : OWN_FOLDER;
+      const choice = button(name, path || name, "chat-list-menu-action");
       choice.prepend(shapeIcon("folder")); choice.onclick = () => { newFolderController.close(); newInFolder(path); };
       return choice;
     });
@@ -134,7 +140,7 @@ function createShell(options = {}) {
     choose.onclick = async () => {
       newFolderController.close();
       try {
-        const { path } = await api("/api/folder-picker", { initial: folders[0] || "" });
+        const { path } = await api("/api/folder-picker", { initial: folders.find(Boolean) || "" });
         if (path) newInFolder(path);
       } catch (error) { report(error.message); }
     };
@@ -994,9 +1000,9 @@ function createShell(options = {}) {
 
   // item 34b check 5: an open chat with no turn yet is the new chat; asking for
   // another does nothing — no new session, no focus move, no redraw.
-  function createChat(agentID = "agent_b", configured = null, folder = "") {
+  function createChat(agentID = "agent_b", configured = null, folder) {
     // a folder chosen while another chat is being made gets its own chat after it
-    if (creatingChat && folder && folderKey(folder) !== creatingFolder) return creatingChat.then(() => createChat(agentID, configured, folder));
+    if (creatingChat && folder !== undefined && folderKey(folder) !== creatingFolder) return creatingChat.then(() => createChat(agentID, configured, folder));
     if (!creatingChat) {
       creatingFolder = folder ? folderKey(folder) : "";
       creatingChat = choosingAgent.then(() => openNewChat(agentID, configured, folder)).finally(() => { creatingChat = null; });
@@ -1006,7 +1012,7 @@ function createShell(options = {}) {
 
   async function openNewChat(agentID, configured, folder) {
     const source = store.sessions[store.selection.session_id] || null;
-    if (!configured && !startupAgentID && source?.role === "b" && isUnstartedChat(source) && (!folder || folderKey(chatFolder(source).path) === folderKey(folder))) return source;
+    if (!configured && !startupAgentID && source?.role === "b" && isUnstartedChat(source) && (folder === undefined || folderKey(chatFolder(source).path) === folderKey(folder))) return source;
     try {
       const configuredID = configured ? agentKey(configured) : startupAgentID || pendingSessionAgents.get(source?.id) || agentKey(configuredAgent(source));
       const agentRecord = configured || (store.config.agents || []).find(value => agentKey(value) === (configuredID || agentID));
@@ -1022,10 +1028,11 @@ function createShell(options = {}) {
       const body = { agent_id: configuredID || agentID, connection_id: connectionID };
       if (folder) body.folder = folder;
       const result = await api("/api/sessions", body);
-      if (folder) {
-        folderHistory = [folder, ...folderHistory.filter(path => folderKey(path) !== folderKey(folder))].slice(0, 5);
-        try { localStorage.setItem(folderHistoryKey, JSON.stringify(folderHistory)); } catch {}
-      }
+      const usedFolder = folder || "";
+      const folders = [usedFolder, ...folderHistory.filter(path => folderKey(path) !== folderKey(usedFolder))];
+      const projects = folders.filter(Boolean).slice(0, 5);
+      folderHistory = folders.filter(path => !path || projects.includes(path));
+      try { localStorage.setItem(folderHistoryKey, JSON.stringify(folderHistory)); } catch {}
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
       startupAgentID = "";
       chosenModel = "";

@@ -2598,6 +2598,68 @@ test("3ba retired identity controls are absent and folder approvals remain", asy
   } finally { await page.close(); }
 });
 
+test("3di New chat repeats its last folder, including its own folder", async ({}, testInfo) => {
+  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: process.env.AGENTB_TEST_APP_ROOT || repo, data: join(root, "data-3di") });
+  const page = await f.context.newPage();
+  const projects = [join(root, "Studio"), join(root, "Workshop")];
+  const own = "This chat's own folder";
+  const picker = page.getByRole("button", { name: "New chat folder", exact: true });
+  const newChat = page.getByRole("button", { name: "New chat", exact: true });
+  const menu = page.locator(".chat-new-folder-menu");
+  const fixed = page.locator(".chat-folder-fixed");
+  const create = async (button, expected) => {
+    const created = page.waitForResponse(response =>
+      new URL(response.url()).pathname === "/api/sessions" && response.request().method() === "POST");
+    await button.click();
+    const response = await created;
+    expect(response.ok()).toBe(true);
+    const { session } = await response.json();
+    expect(Boolean(session.scratch)).toBe(expected === own);
+    await expect(fixed).toHaveAccessibleName(`Folder: ${expected === own ? "this chat's own" : expected.split(/[\\/]/).at(-1)}`);
+    return session.id;
+  };
+  const sendTurn = async id => {
+    await page.locator("#chat-task").fill("Reply with a short greeting.");
+    await page.locator("#chat-send").click();
+    await expect.poll(async () => {
+      const session = (await f.getState()).sessions[id];
+      return session?.run?.status === "idle" && session.history_total >= 2;
+    }).toBe(true);
+  };
+  try {
+    for (const folder of projects) {
+      await mkdir(folder, { recursive: true });
+    }
+    await page.goto(`${f.base}/chat?setup=skip`);
+    await page.evaluate(async folders => {
+      const bus = await import("/static/js/bus.js");
+      for (const folder of folders) await bus.api("/api/sessions", { folder });
+      bus.reduce({ type: "snapshot", data: await bus.api("/api/state", undefined, "GET") });
+    }, projects);
+    await picker.click();
+    await expect(menu.getByRole("button", { name: "Studio", exact: true })).toBeVisible();
+    await expect(menu.getByRole("button", { name: "Workshop", exact: true })).toBeVisible();
+    const ownChoice = menu.getByRole("button", { name: own, exact: true });
+    await expect(ownChoice).toBeVisible();
+    await expect(ownChoice).toHaveJSProperty("title", "");
+    for (const [width, height] of [[390, 720], [1280, 860]]) {
+      await page.setViewportSize({ width, height });
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".chat-new-folder-menu"))).toEqual([]);
+      await page.screenshot({ path: testInfo.outputPath(`new-chat-own-folder-${width}.png`) });
+    }
+    const first = await create(ownChoice, own);
+    await sendTurn(first);
+    await page.reload();
+    expect(await create(newChat, own)).not.toBe(first);
+    await picker.click();
+    const project = await create(menu.getByRole("button", { name: "Studio", exact: true }), projects[0]);
+    await sendTurn(project);
+    expect(await create(newChat, projects[0])).not.toBe(project);
+  } finally {
+    await f.stop();
+  }
+});
+
 test("3bb folder is chosen at creation and fixed once the chat exists", async ({}, testInfo) => {
   const page = await harness.context.newPage();
   const folder = join(root, "3bb-picked-folder");

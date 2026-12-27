@@ -110,9 +110,9 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 	outcomes := newOutcomeTracker()
 	go func() {
 		defer close(done)
-		if updater.ReplayAttempts(s.roots.Data, func(at string, data map[string]any, ack func()) bool {
+		if updater.ReplayAttempts(s.roots.Data, func(kind, at string, data map[string]any, ack func()) bool {
 			receipts.Store(at, ack)
-			return sender.Observe(events.Install, at, data)
+			return sender.Observe(kind, at, data)
 		}) {
 			sender.Flush()
 		}
@@ -558,7 +558,7 @@ func (s *Server) updateTelemetryDelivered(body []byte, receipts *sync.Map) {
 		return
 	}
 	for _, event := range batch.Events {
-		if event.Type == events.Install {
+		if event.Type == events.Install || event.Type == "update.stall" {
 			if ack, ok := receipts.LoadAndDelete(event.At); ok {
 				ack.(func())()
 			}

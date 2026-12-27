@@ -120,6 +120,7 @@ var allowList = map[string]Classification{
 	"model.refused":    sent("status", "error_type", "connection_kind", "count"),
 	"connection.state": sent("from", "to", "cause"),
 	"update":           sent("check", "install", "from", "to"),
+	"update.stall":     sent("from", "to", "reason"),
 	"settings.shape":   sent("connections", "telemetry", "os_version"),
 	// per hour, from the recorder only.
 	"app.start":           sent("listen_ms", "window_ms", "first_answer_ms", "previous_exit"),

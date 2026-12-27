@@ -101,7 +101,7 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 			}
 			prune.keptByTarget = keptByTarget
 			result.KeptIDs = messageIDs(messages)
-			messages = append(messages, restored...)
+			messages = InsertRefreshedReads(messages, restored...)
 			result.AfterChangeable = tokenSum(messages)
 			s.ReplaceRunMessages(messages)
 			s.RecordCompaction(result.AfterChangeable - result.BeforeChangeable)
@@ -146,7 +146,7 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 	stats, restored := refreshCompactionFiles(in, files, kept, min(reserve, quarter-retainedWork, room-result.AfterChangeable))
 	prune.copyFiles(stats)
 	result.AfterChangeable += tokenSum(restored)
-	s.ReplaceRunMessages(append(append(front, kept...), restored...))
+	s.ReplaceRunMessages(InsertRefreshedReads(append(front, kept...), restored...))
 	s.RecordCompaction(result.AfterChangeable - result.BeforeChangeable)
 	removed, _ := splitOneRule(messages, indexSet(result.KeptIDs, messages))
 	c.publishOneRule(s, runID, in, result, reason, prune, messageIDs(removed), handoff, false, restored)

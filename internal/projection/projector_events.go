@@ -934,6 +934,10 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		return next, nil
 	}
 	next.Messages = next.mutableMessages()
+	if wrapper.Message.Category == contextmgr.RefreshedRead {
+		next.Messages = contextmgr.InsertRefreshedReads(next.Messages, wrapper.Message)
+		return next, nil
+	}
 	if wrapper.Message.Category == "summary" {
 		at := min(1, len(next.Messages))
 		if wrapper.Message.Role == "harness" {
@@ -942,9 +946,6 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		next.Messages = append(next.Messages[:at], append([]events.Message{wrapper.Message}, next.Messages[at:]...)...)
 	} else {
 		next.Messages = append(next.Messages, wrapper.Message)
-	}
-	if wrapper.Message.Category == contextmgr.RefreshedRead {
-		return next, nil
 	}
 	if wrapper.Message.Role == "user" && slices.Contains(next.QueuedMessageIDs, wrapper.Message.ID) {
 		// Queued delivery moves the message in model history. The existing

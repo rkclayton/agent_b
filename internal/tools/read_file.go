@@ -77,7 +77,7 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 		}
 		resolved, err := Resolve(workspace, s.ResolveOperatorPath(path))
 		if err != nil {
-			return "", err
+			return "", declareCause(err, FailureInternal)
 		}
 		path = resolved
 	}
@@ -156,7 +156,7 @@ func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string
 	} else if refresh {
 		data, err = readCompactionFile(resolved)
 		if err != nil {
-			return "", err
+			return "", declareCause(err, FailureInternal)
 		}
 	} else {
 		data, err = os.ReadFile(resolved)

@@ -9,6 +9,19 @@ import (
 
 const RefreshedRead = "refreshed_read"
 
+// InsertRefreshedReads keeps a completed answer last when compaction runs as a
+// turn finishes. Replay places each journaled refresh at the same boundary.
+func InsertRefreshedReads(messages []events.Message, restored ...events.Message) []events.Message {
+	index := len(messages)
+	if index > 0 {
+		last := messages[index-1]
+		if last.Role == "assistant" && last.Category != RefreshedRead && len(last.ToolCalls) == 0 {
+			index--
+		}
+	}
+	return slices.Insert(messages, index, restored...)
+}
+
 type recentFile struct {
 	path, key, arguments string
 	edited               bool

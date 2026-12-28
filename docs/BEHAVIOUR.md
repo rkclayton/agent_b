@@ -64,7 +64,8 @@
 | A managed model is installed | Saves its local model connection and the records that identify the files and process it owns. Linux and macOS verify runtime and catalog model archives; Linux uses the kernel process handle, macOS retains the owned child process handle while the app runs. A GGUF file the user supplies is copied into the owned installation and the original is kept. | Connections and the local model installer. |
 | A job runs | Updates next run, outcome and its retained chat. The exact sent text is stored locally with the retained turn and opened from Chat. Paired routes omit the text. | Schedules and Sent to the model. |
 | A chat is created, named or reopens | Records its title, folder, transcript and activity. Restoring old records can rebuild disposable indexes and repair conflicting IDs. | Chats, Storage and manual naming. |
-| You add, move or remove a chat or a working folder in a category, or name, rename or delete a category | Writes the chat store's category list. Old pins and chat-list folders become categories once; chats that no longer exist leave it. No chat, file or folder moves and no chat's activity changes. | The chat list's menus and View all. |
+| You pin or unpin a chat | Writes its membership in Pinned. The stored category format remains available to older clients. | Pin and Unpin in the chat list and View all. |
+| You open or create a chat in a working folder, or remove its heading | Keeps the desktop's folder headings in the chat store. Removing a heading preserves its files, chats, and registered access. | The chat list. |
 | A tool or delivery produces files | Records the resulting work, keeps undo data where available, and copies delivered files when the configured delivery mode calls for it. | Chat, Undo file changes and file delivery settings. |
 | A delivered PDF preview loads | Writes bounded temporary render files and removes them when the preview request finishes. | Chat file preview. |
 | The model saves a folder note or a tool result exceeds its window | Notes and saved large results live in app data for chosen folders. First access can copy older repository notes, leaving their original files intact. | Memory and the saved-result reference in Chat. |
@@ -224,6 +225,7 @@ write internal/chats/lifecycle.go 4
 write internal/chatstore/categories.go 2
 write internal/chatstore/store.go 23
 write internal/chatstore/watch.go 1
+write internal/chatstore/workspace_headings.go 4
 write internal/config/load_save.go 2
 write internal/config/settings_file.go 4
 write internal/credential/named.go 3

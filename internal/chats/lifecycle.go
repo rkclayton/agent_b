@@ -105,7 +105,16 @@ func (s *Chats) Create(ctx context.Context, body CreateInput, paired bool) (int,
 	if d.Runner != nil {
 		d.Runner.PublishBudget(ctx, item)
 	}
-	return 201, map[string]any{"session": item.Snapshot()}, nil
+	answer := map[string]any{"session": item.Snapshot()}
+	if !paired && body.Folder != "" {
+		if path, scratch := item.WorkspaceLocation(); path != "" && !scratch {
+			if _, err := s.workspaceHeadings(chatstore.WorkspaceKey(path), path); err != nil {
+				log.Print("chat folder list: could not keep a new chat's heading")
+				answer["folder_notice"] = "The chat opened, but its folder could not be added to the list."
+			}
+		}
+	}
+	return 201, answer, nil
 }
 
 func (s *Chats) Reopen(id string) (int, any, error) {

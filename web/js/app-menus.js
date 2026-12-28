@@ -38,7 +38,6 @@ export function createAppMenus(doc, actions) {
     ["File", [
       item("New chat", () => actions.newChat()),
       item("View all chats", () => actions.viewAll()),
-      item("New category", () => actions.newCategory()),
       item("Settings…", () => actions.settings()),
     ]],
     ["Edit", [

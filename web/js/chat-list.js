@@ -48,19 +48,39 @@ export function arrangeChats(sessions = {}, tree = {}, newRecentChatID = "") {
   const recent = withTurns.filter((chat, index) => index < RECENT_LIMIT || needsAttention(chat));
   const newChat = newRecentChatID && chats.find(chat => chat.id === newRecentChatID);
   if (newChat && !withTurns.includes(newChat)) recent.push(newChat);
-  const categories = (tree.categories || []).map((category) => {
+  const categories = (tree.categories || []).filter(category => category.id === "pinned").map((category) => {
     const members = chats.filter((chat) => (metadata.get(chat.id)?.categories || []).includes(category.id));
-    return { ...category, pinned: category.id === "pinned", chats: members, groups: folderGroups(members, metadata) };
-  }).filter((category) => !category.pinned || category.chats.length);
-  categories.sort((left, right) => (right.pinned - left.pinned) || left.name.localeCompare(right.name));
-  return { recent, recentGroups: folderGroups(recent, metadata, true), categories };
+    return { ...category, chats: members };
+  }).filter(category => category.chats.length);
+  let recentGroups = folderGroups(recent, metadata, true);
+  if (Array.isArray(tree.workspace_headings)) {
+    const standing = new Map(tree.workspace_headings.map(folder => [folder.key, folder]));
+    const shown = new Map(recentGroups.map(folder => [folder.key, folder]));
+    const newest = new Map();
+    for (const chat of chats) {
+      const folder = chatFolder(chat, metadata.get(chat.id));
+      if (!newest.has(folder.key || "default")) newest.set(folder.key || "default", chat);
+    }
+    recentGroups = [shown.get("default"), ...recentGroups.filter(folder => standing.has(folder.key))];
+    for (const [key, folder] of standing) {
+      const present = shown.get(key);
+      if (present) { present.issue = folder.issue; continue; }
+      recentGroups.push({ kind: "folder", ...chatFolder({ workspace: folder.path }, { workspace_key: key }),
+        issue: folder.issue, chats: newest.has(key) ? [newest.get(key)] : [] });
+    }
+    const base = recentGroups[0];
+    if (!base.chats.length && newest.has("default")) base.chats.push(newest.get("default"));
+    const names = new Map();
+    for (const folder of recentGroups) names.set(folder.name.toLowerCase(), (names.get(folder.name.toLowerCase()) || 0) + 1);
+    for (const folder of recentGroups) folder.label = names.get(folder.name.toLowerCase()) > 1 && folder.parent ? `${folder.name} · ${folder.parent}` : folder.name;
+  }
+  return { recent, recentGroups, categories };
 }
 
 // A row's menu: from Recent a chat is added to a category; inside one it is
 // moved or removed. Rename, Archive and Delete stay.
-export const menuLabels = (inCategory, pinned = false) => [
+export const menuLabels = (pinned = false) => [
   "Rename", pinned ? "Unpin" : "Pin",
-  ...(inCategory ? ["Move to category…", "Remove from category"] : ["Add to category…"]),
   "Open file location", "Archive", "Delete",
 ];
 

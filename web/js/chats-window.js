@@ -10,7 +10,7 @@ export const DELETE_CHAT_QUESTION = { say: "Delete this chat permanently?", mess
 export const filterChats = (rows, query) => {
   const needle = String(query || "").trim().toLocaleLowerCase();
   // item 346: a chat is found by its name, its working folder or a category it is in
-  return needle ? rows.filter((row) => [row.name, row.folder_path, ...(row.category_names || [])].some((value) => String(value || "").toLocaleLowerCase().includes(needle))) : rows;
+  return needle ? rows.filter((row) => [row.name, row.folder_path].some((value) => String(value || "").toLocaleLowerCase().includes(needle))) : rows;
 };
 
 const rowHeight = 28;
@@ -43,7 +43,7 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
   const list = element("div", "chats-window-list"); const rowsHost = element("div", "chats-window-rows"), messageHeading = element("div", "chats-window-message-heading", "In messages"), messageRows = element("div", "chats-window-message-rows"); messageHeading.hidden = true; list.append(rowsHost, messageHeading, messageRows);
   rowsHost.style.setProperty("--chats-row-height", `${rowHeight}px`);
   const empty = element("div", "chats-window-empty", "No chats match"); empty.hidden = true;
-  const bar = element("footer", "chats-window-bar"); bar.hidden = true; const count = element("span", "chats-window-selected"); const archive = element("button"), move = element("button", "", "Add to category…"), remove = element("button", "alarm", "Delete"); for (const button of [archive, move, remove]) button.type = "button"; bar.append(count, archive, move, remove);
+  const bar = element("footer", "chats-window-bar"); bar.hidden = true; const count = element("span", "chats-window-selected"); const archive = element("button"), remove = element("button", "alarm", "Delete"); for (const button of [archive, remove]) button.type = "button"; bar.append(count, archive, remove);
   const errorLine = element("div", "chats-window-error"); errorLine.setAttribute("role", "status");
   sheet.append(head, searchWrap, tabs, header, list, empty, errorLine, bar); document.body.append(backdrop, sheet);
   const firstSpacer = element("div", "chats-window-spacer");
@@ -51,7 +51,7 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
   rowsHost.append(firstSpacer, lastSpacer);
   const rowViews = new Map();
   let all = [], filtered = [], positions = new Map(), messageMatches = [], selected = new Set(), anchorID = "", errors = new Map();
-  let open = false, lastFocus = null, folderMenu = null, activeRowMenu = null, archived = false, searchSerial = 0, searchTimer = 0;
+  let open = false, lastFocus = null, activeRowMenu = null, archived = false, searchSerial = 0, searchTimer = 0;
   let scope = "";
   const isScheduled = id => getSession(id)?.origin === "scheduled" || scheduleSummary(id).count > 0;
 
@@ -63,8 +63,8 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
     }
     return source.filter((row) => !!row.archived === archived).map((row) => {
     const session = getSession(row.id);
-    const folder = chatFolder(session || {}, row), names = new Map((getTree()?.categories || []).map((category) => [category.id, category.name]));
-    return { ...row, folder: folder.key ? folder.name : OWN_FOLDER, folder_path: folder.path, category_names: (row.categories || []).map((id) => names.get(id)).filter(Boolean),
+    const folder = chatFolder(session || {}, row);
+    return { ...row, folder: folder.key ? folder.name : OWN_FOLDER, folder_path: folder.path,
       name: chatName(session, row.name), last_activity: session?.last_activity || row.last_activity };
     }).sort(recentFirst);
   };
@@ -90,7 +90,6 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
     chatsTab.classList.toggle("selected", !archived);
     archivedTab.classList.toggle("selected", archived);
     archive.textContent = archived ? "Restore" : "Archive";
-    move.hidden = archived;
     const messages = visibleMessageMatches();
     sheet.classList.remove("no-folders");
     empty.hidden = filtered.length !== 0 || messages.length !== 0;
@@ -100,43 +99,8 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
     renderMessageRows(messages);
   };
   const runTree = async (body) => { try { errors.delete(body.id); await onTreeAction(body); refresh(); return true; } catch (error) { errors.set(body.id, error.message); refresh(); return false; } };
-  // item 346: categories are organization only; New category… creates and
-  // assigns in one action, and cancelling it changes nothing.
-  const chooseFolder = (ids, anchor, returnFocus = anchor, rowID = "", from = "") => {
-    folderMenu?.controller.close();
-    const menu = element("div", "shell-menu chats-window-folder-menu");
-    menu.hidden = true;
-    const apply = async (choice) => {
-      const results = await Promise.allSettled(ids.map(id => onTreeAction({ action: "category-assign", id, from, ...choice })));
-      results.forEach((result, index) => {
-        const id = ids[index];
-        if (result.status === "fulfilled") { errors.delete(id); selected.delete(id); }
-        else errors.set(id, result.reason?.message || String(result.reason));
-      });
-      refresh();
-    };
-    for (const category of getTree()?.categories || []) {
-      if (category.id === from) continue;
-      const choice = element("button", "chat-list-menu-action", category.name);
-      choice.type = "button";
-      choice.onclick = () => { controller.close(); void apply({ to: category.id }); };
-      menu.append(choice);
-    }
-    const fresh = element("button", "chat-list-menu-action", "New category…"); fresh.type = "button";
-    fresh.onclick = async () => { controller.close(); const name = await requestText("Add a category", "New category", "", { anchor: returnFocus, confirmLabel: "Add" }); if (name?.trim()) void apply({ name: name.trim() }); };
-    menu.append(fresh);
-    sheet.append(menu);
-    const controller = registerMenu(menu, { anchor: returnFocus, align: "end", escapeFocus: () => returnFocus, onClose: () => {
-      menu.remove();
-      folderMenu = null;
-    } });
-    folderMenu = { rowID, menu, controller };
-    controller.open();
-    if (anchor !== returnFocus) menu.firstElementChild?.focus({ preventScroll: true });
-  };
   const rowMenu = (row, anchor, host) => {
     if (activeRowMenu?.id === row.id) { activeRowMenu.controller.close(); return; }
-    if (folderMenu?.rowID === row.id) { folderMenu.controller.close(); return; }
     const menu = element("div", "shell-menu chat-list-row-menu"); menu.hidden = true; const meta = row, session = getSession(row.id) || {};
     const openMenu = () => {
       host.append(menu);
@@ -151,18 +115,15 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
     };
     const location = locationAction(row.id, openChatFolder, () => { if (activeRowMenu?.menu === menu) activeRowMenu.controller.close(); });
     if (row.archived) { const restore=element("button","chat-list-menu-action","Unarchive"), del=element("button","chat-list-menu-action alarm","Delete"); restore.type=del.type="button"; restore.onclick=()=>void runTree({action:"restore",id:row.id}); del.onclick=async()=>{if(await requestConfirmation(DELETE_CHAT_QUESTION.say, { ...DELETE_CHAT_QUESTION, detail: scheduleDeleteMessage(row.id, DELETE_CHAT_QUESTION.message), anchor }))try{await onDelete(row.id);refresh();}catch(error){errors.set(row.id,error.message);refresh();}}; menu.append(restore,location,del); openMenu(); return; }
-    const [renameLabel, moveLabel, archiveLabel, deleteLabel] = ["Rename", "Add to category…", "Archive", "Delete"];
-    const names = new Map((getTree()?.categories || []).map((category) => [category.id, category.name]));
+    const [renameLabel, archiveLabel, deleteLabel] = ["Rename", "Archive", "Delete"];
     const pinned = (meta.categories || []).includes("pinned");
     const pin = element("button", "chat-list-menu-action", pinned ? "Unpin" : "Pin");
     pin.onclick = () => void runTree({ action: "category-assign", id: row.id, ...(pinned ? { from: "pinned" } : { to: "pinned" }) });
-    const removals = (meta.categories || []).filter((id) => id !== "pinned" && names.has(id)).map((id) => { const out = element("button", "chat-list-menu-action", `Remove from ${names.get(id)}`); out.onclick = () => void runTree({ action: "category-assign", id: row.id, from: id }); return out; });
     const rename = element("button", "chat-list-menu-action", renameLabel); rename.onclick = async () => { const name = await requestText("Rename this chat", "Chat name", rowViews.get(row.id)?.row.name || row.name, { anchor, confirmLabel:"Save" }); if (name) { try { await onRename(row.id, name); refresh(); } catch (error) { errors.set(row.id, error.message); refresh(); } } };
-    const moveOne = element("button", "chat-list-menu-action", moveLabel); moveOne.dataset.menuReveal = ""; moveOne.onclick = () => chooseFolder([row.id], moveOne, anchor, row.id);
     const archiveOne=element("button","chat-list-menu-action",archiveLabel); archiveOne.onclick=()=>void runTree({action:"archive",id:row.id});
     const del = element("button", "chat-list-menu-action alarm", deleteLabel); del.onclick = async () => { if (!await requestConfirmation(DELETE_CHAT_QUESTION.say, { ...DELETE_CHAT_QUESTION, detail: scheduleDeleteMessage(row.id, DELETE_CHAT_QUESTION.message), anchor })) return; try { await onDelete(row.id); refresh(); } catch (error) { errors.set(row.id, error.message); refresh(); } };
-    for (const button of [rename, pin, moveOne, archiveOne, del, ...removals]) button.type = "button";
-    menu.append(rename, pin, moveOne, ...removals, location, element("hr"));
+    for (const button of [rename, pin, archiveOne, del]) button.type = "button";
+    menu.append(rename, pin, location, element("hr"));
     if (!["running","queued","stopping","paused"].includes(session.run?.status) && !session.pending_approval) menu.append(archiveOne);
     menu.append(del);
     openMenu();
@@ -204,7 +165,7 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
 
   function closeOffscreenMenus() {
     const top = list.scrollTop, bottom = top + list.clientHeight;
-    for (const [id, entry] of [[activeRowMenu?.id, activeRowMenu], [folderMenu?.rowID, folderMenu]]) {
+    for (const [id, entry] of [[activeRowMenu?.id, activeRowMenu]]) {
       if (!id) continue;
       const index = positions.get(id);
       if (index !== undefined && (index + 1) * rowHeight > top && index * rowHeight < bottom) continue;
@@ -277,7 +238,6 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
     clearTimeout(searchTimer);
     searchSerial++;
     activeRowMenu?.controller.close();
-    folderMenu?.controller.close();
     sheet.hidden = backdrop.hidden = true;
     sheet.setAttribute("aria-hidden", "true");
     document.body.classList.remove("chats-window-open");
@@ -307,7 +267,7 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
   search.oninput=()=>{list.scrollTop=0;selected.clear();anchorID="";messageMatches=[];refresh();clearTimeout(searchTimer);const query=search.value,serial=++searchSerial;if([...query.trim()].length<2)return;searchTimer=setTimeout(async()=>{try{const answer=await onSearch(query);if(serial!==searchSerial||!open)return;messageMatches=(answer?.matches||[]).map((row)=>({...row,_query:query}));refresh();}catch{if(serial===searchSerial&&open){messageMatches=[];refresh();}}},200);}; list.onscroll=renderRows; close.onclick=closeWindow; backdrop.onclick=closeWindow;
   new ResizeObserver(renderRows).observe(list);
   watchSchedules(() => { reviewSchedules.refresh(); if (open) refresh(); });
-  archive.onclick=async()=>{const action=archived?"restore":"archive",ids=[...selected],results=await Promise.allSettled(ids.map((id)=>onTreeAction({action,id})));results.forEach((result,index)=>{const id=ids[index];if(result.status==="fulfilled")selected.delete(id);else errors.set(id,result.reason?.message||String(result.reason));});refresh();}; move.onclick=()=>chooseFolder([...selected],move); remove.onclick=async()=>{ const ids=[...selected]; const jobs=scheduleDeleteCount(ids); const schedules=jobs ? ` ${jobs} ${jobs === 1 ? "schedule will" : "schedules will"} be deleted.` : ""; if(!await requestConfirmation(`Delete ${ids.length} chats?`,{detail:`Memory notes and files stay.${schedules}`,anchor:remove,confirmLabel:"Delete",danger:true}))return; const results=await Promise.allSettled(ids.map((id)=>onDelete(id))); results.forEach((result,index)=>{const id=ids[index];if(result.status==="fulfilled")selected.delete(id);else errors.set(id,result.reason?.message||String(result.reason));}); refresh(); };
+  archive.onclick=async()=>{const action=archived?"restore":"archive",ids=[...selected],results=await Promise.allSettled(ids.map((id)=>onTreeAction({action,id})));results.forEach((result,index)=>{const id=ids[index];if(result.status==="fulfilled")selected.delete(id);else errors.set(id,result.reason?.message||String(result.reason));});refresh();}; remove.onclick=async()=>{ const ids=[...selected]; const jobs=scheduleDeleteCount(ids); const schedules=jobs ? ` ${jobs} ${jobs === 1 ? "schedule will" : "schedules will"} be deleted.` : ""; if(!await requestConfirmation(`Delete ${ids.length} chats?`,{detail:`Memory notes and files stay.${schedules}`,anchor:remove,confirmLabel:"Delete",danger:true}))return; const results=await Promise.allSettled(ids.map((id)=>onDelete(id))); results.forEach((result,index)=>{const id=ids[index];if(result.status==="fulfilled")selected.delete(id);else errors.set(id,result.reason?.message||String(result.reason));}); refresh(); };
   document.addEventListener("keydown", (event) => {
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
       event.preventDefault();

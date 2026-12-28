@@ -858,26 +858,19 @@ async function verifyChatFolders(sessionID) {
   const recent = page.locator(".chat-list-group.recent");
   const row = recent.locator(`.chat-list-row[data-session="${sessionID}"]`);
   await recent.locator(`.chat-list-folder[data-folder="default"] .chat-list-row[data-session="${sessionID}"]`).waitFor({ state: "visible" });
-  const category = "Acceptance category";
   await page.getByRole("button", { name: "File", exact: true }).click();
-  await page.getByRole("menuitem", { name: "New category", exact: true }).click();
-  const categoryName = page.getByRole("textbox", { name: "Category name", exact: true });
-  await categoryName.fill(category);
-  await categoryName.press("Enter");
-  const categoryGroup = page.locator(".chat-list-group.category").filter({ has: page.getByText(category, { exact: true }) });
-  await categoryGroup.waitFor({ state: "visible" });
+  assert.equal(await page.getByRole("menuitem", { name: "New category", exact: true }).count(), 0);
+  await page.keyboard.press("Escape");
   await row.hover();
   await row.locator(".chat-list-more").click();
-  await row.getByRole("button", { name: "Add to category…", exact: true }).click();
-  await row.getByRole("button", { name: category, exact: true }).click();
-  await categoryGroup.locator(`.chat-list-row[data-session="${sessionID}"]`).waitFor({ state: "visible" });
-  await categoryGroup.locator("summary").first().hover();
-  await categoryGroup.getByRole("button", { name: `${category} category menu` }).click();
-  await categoryGroup.getByRole("button", { name: "Delete category", exact: true }).click();
-  await categoryGroup.waitFor({ state: "detached" });
+  await row.getByRole("button", { name: "Pin", exact: true }).click();
+  const pinned = page.locator('.chat-list-group[data-category="pinned"]');
+  await pinned.locator(`.chat-list-row[data-session="${sessionID}"]`).waitFor({ state: "visible" });
+  await row.locator(".chat-list-more").click();
+  await row.getByRole("button", { name: "Unpin", exact: true }).click();
+  await pinned.waitFor({ state: "detached" });
   await row.waitFor({ state: "visible" });
-  record("file-menu-category-preserves-chat");
-
+  record("pin-preserves-chat-under-folder");
   const before = await state();
   const chatRoot = before.chat_root, folder = "Acceptance folder", renamedFolder = "Renamed folder";
   const workspace = basename(before.sessions[sessionID].workspace_dir);
@@ -953,7 +946,6 @@ if (args.journey && !["scheduled-work", "skills", "chat-management"].includes(ar
     await writeFile(join(repo, "AGENT_B.md"), "Use the fixture convention.\n");
     await page.route("**/api/folder-picker", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ path: repo }) }));
     // a chat takes its project folder when it is made: the folder button above the list
-    await page.locator(".chat-list-folder-picker").click();
     await page.getByRole("button", { name: "Choose folder…", exact: true }).click();
     await page.locator(".chat-folder-choices").getByRole("button", { name: /Folder.*fixture-repo/ }).waitFor({ state: "visible" });
     await browser.wait(`Boolean(new URLSearchParams(location.search).get('session'))`, "repository chat selected");
@@ -1693,7 +1685,7 @@ if (realModel) {
   const toggleMenu = page.locator('.chat-list-row.selected .chat-list-row-menu');
   await toggleMenu.waitFor({ state: "visible" });
   // Item 346: a Recent row is added to a category; Archive stays for a closed chat.
-  assert.deepEqual(await toggleMenu.locator(":scope > button").allInnerTexts(), ["Rename", "Pin", "Add to category…", "Open file location", "Archive", "Delete"]);
+  assert.deepEqual(await toggleMenu.locator(":scope > button").allInnerTexts(), ["Rename", "Pin", "Open file location", "Archive", "Delete"]);
   const menuPalette = await toggleMenu.evaluate((menu) => {
     const rgb = (value) => value.match(/[\d.]+/g).slice(0, 3).map(Number);
     const luminance = (value) => rgb(value).map((part) => part / 255).map((part) => part <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4).reduce((sum, part, index) => sum + part * [.2126, .7152, .0722][index], 0);
@@ -1848,7 +1840,7 @@ if (realModel) {
   await page.locator(`.chat-list-row[data-session="${sessionID}"]`).hover();
   await page.locator(`.chat-list-row[data-session="${sessionID}"] .chat-list-more`).click();
   await page.locator(`.chat-list-row[data-session="${sessionID}"] .chat-list-row-menu`).waitFor({ state: "visible" });
-  assert.deepEqual(await page.locator('.chat-list-group.recent .chat-list-row.selected .chat-list-row-menu > button').allInnerTexts(), ["Rename", "Pin", "Add to category…", "Open file location", "Archive", "Delete"]);
+  assert.deepEqual(await page.locator('.chat-list-group.recent .chat-list-row.selected .chat-list-row-menu > button').allInnerTexts(), ["Rename", "Pin", "Open file location", "Archive", "Delete"]);
   await captureWithMasks(page, join(baselineDirectory, "tab-menu-open.png"));
   await openPanel("activity", sessionID);
   const finished = (await state()).sessions[sessionID].run;

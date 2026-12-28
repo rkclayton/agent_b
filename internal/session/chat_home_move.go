@@ -11,6 +11,14 @@ import (
 // WithIdleChatWorkspace checks the same submission and folder locks for preview
 // and for the confirmed move. An empty destination leaves the binding alone.
 func (r *Registry) WithIdleChatWorkspace(id string, update func(ListEntry) (string, bool, error)) error {
+	return r.withIdleChatWorkspace(id, false, update)
+}
+
+func (r *Registry) WithIdleDraftWorkspace(id string, update func(ListEntry) (string, bool, error)) error {
+	return r.withIdleChatWorkspace(id, true, update)
+}
+
+func (r *Registry) withIdleChatWorkspace(id string, draft bool, update func(ListEntry) (string, bool, error)) error {
 	item, exists := r.Get(id)
 	if !exists {
 		return ErrChatMoveMissing
@@ -25,6 +33,9 @@ func (r *Registry) WithIdleChatWorkspace(id string, update func(ListEntry) (stri
 	case item.folderUsers > 0 || item.submitting > 0 || runInProgress(item.Run.Status):
 		return ErrChatMoveBusy
 	}
+	if draft && (Snapshot{Run: item.Run, QueuedMessages: item.queuedMessages, ModelTurns: item.modelTurns, Messages: item.Messages}).started() {
+		return errors.New("This chat has started. Review the folder move first.")
+	}
 	destination, scratch, err := update(ListEntry{ID: id, Label: item.Label, Workspace: item.Workspace, Scratch: item.Scratch, Created: item.CreatedAt})
 	if err != nil || destination == "" {
 		return err
@@ -38,6 +49,9 @@ func (r *Registry) WithIdleChatWorkspace(id string, update func(ListEntry) (stri
 	item.MemoryBlock, item.MemoryPath = "", ""
 	item.ProjectRouting, item.projectPending = true, true
 	item.projectExclude = r.excludeProjectPath(destination, scratch)
+	if draft {
+		return nil
+	}
 	line := "The chat's working folder changed. Use the current working folder for subsequent work."
 	message := events.Message{ID: "m-folder-" + rand.Text(), Role: "harness", Category: "history", Content: line, Tokens: 22, Estimated: true}
 	if _, err := r.bus.PublishWithError(events.New(events.MessageAppended, id, "", events.MessageAppendData{Message: message})); err != nil {

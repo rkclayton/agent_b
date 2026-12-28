@@ -251,6 +251,27 @@ func (s *Server) openFileFolder(w http.ResponseWriter, r *http.Request) {
 	s.openDelivered(w, r, false)
 }
 
+func (s *Server) openWorkspaceHeading(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		method(w)
+		return
+	}
+	var body struct{ Workspace string }
+	if !decode(w, r, &body) {
+		return
+	}
+	path, err := s.chats.WorkspaceHeadingPath(body.Workspace)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error(), "folder")
+		return
+	}
+	if err := s.openFile(path); err != nil {
+		writeError(w, http.StatusInternalServerError, "Could not open the folder in Explorer.", "folder")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // openDeliveredFile opens a delivered file with the operator's default
 // application. The harness runs as the
 // operator, so this needs no Run-as-you. A default open runs whatever the file

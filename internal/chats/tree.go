@@ -145,11 +145,27 @@ func (s *Chats) Act(_ context.Context, body TreeInput, paired bool) (int, any, e
 	var changed map[string]any
 	var affected []string
 	switch body.Action {
-	case "workspace-move-preview", "workspace-move":
+	case "workspace-move-preview", "workspace-move", "workspace-bind":
 		if paired {
 			return 0, nil, refuse(http.StatusForbidden, "chat_scope_required", "action")
 		}
 		return s.workspaceMove(body)
+	case "workspace-heading-remember", "workspace-heading-remove":
+		if paired {
+			return 0, nil, refuse(http.StatusForbidden, "chat_scope_required", "action")
+		}
+		if body.Action == "workspace-heading-remember" {
+			chat, ok := s.registry.Get(body.ID)
+			if !ok {
+				return 0, nil, refuse(http.StatusNotFound, "The chat is no longer available.", "chats")
+			}
+			path, scratch := chat.WorkspaceLocation()
+			if !scratch && path != "" {
+				_, err = s.workspaceHeadings(chatstore.WorkspaceKey(path), path)
+			}
+		} else {
+			_, err = s.workspaceHeadings(body.Workspace, "")
+		}
 	case "add":
 		var destination string
 		destination, err = store.AddFolder(body.Parent, body.Name)
@@ -527,5 +543,9 @@ func (s *Chats) Tree() (int, any, error) {
 			"workspace_key": keys[item.ID], "categories": memberships, "pinned": slices.Contains(memberships, chatstore.PinnedCategory),
 		})
 	}
-	return 200, map[string]any{"root": root, "folders": folders, "chats": chats, "categories": categories.Categories, "workspaces": categories.Workspaces, "exceptions": categories.Exceptions}, nil
+	headings, err := s.listedWorkspaces()
+	if err != nil {
+		return 0, nil, refuse(500, "The folder list could not be read.", "chats")
+	}
+	return 200, map[string]any{"root": root, "folders": folders, "chats": chats, "categories": categories.Categories, "workspaces": categories.Workspaces, "exceptions": categories.Exceptions, "workspace_headings": headings}, nil
 }

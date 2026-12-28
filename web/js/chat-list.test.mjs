@@ -17,15 +17,15 @@ test("Recent is every chat by turn, categorized ones included, and workers absen
   assert.deepEqual(list.recentGroups.map(({ name }) => name), ["app", "Own folder"]);
   assert.deepEqual(list.recentGroups[0].chats.map(({ id }) => id), ["b", "a"]);
   assert.deepEqual(list.recentGroups[1].chats.map(({ id }) => id), ["c"]);
-  assert.deepEqual(list.categories.map(({ id }) => id), ["pinned", "t1"]);
+  assert.deepEqual(list.categories.map(({ id }) => id), ["pinned"]);
   assert.deepEqual(list.categories[0].chats.map(({ id }) => id), ["a"]);
   assert.equal(list.recentGroups.some((item) => item.kind === "folder" && /scratch/.test(item.path)), false, "a scratch path is never a group");
 });
 
-test("Pinned shows only while it holds chats; an empty user category stays 346", () => {
+test("Pinned is the only category shown and needs a member", () => {
   const sessions = { a: chat("a", "2026-12-01T00:00:00Z") };
   const list = arrangeChats(sessions, { categories: [{ id: "pinned", name: "Pinned" }, { id: "t1", name: "Empty" }], chats: [{ id: "a" }] });
-  assert.deepEqual(list.categories.map(({ id }) => id), ["t1"]);
+  assert.deepEqual(list.categories, []);
 });
 
 test("folder groups rank by newest chat, tell same-named folders apart, ties stable 346", () => {
@@ -61,9 +61,25 @@ test("Recent keeps twenty newest plus an older active chat 2xs", () => {
   assert.equal(arranged.recent.at(-1).id, "root-24");
 });
 
-test("row menu: Add to category from Recent; Move or Remove inside one 346", () => {
-  assert.deepEqual(menuLabels(false), ["Rename", "Pin", "Add to category…", "Open file location", "Archive", "Delete"]);
-  assert.deepEqual(menuLabels(true, true), ["Rename", "Unpin", "Move to category…", "Remove from category", "Open file location", "Archive", "Delete"]);
+test("row menu keeps Pin and Unpin without named category or folder actions", () => {
+  assert.deepEqual(menuLabels(false), ["Rename", "Pin", "Open file location", "Archive", "Delete"]);
+  assert.deepEqual(menuLabels(true), ["Rename", "Unpin", "Open file location", "Archive", "Delete"]);
+});
+
+test("standing headings cover empty, missing, and older work without increasing the Recent limit", () => {
+  const headings = Array.from({ length: 30 }, (_, id) => ({ path: `C:/work/project-${id}`, key: `c:/work/project-${id}` }));
+  headings[28].issue = "The drive is unavailable.";
+  const sessions = Object.fromEntries(Array.from({ length: 400 }, (_, id) => [String(id), chat(String(id),
+    new Date(1_800_000_000_000 + id * 1000).toISOString(), { workspace: headings[id % 28].path })]));
+  const start = performance.now();
+  const list = arrangeChats(sessions, { workspace_headings: headings });
+  assert.equal(list.recent.length, 20);
+  assert.equal(list.recentGroups.length, 31);
+  assert.equal(list.recentGroups[0].label, "Own folder");
+  assert.equal(list.recentGroups.find(folder => folder.key === headings[28].key).issue, headings[28].issue);
+  assert.deepEqual(list.recentGroups.find(folder => folder.key === headings[29].key).chats, []);
+  for (const folder of list.recentGroups) if (folder.key !== "default" && folder.key !== headings[28].key && folder.key !== headings[29].key) assert.ok(folder.chats.length);
+  console.log(`400 chats and 30 headings in ${(performance.now() - start).toFixed(2)} ms`);
 });
 
 test("panel drag resizes, hides at the edge, and reopens 2qz", () => {

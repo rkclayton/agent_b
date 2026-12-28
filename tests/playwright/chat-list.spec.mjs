@@ -69,8 +69,8 @@ test("Recent and the virtualized Chats window open search and act on several cha
   for (const [name,width,height] of [["wide",1280,860],["medium",800,620],["narrow",390,700]]) { await page.setViewportSize({width,height}); await page.screenshot({path:join(chatsEvidence,`2xs-window-${name}.png`)}); }
   await page.setViewportSize({width:1280,height:860});
   await win.getByRole("searchbox",{name:"Search chats"}).fill("alp"); await expect(win.locator(".chats-window-row")).toHaveCount(6); await expect(win.getByText("In messages",{exact:true})).toBeVisible(); await expect(win.locator('.chats-window-message-row[data-session="chat-10"]')).toContainText("the alpha phrase"); await expect(win.locator('.chats-window-message-row[data-session="chat-0"]')).toHaveCount(0); for(const [name,width,height] of [["wide",1280,860],["medium",800,620],["narrow",390,700]]){await page.setViewportSize({width,height});await page.screenshot({path:join(searchEvidence,`2xu-search-${name}.png`)});} await page.setViewportSize({width:1280,height:860}); await win.getByRole("searchbox",{name:"Search chats"}).fill("stale-one"); await page.waitForTimeout(250); await win.getByRole("searchbox",{name:"Search chats"}).fill("stale-two"); await expect(win.locator('.chats-window-message-row[data-session="chat-12"]')).toContainText("Chat 12stale-two"); await page.waitForTimeout(300); await expect(win.locator('.chats-window-message-row[data-session="chat-11"]')).toHaveCount(0); await win.getByRole("searchbox",{name:"Search chats"}).fill("not-here"); await expect(win.getByText("No chats match",{exact:true})).toBeVisible(); await win.getByRole("searchbox",{name:"Search chats"}).fill("alp"); await expect(win.getByText("In messages",{exact:true})).toBeVisible();
-  const boxes=win.locator('.chats-window-row input[type="checkbox"]'); await win.locator('.chats-window-row').first().hover(); await boxes.nth(0).check(); await boxes.nth(2).click({modifiers:["Shift"]}); await expect(win.getByText("3 selected",{exact:true})).toBeVisible(); for (const [name,width,height] of [["wide",1280,860],["medium",800,620],["narrow",390,700]]) { await page.setViewportSize({width,height}); await page.screenshot({path:join(chatsEvidence,`2xs-selection-${name}.png`)}); } await page.setViewportSize({width:1280,height:860}); await win.getByRole("button",{name:"Add to category…",exact:true}).click(); await win.getByRole("button",{name:"Work",exact:true}).click(); await expect.poll(()=>tree.chats.filter((row)=>(row.categories||[]).includes("work")).length).toBe(3);
-  await win.locator('.chats-window-row').first().hover(); await boxes.nth(0).check(); await boxes.nth(1).check(); await win.getByRole("button",{name:"Delete",exact:true}).click(); const question=page.locator('[data-card=confirm]'); await question.getByRole("button",{name:"Cancel",exact:true}).click(); expect(Object.keys(sessions)).toHaveLength(2000); await win.getByRole("button",{name:"Delete",exact:true}).click(); await question.getByRole("button",{name:"Delete",exact:true}).click(); expect(Object.keys(sessions)).toHaveLength(1998); await expect(win.getByRole("button",{name:/Chats 1998/})).toBeVisible();
+  const boxes=win.locator('.chats-window-row input[type="checkbox"]'); await win.locator('.chats-window-row').first().hover(); await boxes.nth(0).check(); await boxes.nth(2).click({modifiers:["Shift"]}); await expect(win.getByText("3 selected",{exact:true})).toBeVisible(); for (const [name,width,height] of [["wide",1280,860],["medium",800,620],["narrow",390,700]]) { await page.setViewportSize({width,height}); await page.screenshot({path:join(chatsEvidence,`2xs-selection-${name}.png`)}); } await page.setViewportSize({width:1280,height:860}); await expect(win.getByRole("button",{name:"Add to category…",exact:true})).toHaveCount(0); await boxes.nth(2).uncheck(); await boxes.nth(1).uncheck(); await boxes.nth(0).uncheck();
+  await win.locator('.chats-window-row').first().hover(); await boxes.nth(0).check(); await boxes.nth(1).check(); await win.getByRole("button",{name:"Delete",exact:true}).click(); const question=page.locator('[data-card=confirm]'); await question.getByRole("button",{name:"Cancel",exact:true}).click(); expect(Object.keys(sessions)).toHaveLength(2000); await win.getByRole("button",{name:"Delete",exact:true}).click(); await question.getByRole("button",{name:"Delete",exact:true}).click(); await expect.poll(()=>Object.keys(sessions).length).toBe(1998); await expect(win.getByRole("button",{name:/Chats 1998/})).toBeVisible();
   await win.getByLabel("Close Chats").click(); await page.getByRole("button",{name:"View all",exact:true}).click(); await expect(win.getByRole("searchbox",{name:"Search chats"})).toBeFocused(); await win.getByRole("searchbox",{name:"Search chats"}).fill("alp"); await expect(win.getByText("In messages",{exact:true})).toBeVisible(); await win.locator('.chats-window-message-row[data-session="chat-10"] .chats-window-message-name').click(); expect(await page.evaluate(()=>JSON.parse(sessionStorage.getItem("agentb.selection")).session_id)).toBe("chat-10"); await page.keyboard.press("Control+k"); await expect(win).toBeVisible();
   await context.close();
 });
@@ -222,7 +222,7 @@ test("a chat whose run a phone started opens from the list and the Chats window 
 
 test("39d sidebar folder disclosures and 736 workspace moves", async ({ browser }, testInfo) => {
   const origin = "http://localhost:59999";
-  const row = { role: "b", agent_id: "agent_b", complete: true, runnable: true, chat: [], run: { status: "idle" }, last_activity: "2026-10-06T06:00:00Z" };
+  const row = { role: "b", agent_id: "agent_b", complete: true, runnable: true, chat: [], history_total: 1, run: { status: "idle", last_run_id: "finished" }, last_activity: "2026-10-06T06:00:00Z" };
   const snapshot = { sessions: {
     one: { ...row, id: "one", label: "Invoice notes", workspace: "C:\\work\\acme\\Invoices" },
     two: { ...row, id: "two", label: "Garden notes", workspace: "C:\\work\\acme\\Garden" },
@@ -295,7 +295,7 @@ test("39d sidebar folder disclosures and 736 workspace moves", async ({ browser 
     await expect(garden).toHaveAttribute("aria-expanded", "false");
     await invoices.hover();
     await invoices.getByRole("button", { name: "Invoices folder menu" }).click();
-    await expect(page.getByRole("button", { name: "Add to category…" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Remove from list" })).toBeVisible();
     await expect(invoices).toHaveAttribute("aria-expanded", "true");
     await page.keyboard.press("Escape");
     await invoices.dispatchEvent("drop");
@@ -353,24 +353,19 @@ test("39d sidebar folder disclosures and 736 workspace moves", async ({ browser 
     await card.getByRole("button", { name: "Move", exact: true }).click();
     await expect(heading("Invoices").locator("..").locator(draft)).toBeVisible();
 
-    const menuButton = draft.getByRole("button", { name: "Draft proposal menu" });
-    await draft.getByRole("button", { name: "Draft proposal", exact: true }).focus();
-    await page.keyboard.press("Tab");
-    await expect(menuButton).toBeFocused();
-    await page.keyboard.press("Enter");
-    const menu = draft.locator(".chat-list-row-menu");
-    await menu.getByRole("button", { name: "Move to folder…" }).press("Enter");
-    await menu.getByRole("button", { name: "Garden", exact: true }).press("Enter");
+    await draft.getByRole("button", { name: "Draft proposal", exact: true }).press("Enter");
+    const folderLine = page.locator(".chat-folder-fixed");
+    const workingFolders = page.locator(".chat-folder-menu");
+    await folderLine.press("Enter");
+    await workingFolders.getByRole("button", { name: /Garden/ }).press("Enter");
     await expect(card).toContainText("Files stay in the original project folder.");
     await card.getByRole("button", { name: "Move", exact: true }).press("Enter");
     await expect(heading("Garden").locator("..").locator(draft)).toBeVisible();
-    await draft.hover();
-    await menuButton.click();
-    await menu.getByRole("button", { name: "Move to folder…" }).click();
-    await menu.getByRole("button", { name: "Own folder", exact: true }).click();
+    await folderLine.click();
+    await workingFolders.getByRole("button", { name: "This chat's own folder", exact: true }).click();
     await card.getByRole("button", { name: "Move", exact: true }).click();
     await expect(heading("Own folder").locator("..").locator(draft)).toBeVisible();
-    expect(writes).toBe(3);
+     expect(writes).toBe(3);
   } finally {
     await context.close();
   }

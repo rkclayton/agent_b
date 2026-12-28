@@ -49,7 +49,8 @@ test("his placements stay where he put them: the robot head, the menu that leads
     assert.ok(search.left >= plus.right - 1 && plus.top === search.top);
     await page.getByRole("button", {name:"File",exact:true}).click();
     await page.getByRole("menuitem", {name:"Settings…",exact:true}).waitFor();
-    await page.getByRole("menuitem", {name:"New category",exact:true}).waitFor();
+    await page.getByRole("menuitem", {name:"View all chats",exact:true}).waitFor();
+    if (await page.getByRole("menuitem", {name:"New category",exact:true}).count()) throw new Error("The File menu still offers named categories");
     await page.keyboard.press("Escape");
     await close();
   }

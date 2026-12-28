@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,7 @@ type workspaceMoveResult struct {
 	Preview   []workspaceMoveEntry `json:"preview,omitempty"`
 	Renames   []workspaceMoveEntry `json:"renames,omitempty"`
 	Token     string               `json:"token,omitempty"`
+	Same      bool                 `json:"same,omitempty"`
 	Issue     string               `json:"issue,omitempty"`
 	Locations []string             `json:"locations,omitempty"`
 }
@@ -54,10 +56,36 @@ func (s *Chats) workspaceMove(body TreeInput) (int, any, error) {
 			}
 		}
 		if project == "" {
+			if paths, err := s.workspaceHeadings("", ""); err == nil {
+				project = paths[body.Workspace]
+			}
+		}
+		if project == "" {
+			repositories, err := s.registry.Repositories()
+			if err != nil {
+				return 0, nil, actionError(false, 409, err)
+			}
+			for _, repo := range repositories {
+				if chatstore.WorkspaceKey(repo.Path) == body.Workspace {
+					project = repo.Path
+					break
+				}
+			}
+		}
+		if project == "" {
 			return 0, nil, actionError(false, 409, errors.New("The destination folder is no longer in the chat list."))
 		}
+		if issue := workspaceHeadingIssue(project); issue != "" {
+			result.Issue = issue
+			return 200, result, nil
+		}
 	}
-	err := s.registry.WithIdleChatWorkspace(body.ID, func(chat session.ListEntry) (string, bool, error) {
+	bind := body.Action == "workspace-bind"
+	update := s.registry.WithIdleChatWorkspace
+	if bind {
+		update = s.registry.WithIdleDraftWorkspace
+	}
+	err := update(body.ID, func(chat session.ListEntry) (string, bool, error) {
 		result.Name, result.From, result.To = chat.Label, chat.Workspace, project
 		if chat.Scratch {
 			result.From = "Own folder"
@@ -77,7 +105,18 @@ func (s *Chats) workspaceMove(body TreeInput) (int, any, error) {
 			}
 		}
 		if destination != "" && chatstore.WorkspaceKey(chat.Workspace) == chatstore.WorkspaceKey(destination) {
-			return "", false, errors.New("The chat already works in that folder.")
+			result.Same = true
+			return "", false, nil
+		}
+		if bind {
+			if createHome {
+				var err error
+				destination, err = store.Create(chat.ID, chat.Label, chat.Created)
+				if err != nil {
+					return "", false, err
+				}
+			}
+			return destination, project == "", nil
 		}
 		var destinationRoot *os.Root
 		if !createHome {
@@ -167,6 +206,11 @@ func (s *Chats) workspaceMove(body TreeInput) (int, any, error) {
 		result.Issue = err.Error()
 	} else if err != nil {
 		return 0, nil, actionError(false, 409, err)
+	}
+	if (bind || body.Action == "workspace-move") && result.Issue == "" && !result.Same && project != "" {
+		if _, err := s.workspaceHeadings(chatstore.WorkspaceKey(project), project); err != nil {
+			log.Print("chat folder list: could not keep the destination heading")
+		}
 	}
 	return 200, result, nil
 }

@@ -40,7 +40,10 @@ export const pendingApproval = document.getElementById("chat-pending-approval");
 export const narrowWorkHead = matchMedia("(max-width: 360px)");
 narrowWorkHead.addEventListener("change", schedule);
 const composer = document.querySelector(".chat-composer");
-export const folderChoices = mountFolderChoices(composer,{newChat:folder=>chatState.shell?.newChat(folder),refreshChats:()=>chatState.shell?.refreshChats()});
+export const folderChoices = mountFolderChoices(composer, {
+  workspaceFolders: () => chatState.shell?.workspaceFolders(),
+  moveChatWorkspace: (...args) => chatState.shell?.moveChatWorkspace(...args),
+});
 export const pendingFiles = document.getElementById("chat-attachments");
 // send and stop are one control, so there is one element for both.
 export const mic = document.getElementById("chat-mic");

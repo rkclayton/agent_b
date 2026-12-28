@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -132,6 +133,7 @@ type socketTransport struct {
 	connection    *websocket.Conn
 	control, data chan []byte
 	done, drained chan struct{}
+	writeClosed   chan struct{}
 	once          sync.Once
 	mu            sync.Mutex
 	err           error
@@ -140,7 +142,7 @@ type socketTransport struct {
 	silence       func(time.Duration)
 	generation    uint64 // advanced by DropData
 	readOnce      sync.Once
-	reads         chan brokerRead
+	reads         chan []byte
 	written       *sync.Cond // on mu: a data frame was written or dropped, or the link ended
 }
 
@@ -197,7 +199,7 @@ func (t *socketTransport) SendFor(generation uint64, frame []byte) error {
 
 func newSocketTransport(connection *websocket.Conn) *socketTransport {
 	connection.SetReadLimit(32 << 20)
-	t := &socketTransport{connection: connection, control: make(chan []byte, maxQueuedFrames), data: make(chan []byte, maxQueuedFrames), done: make(chan struct{}), drained: make(chan struct{}, 1)}
+	t := &socketTransport{connection: connection, control: make(chan []byte, maxQueuedFrames), data: make(chan []byte, maxQueuedFrames), done: make(chan struct{}), drained: make(chan struct{}, 1), writeClosed: make(chan struct{})}
 	t.written = sync.NewCond(&t.mu)
 	go t.write()
 	return t
@@ -285,7 +287,7 @@ func (t *socketTransport) write() {
 				select {
 				case control := <-t.control:
 					if err := t.writeFrame(control); err != nil {
-						t.end(err)
+						t.finishWrite(err)
 						return
 					}
 				case <-time.After(time.Until(window.Add(time.Second))):
@@ -297,7 +299,7 @@ func (t *socketTransport) write() {
 			spent += len(frame)
 		}
 		if err := t.writeFrame(frame); err != nil {
-			t.end(err)
+			t.finishWrite(err)
 			return
 		}
 		if data {
@@ -316,6 +318,17 @@ func (t *socketTransport) write() {
 			return
 		}
 	}
+}
+
+func (t *socketTransport) finishWrite(err error) {
+	if errors.Is(err, net.ErrClosed) {
+		// The library may close its writer while handling a peer close frame.
+		// The reader owns that status, which can prohibit a redial.
+		close(t.writeClosed)
+		t.startReader()
+		return
+	}
+	t.end(err)
 }
 
 func (t *socketTransport) writeFrame(frame []byte) error {
@@ -357,27 +370,22 @@ func (t *socketTransport) end(err error) {
 // caller's context that ends — a handshake's bound — returns from the wait and leaves
 // the connection open: a cancelled WebSocket read would close the socket (item 350).
 func (t *socketTransport) Receive(ctx context.Context) ([]byte, error) {
-	t.readOnce.Do(func() {
-		t.reads = make(chan brokerRead)
-		go t.read()
-	})
+	t.startReader()
 	select {
-	case read := <-t.reads:
-		return read.frame, read.err
+	case frame := <-t.reads:
+		return frame, nil
 	case <-t.done:
-		// item 35k: the link ended here (Close, a failed write). The reader may already
-		// have gone without handing over its error — read() selects on done as well — so
-		// waiting on reads alone left the caller blocked and a lost link unnoticed.
-		t.mu.Lock()
-		err := t.err
-		t.mu.Unlock()
-		if err == nil {
-			err = errors.New("broker: connection closed")
-		}
-		return nil, err
+		return nil, t.failure()
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+func (t *socketTransport) startReader() {
+	t.readOnce.Do(func() {
+		t.reads = make(chan []byte)
+		go t.read()
+	})
 }
 
 // socketReadLimit is how long the connection may be silent; the broker pings well inside it.
@@ -391,16 +399,15 @@ func (t *socketTransport) read() {
 		if err == nil && kind != websocket.MessageBinary {
 			err = errors.New("broker: expected a binary WebSocket message")
 		}
-		err = brokerSocketError(err)
 		if err != nil {
-			frame = nil
-		}
-		select {
-		case t.reads <- brokerRead{frame: frame, err: err}:
-		case <-t.done:
+			t.end(brokerSocketError(err))
 			return
 		}
-		if err != nil {
+		select {
+		case t.reads <- frame:
+		case <-t.writeClosed:
+			// Let the reader reach the close status even with no waiting receiver.
+		case <-t.done:
 			return
 		}
 	}

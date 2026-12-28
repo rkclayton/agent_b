@@ -713,11 +713,13 @@ func runHostWindow(url, userDataDir, title, applicationRoot string) (err error) 
 	}
 	hostWindowState.Lock()
 	hostWindowState.hwnd = window.hwnd
+	webserver.SetFolderPickerOwner(window.hwnd)
 	hostWindowState.Unlock()
 	defer func() {
 		hostWindowState.Lock()
 		if hostWindowState.hwnd == window.hwnd {
 			hostWindowState.hwnd = 0
+			webserver.SetFolderPickerOwner(0)
 		}
 		hostWindowState.Unlock()
 	}()

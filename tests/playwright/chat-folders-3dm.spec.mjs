@@ -14,6 +14,7 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
   const chosen = "C:/work/Chosen";
   const rejected = "C:/work/Unavailable";
   let pickedFolder = chosen;
+  let pickerError = "";
   const defaultKey = "default";
   const sample = (id, label, folder, lastActivity, status = "idle") => ({
     id, label, role: "b", agent_id: "agent_b", connection_id: "fixture", runnable: true,
@@ -62,7 +63,10 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
       return route.fulfill({ json: { categories: [], chats: Object.values(sessions).map(chat => ({ id: chat.id })) } });
     }
     if (pathname === "/api/repositories") return route.fulfill({ json: [alpha, beta, chosen].map(repo => ({ repo })) });
-    if (pathname === "/api/folder-picker") return route.fulfill({ json: { path: pickedFolder } });
+    if (pathname === "/api/folder-picker") {
+      if (pickerError) return route.fulfill({ status: 400, json: { error: pickerError } });
+      return route.fulfill({ json: { path: pickedFolder } });
+    }
     if (pathname === "/api/sessions" && request.method() === "POST") {
       const body = request.postDataJSON();
       requests.push(body);
@@ -138,4 +142,16 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
   await choose.click();
   await expect(page.locator(".chat-list-delete-result")).toHaveText("Folder is unavailable");
   await expect(folders.filter({ hasText: "Unavailable" })).toHaveCount(0);
+  pickerError = "Windows could not open the folder dialog";
+  await page.locator(".chat-list-folder-picker").click();
+  await choose.click();
+  await expect(page.locator(".chat-list-delete-result")).toHaveText(pickerError);
+  pickerError = "";
+  pickedFolder = "";
+  await page.locator(".chat-list-folder-picker").click();
+  const response = page.waitForResponse(result => result.url().endsWith("/api/folder-picker"));
+  await choose.click();
+  expect((await response).ok()).toBe(true);
+  await expect(page.locator(".chat-list-delete-result")).toHaveCount(0);
+  expect(requests).toHaveLength(6);
 });

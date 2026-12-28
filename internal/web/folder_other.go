@@ -2,9 +2,12 @@
 
 package web
 
-import "fmt"
+import (
+	"context"
+	"fmt"
+)
 
-func nativeFolderPicker(string) (string, error) {
+func nativeFolderPicker(context.Context, string) (string, error) {
 	return "", fmt.Errorf("native folder picker is available only on Windows")
 }
 

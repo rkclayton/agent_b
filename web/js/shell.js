@@ -113,6 +113,7 @@ function createShell(options = {}) {
     const choose = button("Choose folder…", "Choose folder…", "chat-list-menu-action");
     choose.onclick = async () => {
       newFolderController.close();
+      if (listNotice) { listNotice = ""; renderChatPanel(); }
       try {
         const { path } = await api("/api/folder-picker", { initial: chatFolder(store.sessions[store.selection.session_id]).path });
         if (path) newInFolder(path);

@@ -515,7 +515,7 @@ Desktop `GET /api/chats/search?q=<words>` returns the first matching retained us
 
 Chat IDs and scheduler run IDs are opaque strings and remain stable for retained chats. The profile reserves the next ID on disk before issuing it. Startup can recover the lower bounds from retained records when upgrading a profile or rebuilding the ID record. Delete all preserves the profile's ID record.
 
-`GET /api/repositories` returns registered paths, display names and missing state. `POST /api/repositories {path}` registers a canonical existing local folder. Registration refuses drive roots, network shares, protected system folders and paths that overlap application data. `POST /api/folder-picker` opens the native folder picker from a local browser action.
+`GET /api/repositories` returns registered paths, display names and missing state. `POST /api/repositories {path}` registers a canonical existing local folder. Registration refuses drive roots, network shares, protected system folders and paths that overlap application data. `POST /api/folder-picker {initial}` opens a Windows folder dialog owned by the Agent_b window. It returns `{path}` on selection, `{path:""}` on cancel, or an error containing the failure reason.
 
 - `GET /` and `/chat` serve the same workspace document and mount Chat. Settings remains a resident same-window view; `GET /static/*` serves `web/`.
   Documents (`/`, `/chat`, `/setup`) are sent `Cache-Control: no-store`,

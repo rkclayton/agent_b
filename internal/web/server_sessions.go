@@ -114,8 +114,12 @@ func (s *Server) folderPicker(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	path, err := nativeFolderPicker(strings.TrimSpace(body.Initial))
+	path, err := nativeFolderPicker(r.Context(), body.Initial)
 	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
+		log.Printf("folder picker: %s", err)
 		writeError(w, http.StatusBadRequest, err.Error(), "folder")
 		return
 	}

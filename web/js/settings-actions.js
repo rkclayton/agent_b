@@ -352,7 +352,13 @@ export async function runAction(event, button, action, id) {
   }
 	if (action === "skill-add-pick") {
 		errors.delete("skills");
-		try { const picked=await api("/api/folder-picker",{initial:""}); settingsState.skillPreviewPath=picked.path; const result=await api("/api/skills",{action:"preview-folder",path:picked.path,agent_id:settingsAgentID()}); settingsState.skillPreview=result.preview; }
+		try {
+			const picked = await api("/api/folder-picker", { initial: "" });
+			if (!picked.path) return render();
+			settingsState.skillPreviewPath = picked.path;
+			const result = await api("/api/skills", { action: "preview-folder", path: picked.path, agent_id: settingsAgentID() });
+			settingsState.skillPreview = result.preview;
+		}
 		catch(error){errors.set("skills",error.message)} return render();
 	}
 	if (action === "skill-add-cancel") {

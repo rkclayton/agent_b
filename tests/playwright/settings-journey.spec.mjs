@@ -2599,7 +2599,7 @@ test("3ba retired identity controls are absent and folder approvals remain", asy
 });
 
 test("3di New chat opens its own folder and folder-row buttons open projects (3dm)", async ({}, testInfo) => {
-  const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: process.env.AGENTB_TEST_APP_ROOT || repo, data: join(root, "data-3di") });
+  const f = harness;
   const page = await f.context.newPage();
   const projects = [join(root, "Studio"), join(root, "Workshop")];
   const own = "This chat's own folder";
@@ -2655,7 +2655,7 @@ test("3di New chat opens its own folder and folder-row buttons open projects (3d
     await page.reload();
     expect(await create(newChat, own)).not.toBe(first);
   } finally {
-    await f.stop();
+    await page.close();
   }
 });
 

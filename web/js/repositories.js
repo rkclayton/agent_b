@@ -13,7 +13,7 @@ const element = (tag, text) => {
   if (tag === "button") node.type = "button";
   return node;
 };
-// item 3by: the levels a chat's model offers, the same rule as the server's ThinkingLevels
+// Item 3by: match ThinkingLevels on the server for the model used by the chat.
 const LEVELS = ["off", "low", "medium", "high"];
 export function thinkingLevels(connection) {
   const reasoning = connection?.reasoning || {}, capabilities = connection?.capabilities || {};
@@ -23,7 +23,7 @@ export function thinkingLevels(connection) {
   const budget = (capabilities.findings || []).some(finding => String(finding).startsWith("server reasoning budget: accepted"));
   return LEVELS.filter((level, index) => !index || budget || efforts.includes(level));
 }
-// the agent's own setting: the model's thinking switch and the agent's effort
+// The agent setting combines the model thinking switch and the configured effort.
 export function agentThinkingLevel(session, connection, levels) {
   if (!connection?.reasoning?.enabled) return "off";
   const agent = (store.config?.agents || []).find(value => value.owner_id && value.owner_id === session?.owner_id);
@@ -31,6 +31,7 @@ export function agentThinkingLevel(session, connection, levels) {
   return levels.includes(effort) ? effort : levels.at(-1);
 }
 const folderName = path => path?.split(/[\\/]/).filter(Boolean).at(-1) || "this chat's own";
+const workingPath = session => session?.scratch ? "" : session?.workspace_dir || session?.workspace || "";
 
 function folderIcon() {
   const namespace = "http://www.w3.org/2000/svg";
@@ -181,7 +182,7 @@ export function mountFolderChoices(composer, actions = {}) {
       const label = folder.base ? "This chat's own folder" : folder.label;
       const row = option(label, folder.path, () => { controller.close(); void pick(folder); });
       if (folder.issue) row.title = folder.issue;
-      const path = session ? (session.scratch ? "" : session.workspace_dir || session.workspace || "") : draftPath;
+      const path = session ? workingPath(session) : draftPath;
       if (folderKey(folder.path) === folderKey(path)) row.setAttribute("aria-current", "true");
     }
     option("Choose folder…", "", async () => {
@@ -207,7 +208,7 @@ export function mountFolderChoices(composer, actions = {}) {
     }
     current = session;
     const canChoose = !store.replay && !session && store.loaded && Boolean(store.config.agents?.length);
-    const path = session ? (session.scratch ? "" : session.workspace_dir || session.workspace || "") : draftPath;
+    const path = session ? workingPath(session) : draftPath;
     const key = JSON.stringify([session?.id, path, canChoose, !!store.replay]);
     renderPermissions(session);
     renderThinking(session);

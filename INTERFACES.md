@@ -958,7 +958,7 @@ Chat categories (item 346) are durable metadata in the chat store's `.agentb-cat
 
 On the desktop chat list, `workspace-move-preview {id, workspace}` returns the source and destination, file count and bytes, sample names, renamed destinations and a confirmation token. An empty workspace key selects Own folder. `workspace-move {id, workspace, token}` checks the same plan before transferring files and changing the working folder. A busy chat receives an issue without a token. A partial move returns its issue and file locations. Only a chat's own user files transfer to a project. Files from a project stay in that project.
 
-The desktop tree also returns `workspace_headings [{key,path,issue?}]`. `workspace-heading-remember {id}` lists the named chat's working folder. `workspace-heading-remove {workspace}` removes only that heading. The registry of folder access is separate. `workspace-bind {id,workspace}` changes a chat's folder before its first message without transferring files. `POST /api/open-folder/workspace {workspace}` opens a listed folder in Explorer.
+The desktop tree also returns `workspace_headings [{key,path,issue?}]`. `workspace-heading-remember {id}` lists the named chat's working folder. `workspace-heading-remove {workspace}` removes only that heading. The registry of folder access is separate. `workspace-bind {id,workspace}` changes a chat's folder before its first message without transferring files. `POST /api/open-folder/heading {workspace}` opens a listed folder in Explorer.
 `read_file` lists bounded `.zip` archives in memory and reads `<archive>.zip/<member>` only after resolving the archive through the normal file jail;
 unsafe member names and over-limit archives are refused.
 

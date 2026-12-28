@@ -2684,6 +2684,7 @@ test("3bb the folder line works before creation and on an existing chat", async 
     await page.locator("#chat-task").fill("Reply with a short greeting.");
     await page.locator("#chat-task").press("Enter");
     const label = page.locator(".chat-folder-fixed");
+    await expect(page.locator("#chat-log")).toContainText("ui harness reply");
     await expect(label).toHaveAttribute("title", folder);
     await expect(label).toBeVisible();
     await label.click();
@@ -2717,7 +2718,6 @@ test("3bb the folder line works before creation and on an existing chat", async 
     await permissions.click();
     await expect(permissions).toHaveText("Permissions · Ask");
     await page.screenshot({path:testInfo.outputPath("existing-chat-folder.png")});
-    await expect(page.locator("#chat-log")).toContainText("ui harness reply");
     const state = await harness.getState();
     const session = Object.values(state.sessions).find(s => (s.workspace_dir || s.workspace)?.toLowerCase() === folder.toLowerCase());
     expect(session).toBeTruthy();

@@ -672,7 +672,7 @@ function createShell(options = {}) {
         explorer.prepend(shapeIcon("folder-open"));
         explorer.onclick = async () => {
           close();
-          try { await api("/api/open-folder/workspace", { workspace: item.key }); }
+          try { await api("/api/open-folder/heading", { workspace: item.key }); }
           catch (error) { listError = { ...target, message: error.message }; renderChatPanel(); }
         };
         const remove = button("Remove from list", "Remove from list", "chat-list-menu-action");

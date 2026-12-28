@@ -13,6 +13,10 @@ func TestWorkspaceHeadingsSurviveRestartAndRemovalOnlyRemovesHeading(t *testing.
 	if err := os.WriteFile(file, []byte("preserved"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	legacy := []byte(`{"version":1,"categories":[{"id":"pinned","name":"Pinned"},{"id":"legacy","name":"Clients"}],"chats":{"s1":{"in":["pinned","legacy"]}}}`)
+	if err := os.WriteFile(filepath.Join(root, categoriesFile), legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	key := WorkspaceKey(project)
 	seed := map[string]string{key: project}
 	assert := func(store *Store, key, value string, want int) {
@@ -30,4 +34,7 @@ func TestWorkspaceHeadingsSurviveRestartAndRemovalOnlyRemovesHeading(t *testing.
 	}
 	assert(New(root), key, project, 1)
 	assert(New(root), "", "", 1)
+	if content, err := os.ReadFile(filepath.Join(root, categoriesFile)); err != nil || string(content) != string(legacy) {
+		t.Fatalf("legacy memberships changed: %q error=%v", content, err)
+	}
 }

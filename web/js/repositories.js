@@ -167,6 +167,7 @@ export function mountFolderChoices(composer, actions = {}) {
   };
   fixedFolder.onclick = () => {
     if (fixedFolder.disabled || !open(fixedFolder)) return;
+    status.textContent = "";
     const session = current;
     const selected = selectionSerial;
     const showIssue = (reason) => { if (selected === selectionSerial) status.textContent = reason; };
@@ -175,6 +176,7 @@ export function mountFolderChoices(composer, actions = {}) {
       if (!session) { draftPath = folder.path; render(null); return; }
       await actions.moveChatWorkspace?.(session, folder, fixedFolder, true, showIssue);
     };
+    menu.append(element("span", "Work in"));
     for (const folder of actions.workspaceFolders?.() || []) {
       const label = folder.base ? "This chat's own folder" : folder.label;
       const row = option(label, folder.path, () => { controller.close(); void pick(folder); });
@@ -205,7 +207,8 @@ export function mountFolderChoices(composer, actions = {}) {
     }
     current = session;
     const canChoose = !store.replay && !session && store.loaded && Boolean(store.config.agents?.length);
-    const key = JSON.stringify([session?.id, session?.workspace_dir, session?.workspace, session?.scratch, draftPath, canChoose]);
+    const path = session ? (session.scratch ? "" : session.workspace_dir || session.workspace || "") : draftPath;
+    const key = JSON.stringify([session?.id, path, canChoose, !!store.replay]);
     renderPermissions(session);
     renderThinking(session);
     if (mountedKey === key) return;

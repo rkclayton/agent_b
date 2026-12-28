@@ -2635,7 +2635,7 @@ test("3di New chat opens its own folder and folder-row buttons open projects (3d
     for (const folder of projects) {
       picked = folder;
       const project = await create(picker, folder);
-      await sendTurn(project);
+      await expect(page.locator(`.chat-list-group.recent [data-session="${project}"].selected`)).toBeVisible();
     }
     const first = await create(newChat, own);
     await sendTurn(first);
@@ -2651,7 +2651,7 @@ test("3di New chat opens its own folder and folder-row buttons open projects (3d
       await page.screenshot({ path: testInfo.outputPath(`new-chat-own-folder-${width}.png`) });
     }
     const project = await create(folders.getByRole("button", { name: "New chat in Studio", exact: true }), projects[0]);
-    await sendTurn(project);
+    await expect(page.locator(`.chat-list-group.recent [data-session="${project}"].selected`)).toBeVisible();
     await page.reload();
     expect(await create(newChat, own)).not.toBe(first);
   } finally {
@@ -2718,16 +2718,14 @@ test("3bb the folder line works before creation and on an existing chat", async 
     await expect(permissions).toHaveText("Permissions · Ask");
     await page.screenshot({path:testInfo.outputPath("existing-chat-folder.png")});
     await expect(page.locator("#chat-log")).toContainText("ui harness reply");
-    const group=await page.request.post(harness.base+"/api/chats/tree",{data:{action:"category-create",name:"3bm-moved"},headers});
-    expect(group.ok()).toBe(true);
-    await label.click();
-    await page.getByRole("button",{name:"Move chat to folder…"}).click();
-    await page.getByRole("button",{name:"3bm-moved",exact:true}).click();
-    await expect.poll(async()=>{const tree=await page.request.get(harness.base+"/api/chats/tree");const value=await tree.json();const category=value.categories.find(item=>item.name==="3bm-moved");return value.chats.some(chat=>chat.categories?.includes(category?.id));}).toBe(true);
-    await expect(label).toHaveAttribute("title",folder);
     const state = await harness.getState();
     const session = Object.values(state.sessions).find(s => (s.workspace_dir || s.workspace)?.toLowerCase() === folder.toLowerCase());
     expect(session).toBeTruthy();
+    await label.click();
+    await page.locator(".chat-folder-menu").getByRole("button", { name: "This chat's own folder", exact: true }).click();
+    await page.locator('[data-card="confirm"]').getByRole("button", { name: "Move", exact: true }).click();
+    await expect(label).toHaveAccessibleName("Folder: this chat's own");
+    await expect.poll(async () => (await harness.getState()).sessions[session.id]?.scratch).toBe(true);
     for (const method of ["GET","POST"]) {
       const refused = await page.request.fetch(harness.base + "/api/sessions/" + session.id + "/folder",{method,headers,...(method==="POST"?{data:{path:""}}:{})});
       expect(refused.status()).toBe(404);

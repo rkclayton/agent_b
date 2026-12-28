@@ -12,6 +12,8 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
   const alpha = "C:/work/Alpha";
   const beta = "C:/work/Beta";
   const chosen = "C:/work/Chosen";
+  const rejected = "C:/work/Unavailable";
+  let pickedFolder = chosen;
   const defaultKey = "default";
   const sample = (id, label, folder, lastActivity, status = "idle") => ({
     id, label, role: "b", agent_id: "agent_b", connection_id: "fixture", runnable: true,
@@ -59,12 +61,16 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
     if (pathname === "/api/chats/tree") {
       return route.fulfill({ json: { categories: [], chats: Object.values(sessions).map(chat => ({ id: chat.id })) } });
     }
-    if (pathname === "/api/folder-picker") return route.fulfill({ json: { path: chosen } });
+    if (pathname === "/api/repositories") return route.fulfill({ json: [alpha, beta, chosen].map(repo => ({ repo })) });
+    if (pathname === "/api/folder-picker") return route.fulfill({ json: { path: pickedFolder } });
     if (pathname === "/api/sessions" && request.method() === "POST") {
       const body = request.postDataJSON();
       requests.push(body);
+      if (body.folder === rejected) return route.fulfill({ status: 400, json: { error: "Folder is unavailable" } });
       const id = `created-${requests.length}`;
-      const chat = sample(id, "New chat", body.folder || "", "2026-01-01T00:00:00Z");
+      const chat = body.folder === chosen
+        ? { ...sample(id, "New chat", chosen, ""), history_total: 0 }
+        : sample(id, "New chat", body.folder || "", "2026-01-01T00:00:00Z");
       sessions[id] = chat;
       return route.fulfill({ status: 201, json: { session: chat } });
     }
@@ -120,6 +126,16 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
   const choose = page.getByRole("button", { name: "Choose folder…", exact: true });
   await expect(choose.locator("..").getByRole("button")).toHaveCount(1);
   await open(choose, 5);
+  const chosenFolder = folders.filter({ has: page.locator(".chat-list-folder-name", { hasText: "Chosen" }) });
+  await expect(chosenFolder.locator('[data-session="created-5"].selected')).toBeVisible();
+  await page.screenshot({ path: info.outputPath("chosen-empty-folder-1280.png") });
+  await page.locator('.chat-list-group.recent [data-session="alpha"] .chat-list-name').click();
+  await expect(chosenFolder).toHaveCount(0);
   expect(requests.map(request => request.folder || "")).toEqual([alpha, "", beta, "", chosen]);
   expect(requests.every(request => request.connection_id === undefined)).toBe(true);
+  pickedFolder = rejected;
+  await page.locator(".chat-list-folder-picker").click();
+  await choose.click();
+  await expect(page.locator(".chat-list-delete-result")).toHaveText("Folder is unavailable");
+  await expect(folders.filter({ hasText: "Unavailable" })).toHaveCount(0);
 });

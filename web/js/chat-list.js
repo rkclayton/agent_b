@@ -41,11 +41,13 @@ export function folderGroups(chats, metadata = new Map(), includeBase = false) {
 // The sidebar: Recent (automatic, by turn activity), then each category —
 // Pinned only while it holds chats. Category membership never removes a chat
 // from Recent.
-export function arrangeChats(sessions = {}, tree = {}) {
+export function arrangeChats(sessions = {}, tree = {}, newRecentChatID = "") {
   const metadata = new Map((tree.chats || []).map((chat) => [chat.id, chat]));
   const chats = Object.values(sessions).filter((chat) => chat && chat.role === "b" && !metadata.get(chat.id)?.archived).sort(recentFirst);
   const withTurns = chats.filter(chat => chat.last_activity || chat.history_total || chat.chat?.length || chat.messages?.length || chat.run?.last_run_id || needsAttention(chat));
   const recent = withTurns.filter((chat, index) => index < RECENT_LIMIT || needsAttention(chat));
+  const newChat = newRecentChatID && chats.find(chat => chat.id === newRecentChatID);
+  if (newChat && !withTurns.includes(newChat)) recent.push(newChat);
   const categories = (tree.categories || []).map((category) => {
     const members = chats.filter((chat) => (metadata.get(chat.id)?.categories || []).includes(category.id));
     return { ...category, pinned: category.id === "pinned", chats: members, groups: folderGroups(members, metadata) };

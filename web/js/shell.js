@@ -116,7 +116,7 @@ function createShell(options = {}) {
       try {
         const { path } = await api("/api/folder-picker", { initial: chatFolder(store.sessions[store.selection.session_id]).path });
         if (path) newInFolder(path);
-      } catch (error) { report(error.message); }
+      } catch (error) { listNotice = error.message; renderChatPanel(); }
     };
     newFolderMenu.replaceChildren(choose);
     revealMenu(newFolderMenu, newFolderButton);
@@ -129,7 +129,8 @@ function createShell(options = {}) {
   let renameState = null;
   let folderEditState = null;
   let listError = null;
-  let deletionNotice = "";
+  let listNotice = "";
+  let newRecentChatID = "";
   let listTop = null;
   const optimisticNames = new Map();
   const displayedName = (session) => optimisticNames.get(session.id) || chatName(session);
@@ -566,7 +567,7 @@ function createShell(options = {}) {
     const oldRows = new Map([...chatList.querySelectorAll(".chat-list-row[data-session]")].map((row) => [`${row.dataset.place}|${row.dataset.session}`, row]));
     const scrollTop = chatList.scrollTop;
     const closedGroups = new Set(panel.closedGroups || []);
-    const arranged = arrangeChats(store.sessions, chatTree);
+    const arranged = arrangeChats(store.sessions, chatTree, newRecentChatID);
     // The keyed row nodes persist, but their groups are detached briefly while order is reconciled.
     // Keep a working row on the wall-clock phase through that detach (2wn).
     chatList.replaceChildren();
@@ -884,10 +885,10 @@ function createShell(options = {}) {
       const target = listError.kind === "chat" ? chatList.querySelector(`.chat-list-row[data-session="${CSS.escape(listError.id)}"]`) : chatList.querySelector(`.chat-list-folder[data-folder="${CSS.escape(listError.path)}"]`);
       if (target) { const error = node("div", "chat-list-row-error"); error.textContent = listError.message; if (listError.kind === "folder") target.querySelector(":scope > summary")?.append(error); else target.append(error); }
     }
-    if (deletionNotice) {
+    if (listNotice) {
       const status = node("div", "chat-list-delete-result");
       status.setAttribute("role", "status");
-      status.textContent = deletionNotice;
+      status.textContent = listNotice;
       chatList.prepend(status);
     }
     chatList.scrollTop = scrollTop;
@@ -946,7 +947,7 @@ function createShell(options = {}) {
   async function deleteIndexedChat(id) {
     const result = await api(`/api/sessions/${encodeURIComponent(id)}`, undefined, "DELETE");
     const warning = deletionWarning(result);
-    if (warning) deletionNotice = warning;
+    if (warning) listNotice = warning;
     reduce({ type:"snapshot", data:await api("/api/state", undefined, "GET") });
     chatTree = await api("/api/chats/tree", undefined, "GET"); chatTreeReady = true;
     if (store.selection.session_id === id) { const next = Object.values(store.sessions).filter((chat) => chat.id !== id).sort((a,b) => Date.parse(b.last_activity || b.created_at || 0)-Date.parse(a.last_activity || a.created_at || 0))[0]; setSelection("agent_b", next?.id || ""); }
@@ -1039,11 +1040,11 @@ function createShell(options = {}) {
 
   async function deleteChat(session) {
     listError = null;
-    deletionNotice = "";
+    listNotice = "";
     const wasSelected = store.selection.session_id === session.id;
     try {
       const result = await api(`/api/sessions/${encodeURIComponent(session.id)}`, undefined, "DELETE");
-      deletionNotice = deletionWarning(result);
+      listNotice = deletionWarning(result);
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
       if (wasSelected) {
         const next = Object.values(store.sessions).filter((chat) => chat.id !== session.id).sort((a, b) => Date.parse(b.last_activity || b.created_at || 0) - Date.parse(a.last_activity || a.created_at || 0))[0];
@@ -1100,14 +1101,19 @@ function createShell(options = {}) {
       const body = { agent_id: configuredID || agentID };
       if (chosenModel || configured || startupAgentID) body.connection_id = connectionID;
       if (folder) body.folder = folder;
+      listNotice = "";
       const result = await api("/api/sessions", body);
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
       startupAgentID = "";
       chosenModel = "";
+      newRecentChatID = result.session.id;
       setSelection(agentID, result.session.id);
       render();
       return store.sessions[result.session.id] || result.session;
-    } catch (error) { report(error.message); }
+    } catch (error) {
+      if (page === "chat") { listNotice = error.message; renderChatPanel(); }
+      else report(error.message);
+    }
     return null;
   }
 
@@ -1174,6 +1180,9 @@ function createShell(options = {}) {
   watchSchedules(renderChatPanel);
   connectSchedules(api, subscribe);
   subscribe((_state, event) => {
+    if (event.type === "selection.changed" && store.selection.session_id && store.selection.session_id !== newRecentChatID) {
+      newRecentChatID = "";
+    }
     if (event.type === "chat.list.patch") {
       if (event.data?.operation === "activity") renderChatPanel();
       else void refreshChatTree();

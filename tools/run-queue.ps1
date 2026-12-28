@@ -118,6 +118,7 @@ while ($true) {
     $blockLog = Join-Path $logDirectory "run-queue-$runStamp-block$index.log"
     $started = Get-Date
     $exitCode = $null
+    $process = $null
     try {
         # System.Diagnostics.Process rather than Start-Process: with
         # redirection, Start-Process -PassThru leaves ExitCode empty on
@@ -154,6 +155,15 @@ while ($true) {
     } catch {
         Write-Runner "BLOCK $index COULD NOT START: $($_.Exception.Message)"
         $exitCode = 'not-started'
+    } finally {
+        # Cleanup rule (operator 2026-12-27): a run ends whatever it started on
+        # every path, including one an exception cut short. If the block process
+        # began but never reached WaitForExit, end it here by PID -- only a
+        # process this runner started, never anything else.
+        if ($process -and -not $process.HasExited) {
+            Write-Runner "BLOCK $index ENDING STARTED PROCESS BY PID $($process.Id) (finally path)."
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+        }
     }
     $duration = [int]((Get-Date) - $started).TotalSeconds
 

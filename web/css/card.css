@@ -1,6 +1,6 @@
 /* item 3de, docs/CARDS.md: every card, popover and dialog, drawn by js/card.js. Its fill, edge,
    corners and shadow are the raised values in tokens.css. */
-.command-card { --cs: var(--ct, 12px); position:relative; display:grid; gap:8px; min-width:0; padding:12px 14px; color:var(--ink); font:400 calc(var(--cs) * 13 / 12)/1.45 var(--chat-face, var(--sans)); }
+.command-card { --cs: var(--ct, 12px); position:relative; display:grid; gap:8px; min-width:0; padding:12px 14px; color:var(--ink); font:400 calc(var(--cs) * 13 / 12)/1.45 var(--chat-face, var(--sans)); user-select:text; }
 .command-card[hidden], .command-card [hidden], dialog.command-card:not([open]) { display:none; }
 .command-card > .command-who { color:var(--mute); font:500 calc(var(--cs) * 11 / 12)/1.4 var(--mono); letter-spacing:.06em; text-transform:uppercase; overflow-wrap:anywhere; }
 .command-card > .command-say { font:500 calc(var(--cs) * 4 / 3)/1.4 var(--chat-face, var(--sans)); overflow-wrap:anywhere; }
@@ -25,6 +25,7 @@
 .card-status:empty { display:none; }
 .command-card .command-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
 .command-card :is(.command-actions button, .command-actions a, .card-option) { min-height:28px; margin:0; padding:4px 12px; border:0; border-radius:3px; color:var(--ink); background:transparent; box-shadow:inset 0 0 0 1px var(--mute); font:inherit; text-align:start; text-decoration:none; overflow-wrap:anywhere; cursor:pointer; }
+.command-card :is(.command-actions button, .card-option) { user-select:text; }
 .command-card .command-actions button:is(.go, .danger) { color:var(--well); background:var(--signal); box-shadow:none; }
 .command-card .command-actions button.danger { background:var(--alarm); }
 .command-card .command-actions button.no { margin-inline-start:auto; padding-inline:4px; color:var(--alarm); box-shadow:none; }

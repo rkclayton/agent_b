@@ -637,6 +637,70 @@ test("323 holds the pause timer and shows only worked time", async ({ browser },
   }
 });
 
+test("question card text copies without answering on a drag", async ({ browser }, info) => {
+  const fixture = await thinkingFixture(browser);
+  const { context, page } = fixture;
+  const question = "Which result should be kept?";
+  const approval = { type: "notice", key: "ask-copy", run_id: "run", event: { type: "approval.required", data: {
+    call_id: "ask-copy", name: "ask", kind: "question", question, choices: ["Keep the first result", "Keep the second result"],
+  } } };
+  try {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: "http://localhost" });
+    await context.addInitScript(() => {
+      window.questionAnswers = [];
+      const fetch = window.fetch;
+      window.fetch = (path, options) => {
+        if (String(path).endsWith("/api/approve")) window.questionAnswers.push(JSON.parse(options.body));
+        return fetch(path, options);
+      };
+    });
+    await page.goto("http://localhost/chat?setup=skip&session=thought");
+    await fixture.emit([], false, { pending_approval: approval });
+    const card = page.locator("#chat-pending-approval [data-card=question]");
+    const headline = card.locator(".command-say");
+    const choice = card.getByRole("button", { name: "Keep the first result" });
+    const secondChoice = card.getByRole("button", { name: "Keep the second result" });
+    await expect(headline).toHaveText(question);
+    await card.screenshot({ path: info.outputPath("question-card-1280.png"), animations: "disabled" });
+
+    const drag = async (first, last = first) => {
+      const edge = (node, atEnd) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const boxes = range.getClientRects();
+        const rect = atEnd ? boxes[boxes.length - 1] : boxes[0];
+        return { x: atEnd ? rect.right - 1 : rect.left + 1, y: rect.top + rect.height / 2 };
+      };
+      const start = await first.evaluate(edge, false);
+      const end = await last.evaluate(edge, true);
+      await page.evaluate(() => getSelection().removeAllRanges());
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(end.x, end.y, { steps: 16 });
+      await page.mouse.up();
+      return page.evaluate(() => getSelection().toString());
+    };
+    expect(await drag(headline, secondChoice)).toContain(question);
+    await page.keyboard.press("Control+C");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(question);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("Keep the first result");
+    expect(await drag(choice)).toContain("Keep the first result");
+    expect(await page.evaluate(() => window.questionAnswers)).toEqual([]);
+    await choice.click();
+    await expect.poll(() => page.evaluate(() => window.questionAnswers)).toEqual([
+      { session_id: "thought", call_id: "ask-copy", decision: "", answer: "Keep the first result" },
+    ]);
+
+    await fixture.emit([{ ...approval, decision: "answered", answer: "Keep the first result" }], true, { pending_approval: null });
+    const answered = page.locator("#chat-log .chat-answered");
+    await answered.locator("summary").click();
+    const details = answered.locator(".chat-work-detail");
+    expect(await drag(details)).toContain(question);
+    await page.keyboard.press("Control+C");
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain("Keep the first result");
+  } finally { await context.close(); }
+});
+
 test("a pasted answer fits the question card before it is sent 3c4", async ({ browser }) => {
   const fixture = await thinkingFixture(browser);
   const { page } = fixture;

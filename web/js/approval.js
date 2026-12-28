@@ -1,4 +1,4 @@
-import { createCard } from "./card.js";
+import { cardChoice, createCard } from "./card.js";
 
 export function shellGrantApproval(data = {}) {
   const boundary = typeof data.boundary_escape === "boolean"
@@ -346,10 +346,7 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 	const card = { kind: "question", className: `approval-card chat-approval question${data.boundary_escape ? " alarm" : ""}`, who: "agent_b asks", say: wording.request, why: wording.question };
 	if (options.replay || !options.decide) return createCard(document, card);
 	const reply = (decision, text) => () => options.decide(data.call_id, decision, text);
-	const choices = (data.choices || []).map((choice) => {
-		const button = document.createElement("button"); button.type = "button"; button.className = "card-option"; button.textContent = choice;
-		button.onclick = reply("", choice); return button;
-	});
+	const choices = (data.choices || []).map(choice => cardChoice(document, choice, reply("", choice)));
 	// item 3c4: a field on its own line that grows with a pasted answer and keeps its lines
 	const answer = document.createElement("textarea"); answer.rows = 1; answer.maxLength = 4000; answer.placeholder = "Type an answer…"; answer.className = "approval-answer";
 	const send = () => { if (answer.value.trim()) options.decide(data.call_id, "", answer.value.trim()); };

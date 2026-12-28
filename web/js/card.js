@@ -13,6 +13,31 @@ function element(document, tag, className = "", text = "") {
   return node;
 }
 
+function bindChoicePress(button, run) {
+  let press = null;
+  button.onpointerdown = (event) => { press = { x: event.clientX, y: event.clientY }; };
+  button.onpointerup = (event) => {
+    if (press) press.moved = press.x !== event.clientX || press.y !== event.clientY;
+  };
+  button.onpointercancel = () => { press = null; };
+  button.onclick = (event) => {
+    const started = press;
+    press = null;
+    if (started?.moved && event?.detail) {
+      const selection = button.ownerDocument.getSelection();
+      if (selection?.rangeCount && !selection.isCollapsed && selection.getRangeAt(0).intersectsNode(button)) return;
+    }
+    run();
+  };
+}
+
+export function cardChoice(document, label, run) {
+  const button = element(document, "button", "card-option", label);
+  button.type = "button";
+  bindChoicePress(button, run);
+  return button;
+}
+
 // tone: "go" the main choice, "danger" a main choice that removes something, "quiet" any other,
 // "no" the refusal. deliberate: Enter never picks it, only a click or Space.
 function actionButton(document, { label, tone = "quiet", run, focus = false, deliberate = false }, status) {
@@ -20,12 +45,12 @@ function actionButton(document, { label, tone = "quiet", run, focus = false, del
   button.type = "button";
   if (focus) button.autofocus = true;
   if (deliberate) button.onkeydown = (event) => { if (event.key === "Enter") event.preventDefault(); };
-  button.onclick = () => {
+  bindChoicePress(button, () => {
     const working = run(button);
     if (!working?.then) return;
     button.disabled = true; status.textContent = "";
     working.then(null, (error) => { status.textContent = error.message; }).finally(() => { button.disabled = false; });
-  };
+  });
   return button;
 }
 

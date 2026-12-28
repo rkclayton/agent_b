@@ -98,17 +98,36 @@ function Find-HostWindow([int]$ProcessID) {
     return $script:foundWindow
 }
 
-function Save-HostWindow([IntPtr]$Window, [string]$Path) {
+function Save-HostWindow([int]$ProcessID, [string]$Path) {
+    $window = Find-HostWindow $ProcessID
+    if ($window -eq [IntPtr]::Zero) { return $false }
     $rectangle = [AgentBInvariant.Desktop+RECT]::new()
-    if (-not [AgentBInvariant.Desktop]::GetWindowRect($Window, [ref]$rectangle)) { throw 'Could not read window bounds' }
-    $bitmap = [Drawing.Bitmap]::new($rectangle.Right - $rectangle.Left, $rectangle.Bottom - $rectangle.Top)
+    if (-not [AgentBInvariant.Desktop]::GetWindowRect($window, [ref]$rectangle)) { return $false }
+    $width = $rectangle.Right - $rectangle.Left
+    $height = $rectangle.Bottom - $rectangle.Top
+    if ($width -le 0 -or $height -le 0) { return $false }
+    $bitmap = [Drawing.Bitmap]::new($width, $height)
     $graphics = [Drawing.Graphics]::FromImage($bitmap)
     try {
         $dc = $graphics.GetHdc()
-        try { $result = [AgentBInvariant.Desktop]::PrintWindow($Window,$dc,2) }
+        try { $result = [AgentBInvariant.Desktop]::PrintWindow($window,$dc,2) }
         finally { $graphics.ReleaseHdc($dc) }
-        if (-not $result) { throw 'Could not capture the private host window' }
+        if (!$result -or (Find-HostWindow $ProcessID) -ne $window) { return $false }
+        # The native shell is visible before WebView2 draws and may be replaced
+        # by a retry. A solid client area is not proof of a reopened app.
+        $minimum = 765
+        $maximum = 0
+        for ($row = 1; $row -lt 20; $row++) {
+            for ($column = 1; $column -lt 20; $column++) {
+                $pixel = $bitmap.GetPixel([int][Math]::Floor($width * $column / 20), [int][Math]::Floor($height * $row / 20))
+                $brightness = [int]$pixel.R + [int]$pixel.G + [int]$pixel.B
+                $minimum = [Math]::Min($minimum, $brightness)
+                $maximum = [Math]::Max($maximum, $brightness)
+            }
+        }
+        if ($maximum - $minimum -lt 48) { return $false }
         $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Png)
+        return $true
     } finally {
         $graphics.Dispose()
         $bitmap.Dispose()
@@ -215,9 +234,12 @@ foreach ($route in @('app-update','setup','quiet') + @('rollback','sign-in' | Wh
         if ($initial -eq [IntPtr]::Zero) { throw 'Installed build did not open a native private window' }
         if ($route -eq 'sign-in') {
             $command = $signIn.Command + ' then ' + $old.Command
-            $visible = $true
-            Start-Sleep -Seconds 2
-            Save-HostWindow $initial (Join-Path $EvidenceDirectory "$route.png")
+            do {
+                $visible = Save-HostWindow $server.Id (Join-Path $EvidenceDirectory "$route.png")
+                if ($visible) { break }
+                Start-Sleep -Milliseconds 250
+            } while ([DateTime]::UtcNow -lt $deadline)
+            if (!$visible) { $fault = 'Sign-in did not open a capturable native window with rendered content' }
             continue
         }
         if ($route -eq 'app-update') {
@@ -251,18 +273,15 @@ foreach ($route in @('app-update','setup','quiet') + @('rollback','sign-in' | Wh
                 if ($updateProcess) { $command = $updateProcess.CommandLine }
             }
             foreach ($new in $scoped) {
-                $window = Find-HostWindow $new.Id
-                if ($window -ne [IntPtr]::Zero) {
+                if (Save-HostWindow $new.Id (Join-Path $EvidenceDirectory "$route.png")) {
                     $visible = $true
-                    Start-Sleep -Seconds 2
-                    Save-HostWindow $window (Join-Path $EvidenceDirectory "$route.png")
                     break
                 }
             }
             if ($visible -or ($scoped.Count -and $route -eq 'quiet' -and -not $RequireWindow)) { break }
             Start-Sleep -Milliseconds 250
         } while ([DateTime]::UtcNow -lt $deadline)
-        if (!$visible) { $fault = 'Replacement native window was absent' }
+        if (!$visible) { $fault = 'Replacement did not open a capturable native window with rendered content' }
         $expectedDigest = if ($route -eq 'rollback') { $installedBefore } else { $expected.sha256 }
         if ((Get-FileHash -LiteralPath $launchExe -Algorithm SHA256).Hash -ne $expectedDigest) {
             $fault = 'Installed executable digest differs from the expected signed package'
@@ -313,10 +332,11 @@ foreach ($route in @('app-update','setup','quiet') + @('rollback','sign-in' | Wh
 [IO.File]::WriteAllText((Join-Path $EvidenceDirectory 'private-upgrade.json'), ($rows.ToArray() | ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
 if ($RequireWindow) {
     $failed = @($rows | Where-Object {
-        $_.route -in @('app-update','setup','quiet') -and (!$_.window -or $_.issue -or ($null -ne $_.exit -and $_.exit -ne 0))
+        $expectedExit = if ($_.route -eq 'rollback') { 1 } else { 0 }
+        !$_.window -or $_.issue -or ($null -ne $_.exit -and $_.exit -ne $expectedExit)
     })
     if ($failed.Count) {
         throw ('SIGNED UPGRADE WINDOW REFUSED: ' + (($failed | ForEach-Object { $_.route + ' ' + $_.issue }) -join '; '))
     }
-    Write-Host 'SIGNED UPGRADE WINDOW: app update, setup, and quiet upgrade each opened a native candidate window'
+    Write-Host ('SIGNED UPGRADE WINDOW: each route opened a native window with rendered content: ' + ($rows.route -join ', '))
 }

@@ -185,15 +185,23 @@ export function visibleAgentTab() {
 
 export function loadAgentPageData() {
   const ids = (store.config.agents || []).map(agentKey);
-  const key = JSON.stringify([(store.profiles || store.config.profiles)?.active || "", ids]);
+  const openMemory = settingsState.memoryAgent;
+  const key = JSON.stringify([(store.profiles || store.config.profiles)?.active || "", ids, openMemory]);
   if (key === settingsState.agentDataKey || store.replay) return;
   settingsState.agentDataKey = key;
   agentData.clear();
   for (const id of ids) {
-    const query = new URLSearchParams({ view: "facts", agent_id: id, session_id: store.sessions[store.active]?.agent_id === id ? store.active : "" });
+    const query = new URLSearchParams({ view: "facts", agent_id: id, session_id: store.sessions[store.active]?.agent_id === id ? store.active : "", records: id === openMemory ? "body" : "count" });
     void Promise.allSettled([api(`/api/agent-memory/shared?${query}`, undefined, "GET"), api("/api/skills", { action: "owned-list", agent_id: id })]).then(([memory, skills]) => {
       if (settingsState.agentDataKey !== key) return;
-      agentData.set(id, { facts: memory.value?.facts || [], notes: memory.value?.notes || [], owned: skills.value?.owned_skills || [] });
+      agentData.set(id, {
+        facts: memory.value?.facts,
+        notes: memory.value?.notes || [],
+        records: memory.value?.records || [],
+        recordCount: memory.value?.record_count || 0,
+        memoryError: memory.reason?.message,
+        owned: skills.value?.owned_skills || [],
+      });
       if (settingsState.open && settingsState.activeSection === "agents") render();
     });
   }

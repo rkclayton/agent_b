@@ -579,8 +579,8 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   the installer separately requires a valid embedded payload signature carrying the pinned Artifact Signing profile EKU. The profile identity survives certificate rotation. An additional compatibility signature on the embedded CLI lets earlier updaters inspect this release.
 - `GET /api/workspaces` lists observed scratch and retained legacy directories, memory counts, and approved policy metadata;
   the mutation-token routes `/api/workspaces/memory-clear`, `/policy-approve`, `/policy-once`, `/policy-deny`,
-  and `/policy-revoke` manage only that install state. `POST /api/agent-memory/remove {agent_id,note,confirm:true}` removes only the exact named durable agent
-  note. There is no folder-picker or chat-binding API.
+  and `/policy-revoke` manage only that install state.
+- `GET /api/agent-memory/shared?view=facts&agent_id=…` lists the agent's visible notes. Add `records=count` for the number of agent-owned stored records or `records=body` for their rows with text or a read error. Text uses the same first-page size as named recall. `POST /api/agent-memory/remove {agent_id,note,confirm:true}` removes the exact durable note. The same route accepts a record's opaque `reference` in place of `note` and removes that record from the selected agent's store and recall index.
 - `GET /api/connections`; a connection is one server (`id`, name, address, credential, timeout, extraction endpoint, probe mode, default `model`,
   and concurrency), and `connections[].models` holds each model's attachment/image choices, sampling, reasoning, context, prompt override,
   probed capabilities/findings and Eval measurement. Loading a pre-v1.60.46 flat connection creates its one model entry without merging connections or changing

@@ -208,6 +208,11 @@ func openRecord(dir, name string, offset int64) (RecordPage, error) {
 		return page, err
 	}
 	defer file.Close()
+	return readRecord(file, offset)
+}
+
+func readRecord(file *os.File, offset int64) (RecordPage, error) {
+	var page RecordPage
 	reader := bufio.NewReader(file)
 	info, err := recordHeader(reader)
 	if err != nil {

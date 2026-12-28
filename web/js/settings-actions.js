@@ -387,7 +387,7 @@ export async function runAction(event, button, action, id) {
 		const agentID = button.dataset.agentId || settingsAgentID();
 		const sessionID = store.sessions[store.active]?.agent_id === agentID ? store.active : "";
 		const target = button.dataset.reference ? { reference: id, session_id: sessionID } : { note: id };
-		try { await api("/api/agent-memory/remove", { agent_id: agentID, ...target, confirm: true }); settingsState.agentDataKey = ""; }
+		try { await api("/api/agent-memory/remove", { agent_id: agentID, ...target, confirm: true }); errors.delete("profiles"); settingsState.agentDataKey = ""; }
 		catch (error) { errors.set("profiles", error.message); }
 		return render();
 	}

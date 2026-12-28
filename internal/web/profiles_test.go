@@ -25,6 +25,81 @@ import (
 	"harness/internal/tools"
 )
 
+func TestSettingsShowsAndRemovesAgentRecords742(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	cfg.Agents = append(cfg.Agents, config.Agent{Name: "Reviewer", OwnerID: config.NewAgentOwnerID(), Private: true})
+	path := filepath.Join(root, "harness.json")
+	server := newTestServer(t, &cfg, path, root, RuntimeRoots{Data: root, Profile: root}, events.NewBus())
+	memories := memory.New(root, server.ConfigSnapshot, nil)
+	server.SetWorkspaceState(nil, memories)
+	for _, name := range []string{"Review checklist", "Fixture handoff"} {
+		if _, err := memories.SaveRecord("reviewer", name, "Saved text for "+name, "", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	index, err := memories.RecordIndex("reviewer", "")
+	if err != nil || !strings.Contains(index, "Review checklist") {
+		t.Fatalf("initial index %q: %v", index, err)
+	}
+	type row struct{ Name, Text, Reference, Issue string }
+	read := func(id string) (int, []row) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		server.agentMemoryShared(w, httptest.NewRequest("GET", "/api/agent-memory/shared?view=facts&records=body&agent_id="+id, nil))
+		var result struct {
+			RecordCount int `json:"record_count"`
+			Records     []row
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 {
+			t.Fatalf("memory view %d: %s (%v)", w.Code, w.Body, err)
+		}
+		return result.RecordCount, result.Records
+	}
+	count, records := read("reviewer")
+	if count != 2 || len(records) != 2 || records[0].Name != "Fixture handoff" || records[1].Text != "Saved text for Review checklist" {
+		t.Fatalf("stored records were omitted: %d %+v", count, records)
+	}
+	if count, _ := read("agent_b"); count != 0 {
+		t.Fatal("the other agent saw private records")
+	}
+	remove := func(id string) int {
+		t.Helper()
+		request, _ := json.Marshal(map[string]any{"agent_id": id, "reference": records[1].Reference, "confirm": true})
+		w := httptest.NewRecorder()
+		server.agentMemoryRemove(w, httptest.NewRequest("POST", "/api/agent-memory/remove", strings.NewReader(string(request))))
+		return w.Code
+	}
+	if got := remove("agent_b"); got != 400 {
+		t.Fatalf("wrong owner removal status %d", got)
+	}
+	if got := remove("reviewer"); got != 200 {
+		t.Fatalf("record removal status %d", got)
+	}
+	if _, err := memories.OpenRecord("reviewer", "", "Review checklist", 0); !os.IsNotExist(err) {
+		t.Fatalf("removed record still on disk: %v", err)
+	}
+	index, err = memories.RecordIndex("reviewer", "")
+	if err != nil || strings.Contains(index, "Review checklist") || !strings.Contains(index, "Fixture handoff") {
+		t.Fatalf("index after removal %q: %v", index, err)
+	}
+	ownerRecords := filepath.Join(memories.Dir(), "owners", cfg.Agents[1].OwnerID, "records")
+	files, err := filepath.Glob(filepath.Join(ownerRecords, "*.txt"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("remaining record files %v: %v", files, err)
+	}
+	if err := os.WriteFile(files[0], []byte("bad record header\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := memories.SaveRecord("reviewer", "Last good note", "This record can be read.", "", false); err != nil {
+		t.Fatal(err)
+	}
+	count, records = read("reviewer")
+	if count != 2 || len(records) != 2 || records[0].Name != "Fixture handoff" || records[0].Issue == "" || records[1].Text != "This record can be read." {
+		t.Fatalf("read error hid saved records: %d %+v", count, records)
+	}
+}
+
 func TestAgentOwnedSkillsAndInstructionApproval3aj(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)

@@ -334,7 +334,16 @@ func (s *Server) agentMemoryShared(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error(), "memory")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"facts": facts, "notes": memory.ShareableFacts(agentID, facts)})
+		view := map[string]any{"facts": facts, "notes": memory.ShareableFacts(agentID, facts)}
+		if mode := r.URL.Query().Get("records"); mode == "count" || mode == "body" {
+			count, records, err := s.memoryState.SettingsRecords(agentID, mode == "body")
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "The stored records could not be listed.", "memory")
+				return
+			}
+			view["record_count"], view["records"] = count, records
+		}
+		writeJSON(w, http.StatusOK, view)
 		return
 	}
 	notes, err := s.memoryState.ShareableNotes()
@@ -371,6 +380,15 @@ func (s *Server) agentMemoryRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	if !body.Confirm || strings.TrimSpace(body.AgentID) == "" || (strings.TrimSpace(body.Note) == "" && body.Reference == "") {
 		writeError(w, http.StatusBadRequest, "agent memory removal requires agent_id, note and confirmation", "memory")
+		return
+	}
+	if strings.HasPrefix(body.Reference, "record.") {
+		removed, err := s.memoryState.RemoveSettingsRecord(body.AgentID, body.Reference)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "The stored record could not be removed.", "memory")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"removed": removed, "already_absent": !removed})
 		return
 	}
 	// item 3am: a note an agent wrote is noted as removed in that agent's own list

@@ -133,7 +133,7 @@ type TreeInput struct {
 	Action, Parent, Path, Name, ID, Folder string
 	Pinned                                 bool
 	Category, From, To, Workspace          string // item 346: category actions
-
+	Token                                  string
 }
 
 // Act changes the chat tree. The page is answered with the whole tree; a paired
@@ -145,6 +145,11 @@ func (s *Chats) Act(_ context.Context, body TreeInput, paired bool) (int, any, e
 	var changed map[string]any
 	var affected []string
 	switch body.Action {
+	case "workspace-move-preview", "workspace-move":
+		if paired {
+			return 0, nil, refuse(http.StatusForbidden, "chat_scope_required", "action")
+		}
+		return s.workspaceMove(body)
 	case "add":
 		var destination string
 		destination, err = store.AddFolder(body.Parent, body.Name)

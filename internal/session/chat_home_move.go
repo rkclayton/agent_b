@@ -1,11 +1,51 @@
 package session
 
 import (
+	"crypto/rand"
 	"errors"
 	"path/filepath"
 
 	"harness/internal/events"
 )
+
+// WithIdleChatWorkspace checks the same submission and folder locks for preview
+// and for the confirmed move. An empty destination leaves the binding alone.
+func (r *Registry) WithIdleChatWorkspace(id string, update func(ListEntry) (string, bool, error)) error {
+	item, exists := r.Get(id)
+	if !exists {
+		return ErrChatMoveMissing
+	}
+	item.mu.Lock()
+	defer item.mu.Unlock()
+	switch {
+	case item.deleting:
+		return ErrChatMoveMissing
+	case item.ReadOnlyHistory || item.Owner == "phone" || item.Origin == "scheduled":
+		return ErrChatMoveScope
+	case item.folderUsers > 0 || item.submitting > 0 || runInProgress(item.Run.Status):
+		return ErrChatMoveBusy
+	}
+	destination, scratch, err := update(ListEntry{ID: id, Label: item.Label, Workspace: item.Workspace, Scratch: item.Scratch, Created: item.CreatedAt})
+	if err != nil || destination == "" {
+		return err
+	}
+	data := map[string]any{"workspace": destination, "scratch": scratch, "project_roots": []string{}, "project_files": []string{}, "project_notes": []string{}, "project_content": "", "memory_path": "", "memory_content": ""}
+	if _, err := r.bus.PublishWithError(events.New(events.SessionUpdated, id, "", data)); err != nil {
+		return err
+	}
+	item.Workspace, item.Scratch, item.WorkspaceMissing = destination, scratch, false
+	item.ProjectBlock, item.ProjectFiles, item.ProjectNotes, item.ProjectRoots = "", nil, nil, nil
+	item.MemoryBlock, item.MemoryPath = "", ""
+	item.ProjectRouting, item.projectPending = true, true
+	item.projectExclude = r.excludeProjectPath(destination, scratch)
+	line := "The chat's working folder changed. Use the current working folder for subsequent work."
+	message := events.Message{ID: "m-folder-" + rand.Text(), Role: "harness", Category: "history", Content: line, Tokens: 22, Estimated: true}
+	if _, err := r.bus.PublishWithError(events.New(events.MessageAppended, id, "", events.MessageAppendData{Message: message})); err != nil {
+		return err
+	}
+	item.appendLocked(message)
+	return nil
+}
 
 var (
 	ErrChatMoveMissing = errors.New("chat_not_found")

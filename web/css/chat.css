@@ -1627,3 +1627,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 
 /* with the list open in a narrow window the bottom bar gives way, so the message box and Send stay inside */
 @media (max-width: 460px) { .chat-list-visible .chat-folder-choices { grid-template-columns:minmax(0,auto) max-content minmax(0,1fr) auto auto minmax(0,auto); column-gap:3px; } }
+.chat-list-folder > summary.chat-list-drop-target {
+  outline: 2px solid var(--signal);
+  outline-offset: -2px;
+}

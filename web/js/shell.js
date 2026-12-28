@@ -8,7 +8,7 @@ import { connectionHealth } from "./settings-connections.js";
 import { beginNavigation } from "./navigation-telemetry.js";
 import { arrangeChats, chatFolder, locationAction, menuLabels, panelDrag, recentFirst } from "./chat-list.js";
 import { registerMenu } from "./menu-behavior.js";
-import { requestConfirmation } from "./card.js";
+import { openCard, requestConfirmation } from "./card.js";
 import { createAppMenus } from "./app-menus.js";
 import "./app-close.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
@@ -498,6 +498,52 @@ function createShell(options = {}) {
   }
 
   let deferredListRender = false;
+  let draggedChat = "";
+  let dropHeading = null;
+  let folderMoveOpen = false;
+  function highlightFolder(heading) {
+    dropHeading?.classList.remove("chat-list-drop-target");
+    dropHeading = heading;
+    dropHeading?.classList.add("chat-list-drop-target");
+  }
+  async function moveChatWorkspace(session, folder, anchor) {
+    if (!session || folderMoveOpen || store.replay) return;
+    folderMoveOpen = true;
+    const body = { id: session.id, workspace: folder.base ? "" : folder.key };
+    function showIssue(issue, locations = []) {
+      const card = openCard(document, {
+        trigger: anchor, who: "agent_b noticed", say: issue,
+        box: locations.length ? { text: locations.join("\n") } : null,
+        actions: [{ label: "Close", run: () => card.close() }],
+        onClose: () => { folderMoveOpen = false; },
+      });
+    }
+    try {
+      const preview = await api("/api/chats/tree", { ...body, action: "workspace-move-preview" });
+      if (preview.issue) return showIssue(preview.issue);
+      const ownFolder = "Own folder";
+      const basename = (path) => path === ownFolder ? path : path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+      const files = (preview.preview || []).map((entry) => entry.from);
+      const renames = new Map((preview.renames || []).map((entry) => [entry.from, entry.to]));
+      const lines = [...files.filter((name) => !renames.has(name)), ...Array.from(renames, ([from, to]) => `${from} → ${to}`)];
+      const detail = {
+        rows: [["From", basename(preview.from)], ["To", folder.label], ["Files", preview.count], ["Size", `${preview.bytes.toLocaleString()} bytes`]],
+        text: lines.join("\n"),
+        note: preview.from !== ownFolder ? "Files stay in the original project folder." : "",
+      };
+      if (!await requestConfirmation(`Move ${preview.name || displayedName(session)}?`, { detail, confirmLabel: "Move", anchor })) {
+        folderMoveOpen = false;
+        return;
+      }
+      const result = await api("/api/chats/tree", { ...body, action: "workspace-move", token: preview.token });
+      if (result.issue) return showIssue(result.issue, result.locations);
+      reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
+      await refreshChatTree();
+      folderMoveOpen = false;
+    } catch (error) {
+      showIssue(error.message);
+    }
+  }
   const listMenuClosed = () => { if (deferredListRender) { deferredListRender = false; queueMicrotask(() => renderChatPanel()); } };
   function renderChatPanel() {
     if (page !== "chat") return;
@@ -614,6 +660,28 @@ function createShell(options = {}) {
       const key = `${place}:${item.key}`;
       const details = document.createElement("details"); details.className = "chat-list-folder"; details.dataset.folder = item.key; details.dataset.group = key; details.open = !closedGroups.has(key);
       const heading = document.createElement("summary"); heading.title = item.path;
+      const dragTarget = () => {
+        const session = store.sessions[draggedChat];
+        if (!session || store.replay) return null;
+        return (chatFolder(session).path || "").toLowerCase() === (item.path || "").toLowerCase() ? null : session;
+      };
+      heading.ondragover = (event) => {
+        if (!dragTarget()) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        highlightFolder(heading);
+      };
+      heading.ondragleave = (event) => {
+        if (!heading.contains(event.relatedTarget) && dropHeading === heading) highlightFolder(null);
+      };
+      heading.ondrop = (event) => {
+        const session = dragTarget();
+        if (!session) return;
+        event.preventDefault();
+        highlightFolder(null);
+        draggedChat = "";
+        void moveChatWorkspace(session, item, heading);
+      };
       const label = node("span", "chat-list-folder-name"); label.textContent = item.label;
       const tile = node("span", "chat-list-icon-tile");
       bindGroupToggle(details, heading, tile);
@@ -665,6 +733,14 @@ function createShell(options = {}) {
       }
       const row = node("div", `chat-list-row ${session.id === store.selection.session_id ? "selected" : ""}${standalone ? " standalone" : ""}`); row.dataset.session = session.id; row.dataset.place = place;
       row.dataset.renderSignature = signature; row._session = session; row._meta = meta;
+      row.draggable = !renaming && !store.replay;
+      row.ondragstart = (event) => {
+        if (!row.draggable) return;
+        draggedChat = row._session.id;
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("application/x-agentb-chat", draggedChat);
+      };
+      row.ondragend = () => { draggedChat = ""; highlightFolder(null); };
       const name = button(optimisticNames.has(session.id) ? displayedName(session) : chatRowText(session), displayedName(session), "chat-list-name");
 
       if (status === "offline") { name.classList.add("offline"); name.setAttribute("aria-description", "Model unreachable"); }
@@ -697,6 +773,28 @@ function createShell(options = {}) {
         const [renameLabel, pinLabel, moveLabel, removeLabel] = menuLabels(inCategory, pinned);
         const subject = { id: session.id };
         const actions = [];
+        const folderMove = button("Move to folder…", "Move to folder…", "chat-list-menu-action");
+        folderMove.dataset.menuReveal = "";
+        folderMove.onclick = () => {
+          const previous = menu.querySelector(".chat-list-workspace-choices");
+          if (previous) return void previous.remove();
+          const choices = node("div", "chat-list-move-choices chat-list-workspace-choices");
+          const folders = new Map();
+          const latest = arrangeChats(store.sessions, chatTree);
+          for (const folder of [...latest.recentGroups, ...latest.categories.flatMap((category) => category.groups)]) {
+            folders.set(folder.key, folder);
+          }
+          const source = (chatFolder(row._session).path || "").toLowerCase();
+          for (const folder of folders.values()) {
+            if ((folder.path || "").toLowerCase() === source) continue;
+            const choice = button(folder.label, folder.label, "chat-list-menu-action");
+            choice.onclick = () => { menuControllers.get(menu)?.close(); void moveChatWorkspace(row._session, folder, more); };
+            choices.append(choice);
+          }
+          folderMove.after(choices);
+          choices.querySelector("button")?.focus();
+        };
+        if (!store.replay) actions.push(folderMove);
         if (inCategory) {
           const move = button(moveLabel, moveLabel, "chat-list-menu-action"); move.dataset.menuReveal = ""; move.onclick = () => picker(menu, place, assign(subject, place));
           const removal = button(removeLabel, removeLabel, "chat-list-menu-action"); removal.onclick = () => { menuControllers.get(menu)?.close(); void assign(subject, place)({}); };

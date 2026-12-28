@@ -220,14 +220,15 @@ test("a chat whose run a phone started opens from the list and the Chats window 
   await context.close();
 });
 
-test("39d sidebar tiles and native folder disclosures persist", async ({ browser }, testInfo) => {
+test("39d sidebar folder disclosures and 736 workspace moves", async ({ browser }, testInfo) => {
   const origin = "http://localhost:59999";
   const row = { role: "b", agent_id: "agent_b", complete: true, runnable: true, chat: [], run: { status: "idle" }, last_activity: "2026-10-06T06:00:00Z" };
   const snapshot = { sessions: {
     one: { ...row, id: "one", label: "Invoice notes", workspace: "C:\\work\\acme\\Invoices" },
     two: { ...row, id: "two", label: "Garden notes", workspace: "C:\\work\\acme\\Garden" },
+    own: { ...row, id: "own", label: "Draft proposal", workspace: "C:\\fixture\\draft", scratch: true },
   }, config: { agents: [{ name: "agent_b" }] }, profiles: { names: [] }, build: {} };
-  const tree = { chats: [{ id: "one" }, { id: "two" }], categories: [] };
+  const tree = { chats: [{ id: "one" }, { id: "two" }, { id: "own" }], categories: [] };
   let writes = 0;
   const open = async (storageState) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, storageState });
@@ -249,7 +250,21 @@ test("39d sidebar tiles and native folder disclosures persist", async ({ browser
       if (path === "/api/state") return route.fulfill({ json: snapshot });
       if (path === "/api/repositories") return route.fulfill({ json: Object.values(snapshot.sessions).map(chat => ({ repo: chat.workspace })) });
       if (path === "/api/chats/tree") {
-        if (request.method() === "POST") writes++;
+        if (request.method() === "POST") {
+          const body = request.postDataJSON();
+          const chat = snapshot.sessions[body.id];
+          const destination = Object.values(snapshot.sessions).find((item) => item.workspace.replaceAll("\\", "/").toLowerCase() === body.workspace)?.workspace;
+          if (body.action === "workspace-move-preview") {
+            const files = chat.scratch ? [{ from: "proposal.txt", to: "proposal (2).txt" }] : [];
+            return route.fulfill({ json: { name: chat.label, from: chat.scratch ? "Own folder" : chat.workspace, to: destination || "Own folder", count: files.length, bytes: files.length * 12, preview: files, renames: files, token: "fixture-plan" } });
+          }
+          writes++;
+          if (body.action === "workspace-move") {
+            expect(body.token).toBe("fixture-plan");
+            chat.scratch = !destination;
+            chat.workspace = destination || "C:\\fixture\\draft";
+          }
+        }
         return route.fulfill({ json: tree });
       }
       if (path.startsWith("/api/")) return route.fulfill({ json: {} });
@@ -318,6 +333,44 @@ test("39d sidebar tiles and native folder disclosures persist", async ({ browser
     await setRun("idle");
     await expect(page.locator(".chat-list-folder.working")).toHaveCount(0);
     await expect(heading("Invoices").locator(".chat-list-icon-tile")).toHaveCSS("color", "rgb(112, 125, 139)");
+    await page.setViewportSize({ width: 1280, height: 860 });
+    const draft = page.locator('.chat-list-row[data-session="own"]');
+    const card = page.locator('dialog[data-card="confirm"]');
+    const transfer = await page.evaluateHandle(() => new DataTransfer());
+    await draft.dispatchEvent("dragstart", { dataTransfer: transfer });
+    await heading("Invoices").dispatchEvent("dragover", { dataTransfer: transfer });
+    await expect(heading("Invoices")).toHaveClass(/chat-list-drop-target/);
+    await page.screenshot({ path: testInfo.outputPath("workspace-move-drop-target-1280.png") });
+    await heading("Invoices").dispatchEvent("drop", { dataTransfer: transfer });
+    await expect(card).toContainText("Move Draft proposal?");
+    await expect(card).toContainText("Invoices");
+    await expect(card).toContainText("proposal.txt → proposal (2).txt");
+    await expect(card).toContainText("12 bytes");
+    await page.screenshot({ path: testInfo.outputPath("workspace-move-confirm-1280.png") });
+    await card.getByRole("button", { name: "Cancel" }).click();
+    expect(writes).toBe(0);
+    await draft.dragTo(heading("Invoices"));
+    await card.getByRole("button", { name: "Move", exact: true }).click();
+    await expect(heading("Invoices").locator("..").locator(draft)).toBeVisible();
+
+    const menuButton = draft.getByRole("button", { name: "Draft proposal menu" });
+    await draft.getByRole("button", { name: "Draft proposal", exact: true }).focus();
+    await page.keyboard.press("Tab");
+    await expect(menuButton).toBeFocused();
+    await page.keyboard.press("Enter");
+    const menu = draft.locator(".chat-list-row-menu");
+    await menu.getByRole("button", { name: "Move to folder…" }).press("Enter");
+    await menu.getByRole("button", { name: "Garden", exact: true }).press("Enter");
+    await expect(card).toContainText("Files stay in the original project folder.");
+    await card.getByRole("button", { name: "Move", exact: true }).press("Enter");
+    await expect(heading("Garden").locator("..").locator(draft)).toBeVisible();
+    await draft.hover();
+    await menuButton.click();
+    await menu.getByRole("button", { name: "Move to folder…" }).click();
+    await menu.getByRole("button", { name: "Own folder", exact: true }).click();
+    await card.getByRole("button", { name: "Move", exact: true }).click();
+    await expect(heading("Own folder").locator("..").locator(draft)).toBeVisible();
+    expect(writes).toBe(3);
   } finally {
     await context.close();
   }

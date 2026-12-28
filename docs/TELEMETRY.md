@@ -45,6 +45,7 @@ One batch is one JSON object:
 | `sent_at` | when the batch left, RFC 3339 UTC |
 | `agent_version` | the release tag |
 | `os` | the sending platform, from the receiver's fixed set (`windows`, `ios`, `macos`, `android`, `linux`); this client sends the platform it was built for |
+| `build` | optional; one fixed word from the receiver's admitted set (`store`, `testflight`, `simulator`, `debug`) saying how this build was distributed. Test, debug, simulator and CI builds that send say so with `debug` (or `simulator`). A distribution with no admitted word — this repository's direct-download release included — omits it, and the receiver counts an omitted `build` as a person's install, which is what a real release is. The client never sends a word outside the admitted set: the receiver refuses the whole batch on one word it does not know |
 
 ## The events
 
@@ -239,7 +240,8 @@ Any remaining string is cut to 200 characters.
 - Development builds, candidate runs and disposable installations can send only
   to a configured literal HTTP loopback sink. The same restriction applies
   whenever fixture mode is set. These batches carry `X-Agentb-Synthetic: 1`,
-  follow no redirects, and have no persistent queue.
+  say what they are with `build: debug`, follow no redirects, and have no
+  persistent queue.
 - A receiver refusal (any 4xx, including 429) is dropped and counted rather
   than queued for retry. The count is present only in Export diagnostics.
 

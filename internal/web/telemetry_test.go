@@ -306,3 +306,67 @@ func TestTelemetryActivationPersistsAnInstallID35m(t *testing.T) {
 		}
 	}
 }
+
+func TestNonReleaseRunWithLiveEndpointCannotStart(t *testing.T) {
+	t.Setenv("AGENTB_FIXTURE_TELEMETRY", "")
+	root := t.TempDir()
+	cfg := config.Config{Telemetry: config.Telemetry{Enabled: true, Endpoint: telemetry.DefaultEndpoint, InstallID: telemetry.NewInstallID()}}
+	server := &Server{bus: events.NewBus(), cfg: &cfg}
+	server.roots.Profile = root
+	before := server.bus.SubscriberCount()
+	server.applyTelemetry(cfg)
+	t.Cleanup(func() { server.applyTelemetry(config.Config{}) })
+	if server.TelemetryRunning() || server.bus.SubscriberCount() != before {
+		t.Fatal("a non-release run started collection with the live endpoint configured")
+	}
+	server.queueRunTelemetry(events.ModelPerf, map[string]any{"connection_kind": "local", "calls": 1})
+	if server.TelemetryRunning() || server.bus.SubscriberCount() != before {
+		t.Fatal("a queued run event started collection with the live endpoint configured")
+	}
+	// Fixture mode is not a way around it either: a non-loopback endpoint is blocked.
+	t.Setenv("AGENTB_FIXTURE_TELEMETRY", "1")
+	fixture := &Server{bus: events.NewBus(), cfg: &cfg}
+	fixture.roots.Profile = root
+	fixtureBefore := fixture.bus.SubscriberCount()
+	fixture.applyTelemetry(cfg)
+	t.Cleanup(func() { fixture.applyTelemetry(config.Config{}) })
+	if fixture.TelemetryRunning() || fixture.bus.SubscriberCount() != fixtureBefore {
+		t.Fatal("fixture mode started collection with the live endpoint configured")
+	}
+}
+
+func TestSyntheticBatchCarriesBuildDebug(t *testing.T) {
+	t.Setenv("AGENTB_FIXTURE_TELEMETRY", "1")
+	var mu sync.Mutex
+	var builds []string
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var batch struct {
+			Build string `json:"build"`
+		}
+		json.NewDecoder(req.Body).Decode(&batch)
+		mu.Lock()
+		builds = append(builds, batch.Build)
+		mu.Unlock()
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer sink.Close()
+	root := t.TempDir()
+	cfg := config.Config{Telemetry: config.Telemetry{Enabled: true, Endpoint: sink.URL, InstallID: telemetry.NewInstallID()}}
+	server := &Server{bus: events.NewBus(), cfg: &cfg}
+	server.roots.Profile = root
+	server.applyTelemetry(cfg)
+	t.Cleanup(func() { server.applyTelemetry(config.Config{}) })
+	if !server.QueueStartupTelemetry(events.AppStart, time.Now().Format(time.RFC3339Nano), map[string]any{"listen_ms": 10}) {
+		t.Fatal("local fixture sink did not accept an event")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(builds) == 0 {
+		t.Fatal("the fixture run sent no batch")
+	}
+	for _, build := range builds {
+		if build != "debug" {
+			t.Fatalf("a synthetic batch carried build %q", build)
+		}
+	}
+}

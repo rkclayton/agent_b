@@ -105,6 +105,9 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 	}
 	if synthetic {
 		options.DataRoot = ""
+		// A test run says what it is even where a receiver counts, so a
+		// misrouted fixture batch is never an install.
+		options.Build = "debug"
 		options.Client = &http.Client{
 			Timeout:       30 * time.Second,
 			Transport:     &http.Transport{},

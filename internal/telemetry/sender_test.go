@@ -508,3 +508,50 @@ func TestParkedEventsLeaveAfterTheNextStart3cd(t *testing.T) {
 	var none *Sender
 	none.Park()
 }
+
+func TestBuildWordIsAdmittedOrDropped(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"store", "store"},
+		{"testflight", "testflight"},
+		{"simulator", "simulator"},
+		{"debug", "debug"},
+		{"release", ""},
+		{"direct", ""},
+		{"", ""},
+		{"free text", ""},
+	}
+	for _, c := range cases {
+		var captured []byte
+		options := Options{
+			InstallID:    NewInstallID(),
+			AgentVersion: "v1.0.0",
+			DataRoot:     t.TempDir(),
+			Build:        c.in,
+			Transport: func(_ context.Context, body []byte) error {
+				captured = append([]byte(nil), body...)
+				return nil
+			},
+		}
+		sender := New(options)
+		if sender == nil {
+			t.Fatal("sender failed to start")
+		}
+		if !sender.Observe("error", "2026-12-27T12:00:00Z", map[string]any{"where": "config", "class": "internal"}) {
+			t.Fatalf("build %q: the event was not collected", c.in)
+		}
+		sender.Flush()
+		sender.Close()
+		var batch struct {
+			Build string `json:"build"`
+		}
+		if err := json.Unmarshal(captured, &batch); err != nil {
+			t.Fatal(err)
+		}
+		if batch.Build != c.want {
+			t.Fatalf("build %q went on the wire as %q", c.in, batch.Build)
+		}
+		if c.want == "" && strings.Contains(string(captured), `"build"`) {
+			t.Fatalf("build %q: an unadmitted word left a build field on the wire", c.in)
+		}
+	}
+}

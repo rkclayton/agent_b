@@ -58,6 +58,7 @@ type Batch struct {
 	SentAt       string  `json:"sent_at"`
 	AgentVersion string  `json:"agent_version"`
 	OS           string  `json:"os"`
+	Build        string  `json:"build,omitempty"`
 	Events       []Event `json:"events"`
 }
 
@@ -70,11 +71,27 @@ type Options struct {
 	Now          func() time.Time
 	// Synthetic marks requests made by a disposable test profile.
 	Synthetic bool
+	// Build is how this build was distributed: one fixed word from the
+	// receiver's admitted set. A word outside the set is dropped, never sent.
+	Build string
 	// Transport replaces the HTTP post in tests. It is the ONLY way a batch
 	// leaves, so a test that asserts nothing left asserts against this.
 	Transport func(context.Context, []byte) error
 	// Delivered observes an accepted batch on the sender goroutine.
 	Delivered func([]byte)
+}
+
+// admittedBuildWords is the receiver's fixed `build` vocabulary (O165). A word
+// outside it makes the receiver refuse the whole batch, so a word this client
+// cannot prove is dropped: an omitted `build` counts as a person's install,
+// which is right for a real release from a direct distribution.
+var admittedBuildWords = map[string]bool{"store": true, "testflight": true, "simulator": true, "debug": true}
+
+func admittedBuild(word string) string {
+	if admittedBuildWords[word] {
+		return word
+	}
+	return ""
 }
 
 // Sender accumulates allow-listed events and sends them in batches.
@@ -386,6 +403,7 @@ func (s *Sender) batch(events []Event) Batch {
 		SentAt:       s.options.Now().UTC().Format(time.RFC3339),
 		AgentVersion: s.options.AgentVersion,
 		OS:           wireOS(),
+		Build:        admittedBuild(s.options.Build),
 		Events:       events,
 	}
 }

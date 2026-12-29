@@ -44,8 +44,9 @@ type runState struct {
 	turn                                      int
 	answeredThisRun                           bool
 	offeredTitle                              bool
-	taskNudges                                int
-	lastNudgedTasks                           []events.TaskItem
+	emptyReplyTaskNudges                      int
+	lastTasksForEmptyReply                    []events.TaskItem
+	lastNudgedOpenTasks                       []events.TaskItem
 	startTasks                                []events.TaskItem // item 3c9: the list as the run found it; carried-over tasks are not reminded
 	attachmentsAsTextTurn                     int
 	accountingRepairTried, templateRetryTried bool
@@ -922,7 +923,7 @@ func (x *runState) readAnswer() runOutcome {
 	x.points.afterReply(x.response.Content, len(x.toolCalls), x.shareOfUsable())
 	rawToolCalls := append([]events.ToolCall(nil), x.toolCalls...)
 	if len(rawToolCalls) > 0 {
-		x.taskNudges, x.lastNudgedTasks = 0, nil
+		x.emptyReplyTaskNudges, x.lastTasksForEmptyReply = 0, nil
 	}
 	x.s.RecordModelTurn()
 	x.answeredThisRun = true
@@ -1018,14 +1019,15 @@ func (x *runState) readAnswer() runOutcome {
 			}
 			return at >= 0
 		})
-		open := make([]string, 0, len(tasks))
+		open := make([]events.TaskItem, 0, len(tasks))
 		for _, task := range tasks {
 			if task.Status != "done" {
-				open = append(open, strconv.QuoteToGraphic(task.Text))
+				open = append(open, task)
 			}
 		}
 		stopReason, stopDetail := "done", ""
 		emptyReply := strings.TrimSpace(finalContent) == ""
+		shouldNudge := len(open) > 0 && (emptyReply || !slices.Equal(x.lastNudgedOpenTasks, open))
 		if emptyReply && len(open) == 0 {
 			if reasoning := strings.TrimSpace(visibleReasoning); reasoning != "" {
 				finalContent = reasoning + "\n\n[answer taken from the model's reasoning]"
@@ -1039,7 +1041,7 @@ func (x *runState) readAnswer() runOutcome {
 			if emptyReply && len(open) > 0 {
 				return
 			}
-			if x.occurrence != nil && (len(open) == 0 || stopReason != "done") {
+			if x.occurrence != nil && (!shouldNudge || stopReason != "done") {
 				if stopReason == "done" {
 					x.occurrence.KeepAnswer(finalContent, x.turn)
 				}
@@ -1068,25 +1070,32 @@ func (x *runState) readAnswer() runOutcome {
 			}
 			return runAgainOutcome
 		}
-		if len(open) > 0 {
+		if shouldNudge {
 			if x.ctx.Err() != nil {
 				return x.stop(x.contextStop(x.turn, "cancellation requested"))
 			}
-			x.taskNudges++
-			line := fmt.Sprintf("%d tasks still open: %s. Carry on, mark them done, or stop if the person asked you to; use ask if you need an answer.", len(open), strings.Join(open, ", "))
+			names := make([]string, len(open))
+			for i, task := range open {
+				names[i] = strconv.QuoteToGraphic(task.Text)
+			}
+			line := fmt.Sprintf("%d tasks still open: %s. Carry on, mark them done, or stop if the person asked you to; use ask if you need an answer.", len(open), strings.Join(names, ", "))
 			message, _ := r.makeMessage(x.ctx, x.connection, llm.RoleHarness, line, "task_nudge", x.turn)
 			if x.ctx.Err() != nil {
 				return x.stop(x.contextStop(x.turn, "cancellation requested"))
 			}
 			x.s.Append(message)
 			r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, map[string]any{"message": message}))
-			switch {
-			case slices.Equal(x.lastNudgedTasks, tasks):
-				return x.stop("tasks_stuck", "The task list stayed the same through two reminders.", x.turn)
-			case x.taskNudges >= 3:
-				return x.stop("tasks_stuck", "The model made no tool call through three reminders.", x.turn)
+			x.lastNudgedOpenTasks = open
+			x.emptyReplyTaskNudges++
+			if emptyReply {
+				switch {
+				case slices.Equal(x.lastTasksForEmptyReply, tasks):
+					return x.stop("tasks_stuck", "The task list stayed the same through two reminders.", x.turn)
+				case x.emptyReplyTaskNudges >= 3:
+					return x.stop("tasks_stuck", "The model made no tool call through three reminders.", x.turn)
+				}
 			}
-			x.lastNudgedTasks = tasks
+			x.lastTasksForEmptyReply = tasks
 			x.points.RepliesWithoutToolCall++
 			return runAgainOutcome
 		}

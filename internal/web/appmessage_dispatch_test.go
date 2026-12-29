@@ -122,6 +122,40 @@ func TestAppMessageRunsOnce2y7(t *testing.T) {
 	}
 }
 
+func TestPairedFinalAnswerWithUnchangedTasksFinishes748(t *testing.T) {
+	var calls atomic.Int32
+	var item *session.Session
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			item.SetTaskItems([]events.TaskItem{{Text: "Review the fixture", Status: "pending"}})
+		}
+		writeModelDone(w)
+	}))
+	defer model.Close()
+	f := newAgentConnectionFixture(t, model.URL, model.URL)
+	item = f.session
+	f.server.SetProjection(projection.NewStore(), f.writers)
+	send := dispatch(t, f.server, fmt.Sprintf(`{"v":1,"kind":"request","id":"task-run","route":"message","body":{"session_id":%q,"text":"Review the fixture."}}`, item.ID))
+	if send.Status != http.StatusAccepted && send.Status != http.StatusOK {
+		t.Fatalf("send status %d: %s", send.Status, send.Body)
+	}
+	waitFor(t, func() bool { return calls.Load() >= 2 && !f.scheduler.Active(item.ID) }, "paired run did not finish")
+	reply := dispatch(t, f.server, fmt.Sprintf(`{"v":1,"kind":"request","id":"task-final","route":"chat.open","body":{"session_id":%q}}`, item.ID))
+	var body struct{ Snapshot projection.Snapshot }
+	if err := json.Unmarshal(reply.Body, &body); reply.Status != http.StatusOK || err != nil {
+		t.Fatalf("paired snapshot %d: %v", reply.Status, err)
+	}
+	if body.Snapshot.Run.LastStopReason != "done" || calls.Load() != 2 {
+		t.Fatalf("paired run reason %q, requests %d", body.Snapshot.Run.LastStopReason, calls.Load())
+	}
+	if bytes.Contains(reply.Body, []byte("tasks_stuck")) || bytes.Contains(reply.Body, []byte("stopped making progress")) {
+		t.Fatal("paired chat carried a task failure")
+	}
+	if tasks := item.TaskItems(); len(tasks) != 1 || tasks[0].Status != "pending" {
+		t.Fatal("the paired run changed the open task")
+	}
+}
+
 func TestAppRequestRunsOnce2y7(t *testing.T) {
 	s := dispatchServer(t)
 	unit := []byte(`{"v":1,"kind":"request","id":"retry-1","route":"chat.create","body":{}}`)

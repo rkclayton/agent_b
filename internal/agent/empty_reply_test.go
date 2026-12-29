@@ -28,17 +28,19 @@ func TestProviderOverloadIsRetried2rr(t *testing.T) {
 	}
 }
 
-func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
+func TestOpenTasksRemindOnlyAfterChanges748(t *testing.T) {
 	for _, tc := range []struct {
 		name, reason, detail string
 		requests, reminders  int
 	}{
 		{"cleared by tool", "done", "", 3, 1},
-		{"unchanged", "tasks_stuck", "two reminders", 2, 2},
-		{"changed without calls", "tasks_stuck", "three reminders", 3, 3},
+		{"unchanged after a tool", "done", "", 3, 1},
+		{"changed by a tool", "done", "", 4, 2},
+		{"changed without calls", "done", "", 5, 4},
 		{"empty", "done", "", 1, 0},
-		{"open tasks after empty reply", "tasks_stuck", "two reminders", 2, 2},
-		{"open tasks after reasoning only", "tasks_stuck", "two reminders", 2, 2},
+		{"open tasks after empty reply", "done", "", 2, 1},
+		{"open tasks after reasoning only", "done", "", 2, 1},
+		{"consecutive empty replies", "tasks_stuck", "two reminders", 2, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			emptyFirst := strings.HasPrefix(tc.name, "open tasks after")
@@ -52,7 +54,7 @@ func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
 				} else if turn == 1 && tc.name != "empty" {
 					chat.SetTaskItems([]events.TaskItem{{Text: "First task", Status: "done"}, {Text: "Second task", Status: "pending"}})
 				}
-				if emptyFirst && turn == 1 {
+				if (emptyFirst && turn == 1) || tc.name == "consecutive empty replies" {
 					delta := map[string]any{}
 					if tc.name == "open tasks after reasoning only" {
 						delta["reasoning_content"] = "I will continue the work."
@@ -67,19 +69,26 @@ func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
 						t.Error("the next request must have the reminder without a promoted answer")
 					}
 				}
-				if tc.name == "cleared by tool" && turn == 2 {
+				if strings.HasSuffix(tc.name, "tool") && turn == 2 {
 					body, _ := io.ReadAll(r.Body)
 					if !bytes.Contains(body, []byte("tasks still open")) || !bytes.Contains(body, []byte("[harness note]")) {
 						t.Error("the next request did not include the framed reminder")
 					}
-					call := map[string]any{"index": 0, "id": "clear", "type": "function",
-						"function": map[string]any{"name": "todo", "arguments": `{"action":"write","items":[]}`}}
+					args := `{"action":"read"}`
+					switch tc.name {
+					case "cleared by tool":
+						args = `{"action":"write","items":[]}`
+					case "changed by a tool":
+						args = `{"action":"write","items":[{"text":"Follow-up task","status":"pending"}]}`
+					}
+					call := map[string]any{"index": 0, "id": "todo", "type": "function",
+						"function": map[string]any{"name": "todo", "arguments": args}}
 					writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{
 						"delta": map[string]any{"tool_calls": []any{call}}, "finish_reason": "tool_calls",
 					}}})
 					return
 				}
-				if tc.name == "changed without calls" {
+				if tc.name == "changed without calls" && turn <= 4 {
 					chat.SetTaskItems([]events.TaskItem{{Text: fmt.Sprint("task ", turn), Status: "pending"}})
 				}
 				streamReply(t, w, "Work report.")
@@ -95,7 +104,11 @@ func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
 			defer cancel()
 			reason, detail, _ := runner.Run(ctx, chat, "run")
 			nudges := 0
+			lastAnswer := ""
 			for _, message := range chat.MessagesCopy() {
+				if message.Role == "assistant" && len(message.ToolCalls) == 0 {
+					lastAnswer = message.Content
+				}
 				if message.Category == "task_nudge" {
 					nudges++
 					if message.Role != "harness" || strings.Contains(message.Content, "First task") != emptyFirst {
@@ -105,6 +118,12 @@ func TestOpenTasksContinueAndBoundNoProgress3af(t *testing.T) {
 			}
 			if reason != tc.reason || !strings.Contains(detail, tc.detail) || int(requests.Load()) != tc.requests || nudges != tc.reminders {
 				t.Fatalf("stop=%s detail=%q requests=%d reminders=%d", reason, detail, requests.Load(), nudges)
+			}
+			if reason == "done" && lastAnswer != "Work report." {
+				t.Fatalf("final answer was not retained: %q", lastAnswer)
+			}
+			if tc.name == "unchanged after a tool" && !strings.Contains(fmt.Sprint(chat.TaskItems()), "Second task") {
+				t.Fatal("the task list changed on completion")
 			}
 		})
 	}

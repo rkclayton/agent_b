@@ -327,7 +327,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
 
 ## Events
 
-- A normal reply with open chat tasks that the run made or changed appends a `harness` message of category `task_nudge`. The next model request receives the usual framed harness note. The transcript projects it as a notice, and `run.stopped` reports `tasks_stuck` if two consecutive reminders see the same list or three reminders pass without a tool call.
+- A final answer with open tasks that the run made or changed appends a `harness` message of category `task_nudge` when those open tasks differ from the last reminder. Ordinary tool calls leave that comparison intact. The same open list lets the answer finish with `run.stopped` reason `done`. Empty replies retain their task-reminder limits and can end as `tasks_stuck`.
 
 - A `run.stopped` length event may include local `model_advice`: connection ID, configured context, observed server wall and suggested size, or repeated reasoning, duration and an offered presence penalty. A recommendation changes the selected model setting only after the operator chooses Set.
 - `tool.result.ms` is the time the call ran; a wait for the person to answer its approval is not in it and is carried as `approval_wait_ms` when there was one (item 363). Chat shows a step's time only once it has a result.

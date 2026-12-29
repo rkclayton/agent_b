@@ -65,7 +65,7 @@
 | A job runs | Updates next run, outcome and its retained chat. The exact sent text is stored locally with the retained turn and opened from Chat. Paired routes omit the text. | Schedules and Sent to the model. |
 | A chat is created, named or reopens | Records its title, folder, transcript and activity. Restoring old records can rebuild disposable indexes and repair conflicting IDs. | Chats, Storage and manual naming. |
 | You pin or unpin a chat | Writes its membership in Pinned. The stored category format remains available to older clients. | Pin and Unpin in the chat list and View all. |
-| You open or create a chat in a working folder, or remove its heading | Keeps the desktop's folder headings in the chat store. Removing a heading preserves its files, chats, and registered access. | The chat list. |
+| You or a paired phone open or create a chat in a working folder, or remove its heading | A paired phone can browse and create directories with your filesystem permissions. The app keeps the desktop's folder headings in the chat store. Removing a heading preserves its files, chats, and registered access. | The chat list. |
 | A tool or delivery produces files | Records the resulting work, keeps undo data where available, and copies delivered files when the configured delivery mode calls for it. | Chat, Undo file changes and file delivery settings. |
 | A delivered PDF preview loads | Writes bounded temporary render files and removes them when the preview request finishes. | Chat file preview. |
 | The model saves a folder note or a tool result exceeds its window | Notes and saved large results live in app data for chosen folders. First access can copy older repository notes, leaving their original files intact. | Memory and the saved-result reference in Chat. |
@@ -223,6 +223,7 @@ write internal/capturing/routes.go 3
 write internal/capturing/store.go 6
 write internal/capturing/watch.go 9
 write internal/chats/lifecycle.go 4
+write internal/chats/phone_folders.go 2
 write internal/chatstore/categories.go 2
 write internal/chatstore/store.go 23
 write internal/chatstore/watch.go 1

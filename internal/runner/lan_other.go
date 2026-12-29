@@ -2,8 +2,13 @@
 
 package runner
 
+import "context"
+
 // LANAllowed: no firewall of the system's own asks before a program listens here.
 func LANAllowed() bool { return true }
 
 func AllowLAN() error   { return nil }
 func AddLANRule() error { return unavailable }
+
+func LANAddressChanges(context.Context) (<-chan struct{}, error) { return nil, nil }
+func LANNetworkProfile(context.Context) (string, error)          { return "", nil }

@@ -383,7 +383,10 @@ The PC listens on TCP on its private addresses, port 47831 when it is free, only
 paired and only when the system's firewall already lets it. It announces nothing. It tells the
 device its addresses inside the encrypted session, after a `direct.hello` whose `caps` carry `lan`
 and on every LAN session: `{"v":1,"kind":"lan.address","addresses":["192.0.2.20:47831"]}`, at most
-four, an empty list when there are none. The device keeps the last list with the pairing.
+four, an empty list when there are none. When LAN becomes available or the addresses change, the
+PC sends the same notice in the connected phone's current session. The device keeps the last
+list with the pairing and tries it when the app next connects. No new connection is required
+to receive an address update.
 
 1. The device connects. The PC sends the 12 bytes `agentb-lan/1` and a 32-byte random nonce.
 2. The device answers with a four-byte big-endian length and

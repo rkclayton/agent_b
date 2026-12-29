@@ -894,6 +894,10 @@ The listener remains on `127.0.0.1`, and Agent_b provides no remote reachability
 It speaks the separately versioned application message specified in `docs/app-message-v1.md`,
 with normative vectors at `internal/appmessage/testdata/vectors-v1.json`; that document defines framing, the 8 MiB split rule and the closed route set.
 Uninstall and Account & devices settings use the authenticated PC removal operation defined by the broker's wire v2 PC removal contract. A removal confirmed for the current pairing or a tombstoned response clears that pairing on Windows.
+
+The desktop broker status response reports local networking as `on`, `blocked`, `public_network` or `port_unavailable`.
+`public_network` means the firewall rule is in place and the preferred interface has a Public Windows profile.
+The field is omitted when local networking is off. Addresses are given only to the authenticated paired phone over its session.
 The older browser enrolment, bearer session, `/phone` page and Web Push endpoints are absent and answer not-found. On first start after update,
 only their two persisted artifacts — `phone-push.json` and the `web-push-vapid` user credential — are removed from each profile as it becomes active.
 

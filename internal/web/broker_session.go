@@ -175,7 +175,7 @@ func (c *BrokerClient) stopSessionLocked() {
 	if c.lan.listener != nil {
 		_ = c.lan.listener.Close()
 	}
-	c.lan.listener, c.lan.state = nil, ""
+	c.lan.listener, c.lan.state = nil, lanOff
 	c.client, c.stopSession, c.openChat = nil, nil, nil
 }
 

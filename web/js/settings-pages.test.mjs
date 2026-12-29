@@ -584,3 +584,13 @@ test("the paired phone's connection shows its route as direct or relay 352", () 
   assert.doesNotMatch(rows({ state: "phone connected", route: "<b>" }), /· &lt;b&gt;|· <b>/);
   assert.equal((rows({ state: "phone connected", route: "direct" }).match(/class="setting-row/g) ?? []).length, (rows({ state: "phone connected" }).match(/class="setting-row/g) ?? []).length);
 });
+
+test("a Public network explains why the already-allowed phone cannot use LAN 754", () => {
+  const context = pageContext();
+  context.brokerStatus = { state: "phone connected", route: "relay", lan: "public_network" };
+  const shown = renderSecurityPage("phone", null, context);
+  assert.match(shown, /Blocked: this Wi-Fi is set to Public in Windows/);
+  assert.doesNotMatch(shown, /data-action="broker-lan-allow"/);
+  context.brokerStatus.lan = "on";
+  assert.match(renderSecurityPage("phone", null, context), /Local network[^]*>On<\/span>/);
+});

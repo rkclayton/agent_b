@@ -177,9 +177,6 @@ func (c *Client) offerDirect(ctx context.Context, transport Transport, hello hel
 	c.directNow = state
 	c.mu.Unlock()
 	sessionID, err := hex.DecodeString(session.SessionID())
-	if contains(hello.Caps, lanCap) {
-		go c.tellLAN()
-	}
 	compatible := hello.Version == direct.Version && contains(hello.Caps, direct.CapDirect)
 	if err != nil || !compatible {
 		c.directDone(state, direct.Result{Stage: direct.StageEligible, Class: direct.ClassVersion})

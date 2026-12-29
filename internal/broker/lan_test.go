@@ -161,6 +161,51 @@ func (p *lanPair) wantRoutes(t *testing.T, want ...string) {
 	}
 }
 
+func TestAllowTellsTheConnectedPhoneBeforeItsNextOpen754(t *testing.T) {
+	b := newStandIn(t)
+	b.mu.Lock()
+	b.deadline = time.Minute
+	b.lose = map[string]bool{"device 0x51": true} // keep the relay by dropping the direct answer
+	b.mu.Unlock()
+	p := newLANPair(t, Dial(b.address))
+	p.agent.SetLANAddresses(nil)
+
+	learned := make(chan []string, 8)
+	p.device.SetLAN(nil, func(addresses []string) { learned <- addresses })
+	p.connect(t, Dial(b.address))
+	for deadline := time.Now().Add(10 * time.Second); b.count("agent 0x53", b.frames) == 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the stand-in link did not finish falling back to the relay")
+		}
+	}
+	waitRoute(t, p.agent, p.device, RouteRelay, 2*time.Second)
+
+	expectAddress := func(address string) {
+		t.Helper()
+		select {
+		case got := <-learned:
+			if !slices.Equal(got, []string{address}) {
+				t.Fatalf("received LAN addresses %v, want %q", got, address)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("the connected phone received no updated LAN address")
+		}
+	}
+	p.agent.SetLANAddresses(func() []string { return []string{p.address} })
+	expectAddress(p.address)
+
+	p.agent.SetLANAddresses(func() []string { return []string{"127.0.0.1:40123"} })
+	expectAddress("127.0.0.1:40123")
+	waitRoute(t, p.agent, p.device, RouteRelay, 2*time.Second)
+	p.agent.SetLANAddresses(func() []string { return []string{p.address} })
+	expectAddress(p.address)
+
+	p.device.Close()
+	p.connect(t, Dial(b.address))
+	waitRoute(t, p.agent, p.device, RouteLAN, 2*time.Second)
+	p.say(t, "next open")
+}
+
 // The broker is up: the LAN still carries the session, the broker comes in beneath it for
 // push, and when the LAN is lost the same link goes on without it and loses nothing.
 func TestTheLANCarriesTheSessionAndItsLossKeepsTheLink3ct(t *testing.T) {

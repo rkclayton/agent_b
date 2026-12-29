@@ -622,14 +622,14 @@ export async function runAction(event, button, action, id) {
 			settingsState.brokerMessage = verb === "pair" ? "scan the square with the phone, then compare the fingerprint"
 				: verb === "confirm" ? ""
 				: verb === "cancel" ? "pairing cancelled"
-				: verb === "lan-allow" ? "the phone can connect on the local network"
+				: verb === "lan-allow" ? ""
 				: "the pairing is revoked";
 		} catch (error) {
 			settingsState.brokerMessage = error.message;
 			settingsState.brokerAlarm = true;
 		}
 		await refreshBrokerStatus();
-		if (verb === "pair" || verb === "confirm") watchBrokerPairing();
+		if (verb === "pair" || verb === "confirm" || verb === "lan-allow") watchBrokerPairing();
 		if (verb === "revoke") settingsState.phoneAccess = null;
 		return render();
 	}

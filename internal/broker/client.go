@@ -98,9 +98,10 @@ type handledRequest struct {
 }
 
 type deliverySend struct {
-	hold   bool
-	reply  bool
-	replay *Delivery
+	hold    bool
+	reply   bool
+	replay  *Delivery
+	session *Session
 }
 
 // Status is what Settings shows.
@@ -197,6 +198,8 @@ type Client struct {
 	lanNext      *lanChannel
 	lanSignal    chan struct{}
 	lanAddresses func() []string
+	lanPeer      *Session
+	lanNotice    chan struct{}
 
 	// item 350: the reader's own handshake state for one broker connection. A handshake
 	// that runs out of its bound ends alone: its id is kept so its late frames are
@@ -449,6 +452,7 @@ func NewClient(identity Identity, pairing Pairing, dial Dialer, handle func(mess
 		handled:  map[string]handledRequest{},
 
 		lanSignal: make(chan struct{}, 1),
+		lanNotice: make(chan struct{}, 1),
 	}
 	client.room = sync.NewCond(&client.mu)
 	return client
@@ -516,6 +520,16 @@ func (c *Client) OnRefused(fn func(code, detail string)) { c.refused = fn }
 // reconnection is a NEW session: fresh ephemerals, a fresh handshake id, a new session
 // id. Nothing from the old session is reused.
 func (c *Client) Run(ctx context.Context) error {
+	noticeContext, stopNotice := context.WithCancel(ctx)
+	noticeDone := make(chan struct{})
+	go func() {
+		defer close(noticeDone)
+		c.sendLANNotices(noticeContext)
+	}()
+	defer func() {
+		stopNotice()
+		<-noticeDone
+	}()
 	// Keep accepted work in order even if its broker socket drops mid-request.
 	work := make(chan func(), deliveryIntentLimit)
 	defer close(work)
@@ -1023,6 +1037,7 @@ func (c *Client) dropSession(reason, code string) {
 	}
 	c.link = nil
 	c.session = nil
+	c.lanPeer = nil
 	c.status.SessionID = ""
 	c.room.Broadcast()
 	transport := c.transport
@@ -1183,7 +1198,7 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 				c.holdDirect(ctx, route, errBrokerAbsent)
 			}
 			go c.flushHeld()
-			go c.tellLAN()
+			c.tellLAN()
 		}
 		if err := c.resendDropped(transport); err != nil {
 			return err
@@ -1474,6 +1489,10 @@ func (c *Client) deliver(frame Frame, transport Transport, work chan<- func()) e
 	if hello, ok := isDirectHello(plaintext); ok {
 		c.mu.Lock()
 		connection := c.connection
+		if c.session == session && c.lanPeer != session && contains(hello.Caps, lanCap) {
+			c.lanPeer = session
+			c.tellLAN()
+		}
 		c.mu.Unlock()
 		if connection != nil {
 			go c.offerDirect(connection, transport, hello)
@@ -1561,7 +1580,7 @@ func (c *Client) sendLocked(messageID, plaintext []byte, transport Transport, op
 	if alreadySent || superseded {
 		return nil
 	}
-	if session == nil || transport == nil {
+	if session == nil || transport == nil || options.session != nil && options.session != session {
 		return errors.New("broker: no session")
 	}
 	sessionID, err := hex.DecodeString(session.SessionID())

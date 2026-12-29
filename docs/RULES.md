@@ -154,6 +154,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | --- | --- | --- | --- | --- |
 | Git sign-in unavailable | Git in the shell has no usable sign-in and reports that terminal prompting is disabled. Git and its credential manager run noninteractively; existing sign-ins are still usable. | git needs a sign-in on this computer: sign in once from your own terminal | always, shell child environment | planner, item 2yp |
 | Desktop web links | The app window requests a new window for an outside HTTP or HTTPS address, including the Releases redirect. The system opens the address locally. The app window refuses non-web schemes in new windows. | The default browser opens. Account keeps its Get the code link if the browser fails to open. | desktop window | you 2026-12-28 “can we have it push to default browser so it uses sesion instead ?”, item rel-1.73.8 |
+| Local network after Allow | The phone is already connected when local networking becomes available or the PC's IPv4 addresses change. The PC sends the current addresses in the authenticated session. A Public Windows profile is shown even when the firewall rule exists. | The phone can try LAN the next time it opens. Settings shows “Blocked: this Wi-Fi is set to Public in Windows” when that profile applies. | Account & devices → Local network | you 2026-12-28 “he did that still relay”, item rel-1.73.13 |
 | **The model's context** |  |  |  |  |
 | Whole tool reference on first use | `call_service` is offered short (`visualization` was too, until item 38k made its whole form short). The first call of it in a chat — drawn, answered or refused — and the first after a compaction removed it, gets the tool's whole reference after its result. Every argument in the reference is accepted from the first call. | `The whole reference for` the tool, after the call's result | always | planner, item 36s |
 | Result saved and cut | A tool result exceeds the remaining model context. The chat verifies the saved bytes and offers the first unseen byte as a cursor. | `[tool result cut: %d of %d bytes returned; limit %d tokens; full output saved; use read_file path=%s offset=%d]` | connection context | planner, item 33v |
@@ -216,7 +217,7 @@ cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
 internal/agent 1910 2698f07fd6411b6dcf82c0696f453f6cb3bb646edcf0b4a5211b44cb2f04b1f7
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
-internal/broker 1345 5807d939c2be52adac448b2ba28c0edd9a4d98bbfe523c41bde030524adeddde
+internal/broker 1350 5e54a501dcce452cbd18137a5bb1f45122e575f7e88a61e22906f8096066f801
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/capturing 352 87f38c6ada7f9a8f6e47aa6ae597ed49fcc4687bf3d69a7f2596213384034ce8
@@ -251,7 +252,7 @@ internal/projection 547 9d4dee3944ee141848b8f95dd6d1c7f46336fe25b9dc6b656228d85f
 internal/projectorpins 147 2bcb3de2c55df558ec4c2fb752681b66f96f269db19d0c01d00effb3e02ac822
 internal/quietproc 11 c2346112392b5bec3dcaec831af3b8a2d19ceb3a41b3760dbbbedb6a7483de6f
 internal/recorder 121 e2914cbb3dd0c58c368d969a902ed723752a3eb110f91b714df756412061d899
-internal/runner 533 b62bf79b48f3db7b60f327d7caea4cda06bac4aca181f7311a34d476e118cfe2
+internal/runner 547 6407bc75c550554aa65c6c87382fcc387de92678fcb1de86577147d7ef5437ac
 internal/session 689 f570f186939eba4ca7279dcd40f2e9517cd22d9f911b4cbf8728bcc26940f110
 internal/skills 162 720fa4dfc239e64613c8d9804da5a4d4cbb0c82b4a8ac3ec1afb8ba060a2a9b1
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
@@ -259,6 +260,6 @@ internal/telemetry 156 c00110404a146f40ffcad23a41b2f83fce83a431b6cce29d88b07a6d1
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 3981 26320dd343341472299b8b2fc4896b1ae887ee0a303406d5d28d42011d37233e
 internal/updater 348 9bd92cdd101162b62c7a6e4b4934267aa995964c9def7888b0815e98475cf604
-internal/web 4050 c99a8edb5b5775634cf68a1f1507069e9065d6778a994e39cb7ce2faae27a680
+internal/web 4057 ad6fc3850c6814e0846faed8c2d0a7f11d1108b503837e141cfacd26beadbfb9
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

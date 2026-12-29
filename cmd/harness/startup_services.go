@@ -147,7 +147,7 @@ func (a *harnessApp) wireServices() {
 		if brokerClient, brokerErr := webserver.NewBrokerClient(address, a.paths.Data); brokerErr != nil {
 			log.Printf("broker: %v", brokerErr)
 		} else {
-			brokerClient.EnableLAN(runner.LANAllowed, runner.AllowLAN)
+			brokerClient.EnableLAN(runner.LANAllowed, runner.AllowLAN, runner.LANAddressChanges, runner.LANNetworkProfile)
 			if address == broker.DefaultURL {
 				brokerClient.EnableTickets(a.paths.Data)
 			}

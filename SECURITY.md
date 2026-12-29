@@ -335,6 +335,9 @@ Agent_b does not widen the loopback listener. While a phone is paired a second T
 It is not HTTP and reaches no page or API: it closes any connection that is not from a private address or does not sign a fresh nonce with the paired phone's key within five seconds,
 holds at most eight unproven connections, and then carries only the end-to-end encrypted session the broker would carry. On Windows it is not opened until a firewall rule
 allows it; Allow in Settings adds one, after the Windows permission question, for this program, TCP, private and domain networks and the local subnet. Removing the runner removes the rule.
+The Local network row identifies a Public Windows profile even if the application has a rule.
+Agent_b reads the profile and never sets it. The allowed host sends address updates only through the
+authenticated session to the paired phone.
 On other systems it opens while a phone is paired. Someone on the same network can see that a paired phone connects and the two key IDs, and nothing it carries. Cross-origin browser mutations are rejected, framing is denied,
 and a restrictive Content Security Policy is sent. The native frameless window's minimize,
 maximize and close actions use the same guarded loopback boundary and are unavailable when no native host exists.

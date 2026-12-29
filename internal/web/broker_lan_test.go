@@ -2,6 +2,7 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -9,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -159,7 +161,7 @@ func TestTheLANListensOnlyWhenAllowed3ct(t *testing.T) {
 	defer writers.Close()
 	client.server = host
 	allowed := false
-	client.EnableLAN(func() bool { return allowed }, func() error { return errors.New("Windows permission was not given") })
+	client.EnableLAN(func() bool { return allowed }, func() error { return errors.New("Windows permission was not given") }, nil, nil)
 	client.startSession(pairing)
 	defer func() {
 		client.mu.Lock()
@@ -176,6 +178,51 @@ func TestTheLANListensOnlyWhenAllowed3ct(t *testing.T) {
 		if !strings.HasSuffix(address, ":47831") {
 			t.Errorf("address %q", address)
 		}
+	}
+}
+
+func TestAllowShowsTheWindowsNetworkProfile754(t *testing.T) {
+	for _, item := range []struct {
+		name, profile, want string
+		profileError        error
+	}{
+		{name: "public", profile: "Public", want: lanPublicNetwork},
+		{name: "private", profile: "Private", want: lanOn},
+		{name: "domain", profile: "DomainAuthenticated", want: lanOn},
+		{name: "unreadable", profile: "", want: lanOn, profileError: errors.New("unavailable")},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			host, _, writers, _, _, _ := consoleServer(t)
+			defer writers.Close()
+			client, pairing := ticketedPC(t, newTicketServer(t))
+			client.server = host
+			client.pairing = &pairing
+			client.lan.listen = func(network, _ string) (net.Listener, error) {
+				return net.Listen(network, "127.0.0.1:0")
+			}
+			allowed := false
+			client.EnableLAN(func() bool { return allowed }, func() error {
+				allowed = true
+				return nil
+			}, nil, func(context.Context) (string, error) { return item.profile, item.profileError })
+			client.startSession(pairing)
+			defer func() {
+				client.mu.Lock()
+				client.stopSessionLocked()
+				client.mu.Unlock()
+			}()
+			if client.lanStatus() != lanBlocked || client.lan.listener != nil {
+				t.Fatal("the listener started before Allow")
+			}
+			if err := client.AllowLAN(); err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(time.Second); client.lanStatus() != item.want; time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("LAN state %q, want %q", client.lanStatus(), item.want)
+				}
+			}
+		})
 	}
 }
 

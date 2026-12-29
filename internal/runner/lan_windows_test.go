@@ -2,7 +2,11 @@
 
 package runner
 
-import "testing"
+import (
+	"context"
+	"testing"
+	"time"
+)
 
 func TestTheLANListensOnlyUnderAnAllowRule3ct(t *testing.T) {
 	const program = `C:\Program Files\Agent_b\Agent_b.exe`
@@ -25,5 +29,19 @@ func TestTheLANListensOnlyUnderAnAllowRule3ct(t *testing.T) {
 	}
 	if LANAllowed() {
 		t.Error("a test executable was allowed to listen")
+	}
+}
+
+func TestWindowsSuppliesAnInitialLANAddressNotification754(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	updates, err := LANAddressChanges(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-updates:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Windows did not signal the initial IPv4 address notification")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"sync"
@@ -480,6 +481,7 @@ func (c *Client) pinLAN(route *routeTransport) {
 	route.pin()
 	c.mu.Lock()
 	state := c.directNow
+	c.lanPeer = c.session
 	c.directMax = route.peerMax()
 	took := c.now().Sub(state.started)
 	c.routes.add(RouteLAN, took)
@@ -488,11 +490,13 @@ func (c *Client) pinLAN(route *routeTransport) {
 	c.recordEvent("lan route pinned in " + took.Round(time.Millisecond).String())
 }
 
-// SetLANAddresses supplies the addresses told to the phone, inside the encrypted session.
+// SetLANAddresses supplies the addresses for the current and future phone sessions.
+// Replacing the supplier wakes the sender even when the phone is already connected.
 func (c *Client) SetLANAddresses(addresses func() []string) {
 	c.mu.Lock()
 	c.lanAddresses = addresses
 	c.mu.Unlock()
+	c.tellLAN()
 }
 
 type lanNotice struct {
@@ -504,18 +508,46 @@ type lanNotice struct {
 const lanNoticePrefix = `{"v":1,"kind":"lan.address",`
 
 func (c *Client) tellLAN() {
+	select {
+	case c.lanNotice <- struct{}{}:
+	default:
+	}
+}
+
+func (c *Client) sendLANNotices(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.lanNotice:
+			c.sendLANNotice()
+		}
+	}
+}
+
+func (c *Client) sendLANNotice() {
 	c.mu.Lock()
-	addresses := c.lanAddresses
+	addresses, session := c.lanAddresses, c.lanPeer
+	active := session != nil && session == c.session
 	c.mu.Unlock()
-	if addresses == nil {
+	if !active || addresses == nil {
 		return
 	}
 	list := addresses()
 	if len(list) > lanMaxAddresses {
 		list = list[:lanMaxAddresses]
 	}
-	if unit, err := json.Marshal(lanNotice{Version: 1, Kind: "lan.address", Addresses: append([]string{}, list...)}); err == nil {
-		_ = c.Deliver(unit)
+	unit, err := json.Marshal(lanNotice{Version: 1, Kind: "lan.address", Addresses: append([]string{}, list...)})
+	if err != nil {
+		return
+	}
+	started := c.now()
+	transport, id, err := c.live()
+	if err == nil {
+		err = c.send(id, unit, transport, deliverySend{session: session})
+	}
+	if err != nil {
+		c.recordEvent(fmt.Sprintf("LAN notice failed step=dispatch class=delivery addresses=%d elapsed_ms=%d", len(list), max(0, c.now().Sub(started).Milliseconds())))
 	}
 }
 

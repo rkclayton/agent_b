@@ -223,6 +223,12 @@ function brokerRows(context) {
 	const paired = status.paired_device
 		? `${html(status.paired_device)}<button type="button" data-action="broker-revoke" data-confirm="the paired phone">Unpair</button>`
 		: "none paired";
+	const lanLabel = {
+		on: "On",
+		blocked: "Blocked by Windows",
+		public_network: "Blocked: this Wi-Fi is set to Public in Windows",
+		port_unavailable: "Local network port unavailable",
+	}[status.lan];
 	return patternGroup("Paired phone",`
 	${row("Connection", `<span class="account-status"><span class="lamp ${lamp}"></span>${html(state)}${route ? ` · ${html(route)}` : ""}${status.broker_build ? ` · build ${html(status.broker_build)}` : ""}${connectionEvidence ? `<small>${connectionEvidence}</small>` : ""}</span>`)}
 	${offer.code ? row("Pairing",
@@ -237,7 +243,7 @@ function brokerRows(context) {
 	${status.pairing_ended ? row("Last try", `<span class="account-status">${html(status.pairing_ended)}</span>`) : ""}
 	${offer.fingerprint ? row("Fingerprint", `<span class="account-status mono">${html(offer.fingerprint)}</span>${offer.confirmed ? '<span class="account-status">Waiting for the phone</span>' : `<button type="button" data-action="broker-confirm" data-id="${attr(offer.pairing_id)}">They match</button>`}`) : ""}
 	${row("Device", `<span class="account-status">${paired}</span>`)}
-	${status.lan ? row("Local network", `<span class="account-status">${status.lan === "on" ? "On" : "Blocked by Windows"}</span>${status.lan === "blocked" ? '<button type="button" data-action="broker-lan-allow">Allow</button>' : ""}`) : ""}
+	${lanLabel ? row("Local network", `<span class="account-status">${lanLabel}</span>${status.lan === "blocked" ? '<button type="button" data-action="broker-lan-allow">Allow</button>' : ""}`) : ""}
 	${status.log_path ? `<details class="account-status pairing-log"><summary>Pairing log</summary><a href="${attr(pairingLogHref)}">Open pairing log</a> · ${html(status.log_path)}</details>` : ""}
 	${pocketRows(context)}${phoneAccessRows(context)}${feedback(brokerMessage, brokerAlarm)}`, offer.code ? "" : '<button type="button" data-action="broker-pair">Pair a phone</button>');
 }

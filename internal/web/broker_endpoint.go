@@ -62,8 +62,8 @@ type brokerStatusResponse struct {
 	Offer           *broker.PairingOffer `json:"offer,omitempty"`
 	RelayAllowance  string               `json:"relay_allowance,omitempty"`
 	PairingEnded    string               `json:"pairing_ended,omitempty"` // why the last pairing ended, in plain words (item 3dg)
-	Replaces        bool                 `json:"replaces,omitempty"` // a new pairing takes the phone's place (item 3cy)
-	LAN             string               `json:"lan,omitempty"`      // "on" or "blocked" (item 3ct)
+	Replaces        bool                 `json:"replaces,omitempty"`      // a new pairing takes the phone's place (item 3cy)
+	LAN             string               `json:"lan,omitempty"`           // fixed listener or Windows profile state
 }
 
 func (s *Server) brokerStatus(w http.ResponseWriter, r *http.Request) {

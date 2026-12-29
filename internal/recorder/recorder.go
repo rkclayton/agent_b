@@ -95,7 +95,7 @@ func (r *Recorder) Bytes() int { r.mu.Lock(); defer r.mu.Unlock(); return r.tota
 
 var observed = map[string]bool{
 	events.RunStarted: true, events.RunStopped: true, events.RunAborted: true, events.ChatDeleted: true,
-	events.ModelRequest: true, events.ModelResponse: true, events.ModelRetry: true,
+	events.ModelRequest: true, events.ModelResponse: true, events.ModelRetry: true, events.ModelToolCallFault: true,
 	events.ToolCallEvent: true, events.ToolResult: true, events.ToolUnoffered: true, events.Compaction: true,
 	events.CompactionSummary: true, events.ApprovalRequired: true, events.ApprovalDecided: true,
 	events.ModelRefused: true, events.ConnectionHealth: true, events.UpdateChanged: true,
@@ -224,6 +224,8 @@ func (r *Recorder) observe(event events.Event, data map[string]any) {
 		}
 	case events.ToolUnoffered:
 		r.add(current, map[string]any{"span": "execute_tool", "gen_ai.tool.name": toolName(data["name"]), "offered": false, "result": "not_offered"})
+	case events.ModelToolCallFault:
+		r.add(current, map[string]any{"span": "tool_parse_error", "class": "malformed_tool_turn"})
 	case events.ModelRetry:
 		switch reason := text(data["reason"]); reason {
 		case "malformed_tool_turn", "truncated_tool_call", "malformed_tool_history":

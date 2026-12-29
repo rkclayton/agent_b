@@ -93,6 +93,8 @@ func (h *health) observe(eventType string, data map[string]any, at time.Time) {
 		}
 	case events.ToolUnoffered:
 		h.behaviour["unoffered_tool_calls"]++
+	case events.ModelToolCallFault:
+		h.behaviour["unparseable_tool_calls"]++
 	case events.ModelRetry:
 		switch text(data["reason"]) {
 		case "malformed_tool_turn", "truncated_tool_call", "malformed_tool_history":

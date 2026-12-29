@@ -233,11 +233,11 @@ func (s *streamFrame) complete(result *Response, populated bool) error {
 		return s.failure(StreamInterrupted, "Model stream ended before completion", nil)
 	}
 	if result.FinishReason != "length" {
-		for _, call := range result.ToolCalls {
-			args := strings.TrimSpace(call.Function.Arguments)
-			if call.ID == "" || call.Function.Name == "" || !strings.HasPrefix(args, "{") || !json.Valid([]byte(args)) {
+		for i := range result.ToolCalls {
+			if failure := validateCall(&result.ToolCalls[i]); failure != nil {
 				result.ToolCalls = nil
-				return s.failure(StreamFormat, "Model returned an incomplete tool call", nil)
+				failure.Bytes, failure.Events, failure.End = s.bytes, s.events, s.terminal
+				return failure
 			}
 		}
 	}

@@ -88,6 +88,7 @@ const (
 	ModelResponse              = "model.response"
 	DelegatedUsage             = "delegate.usage"
 	ModelRetry                 = "model.retry"
+	ModelToolCallFault         = "model.tool_call_fault"
 	ModelUnreachable           = "model.unreachable"
 	ModelBusy                  = "model.busy"
 	ModelReachable             = "model.reachable"

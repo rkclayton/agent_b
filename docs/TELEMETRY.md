@@ -172,7 +172,7 @@ not named in either list.
 `chat.open` (item 3bq) is built by the PC for each chat a person opens and is proposed in [the trace schema](telemetry-trace.md); it is dropped until the intake admits it. So is `app.speed` (item 3cd), one an hour.
 
 Dropped: `model.delta`, `model.progress`, `model.request`, `model.response`,
-`model.unreachable`, `model.reachable`, `model.busy`,
+`model.unreachable`, `model.reachable`, `model.busy`, `model.tool_call_fault`,
 `delegate.usage`, `stage`, `budget`, `message.appended`, `message.updated`,
 `message.removed`, `message.queued`, `messages.reminted`, `tool.call`,
 `tool.progress`, `tool.toggled`, `agent.tools`, `compaction.summary`, `session.created`,

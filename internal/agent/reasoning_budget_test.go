@@ -171,7 +171,7 @@ func TestMalformedReplyDoesNotCreateAssistantPrefill2yh(t *testing.T) {
 	runner, item, _, _ := reasoningBudgetRunner2xa(t, handler)
 	reason, detail, _ := runner.Run(context.Background(), item, "fixture")
 	messages := item.MessagesCopy()
-	if reason != "malformed_turn" || attempts.Load() != 1 || len(messages) != 1 || messages[0].Role != llm.RoleUser || messages[0].Content != "work" {
+	if reason != "malformed_turn" || attempts.Load() != 3 || len(messages) != 1 || messages[0].Role != llm.RoleUser || messages[0].Content != "work" {
 		t.Fatalf("reason=%s detail=%s attempts=%d messages=%v", reason, detail, attempts.Load(), messages)
 	}
 }

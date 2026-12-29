@@ -22,8 +22,8 @@ Reviewed on 2026-12-17.
 | Finished normally | The model completes the task. | `done` | always | not asked for; found 2026-12-17 |
 | Length reached | The model response reaches its output length, or one answer passes its answer ceiling. If the limit cuts a tool call off, the run ends at that reply. | `length` · The model's tool call was cut off | connection context | not asked for; found 2026-12-17 |
 | Work until done | Open tasks made or changed in the run get a reminder when their list differs from the last reminder. A final answer with the same open list ends as finished and keeps the answer and task list. A list that cannot be read is treated as unchanged. Empty replies with open tasks keep the existing limit of two consecutive reminders with the same list or three reminders without a tool call. | `done` · `tasks_stuck` for the empty-reply limit | always | you 2026-12-17 “of course i want him to work until done”, items 3af and 3an; you 2026-12-21 “oh wow yes .. thats a problem”, item 3c9; you 2026-12-28 “oh man that sounds like a harness defect”, block 748 |
-| Malformed turn | The model declares a tool call but sends none, or returns calls with no offered name. The run ends at that reply. | `malformed_turn` · The model started a tool call and sent none / The model named a tool that is not offered | always | not asked for; found 2026-12-17 |
-| Model error | The model server returns an ordinary model error. | `model_error` | connection | not asked for; found 2026-12-17 |
+| Malformed turn | The model declares a tool call but sends none, or returns calls with no offered name. The unchanged request retries within the existing stream deadline, up to three attempts. | `malformed_turn` · model, attempts and fault | always | planner, item 767 |
+| Model error | The model server returns an ordinary model error, or a tool call still lacks an ID, name or valid argument object after stream recovery. Empty arguments mean {}. | `model_error` | connection | not asked for; found 2026-12-17 |
 | Stream recovery exhausted | The model stream is empty or interrupted and the inference reaches its attempt or time limit. Continue uses the retained chat and completed tool results. | `model_stream_exhausted` | connection timeout | planner, item 37q |
 | Model unreachable | The configured model server cannot be reached. Messages waiting on that connection resume when its probe succeeds or the chat switches to another connection. | `model_unreachable` | connection | you 2026-12-27 “im just trying to swithc to a working model and the harness wont le tme”, item 3dk |
 | Reasoning-only reply | The model returns reasoning but no final reply. | `reply_empty_reasoning_shown` | always | not asked for; found 2026-12-17 |
@@ -215,7 +215,7 @@ cmd/harness 2059 44c7556dfcaac378f9f2b28d9a77fa2e2dd719288d14253220fa7bb2e4094fa
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1917 39e7c73f6741d94ba4106ad45550f8281fca2140ebbbb340e23526d7e8ac55bf
+internal/agent 1920 bb0858579d7ae2bdbb3ae35b2af408c96fc5b524b6b3d0eb58c979c2b1579b1b
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1350 5e54a501dcce452cbd18137a5bb1f45122e575f7e88a61e22906f8096066f801
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -237,7 +237,7 @@ internal/events 464 892781301b9668d414ca30dc18842cec33a37866ee07fa5445d7b3105846
 internal/frame 217 d949b801b8069467f0e1008bcbec812ed529b36f59ee90bba3ed21d0bb3876a0
 internal/google 76 89183382ec5aff817f541d98c54e2656fb87493d1723fd6e032e0cf1fc9f92af
 internal/hostplatform 279 0133d99094ee405821749e86eda81f694efe6dde29517c61dd9c72e434fd6e57
-internal/llm 347 38e553e40d1e7437e1517e4574c1bf75e41074b5b8fd3e1943063abc38adc4c8
+internal/llm 363 24cf64731961a92ff9e17f7db3ac0cbd927081e1ffed85cf99fbf0d496c3dd5b
 internal/mcp 54 a522edeaf928e9f40a849c2e46f7cbb1f4121604ab42ab97523ace42bd3a1e00
 internal/memory 620 1c0fb00882f11be9582b65fab4d10d26fb778fc8fb94d2e8aa91517b6ff6e9ca
 internal/modelinstall 645 f7693a05c8113d24d031e4c8bf3573ddd38f8a92f35d694fec22b496b3ed973a

@@ -65,14 +65,16 @@ func TransportKindOf(err error) TransportKind {
 type StreamFailureKind string
 
 const (
-	StreamEmpty       StreamFailureKind = "stream_empty"
-	StreamFormat      StreamFailureKind = "stream_format"
-	StreamInterrupted StreamFailureKind = "stream_interrupted"
-	StreamRefused     StreamFailureKind = "stream_refused"
+	StreamEmpty          StreamFailureKind = "stream_empty"
+	StreamFormat         StreamFailureKind = "stream_format"
+	StreamInterrupted    StreamFailureKind = "stream_interrupted"
+	StreamIncompleteCall StreamFailureKind = "incomplete_tool_call"
+	StreamRefused        StreamFailureKind = "stream_refused"
 )
 
 // StreamFailure describes the failed response without retaining its body.
 type StreamFailure struct {
+	CallFault    *CallFault
 	Kind         StreamFailureKind
 	Status       int
 	Media        string
@@ -100,7 +102,7 @@ func (e *StreamFailure) RefusalMessage() string {
 }
 
 func (e *StreamFailure) Transient() bool {
-	return e != nil && (e.Kind == StreamEmpty || e.Kind == StreamInterrupted)
+	return e != nil && (e.Kind == StreamEmpty || e.Kind == StreamInterrupted || e.Kind == StreamIncompleteCall)
 }
 
 func StreamFailureOf(err error) *StreamFailure {

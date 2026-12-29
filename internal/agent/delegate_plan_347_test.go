@@ -22,14 +22,15 @@ import (
 )
 
 type grantFixture struct {
-	runner       *Runner
-	parent       *session.Session
-	bus          *events.Bus
-	helperCalls  atomic.Int32
-	serviceHits  atomic.Int32
-	serviceKey   atomic.Value
-	helperBodies []string
-	bodiesMu     sync.Mutex
+	runner        *Runner
+	parent        *session.Session
+	bus           *events.Bus
+	helperCalls   atomic.Int32
+	repeatRequest atomic.Bool
+	serviceHits   atomic.Int32
+	serviceKey    atomic.Value
+	helperBodies  []string
+	bodiesMu      sync.Mutex
 }
 
 // newGrantFixture: a helper model that reads the notes service once through
@@ -52,7 +53,7 @@ func newGrantFixture(t *testing.T, enabled map[string]bool, confirm bool) *grant
 		f.bodiesMu.Lock()
 		f.helperBodies = append(f.helperBodies, string(body))
 		f.bodiesMu.Unlock()
-		if f.helperCalls.Add(1) == 1 {
+		if f.helperCalls.Add(1) == 1 || f.repeatRequest.Load() {
 			writeStreamChunk(t, w, map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"tool_calls": []any{map[string]any{"index": 0, "id": "read-notes", "type": "function", "function": map[string]any{"name": "call_service", "arguments": `{"service":"notes","method":"GET","path":"items"}`}}}}, "finish_reason": "tool_calls"}}, "usage": map[string]any{"prompt_tokens": 10, "completion_tokens": 4}})
 			return
 		}
@@ -203,13 +204,15 @@ func TestHelperReadsOneServiceThroughItsGrant347(t *testing.T) {
 	f.bodiesMu.Lock()
 	f.helperBodies = nil
 	f.bodiesMu.Unlock()
-	// the stand-in helper asks for call_service again; without a grant it is
-	// not offered, so the call never runs
+	// Repeat the same request on all three attempts. Without a grant the
+	// service must stay unavailable through recovery and exhaustion.
+	f.repeatRequest.Store(true)
+	f.runner.modelRetryDelays = []time.Duration{0, 0, 0}
 	_, err = f.runner.runDelegate(context.Background(), f.parent, tools.DelegateRequest{Task: "read again"})
 	f.bodiesMu.Lock()
 	reused := strings.Join(f.helperBodies, "|")
 	f.bodiesMu.Unlock()
-	if err == nil || !strings.Contains(err.Error(), "not offered") || f.serviceHits.Load() != 0 || strings.Contains(reused, `"name":"call_service"`) {
+	if err == nil || !strings.Contains(err.Error(), "not offered") || f.helperCalls.Load() != 3 || f.serviceHits.Load() != 0 || strings.Contains(reused, `"name":"call_service"`) {
 		t.Fatalf("a later helper without a grant reached the service: err=%v hits=%d", err, f.serviceHits.Load())
 	}
 }

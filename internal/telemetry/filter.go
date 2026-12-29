@@ -147,7 +147,7 @@ var allowList = map[string]Classification{
 
 	// ------------------------------------------------------------ dropped
 	"model.delta": dropped, "model.progress": dropped, "model.request": dropped,
-	"model.response": dropped, "model.unreachable": dropped,
+	"model.response": dropped, "model.unreachable": dropped, "model.tool_call_fault": dropped,
 	"model.reachable": dropped, "model.busy": dropped, "delegate.usage": dropped,
 	"stage": dropped, "budget": dropped,
 	"message.appended": dropped, "message.updated": dropped, "message.removed": dropped,

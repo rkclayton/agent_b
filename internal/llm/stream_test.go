@@ -30,7 +30,7 @@ func TestHTTPStreamOutcomes37q(t *testing.T) {
 		{"context refusal", "text/event-stream", "data: {\"error\":{\"code\":\"context_length_exceeded\",\"message\":\"maximum context length is 8192 tokens\"}}\n\n", "maximum context length is 8192 tokens", StreamRefused},
 		{"HTML", "text/html", "<html>fixture body</html>", "not a recognized model stream", StreamFormat},
 		{"malformed JSON", "text/event-stream", "data: {not-json}\n\n", "decode chat stream chunk", StreamFormat},
-		{"incomplete arguments", "text/event-stream", "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"fixture\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n", "incomplete tool call", StreamFormat},
+		{"incomplete arguments", "text/event-stream", "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"fixture\",\"function\":{\"name\":\"read_file\",\"arguments\":\"{\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\n", "incomplete tool call", StreamIncompleteCall},
 		{"EOF mid-output", "text/event-stream", "data: {\"choices\":[{\"delta\":{\"content\":\"unfinished\"}}]}\n\n", "ended before completion", StreamInterrupted},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -94,5 +94,19 @@ func TestStreamBoundsAndFailureRedaction37q(t *testing.T) {
 	if failure == nil || failure.Kind != StreamRefused || failure.Status != 401 || failure.ProviderType != "invalid_api_key" ||
 		strings.Contains(err.Error(), "fixture-secret") || strings.Contains(failure.Diagnostic(2), "fixture") {
 		t.Fatalf("refusal or diagnostic is wrong: %+v", failure)
+	}
+}
+
+func TestEmptyArgumentsBecomeAnObject767(t *testing.T) {
+	for _, args := range []string{"", "  "} {
+		c := ToolCall{ID: "c", Function: FunctionCall{Name: "run", Arguments: args}}
+		if got := validateCall(&c); got != nil || c.Function.Arguments != "{}" {
+			t.Fatal(got, c)
+		}
+	}
+	c := ToolCall{ID: "c", Function: FunctionCall{Name: "run", Arguments: "  {]"}}
+	f := validateCall(&c)
+	if f == nil || f.CallFault.JSONKind != "syntax" || f.CallFault.Position != 4 || f.CallFault.ArgumentBytes != 4 {
+		t.Fatal(f)
 	}
 }

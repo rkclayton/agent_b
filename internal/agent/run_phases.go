@@ -700,9 +700,17 @@ func (x *runState) callModelStep() runOutcome {
 			})
 			x.answerEnded = time.Now()
 			stopStatus()
+			if x.callErr == nil {
+				if malformed := llm.MissingOfferedCall(x.response, x.enabled); malformed != nil {
+					x.callErr = malformed
+				}
+			}
 			failure := llm.StreamFailureOf(x.callErr)
 			if failure != nil {
 				log.Printf("model stream: %s", failure.Diagnostic(attempts))
+				if f := failure.CallFault; f != nil {
+					x.recordCallFault(f, attempts)
+				}
 				if failure.Transient() {
 					if streamFailure == nil {
 						if timeout := time.Duration(x.connection.RequestTimeoutS) * time.Second; timeout > 0 {
@@ -764,6 +772,8 @@ func (x *runState) callModelStep() runOutcome {
 				cause := "empty stream"
 				if failure.Kind == llm.StreamInterrupted {
 					cause = "stream interrupted"
+				} else if failure.Kind == llm.StreamIncompleteCall {
+					cause = "incomplete tool call"
 				}
 				detail = fmt.Sprintf("%s · retrying (%d/%d)", cause, next, tries)
 			}
@@ -845,6 +855,13 @@ func (x *runState) callModelStep() runOutcome {
 			if attempts == 1 {
 				unit = "attempt"
 			}
+			if f := streamFailure.CallFault; f != nil {
+				reason := "model_error"
+				if f.Fault == "unoffered" || f.Fault == "announced" {
+					reason = "malformed_turn"
+				}
+				return x.stop(reason, fmt.Sprintf("%s failed after %d %s because %s.", x.connection.Model, attempts, unit, f.Explanation()), x.turn)
+			}
 			detail := fmt.Sprintf("%s after %d %s.", cause, attempts, unit)
 			return x.stop("model_stream_exhausted", detail, x.turn)
 		}
@@ -890,6 +907,23 @@ func (x *runState) callModelStep() runOutcome {
 	return runGoOnOutcome
 }
 
+func (x *runState) recordCallFault(f *llm.CallFault, attempt int) {
+	// Journal only. The recorder emits the existing fixed malformed_tool_turn class.
+	data := map[string]any{"turn": x.turn, "attempt": attempt, "class": string(llm.StreamIncompleteCall), "fault": f.Fault, "argument_bytes": f.ArgumentBytes}
+	if f.Name != "" {
+		data["name"] = fmt.Sprintf("%.128s", f.Name)
+	}
+	if f.JSONKind != "" {
+		data["json_kind"], data["position"] = f.JSONKind, f.Position
+	}
+	x.r.bus.Publish(events.New(events.ModelToolCallFault, x.s.ID, x.runID, data))
+	if f.Fault == "unoffered" {
+		for _, call := range x.response.ToolCalls {
+			x.r.bus.Publish(events.New(events.ToolUnoffered, x.s.ID, x.runID, map[string]any{"turn": x.turn, "name": call.Function.Name}))
+		}
+	}
+}
+
 func (x *runState) offerTitle(reply string) {
 	if x.offeredTitle || x.r.scheduler == nil || strings.TrimSpace(reply) == "" {
 		return
@@ -925,9 +959,6 @@ func (x *runState) readAnswer() runOutcome {
 	}
 	x.s.RecordModelTurn()
 	x.answeredThisRun = true
-	if x.response.FinishReason == "tool_calls" && len(x.toolCalls) == 0 {
-		return x.stop("malformed_turn", "The model started a tool call and sent none", x.turn)
-	}
 	var guardLines []string
 	for _, call := range x.toolCalls {
 		if !x.enabled[call.Name] {
@@ -935,9 +966,6 @@ func (x *runState) readAnswer() runOutcome {
 		}
 	}
 	x.toolCalls, guardLines = guardModelToolCalls(x.toolCalls, x.enabled)
-	if len(x.response.ToolCalls) > 0 && len(x.toolCalls) == 0 {
-		return x.stop("malformed_turn", "The model named a tool that is not offered", x.turn)
-	}
 	// item 35b: written after this step's tool results, which are not sent yet, so
 	// the request adds them to the last result instead of moving them ahead of text
 	// the server has already read

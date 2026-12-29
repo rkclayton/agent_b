@@ -25,10 +25,10 @@ func (runPinTool) Call(context.Context, *session.Session, map[string]any) (strin
 	return "ok", nil
 }
 
-func TestMalformedReplyEndsWithoutAnotherRequest339(t *testing.T) {
+func TestMalformedReplyRetriesUnchangedRequest339(t *testing.T) {
 	for _, fixture := range []struct{ name, finish, tool, reason, detail string }{
-		{"empty", "tool_calls", "", "malformed_turn", "The model started a tool call and sent none"},
-		{"unoffered", "tool_calls", "unknown", "malformed_turn", "The model named a tool that is not offered"},
+		{"empty", "tool_calls", "", "done", ""},
+		{"unoffered", "tool_calls", "unknown", "done", ""},
 		{"cut", "length", "write_file", "length", "The model's tool call was cut off"},
 	} {
 		t.Run(fixture.name, func(t *testing.T) {
@@ -57,7 +57,11 @@ func TestMalformedReplyEndsWithoutAnotherRequest339(t *testing.T) {
 			reason, detail, turns := runner.Run(context.Background(), item, "malformed")
 			mu.Lock()
 			defer mu.Unlock()
-			if len(requests) != 1 || reason != fixture.reason || detail != fixture.detail || turns != 1 || strings.Contains(strings.Join(requests, "\n"), "The previous") {
+			want := 2
+			if fixture.finish == "length" {
+				want = 1
+			}
+			if len(requests) != want || requests[0] != requests[want-1] || reason != fixture.reason || detail != fixture.detail || turns != 1 || strings.Contains(strings.Join(requests, "\n"), "The previous") {
 				t.Fatalf("run=(%q,%q,%d) requests=%d %v", reason, detail, turns, len(requests), requests)
 			}
 		})
@@ -115,9 +119,9 @@ func TestUncoveredModelAnswerReturnsPinWholeRequestsAndEvents2uf(t *testing.T) {
 	}{
 		// The exact wire pins include the tool effect descriptions and their budget, and the
 		// connection a new install makes (item 36j: it keeps reasoning between turns).
-		{name: "empty tool turn", reason: "malformed_turn", answers: []answer{{finish: "tool_calls"}}, want: "6c0477af4ae4c50267013dfc51ac49a695a0f280004ea740849a9410b6aa199d"},
+		{name: "empty tool turn", reason: "malformed_turn", answers: []answer{{finish: "tool_calls"}}, want: "e0fe2a488719927dace85c1871830057c246fc682d2eb13b298ed0f020eaed7b"},
 		{name: "truncated tool", reason: "length", answers: []answer{{finish: "length", tool: "c1", name: "write_file"}}, want: "1a61294a75dcfc3301709c377f623cd17c07777f0a941cccd5146afc6024af24"},
-		{name: "unoffered tool", reason: "malformed_turn", answers: []answer{{finish: "tool_calls", tool: "c1", name: "unknown"}}, want: "4211a439012a60c2c885d853c11924b6e789c42bb5f4901eb078d25777792db7"},
+		{name: "unoffered tool", reason: "malformed_turn", answers: []answer{{finish: "tool_calls", tool: "c1", name: "unknown"}}, want: "09f0721caa0fd309371a9815209c6277561ef6f93d7c448b8908d885f1c48970"},
 		{name: "truncated final answer", reason: "length", answers: []answer{{finish: "length", text: "partial answer"}}, want: "8e355ef098ff1840abcfbde5623c81ee13af52dff6071e56cf962d0b44385b51"},
 	}
 	for _, test := range tests {

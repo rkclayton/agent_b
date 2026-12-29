@@ -308,6 +308,7 @@ func everySpan(bus *events.Bus) {
 	publish("r2", events.ToolCallEvent, map[string]any{"call_id": "c", "name": "read_file", "args": map[string]any{}, "args_invalid": true})
 	publish("r2", events.ToolUnoffered, map[string]any{"name": "web_fetch"})
 	publish("r2", events.ModelRetry, map[string]any{"reason": "truncated_tool_call"})
+	publish("r2", events.ModelToolCallFault, map[string]any{"name": "local_only", "fault": "missing_id", "argument_bytes": 12})
 	publish("r2", events.Compaction, map[string]any{"kind": "elide", "trigger": "pressure", "before": 30120, "after": 11800})
 	publish("r2", events.RunStopped, map[string]any{"reason": "context_ceiling"})
 	publish("r3", events.RunStarted, nil)
@@ -360,4 +361,24 @@ func mustClassify(t *testing.T, name string) telemetry.Classification {
 		t.Fatalf("%s is not allow-listed", name)
 	}
 	return class
+}
+
+func TestCallFaultTraceHasOnlyFixedClass767(t *testing.T) {
+	r, bus, summaries := newRecorded(t)
+	bus.Publish(events.New(events.RunStarted, "s1", "r1", map[string]any{"run_id": "r1"}))
+	data := map[string]any{"name": secret, "fault": "invalid_json", "argument_bytes": 50, "position": 42, "json_kind": "unexpected_end"}
+	bus.Publish(events.New(events.ModelToolCallFault, "s1", "r1", data))
+	bus.Publish(events.New(events.RunStopped, "s1", "r1", map[string]any{"reason": "model_error"}))
+	class, known := telemetry.Classify(events.ModelToolCallFault)
+	if !known || class.Sent || telemetry.Pick(class, data) != nil {
+		t.Fatal("journal fields exported")
+	}
+	trace, ok := r.Trace("s1")
+	if !ok {
+		t.Fatal("missing trace")
+	}
+	raw, _ := json.Marshal([]any{trace, <-summaries})
+	if bytes.Contains(raw, []byte(secret)) || bytes.Contains(raw, []byte("unexpected_end")) || !bytes.Contains(raw, []byte("malformed_tool_turn")) {
+		t.Fatal("unexpected local fields or missing class")
+	}
 }

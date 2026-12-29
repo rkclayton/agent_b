@@ -40,16 +40,17 @@ async function open(browser, { width = 1280, height = 860, model = {}, health = 
 }
 
 const rows = (card) => card.locator(".card-rows").evaluate((list) => [...list.children].map((node) => node.textContent));
-const numbers = (set, allows, most) => ["This model is set to", set, "Its server allows", allows, "The model supports", most];
+const numbers = (set, limit) => ["This model is set to", set, "The most it can use", limit];
 const server = (window, model_max, extra = {}) => ({ lamp: "ready", window, window_current: true, model_max, ...extra });
 
 for (const [name, setup, facts, note, buttons, press, sent] of [
-  ["room below the server's window", { health: server(64000, 128000) }, numbers("32,000", "64,000", "128,000"), "", ["Set to 64,000", "Don't show again", "Not now"], "Set to 64,000",
+  ["room below the server's window", { health: server(64000, 128000) }, numbers("32,000", "64,000"), "", ["Set to 64,000", "Don't show again", "Not now"], "Set to 64,000",
     [["/api/config", { connections: [{ id: "fixture", context: { n_ctx: 64000 } }] }]]],
-  ["window reached, the model supports more", { model: { context: { n_ctx: 64000 } }, health: server(64000, 128000) }, numbers("64,000", "64,000", "128,000"), "The model supports more. Change it where its server is started.", ["Don't show again", "Not now"]],
-  ["no room", { model: { context: { n_ctx: 64000 } }, health: server(64000, 64000) }, numbers("64,000", "64,000", "64,000"), "No more room. Try a smaller task or a model with more context.", ["Don't show again", "Not now"]],
-  ["a server that reports nothing", { model: { context: { n_ctx: 65000 } }, health: { lamp: "ready" } }, numbers("65,000", "not reported", "not reported"), "Its server does not say how much it allows. Try a smaller task or a model with more context.", ["Don't show again", "Not now"]],
-  ["an installed model that fits a larger size", { models: { id: "installed-local" }, health: server(32000, 128000, { larger_window: 96000 }) }, numbers("32,000", "32,000", "128,000"), "", ["Restart at 96,000", "Don't show again", "Not now"], "Restart at 96,000",
+  ["window reached, the model supports more", { model: { context: { n_ctx: 64000 } }, health: server(64000, 128000) }, numbers("64,000", "64,000"), "The model supports more. Change it where its server is started.", ["Don't show again", "Not now"]],
+  ["small viewport", { width: 390, height: 844, health: server(64000, 128000) }, numbers("32,000", "64,000"), "", ["Set to 64,000", "Don't show again", "Not now"]],
+  ["last verified window", { health: server(64000, 128000, { window_current: false }) }, numbers("32,000", "64,000"), "", ["Set to 64,000", "Don't show again", "Not now"]],
+  ["model maximum only", { health: server(0, 128000) }, numbers("32,000", "128,000"), "", ["Set to 128,000", "Don't show again", "Not now"]],
+  ["an installed model that fits a larger size", { models: { id: "installed-local" }, health: server(32000, 128000, { larger_window: 96000 }) }, numbers("32,000", "32,000"), "", ["Restart at 96,000", "Don't show again", "Not now"], "Restart at 96,000",
     [["/api/model/larger", { connection_id: "installed-local" }], ["/api/config", { connections: [{ id: "installed-local", context: { n_ctx: 96000 } }] }]]],
 ]) test(`3de compaction card: ${name}`, async ({ browser }, testInfo) => {
   const f = await open(browser, setup);
@@ -57,6 +58,7 @@ for (const [name, setup, facts, note, buttons, press, sent] of [
     await f.compacted();
     await expect(f.card.locator(".command-say")).toHaveText("Compacted 3 times in 4 minutes");
     expect(await rows(f.card)).toEqual(facts);
+    expect(auditLayoutSnapshot(await f.page.evaluate(collectLayoutSnapshot,"[data-card=advice]"))).toEqual([]);
     if (note) await expect(f.card.locator(".card-note")).toHaveText(note); else await expect(f.card.locator(".card-note")).toHaveCount(0);
     await expect(f.card.locator("button")).toHaveText(buttons);
     await f.page.screenshot({ path: testInfo.outputPath("compaction.png") });
@@ -93,5 +95,19 @@ for (const [width, height] of [[1280, 860], [304, 560]]) test(`3de one card of e
       await f.page.screenshot({ path: testInfo.outputPath(`${kind}-${width}.png`) });
       if (kind === "confirm" || kind === "dialog") { await f.page.keyboard.press("Escape"); await expect(card).toHaveCount(0); }
     }
+  } finally { await f.context.close(); }
+});
+
+for (const [name, setup] of [
+  ["at the limit", { health: server(32000, 32000) }],
+  ["above the limit", { health: server(16000, 32000) }],
+  ["unreported limit", { health: { lamp: "ready" } }],
+  ["managed without a larger size", { models: { id: "installed-local" }, health: server(32000, 128000) }],
+]) test(`768 no compaction suggestion when ${name}`, async ({ browser }) => {
+  const f = await open(browser, setup);
+  try {
+    await f.compacted();
+    await expect(f.card).toHaveCount(0);
+    expect(f.posts).toEqual([]);
   } finally { await f.context.close(); }
 });

@@ -12,6 +12,12 @@
 .command-card .command-rest pre { max-height:min(35dvh, 16rem); margin-top:4px; overflow:auto; color:var(--mute); }
 .card-rows { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:0 12px; margin:0; font:400 var(--cs)/1.6 var(--mono); }
 .card-rows dt { color:var(--mute); }
+.command-card[data-card=advice] { container-type:inline-size; }
+@container (max-width:240px) {
+  [data-card=advice] .card-rows { grid-template-columns:minmax(0, 1fr); overflow-wrap:anywhere; }
+  [data-card=advice] .card-rows dd + dt { margin-top:6px; }
+  .command-card[data-card=advice] .command-actions button { padding-inline:4px; }
+}
 .card-rows dd { margin:0; overflow-wrap:anywhere; }
 .card-note { margin:0; color:var(--ink); font:400 var(--cs)/1.5 var(--mono); overflow-wrap:anywhere; }
 .command-card .command-why { color:var(--trace); overflow-wrap:anywhere; }

@@ -355,16 +355,19 @@ export function compactionCard({ times, minutes, model, health = {}, managed = f
     const id = model?.id;
     const size = value => Number(value).toLocaleString();
     const set = Number(model?.context?.n_ctx || 0), most = Number(health.model_max || 0), larger = Number(health.larger_window || 0);
-    const allows = Number((health.window_current ? health.window : model?.capabilities?.n_ctx) || 0);
+    const allows = Number(health.window || model?.capabilities?.n_ctx || 0);
+    const limit = allows || most;
+    if (!set || !id) return null;
     const save = window => api("/api/config", { connections: [{ id, context: { n_ctx: window } }] });
-    const rows = [["This model is set to", set], ["Its server allows", allows], ["The model supports", most]].map(([name, value]) => [name, value > 0 ? size(value) : "not reported"]);
     let note = "", primary = null;
-    if (set && allows > set) primary = { label: `Set to ${size(allows)}`, run: () => save(allows) };
-    else if (managed && larger > set) primary = { label: `Restart at ${size(larger)}`, run: async () => save((await api("/api/model/larger", { connection_id: id })).n_ctx) };
-    else if (managed && most > set) note = "This computer's memory has no room for more.";
-    else if (most > set) note = model?.start_command_set ? "The model supports more. Change it in this model's start command." : "The model supports more. Change it where its server is started.";
-    else if (!allows && !most) note = "Its server does not say how much it allows. Try a smaller task or a model with more context.";
-    else note = "No more room. Try a smaller task or a model with more context.";
+    if (allows > set || (!allows && !managed && most > set)) {
+        primary = { label: `Set to ${size(limit)}`, run: () => save(limit) };
+    } else if (managed && larger > set) {
+        primary = { label: `Restart at ${size(larger)}`, run: async () => save((await api("/api/model/larger", { connection_id: id })).n_ctx) };
+    } else if (!managed && allows && most > set && most > allows) {
+        note = model?.start_command_set ? "The model supports more. Change it in this model's start command." : "The model supports more. Change it where its server is started.";
+    } else return null;
+    const rows = [["This model is set to", size(set)], ["The most it can use", size(limit || larger)]];
     return modelAdviceCard({ say: `Compacted ${times} times in ${minutes} minute${minutes === 1 ? "" : "s"}`, rows, note, primary, key, resolved });
 }
 

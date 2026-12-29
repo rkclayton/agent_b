@@ -607,8 +607,12 @@ func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, i
 	lookup := false
 	window := 0
 	var params map[string]any
-	if body.CheckWindow && len(catalog) > 0 {
-		if props, err := client.Props(ctx); err == nil {
+	selected := body.Selected
+	if len(catalog) == 1 {
+		selected = ""
+	}
+	if body.CheckWindow && (len(catalog) == 1 || len(catalog) > 1 && selected != "") {
+		if props, err := client.PropsForModel(ctx, selected); err == nil {
 			kind = "llama.cpp"
 			window = connections.AvailableSlotWindow(props)
 			if len(catalog) == 1 {
@@ -620,7 +624,7 @@ func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, i
 		models = append(models, entry.ID)
 		lookup = lookup || entry.OwnedBy == "library" || strings.EqualFold(entry.OwnedBy, "ollama")
 		size := entry.ContextLength
-		if window > 0 && (size <= 0 || window < size) {
+		if window > 0 && (len(catalog) == 1 || entry.ID == selected) {
 			size = window
 		}
 		model := config.NewConnectionModel(entry.ID, size)

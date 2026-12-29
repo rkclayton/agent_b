@@ -188,13 +188,11 @@ func (s *Checks) Check(ctx context.Context, connection config.Connection) Health
 	defer cancel()
 	client := llm.New(&connection)
 	catalog, err := client.ModelCatalog(check)
-	models, modelMax := make([]string, 0, len(catalog)), 0
+	models := make([]string, 0, len(catalog))
 	for _, entry := range catalog {
 		models = append(models, entry.ID)
-		if entry.ID == connection.Model || len(catalog) == 1 {
-			modelMax = entry.ModelMax
-		}
 	}
+	selected := catalogModel(catalog, connection.Model)
 	health := Health{Lamp: "ready", Word: "ready"}
 	switch {
 	case err != nil:
@@ -205,7 +203,7 @@ func (s *Checks) Check(ctx context.Context, connection config.Connection) Health
 		health = Health{Lamp: "amber", Word: "model not listed"}
 	}
 	health.route = healthRoute(&connection)
-	health.ModelMax = modelMax
+	health.ModelMax = selected.ModelMax
 	if larger := s.Deps().Larger; larger != nil {
 		health.LargerWindow = larger(connection.ID)
 	}
@@ -214,14 +212,14 @@ func (s *Checks) Check(ctx context.Context, connection config.Connection) Health
 		health.Window, health.WindowAt = previous.Window, previous.WindowAt
 	}
 	// A slot limit applies to requests for the model this server actually lists.
-	if err == nil {
-		if props, propsErr := client.Props(check); propsErr == nil {
+	if err == nil && ModelListed(connection.Model, models) {
+		available, props, checked := reportedLimit(check, client, catalog, connection.Model)
+		if checked {
 			health.SlotsChecked, health.ReportedSlots = true, max(0, props.TotalSlots)
-			available := AvailableSlotWindow(props)
-			if available > 0 && ModelListed(connection.Model, models) {
-				health.Window, health.WindowCurrent = available, true
-				health.WindowAt = time.Now().UTC().Format(time.RFC3339)
-			}
+		}
+		if available > 0 {
+			health.Window, health.WindowCurrent = available, true
+			health.WindowAt = time.Now().UTC().Format(time.RFC3339)
 		}
 	}
 	settings := connection.Context.WithAvailableWindow(health.Window)
@@ -291,17 +289,40 @@ func (s *Checks) set(connectionID string, health Health) {
 func ServerContextWindow(ctx context.Context, connection *config.Connection) int {
 	check, cancel := context.WithTimeout(ctx, time.Duration(max(3, min(connection.RequestTimeoutS, 8)))*time.Second)
 	defer cancel()
-	if entries, err := llm.New(connection).ModelCatalog(check); err == nil {
-		for _, entry := range entries {
-			if entry.ContextLength > 0 && (strings.EqualFold(strings.TrimSpace(entry.ID), strings.TrimSpace(connection.Model)) || len(entries) == 1) {
-				return entry.ContextLength
-			}
+	client := llm.New(connection)
+	catalog, _ := client.ModelCatalog(check)
+	limit, _, _ := reportedLimit(check, client, catalog, connection.Model)
+	return limit
+}
+
+func catalogModel(catalog []llm.ModelEntry, model string) llm.ModelEntry {
+	for _, entry := range catalog {
+		if len(catalog) == 1 || strings.EqualFold(strings.TrimSpace(entry.ID), strings.TrimSpace(model)) {
+			return entry
 		}
 	}
-	if props, err := llm.New(connection).Props(check); err == nil {
-		return props.DefaultGenerationSettings.NCtx
+	return llm.ModelEntry{}
+}
+
+func reportedLimit(ctx context.Context, client *llm.Client, catalog []llm.ModelEntry, model string) (int, llm.Props, bool) {
+	entry := catalogModel(catalog, model)
+	if len(catalog) == 1 {
+		model = ""
+	} else if len(catalog) > 1 {
+		if model == "" {
+			return 0, llm.Props{}, false
+		}
+		if entry.ID != "" {
+			model = entry.ID
+		}
 	}
-	return 0
+	props, err := client.PropsForModel(ctx, model)
+	if err == nil {
+		if n := AvailableSlotWindow(props); n > 0 {
+			return n, props, true
+		}
+	}
+	return entry.ContextLength, props, err == nil
 }
 
 func UsableContextCeiling(caps config.Capabilities) (int, string) {
@@ -415,18 +436,9 @@ func ProposedValues(ctx context.Context, tested *config.Connection, models []str
 	// so a server that does not serve this route cannot delay the one action.
 	catalogCtx, cancel := context.WithTimeout(ctx, min(time.Duration(max(3, tested.RequestTimeoutS))*time.Second, 8*time.Second))
 	defer cancel()
-	published := 0
-	if entries, err := llm.New(tested).ModelCatalog(catalogCtx); err == nil {
-		for _, entry := range entries {
-			if entry.ContextLength <= 0 {
-				continue
-			}
-			if strings.TrimSpace(tested.Model) == "" || strings.EqualFold(strings.TrimSpace(entry.ID), strings.TrimSpace(tested.Model)) || len(entries) == 1 {
-				published = entry.ContextLength
-				break
-			}
-		}
-	}
+	client := llm.New(tested)
+	entries, _ := client.ModelCatalog(catalogCtx)
+	published, _, _ := reportedLimit(catalogCtx, client, entries, tested.Model)
 	window := published
 	if window == 0 {
 		window = tested.Capabilities.NCtx

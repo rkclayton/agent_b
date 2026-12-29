@@ -112,7 +112,7 @@ func behaviourKind(path, pkg, method string) string {
 		pkg == "golang.org/x/sys/windows/registry" && method == "CreateKey" {
 		return "write"
 	}
-	if slices.Contains([]string{"Chat", "ChatStream", "ChatStreamStatus", "Tokenize", "ApplyTemplate", "Props", "Models", "ModelCatalog", "Images", "ProbeImages", "DoJSON"}, method) ||
+	if slices.Contains([]string{"Chat", "ChatStream", "ChatStreamStatus", "Tokenize", "ApplyTemplate", "Props", "PropsForModel", "Models", "ModelCatalog", "Images", "ProbeImages", "DoJSON"}, method) ||
 		method == "Do" && (strings.HasPrefix(path, "internal/probe/") || strings.HasPrefix(path, "internal/llm/")) {
 		return "model"
 	}

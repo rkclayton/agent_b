@@ -100,8 +100,8 @@ model internal/agent/phone_line.go 1
 model internal/agent/run.go 3
 model internal/agent/run_phases.go 1
 model internal/agent/summary_merge.go 1
-model internal/connections/health.go 6
-model internal/llm/client.go 10
+model internal/connections/health.go 5
+model internal/llm/client.go 11
 model internal/llm/comfyui.go 4
 model internal/llm/native_protocol.go 1
 model internal/probe/discover.go 1

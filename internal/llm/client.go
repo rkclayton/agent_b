@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -513,7 +514,7 @@ func (c *Client) newRequest(ctx context.Context, method, path string, body io.Re
 	base := strings.TrimRight(c.connection.BaseURL, "/")
 	// A discovered OpenAI endpoint may be shown and saved with its /v1 prefix.
 	// Avoid duplicating that prefix when the typed operation already carries it.
-	if strings.HasSuffix(strings.ToLower(base), "/v1") && (path == "/props" || path == "/api/show") {
+	if strings.HasSuffix(strings.ToLower(base), "/v1") && (path == "/props" || strings.HasPrefix(path, "/props?") || path == "/api/show") {
 		base = base[:len(base)-3]
 	}
 	if strings.HasSuffix(strings.ToLower(base), "/v1") && strings.HasPrefix(path, "/v1/") {
@@ -592,7 +593,16 @@ func (c *Client) ApplyTemplate(ctx context.Context, messages []Message, tools []
 	return out.Prompt, nil
 }
 func (c *Client) Props(ctx context.Context) (Props, error) {
-	raw, status, contentType, finalURL, err := c.doJSONDetailed(ctx, http.MethodGet, "/props", nil)
+	return c.PropsForModel(ctx, c.connection.Model)
+}
+
+// PropsForModel prevents a router capacity check from loading a model.
+func (c *Client) PropsForModel(ctx context.Context, model string) (Props, error) {
+	path := "/props"
+	if model != "" {
+		path += "?model=" + url.QueryEscape(model) + "&autoload=false"
+	}
+	raw, status, contentType, finalURL, err := c.doJSONDetailed(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return Props{}, err
 	}
@@ -677,7 +687,7 @@ func (c *Client) ModelCatalog(ctx context.Context) ([]ModelEntry, error) {
 	}
 	entries := make([]ModelEntry, 0, len(out.Data))
 	for _, entry := range out.Data {
-		entries = append(entries, ModelEntry{ID: entry.ID, OwnedBy: entry.OwnedBy, ModelMax: max(entry.Meta.Trained, entry.MaxContextLength, entry.MaxPositionEmbeds), ContextLength: max(max(entry.MaxModelLen, entry.ContextLength), max(entry.MaxContextLength, entry.MaxPositionEmbeds))})
+		entries = append(entries, ModelEntry{ID: entry.ID, OwnedBy: entry.OwnedBy, ModelMax: max(entry.Meta.Trained, entry.MaxContextLength, entry.MaxPositionEmbeds), ContextLength: max(entry.MaxModelLen, entry.ContextLength)})
 	}
 	return entries, nil
 }

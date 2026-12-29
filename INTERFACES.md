@@ -590,8 +590,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
   `POST /api/connections/{id}/check-window` reads the model list and per-slot window and updates runtime health. It returns the last verified
   `window`, `window_verified_at`, `window_current`, `effective_window`, `model_max` (the most the model supports, where its server reports it), `larger_window` (the size an installed model could be started with on this machine) and `output_reserve` when known. The next request uses the lower of the
   verified window and requested context. The saved request and past probe findings remain available after the server changes.
-  Setup opts into a per-slot lookup with `check_window:true` on the read-only models action. Its suggested context uses the lower published limit
-  when the model catalog and slot report both supply one. Setup reads the stored key only for the existing endpoint it selected.
+  Setup opts into a per-slot lookup with `check_window:true` on the read-only models action. A router lookup names the selected model and passes `autoload=false`. The slot report takes precedence over the model's catalog context_length or max_model_len, then the last verified limit for that route. Setup reads the stored key only for the existing endpoint it selected.
   Mutation-protected `POST /api/connections/{id}/key` returns `{secret}` only to the authenticated local Settings page for a connection with a named platform-protected
   credential; the value is never published, logged, projected to a phone, or persisted in configuration.
 - `GET /api/agents` returns the profile's agents. `POST /api/agents` with `action:add|duplicate|update|delete` manages them. `agent_b` is always built in:

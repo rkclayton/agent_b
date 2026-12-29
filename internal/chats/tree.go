@@ -134,6 +134,7 @@ type TreeInput struct {
 	Pinned                                 bool
 	Category, From, To, Workspace          string // item 346: category actions
 	Token                                  string
+	Confirm                                bool
 }
 
 // Act changes the chat tree. The page is answered with the whole tree; a paired
@@ -146,14 +147,8 @@ func (s *Chats) Act(_ context.Context, body TreeInput, paired bool) (int, any, e
 	var affected []string
 	switch body.Action {
 	case "workspace-move-preview", "workspace-move", "workspace-bind":
-		if paired {
-			return 0, nil, refuse(http.StatusForbidden, "chat_scope_required", "action")
-		}
-		return s.workspaceMove(body)
+		return s.workspaceMove(body, paired)
 	case "workspace-heading-remember", "workspace-heading-remove":
-		if paired {
-			return 0, nil, refuse(http.StatusForbidden, "chat_scope_required", "action")
-		}
 		if body.Action == "workspace-heading-remember" {
 			chat, ok := s.registry.Get(body.ID)
 			if !ok {
@@ -161,10 +156,10 @@ func (s *Chats) Act(_ context.Context, body TreeInput, paired bool) (int, any, e
 			}
 			path, scratch := chat.WorkspaceLocation()
 			if !scratch && path != "" {
-				_, err = s.workspaceHeadings(chatstore.WorkspaceKey(path), path)
+				_, err = s.changeHeading(chatstore.WorkspaceKey(path), path)
 			}
 		} else {
-			_, err = s.workspaceHeadings(body.Workspace, "")
+			_, err = s.changeHeading(body.Workspace, "")
 		}
 	case "add":
 		var destination string
@@ -201,6 +196,23 @@ func (s *Chats) Act(_ context.Context, body TreeInput, paired bool) (int, any, e
 		if paired {
 			if store == nil {
 				return 0, nil, refuse(http.StatusBadRequest, "chat_folder_invalid", "folder")
+			}
+			f, lookupErr := s.PhoneCatalog()
+			if lookupErr != nil {
+				return 0, nil, lookupErr
+			}
+			path := f.Paths[body.Folder]
+			if path != "" || body.Folder == "" {
+				useWorkspace := path != ""
+				if item, ok := s.registry.Get(body.ID); ok {
+					_, scratch := item.WorkspaceLocation()
+					useWorkspace = useWorkspace || !scratch
+				}
+				if useWorkspace {
+					body.Action = "workspace-move"
+					body.Workspace = chatstore.WorkspaceKey(path)
+					return s.workspaceMove(body, true)
+				}
 			}
 			if _, err = store.ExistingFolder(body.Folder); err != nil {
 				return 0, nil, refuse(http.StatusBadRequest, "chat_folder_invalid", "folder")

@@ -926,7 +926,8 @@ Item 2ws: each agents row also carries `tools:[{name,enabled}]` and, on `agent_b
 Item 2qk additively extends the chat list and paired-phone surface. Top-level state carries `folders:[path...]`.
 Every `SessionSnapshot` carries `folder` (slash-separated below the Chats root,
 `""` at root) and `last_activity` (RFC3339Nano time of its newest projected chat entry).
-A phone join receives `chat.list.snapshot {folders}` as a global event before its per-chat snapshots; PC folder add, rename, delete,
+A paired phone can browse, add and remove desktop working folder headings as specified in docs/app-message-v1.md. Chat creation and moves take the returned label, with an empty label for Default. Moves that transfer files require a confirmed repeat.
+A phone join receives `chat.list.snapshot {folders,folder_paths}` as a global event before its per-chat snapshots; PC folder add, rename, delete,
 and chat move each produce one constant-size `chat.list.patch` global event with respectively `{operation:"add",path}`, `{operation:"rename",path,value}`,
 `{operation:"delete",path}`, or `{operation:"move",session_id,folder}`;
 `{operation:"activity",session_id,last_activity}` advances the sort key when a chat gets a newer projected entry.

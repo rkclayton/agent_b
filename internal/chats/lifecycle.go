@@ -80,11 +80,22 @@ func (s *Chats) Create(ctx context.Context, body CreateInput, paired bool) (int,
 	if body.Folder != "" {
 		if paired {
 			defer s.LockMutation()()
-			item, err = s.registry.CreateOperatorChatInFolder(body.Label, body.AgentID, body.Folder, body.ConnectionID)
+			catalog, lookupErr := s.PhoneCatalog()
+			if lookupErr != nil {
+				return 0, nil, lookupErr
+			}
+			if path := catalog.Paths[body.Folder]; path != "" {
+				if issue := workspaceHeadingIssue(path); issue != "" {
+					return 404, map[string]string{"error": "folder_missing", "reason": issue}, nil
+				}
+				item, err = s.registry.CreateOperatorRole(body.Label, body.AgentID, path, "b", body.ConnectionID)
+			} else {
+				item, err = s.registry.CreateOperatorChatInFolder(body.Label, body.AgentID, body.Folder, body.ConnectionID)
+			}
 			if errors.Is(err, chatstore.ErrChatFolder) {
 				return 0, nil, refuse(http.StatusBadRequest, "chat_folder_invalid", "folder")
 			}
-			if err == nil {
+			if err == nil && catalog.Paths[body.Folder] == "" {
 				path, _ := item.WorkspaceLocation()
 				s.refreshMutation(item.ID, path)
 			}
@@ -108,7 +119,7 @@ func (s *Chats) Create(ctx context.Context, body CreateInput, paired bool) (int,
 	answer := map[string]any{"session": item.Snapshot()}
 	if !paired && body.Folder != "" {
 		if path, scratch := item.WorkspaceLocation(); path != "" && !scratch {
-			if _, err := s.workspaceHeadings(chatstore.WorkspaceKey(path), path); err != nil {
+			if _, err := s.changeHeading(chatstore.WorkspaceKey(path), path); err != nil {
 				log.Print("chat folder list: could not keep a new chat's heading")
 				answer["folder_notice"] = "The chat opened, but its folder could not be added to the list."
 			}

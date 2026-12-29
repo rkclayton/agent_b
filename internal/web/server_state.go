@@ -309,6 +309,7 @@ func toolInventory(descriptions map[string]string) []map[string]string {
 var deviceStateKeys = []string{
 	"agents",            // the Android settings sheet
 	"connections",       // the Android settings sheet
+	"folder_paths",      // working folder labels to desktop paths
 	"folders",           // the iOS chat list
 	"next",              // the cursor chat.list.page takes, null when none is left (2wy)
 	"permission_policy", // effective chat permissions available on this PC
@@ -488,9 +489,17 @@ func (s *Server) stateReply(c caller, selected string) reply {
 		if phone {
 			s.decorateChatList(sessions)
 			s.chats.OmitArchived(sessions)
+			folders := s.chats.PlacePhoneChats(sessions)
 			total = len(sessions)
 			sessions, next, _ = deviceChatPage(sessions, selected, "", deviceListPage)
 			snapshot = s.snapshotWithSessions(s.firstScreenDeviceSessions(sessions, selected), false)
+			values := snapshot["sessions"].(map[string]projection.Snapshot)
+			for id, row := range values {
+				row.Folder = sessions[id].Folder
+				values[id] = row
+			}
+			snapshot["folders"] = folders.Names
+			snapshot["folder_paths"] = folders.Paths
 		} else {
 			snapshot = s.snapshotWithSessions(s.desktopFirstScreenSessions(sessions, selected), false)
 		}
@@ -499,7 +508,10 @@ func (s *Server) stateReply(c caller, selected string) reply {
 	}
 	if phone {
 		// a stolen paired phone can choose between connections, but it
-		// never receives credentials, paths, prompts, or the rest of local config.
+		// receives only working folder paths, never credentials or local config.
+		if _, ok := snapshot["folder_paths"]; !ok {
+			snapshot["folder_paths"] = map[string]string{}
+		}
 		snapshot["connections"] = s.phoneConnections()
 		snapshot["agents"] = s.phoneAgents()
 		snapshot["total"], snapshot["next"] = total, listOrNone(next)

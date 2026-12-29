@@ -40,7 +40,7 @@ type workspaceMoveResult struct {
 	Locations   []string             `json:"locations,omitempty"`
 }
 
-func (s *Chats) workspaceMove(body TreeInput) (int, any, error) {
+func (s *Chats) workspaceMove(body TreeInput, paired bool) (int, any, error) {
 	var result workspaceMoveResult
 	store := s.Store()
 	if store == nil {
@@ -185,7 +185,10 @@ func (s *Chats) workspaceMove(body TreeInput) (int, any, error) {
 		if body.Action == "workspace-move-preview" {
 			return "", false, nil
 		}
-		if body.Token != result.Token {
+		if paired && result.Count > 0 && !body.Confirm {
+			return "", false, nil
+		}
+		if !paired && body.Token != result.Token {
 			return "", false, errors.New("The files or folder changed. Review the move again.")
 		}
 		if createHome {
@@ -203,6 +206,20 @@ func (s *Chats) workspaceMove(body TreeInput) (int, any, error) {
 		}
 		return destination, project == "", nil
 	})
+	if paired {
+		if errors.Is(err, session.ErrChatMoveBusy) || errors.Is(err, session.ErrChatMoveMissing) || errors.Is(err, session.ErrChatMoveScope) {
+			return 0, nil, MoveError(err)
+		}
+		if err != nil {
+			result.Issue = err.Error()
+		}
+		if result.Issue != "" {
+			return 409, map[string]any{"error": "chat_move_failed", "reason": result.Issue, "locations": result.Locations}, nil
+		}
+		if result.Count > 0 && !body.Confirm && body.Action == "workspace-move" {
+			return 409, map[string]any{"error": "move_confirm", "from": result.From, "to": result.To, "count": result.Count, "bytes": result.Bytes}, nil
+		}
+	}
 	if errors.Is(err, session.ErrChatMoveBusy) {
 		result.Issue = "Wait for this chat's run to finish."
 	} else if err != nil && len(result.Locations) > 0 {
@@ -210,9 +227,20 @@ func (s *Chats) workspaceMove(body TreeInput) (int, any, error) {
 	} else if err != nil {
 		return 0, nil, actionError(false, 409, err)
 	}
-	if (bind || body.Action == "workspace-move") && result.Issue == "" && !result.Same && project != "" {
-		if _, err := s.workspaceHeadings(chatstore.WorkspaceKey(project), project); err != nil {
-			log.Print("chat folder list: could not keep the destination heading")
+	if (bind || body.Action == "workspace-move") && result.Issue == "" {
+		folder := body.Folder
+		if !result.Same {
+			if project != "" && !paired {
+				if f, err := s.changeHeading(chatstore.WorkspaceKey(project), project); err != nil {
+					log.Printf("chat folder list: could not keep the destination heading (%T)", err)
+				} else {
+					folder = f.labels[chatstore.WorkspaceKey(project)]
+				}
+			}
+			s.folderPatch(map[string]any{"operation": "move", "session_id": body.ID, "folder": folder})
+		}
+		if paired {
+			return 200, map[string]string{"folder": folder, "session_id": body.ID}, nil
 		}
 	}
 	return 200, result, nil

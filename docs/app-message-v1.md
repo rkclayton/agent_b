@@ -104,7 +104,7 @@ When a message is withdrawn on the PC, the usual patches remove its chat entry a
 Each chat snapshot also carries `folder` (the slash-separated path below the PC's Chats root, or
 `""` at the root) and `last_activity` (RFC3339Nano, the time its newest projected chat entry was
 added). The join begins with one global event whose type is `chat.list.snapshot` and whose data is
-`{folders:[path...],total,next}`. The join then sends a snapshot for every chat that is running,
+`{folders:[label...],folder_paths:{label:path,...},total,next}`. The join then sends a snapshot for every chat that is running,
 queued, stopping, paused or waiting for an approval, whatever its age, and for the 200 others with
 the newest `last_activity` (ties by id) — not every chat the PC keeps. `total` is how many chats the
 PC keeps; `next` is the opaque cursor `chat.list.page` takes for the rest, or `null` when the join
@@ -220,7 +220,10 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `state` | `GET /api/state` | `{}` |
 | `resync` | `GET /api/state` for one session | `{session_id}` |
 | `chat.create` | `POST /api/sessions` | `{label?,agent_id?,connection_id?,folder?}` — connection selection added 2026-09-30; agent selection added 2026-10-09; folder added 2026-12-13 |
-| `chat.move` | `POST /api/chats/tree` | `{session_id,folder}` — 200 `{session_id,folder}`, added 2026-12-13 |
+| `chat.move` | `POST /api/chats/tree` | `{session_id,folder,confirm?}` — 200 `{session_id,folder}` |
+| `chat.folder.browse` | paired | `{path?,cursor?}` — 200 `{folders:[{name,path}],next}` |
+| `chat.folder.add` | paired | `{path}` or `{parent,name}` — 200 `{folder,path}` |
+| `chat.folder.remove` | paired | `{folder}` — 200 `{folder}` |
 | `chat.open` | open one chat's phone stream | `{session_id,have?,accepts?}` — added 2026-10-13; `accepts` 2026-12-21 |
 | `chat.permissions` | set one chat to ask or skip | `{session_id,permissions}` with `permissions` `ask` or `skip` — 200 `{session_id,permissions}`; 400 for any other mode (Contained is never set from a phone) or when policy locks it; 404 for no such chat. Only that chat; no standing grant. Added 2026-12-21 (item 3bq) |
 | `chat.history` | `GET /api/sessions/{session_id}/history` | `{session_id,before?}` — 50 older entries at a time |
@@ -385,7 +388,7 @@ names a chat and the chat's agent is used. A toolset belongs to the agent, so ev
 changes. The built-in agent's Image permission can be changed. Its other tools are refused `400` `{"error":"agent_b tools are read-only","field":"agent_id"}`;
 an unknown agent or tool is `404` (`field` `agent_id` or `name`), and a closed chat is `409`.
 
-A device's `state` carries these keys and no others: `agents`, `connections`, `folders`, `next`, `permission_policy`, `sessions`, `total`.
+A device's `state` carries these keys and no others: `agents`, `connections`, `folder_paths`, `folders`, `next`, `permission_policy`, `sessions`, `total`.
 Its `sessions` is bounded as the join is (the chat `resync` names is kept besides); `total` and `next`
 are the join's.
 Everything else in the PC's own answer, its chat folder's path first, stays on the PC.
@@ -402,7 +405,11 @@ same ordinary PC chat as choosing that agent in the top strip. An unknown id ret
 `source_session_id`. With no `label`, the desktop
 names the chat as it names any unlabelled one.
 
-A folder is an existing slash-delimited path from the paired desktop's chat list, such as `Work/Later`. The empty string selects the active profile's Chats root. An omitted `chat.create` folder still uses that root. Creation sends the normal chat-list upsert with the chat's folder. `chat.move` requires the `folder` key, including for a move to root, and emits the existing chat-list `move` event. It keeps the chat ID, its schedule ownership and any separately selected working folder. The working folder is fixed at chat creation. The chat-list folder is a grouping of chats. Folder creation, renaming and deletion are desktop actions.
+Send a `folder` label exactly as listed. The empty string means Default and is required to move back there. Omit the folder on creation for Default. The snapshot and state map working folder labels to absolute desktop paths in `folder_paths`. Duplicate names include the parent and a counter when needed. Older storage groups remain listed while occupied and retain their storage semantics. A working folder add or rename patch includes the path in `workspace`. Removing a heading changes only list membership.
+
+The paired phone may browse directories accessible to the desktop user. Omit `path` for drives, Home and current headings. Repeat with the returned string as `cursor` until `next` is null, up to 100 directories per answer. Add takes an existing absolute path or makes one directory under an absolute parent. Errors include 400 `invalid_body`, `invalid_cursor`, `folder_name_invalid` or `chat_folder_invalid`, 404 `folder_missing`, and 409 `folder_name_in_use`, `folder_create_failed` or `folder_browse_failed`. Filesystem failures include a reason.
+
+A working folder selects the chat's workspace on creation and on move. A move from Default that transfers files first answers 409 `{error:"move_confirm",from,to,count,bytes}`. Repeat with a fresh request id and `confirm:true`. The desktop preserves existing destination files and gives conflicting incoming names a suffix. A failed move reports its reason and any known file locations.
 
 Both routes return `400 chat_folder_invalid` for an unacceptable destination. Requests that name a folder require the current pairing and profile. A different pairing or a phone-owned or read-only chat receives `403 chat_scope_required`. Moves return `400 invalid_chat_move` for a malformed request, `404 chat_not_found` for a missing chat, `409 chat_busy` for an active run or submission, or `409 chat_move_failed` if the filesystem operation fails. Refusals leave the chat list and folders in place. The folder request and refusal vectors are in `internal/appmessage/testdata/chat-folders-v1.json`.
 
@@ -566,7 +573,7 @@ including, explicitly:
   frame is not such a request and cannot become one.
 - `POST /api/update` — no install is startable from a device.
 - `POST /api/host-window` and `/api/repositories`,
-  folder creation, renaming and deletion and any session-lifecycle route outside the table,
+  legacy Chats store folder creation, renaming and deletion and any session-lifecycle route outside the table,
   notifications, operator files except a named delivered item, workspaces and
   their policy routes, and standing-grant management.
 - Anything reached by a path rather than a name: there is no generic passthrough, and `route` is

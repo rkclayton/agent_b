@@ -308,6 +308,8 @@ instead of borrowing one from Edge.
 
 ## Network exposure
 
+A currently paired phone may list directories, create folders and select chat workspaces with the desktop user's filesystem permissions. Working folder paths travel over the paired session. Removing a heading preserves files and bindings. Pairing therefore allows a phone to direct a chat into a folder without an additional folder grant.
+
 The paired phone's expanded Settings and file access requires an explicit grant in local Phone settings. Grants are scoped to the active profile, pairing, setting or opened directory, and read or write permission. They expire after one hour and end on restart or revocation. The phone's screen lock remains a device-side safeguard. File operations use handles rooted in the directory approved on the PC. Protected application and system directories are outside the grant flow. Incoming files are staged and published only after receipt of the full file. Name collisions offer rename or cancel. File bytes use the direct route.
 
 The `capture:/` read-only tool scope exposes framed text from the active PC profile's inbox under the existing file-tool approval policy. Its resolved paths are confined to the text index, outside the inbox's originals and job routing records.

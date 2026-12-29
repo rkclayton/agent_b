@@ -241,7 +241,7 @@ func TestOversizeUnitSplitsAndReassembles(t *testing.T) {
 func TestDocumentAndVectorsAgree(t *testing.T) {
 	file, document := load(t)
 	var folders struct {
-		Cases []struct{ Request struct{ Route string } }
+		Cases, Workspaces []struct{ Request struct{ Route string } }
 	}
 	data, err := os.ReadFile("testdata/chat-folders-v1.json")
 	if err != nil {
@@ -250,7 +250,7 @@ func TestDocumentAndVectorsAgree(t *testing.T) {
 	if err := json.Unmarshal(data, &folders); err != nil {
 		t.Fatal(err)
 	}
-	for _, fixture := range folders.Cases {
+	for _, fixture := range append(folders.Cases, folders.Workspaces...) {
 		file.Routes = append(file.Routes, fixture.Request.Route)
 	}
 	var captureJobs struct {

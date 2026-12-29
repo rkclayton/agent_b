@@ -17,5 +17,24 @@
     {"name":"move-malformed-request","request":{"v":1,"kind":"request","id":"move-malformed-request","route":"chat.move","body":{"session_id":"$chat","folder":"Work","action":"delete"}},"response":{"status":400,"error":"invalid_chat_move"}},
     {"name":"move-filesystem-refusal","given":"filesystem-error","request":{"v":1,"kind":"request","id":"move-filesystem-refusal","route":"chat.move","body":{"session_id":"$chat","folder":"Work"}},"response":{"status":409,"error":"chat_move_failed"}},
     {"name":"move-to-root","request":{"v":1,"kind":"request","id":"move-to-root","route":"chat.move","body":{"session_id":"$chat","folder":""}},"response":{"status":200,"folder":""}}
+  ],
+  "workspaces": [
+    {"request":{"v":1,"kind":"request","id":"browse","route":"chat.folder.browse","body":{"path":"$root"}},"status":200},
+    {"request":{"v":1,"kind":"request","id":"create-directory","route":"chat.folder.add","body":{"parent":"$root","name":"Desk"}},"status":200},
+    {"request":{"v":1,"kind":"request","id":"name-in-use","route":"chat.folder.add","body":{"parent":"$root","name":"Desk"}},"status":409,"error":"folder_name_in_use"},
+    {"request":{"v":1,"kind":"request","id":"invalid-name","route":"chat.folder.add","body":{"parent":"$root","name":".."}},"status":400,"error":"folder_name_invalid"},
+    {"request":{"v":1,"kind":"request","id":"missing","route":"chat.folder.add","body":{"path":"$missing"}},"status":404,"error":"folder_missing"},
+    {"request":{"v":1,"kind":"request","id":"bad-cursor","route":"chat.folder.browse","body":{"cursor":"-1"}},"status":400,"error":"invalid_cursor"},
+    {"request":{"v":1,"kind":"request","id":"bad-body","route":"chat.folder.add","body":{"path":"$root","name":"bad"}},"status":400,"error":"invalid_body"},
+    {"request":{"v":1,"kind":"request","id":"bad-scope","route":"chat.folder.browse","body":{}},"status":403,"error":"chat_scope_required"},
+    {"request":{"v":1,"kind":"request","id":"in-heading","route":"chat.create","body":{"folder":"Desk"}},"status":201},
+    {"request":{"v":1,"kind":"request","id":"to-default","route":"chat.move","body":{"session_id":"$chat","folder":""}},"status":200},
+    {"request":{"v":1,"kind":"request","id":"to-heading","route":"chat.move","body":{"session_id":"$chat","folder":"Desk"}},"status":200},
+    {"request":{"v":1,"kind":"request","id":"back-to-default","route":"chat.move","body":{"session_id":"$chat","folder":""}},"status":200},
+    {"request":{"v":1,"kind":"request","id":"busy","route":"chat.move","body":{"session_id":"$chat","folder":"Desk"}},"status":409,"error":"chat_busy"},
+    {"request":{"v":1,"kind":"request","id":"preview","route":"chat.move","body":{"session_id":"$chat","folder":"Desk"}},"status":409,"error":"move_confirm"},
+    {"request":{"v":1,"kind":"request","id":"confirmed","route":"chat.move","body":{"session_id":"$chat","folder":"Desk","confirm":true}},"status":200},
+    {"request":{"v":1,"kind":"request","id":"remove","route":"chat.folder.remove","body":{"folder":"Desk"}},"status":200},
+    {"request":{"v":1,"kind":"request","id":"removed","route":"chat.folder.remove","body":{"folder":"Desk"}},"status":400,"error":"chat_folder_invalid"}
   ]
 }

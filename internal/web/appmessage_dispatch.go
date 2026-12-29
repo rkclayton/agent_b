@@ -52,7 +52,7 @@ func pairedDeviceAuthenticated(r *http.Request) bool {
 // 501 rather than guessed at.
 var appMessageRoutes = map[string]struct{}{
 	"message": {}, "chat.export": {}, "chat.retry": {}, "stop": {}, "approve": {}, "tool": {},
-	"state": {}, "resync": {}, "chat.create": {}, "chat.move": {}, "chat.open": {}, "chat.rename": {},
+	"state": {}, "resync": {}, "chat.create": {}, "chat.move": {}, "chat.folder.add": {}, "chat.folder.remove": {}, "chat.folder.browse": {}, "chat.open": {}, "chat.rename": {},
 	"chat.delete": {}, "chat.close": {}, "chat.reopen": {}, "chat.archive": {}, "chat.unarchive": {},
 	"chat.archived": {}, "chat.delete.all": {}, "chat.search": {}, "notification.target": {},
 	"chat.file": {}, "capture.list": {}, "capture.send": {}, "capture.remove": {},
@@ -182,7 +182,7 @@ func (s *Server) dispatchAppMessage(deviceID string, unit []byte, live *phoneStr
 		// current pairing's switch is checked even for a repeated request.
 		return s.phoneReply(request.ID, s.pocketDesktop(deviceID, request))
 	}
-	if (request.Route == "chat.move" || phoneCreateNamesFolder(request)) && !s.phone.Access.ChatFolderScope(deviceID) {
+	if (request.Route == "chat.move" || request.Route == "chat.folder.add" || request.Route == "chat.folder.remove" || request.Route == "chat.folder.browse" || phoneCreateNamesFolder(request)) && !s.phone.Access.ChatFolderScope(deviceID) {
 		return s.appProblem(request.ID, http.StatusForbidden, "chat_scope_required")
 	}
 	cacheID := request.ID
@@ -395,10 +395,13 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 			return chatAnswer(s.chats.Act(c.ctx, chats.TreeInput{Action: "archive", ID: asked.SessionID}, c.paired))
 		}
 		return chatAnswer(s.chats.Act(c.ctx, chats.TreeInput{Action: "restore", ID: asked.SessionID}, c.paired))
+	case "chat.folder.add", "chat.folder.remove", "chat.folder.browse":
+		return s.phoneFolderRoute(request)
 	case "chat.move":
 		var asked struct {
 			SessionID string  `json:"session_id"`
 			Folder    *string `json:"folder"`
+			Confirm   bool    `json:"confirm"`
 		}
 		if !decodePhoneFields(body, &asked) || !phoneChatID(asked.SessionID) {
 			return problem(http.StatusBadRequest, "invalid_chat_move")
@@ -409,7 +412,7 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 		if s.replay != nil {
 			return replayReply()
 		}
-		return chatAnswer(s.chats.Act(c.ctx, chats.TreeInput{Action: "move", ID: asked.SessionID, Folder: *asked.Folder}, c.paired))
+		return chatAnswer(s.chats.Act(c.ctx, chats.TreeInput{Action: "move", ID: asked.SessionID, Folder: *asked.Folder, Confirm: asked.Confirm}, c.paired))
 	case "chat.archived":
 		if !decodePhoneFields(body, &struct{}{}) {
 			return problem(http.StatusBadRequest, "an archived list request carries an empty object")
@@ -621,6 +624,7 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 	}
 	sessions := map[string]projection.Snapshot{sessionID: current}
 	s.decorateChatList(sessions)
+	s.chats.PlacePhoneChats(sessions)
 	bounded := s.firstScreenSessions(map[string]projection.Snapshot{sessionID: sessions[sessionID]}, sessionID)[sessionID]
 	bounded = phoneaccess.StatusSnapshot(bounded)
 	if have != nil && have.Generation == current.Cursor.Generation && have.Offset <= current.Cursor.Offset {
@@ -666,6 +670,7 @@ func (s *Server) dispatchChatListPage(request appRequestUnit, live *phoneStreamS
 		sessions = s.projector.CurrentList("-")
 		s.decorateChatList(sessions)
 		s.chats.OmitArchived(sessions)
+		s.chats.PlacePhoneChats(sessions)
 	}
 	page, next, ok := deviceChatPage(sessions, "", asked.Before, asked.N)
 	if !ok {

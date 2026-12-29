@@ -349,6 +349,7 @@ func (s *Server) deviceListRow(listed *deviceListed, current projection.Snapshot
 				row = [2]string{decorated.Folder, decorated.LastActivity}
 			}
 		}
+		row[0] = s.chats.PhoneRowFolder(current.ID, row[0])
 		return row
 	})
 	current.Folder, current.LastActivity = row[0], cmp.Or(chats.LatestActivity(current), row[1])
@@ -863,13 +864,14 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 			return false
 		}
 		defer unsubscribe()
-		folders := s.decorateChatList(sessions)
+		s.decorateChatList(sessions)
 		listed.setArchived(s.chats.ArchivedIDs())
 		s.chats.OmitArchived(sessions)
+		folders := s.chats.PlacePhoneChats(sessions)
 		page, next, _ := deviceChatPage(sessions, "", "", deviceListPage)
 		listed.set(page)
 		listed.know(sessions)
-		send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListSnapshot, "", "", map[string]any{"folders": folders, "total": len(sessions), "next": listOrNone(next)})})
+		send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListSnapshot, "", "", map[string]any{"folders": folders.Names, "folder_paths": folders.Paths, "total": len(sessions), "next": listOrNone(next)})})
 		activities = make(map[string]string, len(page))
 		// A join's snapshot has no transcript, so the open chat is told where it now is: a
 		// phone behind that asks for what it missed, and one that is not passes it over.

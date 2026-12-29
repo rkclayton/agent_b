@@ -62,17 +62,18 @@ func actionError(paired bool, status int, err error) error {
 // Chats is one profile's chat list. Its zero value has no store and answers with
 // the empty list.
 type Chats struct {
-	mu       sync.RWMutex
-	store    *chatstore.Store
-	registry *session.Registry
-	entries  map[string]chatstore.Entry
-	folders  map[string]bool
-	refresh  chan chatstore.TreeRefresh
-	watchMu  sync.Mutex
-	cancel   context.CancelFunc
-	done     chan struct{}
-	deleteMu sync.Mutex
-	host     func() Deps
+	mu          sync.RWMutex
+	store       *chatstore.Store
+	registry    *session.Registry
+	entries     map[string]chatstore.Entry
+	folders     map[string]bool
+	phoneLabels map[string]string
+	refresh     chan chatstore.TreeRefresh
+	watchMu     sync.Mutex
+	cancel      context.CancelFunc
+	done        chan struct{}
+	deleteMu    sync.Mutex
+	host        func() Deps
 }
 
 // Use names where the operations find the rest of the program, read at each call.
@@ -93,6 +94,7 @@ func (s *Chats) Reset(root string, registry *session.Registry) {
 	s.mu.Lock()
 	s.entries = nil
 	s.folders = nil
+	s.phoneLabels = nil
 	s.store = chatstore.New(root)
 	s.registry = registry
 	s.mu.Unlock()
@@ -102,6 +104,7 @@ func (s *Chats) Reset(root string, registry *session.Registry) {
 // SetStore uses store without a watch, as a server with no live profile does.
 func (s *Chats) SetStore(store *chatstore.Store) {
 	s.mu.Lock()
+	s.phoneLabels = nil
 	s.store = store
 	s.mu.Unlock()
 }

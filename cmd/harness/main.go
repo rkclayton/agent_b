@@ -1061,7 +1061,12 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 		if stopErr := stopHTTPServer(httpServer, cancelRequests); stopErr != nil {
 			detail += "; shutdown error: " + stopErr.Error()
 		}
-		stopped(detail)
+		// A signal-requested graceful stop is not a kill; record it as user-initiated.
+		if life != nil {
+			life.stoppedCause("user", detail)
+		} else {
+			stopped(detail)
+		}
 		return nil
 	case cause := <-closeRequests:
 		log.Printf("stopping on a close request")

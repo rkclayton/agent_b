@@ -81,11 +81,10 @@ type Options struct {
 	Delivered func([]byte)
 }
 
-// admittedBuildWords is the receiver's fixed `build` vocabulary (O165). A word
-// outside it makes the receiver refuse the whole batch, so a word this client
-// cannot prove is dropped: an omitted `build` counts as a person's install,
-// which is right for a real release from a direct distribution.
-var admittedBuildWords = map[string]bool{"store": true, "testflight": true, "simulator": true, "debug": true}
+// admittedBuildWords is the receiver's fixed `build` vocabulary (O165/O196/O197).
+// Words outside this set make the receiver refuse the batch. Release and direct
+// count as installs; simulator, emulator, debug, test, ci and candidate never do.
+var admittedBuildWords = map[string]bool{"store": true, "testflight": true, "simulator": true, "debug": true, "release": true, "direct": true, "emulator": true, "test": true, "ci": true, "candidate": true}
 
 func admittedBuild(word string) string {
 	if admittedBuildWords[word] {

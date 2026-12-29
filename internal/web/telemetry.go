@@ -113,6 +113,13 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 			Transport:     &http.Transport{},
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
+	} else if s.telemetry.liveAllowed {
+		// Only an installed release reaches this branch (installedTelemetryRun
+		// stamped the build), and this repository's releases are direct
+		// downloads, so a live batch says `direct` instead of arriving
+		// unlabelled. A seam-transport test run is not liveAllowed and stays
+		// unlabelled because nothing leaves it.
+		options.Build = "direct"
 	}
 	if s.telemetry.transport != nil {
 		forward := s.telemetry.transport

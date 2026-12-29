@@ -45,7 +45,7 @@ One batch is one JSON object:
 | `sent_at` | when the batch left, RFC 3339 UTC |
 | `agent_version` | the release tag |
 | `os` | the sending platform, from the receiver's fixed set (`windows`, `ios`, `macos`, `android`, `linux`); this client sends the platform it was built for |
-| `build` | optional; one fixed word from the receiver's admitted set (`store`, `testflight`, `simulator`, `debug`) saying how this build was distributed. Test, debug, simulator and CI builds that send say so with `debug` (or `simulator`). A distribution with no admitted word — this repository's direct-download release included — omits it, and the receiver counts an omitted `build` as a person's install, which is what a real release is. The client never sends a word outside the admitted set: the receiver refuses the whole batch on one word it does not know |
+| `build` | optional; one fixed word from the receiver's admitted set (`store`, `testflight`, `simulator`, `debug`, `release`, `direct`, `emulator`, `test`, `ci`, `candidate`) saying how this build was distributed. A release build says what it is: this repository's releases are direct downloads, so an installed release's batch carries `direct` — the receiver counts `store`, `testflight`, `release` and `direct`, and an omitted word, as a person's install. Test, debug, simulator and CI runs that send say so with `debug` (or `simulator`), which is never counted; those runs can only reach a loopback test sink, never the live address. The client never sends a word outside the admitted set: the receiver refuses the whole batch on one word it does not know |
 
 ## The events
 

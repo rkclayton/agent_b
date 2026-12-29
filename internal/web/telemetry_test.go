@@ -370,3 +370,44 @@ func TestSyntheticBatchCarriesBuildDebug(t *testing.T) {
 		}
 	}
 }
+
+// Check (3) of the 2026-12-27 telemetry order: a release run's batch says what
+// it is. The live route is selected only for an installed release, and that
+// batch must carry a counting word rather than arriving unlabelled. The
+// loopback sink stands in for the live address so nothing leaves the test.
+func TestReleaseRouteBatchCarriesBuildWord(t *testing.T) {
+	t.Setenv("AGENTB_FIXTURE_TELEMETRY", "")
+	var mu sync.Mutex
+	var builds []string
+	sink := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var batch struct {
+			Build string `json:"build"`
+		}
+		json.NewDecoder(req.Body).Decode(&batch)
+		mu.Lock()
+		builds = append(builds, batch.Build)
+		mu.Unlock()
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer sink.Close()
+	root := t.TempDir()
+	cfg := config.Config{Telemetry: config.Telemetry{Enabled: true, Endpoint: sink.URL, InstallID: telemetry.NewInstallID()}}
+	server := &Server{bus: events.NewBus(), cfg: &cfg}
+	server.roots.Profile = root
+	server.AllowInstalledTelemetry()
+	server.applyTelemetry(cfg)
+	t.Cleanup(func() { server.applyTelemetry(config.Config{}) })
+	if !server.QueueStartupTelemetry(events.AppStart, time.Now().Format(time.RFC3339Nano), map[string]any{"listen_ms": 10}) {
+		t.Fatal("the live route did not accept an event")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(builds) == 0 {
+		t.Fatal("the live route sent no batch")
+	}
+	for _, build := range builds {
+		if build != "direct" {
+			t.Fatalf("a live-route batch carried build %q, want direct", build)
+		}
+	}
+}

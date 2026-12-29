@@ -515,8 +515,15 @@ func TestBuildWordIsAdmittedOrDropped(t *testing.T) {
 		{"testflight", "testflight"},
 		{"simulator", "simulator"},
 		{"debug", "debug"},
-		{"release", ""},
-		{"direct", ""},
+		// The receiver admits release and direct from v0.25.127 (O196/O197);
+		// before that it refused the whole batch on either word, which is why
+		// they were dropped here until the server shipped.
+		{"release", "release"},
+		{"direct", "direct"},
+		{"emulator", "emulator"},
+		{"test", "test"},
+		{"ci", "ci"},
+		{"candidate", "candidate"},
 		{"", ""},
 		{"free text", ""},
 	}

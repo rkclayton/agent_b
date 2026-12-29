@@ -19,7 +19,6 @@ import { setWaitProgress, waitElement } from "./wait.js";
 import { agentKey } from "./panel-lifetime.js";
 import { chooseSettingsAgent, mountPanels, settingsAgentID, unmountPanels } from "./app.js";
 import { registerMenu } from "./menu-behavior.js";
-import { renderMergeSummariesRow } from "./settings-experimental.js";
 import { refreshAgentNetwork, renderAgentNetwork } from "./settings-agent-network.js";
 import { confirmSettingsDeparture, html, layOutSettings, pageChanged, pendingValue, refreshSaveStatus, stageAction, stageAgentField } from "./settings-save.js";
 import { patternGroup } from "./settings-pattern.js";
@@ -557,7 +556,7 @@ export function render(force = false) {
     storage: () => renderWorkspacePage(settingsPageContext(active)),
     about: () => {
       const context = settingsPageContext(active);
-      return renderAboutPage({...context, effectivePromptEntry: renderEffectivePromptEntry()}) + renderSecurityPage("advanced", active, {...context, experimentalRows:renderMergeSummariesRow(context)}) + renderAgentNetwork(context);
+      return renderAboutPage({...context, effectivePromptEntry: renderEffectivePromptEntry()}) + renderSecurityPage("advanced", active, context) + renderAgentNetwork(context);
     },
     session: () => renderSecurityPage("session", active, settingsPageContext(active)),
   };

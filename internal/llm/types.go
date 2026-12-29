@@ -36,6 +36,7 @@ type Usage struct {
 type Timings map[string]any
 type Response struct {
 	Content        string
+	ContentNull    bool
 	Reasoning      string
 	ToolCalls      []ToolCall
 	FinishReason   string

@@ -162,7 +162,7 @@ export function noticeContent(session, entry, actionable) {
     else if (data.kind === "prune") {
       content.textContent = `compacted · ${counts}${pruned}`;
     }
-    else if (data.fallback_reason) content.textContent = `fresh context · ${{ refusal: "summary refused", empty: "empty summary", error: "summary failed" }[data.fallback_reason] || "summary unavailable"} · ${counts}${pruned} · earlier turns searchable`;
+    else if (data.fallback_reason) content.textContent = `fresh context · ${{ refusal: "summary refused", empty: "summary failed · empty", null: "summary failed · null", cut: "summary failed · length limit", tool_call: "summary failed · tool call", headings: "summary failed · incomplete", missing_rules: "rules unchanged · missing RULES", error: "summary failed · request error" }[data.fallback_reason] || "summary unavailable"} · ${counts}${pruned} · earlier turns searchable`;
     else if (["fresh", "prune+fresh"].includes(data.kind)) {
       const trigger = { byte_limit: "server size limit", message_limit: "server message limit", server_window_refusal: "server refused the window", server_refusal: "server refused the request", run_end: "run ended past the run-end line" }[data.trigger] || "window full";
       content.textContent = `fresh context · ${counts}${pruned} · ${trigger} · earlier turns searchable`;

@@ -184,7 +184,11 @@ func TestRepositoryInstructionsAreCurrentAndWholeOnEveryRun2q0(t *testing.T) {
 		t.Fatal("the second run carries the stale instructions")
 	}
 	big := "BEGIN " + strings.Repeat("a rule of the repository. ", workspace.InstructionLimit/26+10)
-	if third := run(big); !strings.Contains(third, "BEGIN a rule") || !strings.Contains(third, "cut at 2000 tokens; read the rest at") {
+	if third := run(big); !strings.Contains(third, strings.TrimSpace(big)) || strings.Contains(third, "[cut at") {
+		t.Fatal("the large window lost a fitting instruction file")
+	}
+	big = strings.Repeat("BEGIN a rule of the repository.\n", 14000)
+	if third := run(big); !strings.Contains(third, "BEGIN a rule") || !strings.Contains(third, "cut at 100000 tokens; read the rest at") {
 		t.Fatalf("over the bound the request lacks its counted prefix or pointer: %.300s", third[strings.Index(third, "REPOSITORY"):])
 	}
 }

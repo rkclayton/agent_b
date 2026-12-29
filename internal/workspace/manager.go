@@ -188,6 +188,11 @@ func RenderInstructions(files []string) (string, error) {
 }
 
 func RenderInstructionSet(files []string) (string, map[string]int, error) {
+	return RenderForWindow(files, 0)
+}
+
+func RenderForWindow(files []string, window int) (string, map[string]int, error) {
+	limit := max(InstructionTotalLimit, window/10)
 	parts := []string{}
 	counts := map[string]int{}
 	total := 0
@@ -199,7 +204,10 @@ func RenderInstructionSet(files []string) (string, map[string]int, error) {
 			return "", counts, err
 		}
 		text := strings.TrimSpace(string(data))
-		allowed := min(InstructionTokenLimit, InstructionTotalLimit-total)
+		allowed := limit - total
+		if window <= 32768 {
+			allowed = min(InstructionTokenLimit, allowed)
+		}
 		if allowed <= 0 {
 			break
 		}
@@ -211,7 +219,13 @@ func RenderInstructionSet(files []string) (string, map[string]int, error) {
 		if cut {
 			line := fmt.Sprintf("\n[cut at %d tokens; read the rest at %s]", used, file)
 			if len(text)+len(line) > allowed*4 {
-				text = strings.TrimSpace(text[:max(0, allowed*4-len(line))])
+				end := max(0, allowed*4-len(line))
+				if boundary := strings.LastIndexByte(text[:end], '\n'); boundary >= 0 {
+					end = boundary
+				} else if window > 0 {
+					end = 0
+				}
+				text = strings.TrimSpace(text[:end])
 			}
 			text += line
 			used = min(allowed, (len(text)+3)/4)

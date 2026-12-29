@@ -939,3 +939,21 @@ func TestStreamRateIsTheResponseAverage34p(t *testing.T) {
 		t.Fatalf("a first token alone uses the 0.25 s floor: rate %d, want 400", got)
 	}
 }
+
+func TestMergedSummaryFollowsRecentOnReopen759(t *testing.T) {
+	state := seeded(t)
+	for i, id := range []string{"recent", "newest", "merged"} {
+		next, _, err := Next(state, Record{Cursor: Cursor{Generation: "summary.events", Offset: int64(i + 1)}, Event: events.Event{
+			SessionID: "main", Type: events.MessageAppended, Data: events.MessageAppendData{Message: events.Message{ID: id, Role: "harness", Category: "summary", Content: id}, MergedSummary: id == "merged"},
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		state = next
+	}
+	for i, id := range []string{"newest", "recent", "merged"} {
+		if state.Messages[i].ID != id {
+			t.Fatal(state.Messages)
+		}
+	}
+}

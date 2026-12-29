@@ -315,9 +315,10 @@ type ChatRoute struct {
 }
 
 type MessageAppendData struct {
-	Message     Message  `json:"message"`
-	Reply       *Message `json:"reply,omitempty"`
-	StartNotice string   `json:"start_notice,omitempty"`
+	MergedSummary bool     `json:"merged_summary,omitempty"`
+	Message       Message  `json:"message"`
+	Reply         *Message `json:"reply,omitempty"`
+	StartNotice   string   `json:"start_notice,omitempty"`
 }
 type Budget struct {
 	NCtx                int            `json:"n_ctx"`

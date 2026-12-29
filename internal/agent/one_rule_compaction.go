@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"sort"
 	"strings"
 	"time"
 
@@ -23,12 +22,12 @@ func fixedContextTokens(budget events.Budget) int {
 
 func (x *runState) refreshCompactionRead(arguments string, tokens int) (string, bool) {
 	r := x.r
-	if r.tools == nil || x.s.ReadGrant != "" || x.s.ParentSessionID != "" || x.s.ReadOnlyHistory {
+	if r.tools == nil || x.s.ReadOnlyHistory {
 		return "", false
 	}
 	mode := x.s.Permissions()
 	policy := permissionpolicy.Read()
-	if mode == permissionpolicy.Contained || !policy.Permits(mode) || policy.Locked && mode != policy.Initial() {
+	if !policy.Permits(mode) || policy.Locked && mode != policy.Initial() {
 		return "", false
 	}
 	const name = "read_file"
@@ -58,8 +57,8 @@ func (x *runState) refreshCompactionRead(arguments string, tokens int) (string, 
 
 func (x *runState) canRefreshCompactionReads() bool {
 	const name = "read_file"
-	if x.r.tools == nil || !x.s.ToolEnabled(name) || x.s.ReadGrant != "" || x.s.ParentSessionID != "" || x.s.ReadOnlyHistory ||
-		x.s.Permissions() == permissionpolicy.Contained || approvalRequired(x.r.cfg().Approval.Mode, name) {
+	if x.r.tools == nil || !x.s.ToolEnabled(name) || x.s.ReadOnlyHistory ||
+		approvalRequired(x.r.cfg().Approval.Mode, name) {
 		return false
 	}
 	_, available := x.r.tools.Tool(name)
@@ -124,7 +123,7 @@ func (x *runState) compactContext(line float64, trigger string, used int, interr
 		Used: used, Window: window, Fixed: fixed,
 		SummaryPct: line, Pin: x.s.RunPin(),
 		HandOffID: x.r.id("m"), Source: &source,
-		KeepSummaries: x.mergeSummariesAfter() > 0, Interrupted: interrupted,
+		KeepSummaries: true, Instructions: x.s.ProjectBlock, Interrupted: interrupted,
 		MessageID: func() string { return x.r.id("m") },
 	}
 	if x.canRefreshCompactionReads() {
@@ -136,22 +135,64 @@ func (x *runState) compactContext(line float64, trigger string, used int, interr
 		messages := make([]llm.Message, 0, len(records))
 		for _, record := range records {
 			record = x.r.revalidateRecall(x.ctx, x.s, record)
-			messages = append(messages, requestMessageAt(x.connection, x.s, record, false))
+			converted := requestMessageAt(x.connection, x.s, record, false)
+			if record.ID != "" && (record.Role == "user" || record.Role == "tool") {
+				if text, ok := converted.Content.(string); ok {
+					converted.Content = "[" + record.ID + "] " + text
+				}
+			}
+			messages = append(messages, converted)
 		}
 		started := time.Now()
 		var response llm.Response
 		var err error
 		x.r.stage(x.s, x.runID, x.turn, "compact", func() {
-			response, err = llm.New(x.connection).Chat(x.ctx, llm.Request{Messages: messages, MaxTokens: maxTokens})
+			connection := *x.connection
+			control := connection.Reasoning.Control
+			if control == "auto" {
+				control = connection.Capabilities.ReasoningControl
+			}
+			extra := 0
+			if control == "chat_template_kwargs" {
+				connection.Reasoning.Enabled = false
+				connection.Reasoning.Preserve = false
+				connection.Reasoning.MaxTokens = 0
+				connection.Reasoning.Effort = ""
+			} else if connection.Reasoning.Enabled {
+				extra = max(maxTokens, connection.Reasoning.MaxTokens)
+			}
+			for attempt := 0; attempt < 2; attempt++ {
+				response, err = llm.New(&connection).Chat(x.ctx, llm.Request{Messages: messages, MaxTokens: maxTokens + extra})
+				issue := "error"
+				if err == nil {
+					x.s.RecordCompactionModel(response.Usage.PromptTokens, response.Usage.CompletionTokens)
+					issue = contextmgr.HandOffIssue(response.Content, response.FinishReason, len(response.ToolCalls))
+					if issue == "empty" && response.ContentNull {
+						issue = "null"
+					}
+					if issue == "" {
+						if attempt > 0 {
+							source.Reason = "retried"
+						}
+						break
+					}
+					err = contextmgr.SummaryIssue(issue)
+				}
+				if attempt == 1 || x.ctx.Err() != nil {
+					break
+				}
+				maxTokens *= 2
+				extra *= 2
+				messages[len(messages)-1].Content = contextmgr.HandOffInstruction + "\nPrevious attempt: " + issue + ". Complete all headings. Condense work details as needed. Preserve full rule quotes."
+			}
 		})
 		source.DurationMS = time.Since(started).Milliseconds()
 		if err != nil {
-			source.Outcome, source.Reason = "error", err.Error()
-			source.Recovery = x.compactionFailure("summary", err, false)
+			source.Outcome, source.Reason = "error", "error"
+			source.Recovery = x.compactionFailure("summary", err, err == contextmgr.SummaryIssue("empty") || err == contextmgr.SummaryIssue("null"))
 			return "", err
 		}
 		source.Usage = events.ModelUsage{PromptTokens: response.Usage.PromptTokens, CompletionTokens: response.Usage.CompletionTokens, CachedTokens: nullableInt(response.Usage.CachedTokens)}
-		x.s.RecordCompactionModel(response.Usage.PromptTokens, response.Usage.CompletionTokens)
 		text := strings.TrimSpace(response.Content)
 		if text == "" && x.ctx.Err() == nil {
 			source.Recovery = x.compactionFailure("summary", nil, true)
@@ -184,13 +225,7 @@ func (x *runState) trimAfterSummary() bool {
 	}
 	messages := x.s.RunMessages()
 	originalMessages := append([]events.Message(nil), messages...)
-	candidates := make([]int, 0)
-	for i, message := range messages {
-		if message.Role == "tool" && !message.Elided && message.Tokens > 0 {
-			candidates = append(candidates, i)
-		}
-	}
-	sort.SliceStable(candidates, func(i, j int) bool { return messages[candidates[i]].Tokens > messages[candidates[j]].Tokens })
+	candidates := contextmgr.TrimOrder(messages, x.s.RunPin())
 	ids := make([]string, 0, len(candidates))
 	before, original, freed := 0, 0, 0
 	for _, message := range messages {

@@ -115,10 +115,10 @@ func TestOneRuleNeverSilentlyDropsMessages2up(t *testing.T) {
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			s := oneRuleChat(row.name)
-			before := len(s.MessagesCopy())
+			before := tokenSum(s.MessagesCopy())
 			got := New(nil).Compact(context.Background(), s, "run", OneRuleInput{Used: 950, Window: 1000, Fixed: 100, SummaryPct: .9, Pin: "task", Summarize: func([]events.Message, int) (string, error) { return row.answer, row.err }})
 			after := s.MessagesCopy()
-			if len(after) >= before || !got.Changed || !hasExact(after, "task", "CURRENT TASK WORD FOR WORD") || (row.name == "summary" && after[0].Content != row.answer) || (row.name != "summary" && after[0].Content != fallbackHandOff) {
+			if tokenSum(after)*2 >= before || !hasExact(after, "old-user", "old") || !got.Changed || !hasExact(after, "task", "CURRENT TASK WORD FOR WORD") || (row.name == "summary" && after[0].Content != row.answer) || (row.name != "summary" && after[0].Content != fallbackHandOff) {
 				t.Fatalf("silent removal: result=%+v before=%d after=%+v", got, before, after)
 			}
 		})

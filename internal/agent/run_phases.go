@@ -27,7 +27,6 @@ import (
 	"harness/internal/llm"
 	"harness/internal/session"
 	"harness/internal/tools"
-	workspaceinfo "harness/internal/workspace"
 )
 
 type runState struct {
@@ -239,10 +238,6 @@ func (x *runState) start() runOutcome {
 				"block": instructions.Block, "files": instructions.Files, "tokens": instructions.Tokens, "notes": instructions.Notes,
 			}))
 		}
-	} else if block, changed := x.s.RefreshProject(); changed {
-		files := x.s.Snapshot().ProjectFiles
-		_, counts, _ := workspaceinfo.RenderInstructionSet(files)
-		r.bus.Publish(events.New(events.ProjectInstructions, x.s.ID, x.runID, map[string]any{"block": block, "files": files, "tokens": counts, "refreshed": true}))
 	}
 	// Pin the message this run is answering before anything can compact. From
 	// here to the end of the history is the task, and it is never summarised,
@@ -284,6 +279,9 @@ func (x *runState) start() runOutcome {
 	x.connection, x.windowSource, windowErr = r.resolveContextWindow(x.ctx, x.connection)
 	if windowErr != nil {
 		return x.stop("connection_not_runnable", windowErr.Error(), 0)
+	}
+	if block, counts, changed := x.s.RefreshProjectWindow(x.connection.Context.NCtx); changed {
+		r.bus.Publish(events.New(events.ProjectInstructions, x.s.ID, x.runID, map[string]any{"block": block, "files": x.s.Snapshot().ProjectFiles, "tokens": counts, "refreshed": true}))
 	}
 	snapshot := x.s.Snapshot()
 	if !snapshot.Runnable {

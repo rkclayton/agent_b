@@ -72,7 +72,7 @@ export function controlKey(node) {
 // in sectionLabels and so cannot be the active section at all -- and left Agents
 // and Notifications, which an operator reaches from the nav, saying nothing. The
 // test was written second and found it.
-export const perProfileSections = new Set(["agents", "appearance", "notifications", "about"]); // about: item 3c0 merge_summaries_after is under context
+export const perProfileSections = new Set(["agents", "appearance", "notifications", "about"]);
 
 // separate d connection is configured at all. It decides what the section SHOWS.
 // probePhaseLine turns one discovery attempt into the phase the operator is waiting

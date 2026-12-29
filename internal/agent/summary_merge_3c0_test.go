@@ -124,7 +124,7 @@ func merges3c0(seen *compactions36n) []map[string]any {
 }
 
 func TestTenSummariesBecomeOneWithRecall3c0(t *testing.T) {
-	t.Run("at ten the summaries merge once, with a recall that fills the gap", func(t *testing.T) {
+	t.Run("the four newest stay whole and recall fills the older gap", func(t *testing.T) {
 		model, seen, item := drive3c0(t, 10, 12, false)
 		if model.summaries != 12 {
 			t.Fatalf("ordinary compactions %d, want 12", model.summaries)
@@ -135,40 +135,55 @@ func TestTenSummariesBecomeOneWithRecall3c0(t *testing.T) {
 			}
 		}
 		merges := merges3c0(seen)
-		if len(merges) != 1 || merges[0]["outcome"] != "merged" || merges[0]["merged"] != 10 || merges[0]["recalls"] != 1 {
+		if len(merges) != 7 {
+			t.Fatalf("got %d merges", len(merges))
+		}
+		for _, m := range merges {
+			if m["outcome"] != "merged" || m["merged"] != 2 || m["recalls"] != 1 {
+				t.Fatalf("merge %v", m)
+			}
+		}
+		if len(model.merges) != 14 {
 			t.Fatalf("merges %v", merges)
 		}
-		// the ten went in oldest first
+		// The two oldest are merged first.
 		merge := model.merges[0]
-		if strings.Index(merge, "summary 1 ") > strings.Index(merge, "summary 10 ") {
+		if !strings.Contains(merge, "summary 1 ") || strings.Index(merge, "summary 1 ") > strings.Index(merge, "summary 2 ") || strings.Contains(merge, "summary 3 ") {
 			t.Fatal("the merge did not read the summaries oldest first")
 		}
 		summaries, _ := contextmgr.CarriedSummaries(item.RunMessages())
-		// the merged one, then the two written after it, newest first
-		if len(summaries) != 3 || !strings.Contains(summaries[2].Content, "ZEBRA-41") || !strings.Contains(summaries[0].Content, "summary 12") {
+		if len(summaries) != 5 || !strings.Contains(summaries[4].Content, "ZEBRA-41") {
+			t.Fatal("missing recalled fact")
+		}
+		for i, m := range summaries[:4] {
+			if !strings.Contains(m.Content, fmt.Sprintf("summary %d ", 12-i)) {
+				t.Fatalf("changed recent summary %d", i)
+			}
+		}
+		if !strings.Contains(summaries[0].Content, "summary 12") {
 			t.Fatalf("carried %d summaries: %v", len(summaries), summaries)
 		}
 	})
 	t.Run("a failed merge keeps the summaries and the run goes on", func(t *testing.T) {
 		model, seen, item := drive3c0(t, 10, 11, true)
 		merges := merges3c0(seen)
-		if len(merges) != 2 || merges[0]["outcome"] != "kept" || merges[0]["fallback_reason"] != "error" || len(model.merges) != 2 {
+		if len(merges) != 6 || merges[0]["outcome"] != "kept" || merges[0]["fallback_reason"] != "error" || len(model.merges) != 6 {
 			t.Fatalf("merges %v", merges)
 		}
 		if summaries, _ := contextmgr.CarriedSummaries(item.RunMessages()); len(summaries) != 11 {
 			t.Fatalf("carried %d summaries, want 11", len(summaries))
 		}
 	})
-	t.Run("off, compaction is as it was", func(t *testing.T) {
+	t.Run("legacy zero preserves the latest summaries too", func(t *testing.T) {
 		model, seen, item := drive3c0(t, 0, 3, false)
 		if len(merges3c0(seen)) != 0 || len(model.merges) != 0 {
 			t.Fatal("a merge ran with the setting off")
 		}
-		// as before: each compaction's input holds the previous summary, and one summary is carried
-		if !strings.Contains(model.inputs[1], "DONE: summary 1") || !strings.Contains(model.inputs[2], "DONE: summary 2") {
-			t.Fatal("off, the previous summary was not in the next compaction's input as before")
+		// Recent hand-offs stay outside the work to be summarized.
+		if strings.Contains(model.inputs[1], "DONE: summary 1") || strings.Contains(model.inputs[2], "DONE: summary 2") {
+			t.Fatal("an earlier hand-off entered the next summary request")
 		}
-		if summaries, _ := contextmgr.CarriedSummaries(item.RunMessages()); len(summaries) != 1 || !strings.Contains(summaries[0].Content, "summary 3") {
+		if summaries, _ := contextmgr.CarriedSummaries(item.RunMessages()); len(summaries) != 3 || !strings.Contains(summaries[0].Content, "summary 3") {
 			t.Fatalf("off, carried %v", summaries)
 		}
 	})

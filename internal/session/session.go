@@ -621,17 +621,21 @@ func (s *Session) PrepareProject() (workspaceinfo.Instructions, bool, error) {
 // RefreshProject re-reads the chat's instruction files at the start of a run and keeps
 // the block it returns when they changed.
 func (s *Session) RefreshProject() (string, bool) {
+	block, _, changed := s.RefreshProjectWindow(0)
+	return block, changed
+}
+func (s *Session) RefreshProjectWindow(window int) (string, map[string]int, bool) {
 	s.mu.Lock()
 	files := append([]string(nil), s.ProjectFiles...)
 	s.mu.Unlock()
-	block, err := workspaceinfo.RenderInstructions(files)
+	block, counts, err := workspaceinfo.RenderForWindow(files, window)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil || len(files) == 0 || block == s.ProjectBlock {
-		return s.ProjectBlock, false
+		return s.ProjectBlock, counts, false
 	}
 	s.ProjectBlock = block
-	return block, true
+	return block, counts, true
 }
 
 func (s *Session) LastSeenAt(path string) (time.Time, bool) {

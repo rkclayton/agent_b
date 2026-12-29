@@ -13,28 +13,25 @@ import (
 
 // Item 3c0 (operator 2026-12-20: "take the last 10 summaries, read them all and make it 1
 // summary, read back in chat to fill gaps as needed. use recall tool"). With the experiment
-// on, compaction keeps each summary as written; once the set number are carried the model
+// now standard, compaction keeps the newest four as written. For older ones the model
 // is given them together, may read back into this chat with recall, and writes one summary
 // that replaces them. A failed merge keeps the summaries and the run goes on.
 
 const mergeInstruction = "These are this chat's summaries, oldest first. Write ONE hand-off that replaces them all, using exactly these headings:\nDONE:\nNEXT:\nFILES CHANGED:\nOPEN QUESTIONS:\nWhere they leave a gap, disagree, or name something without its detail (a path, a decision, an error text), read it from this chat with recall and put what you find in the hand-off."
 
-// mergeSummariesAfter is the experiment's setting: 0 is off.
-func (x *runState) mergeSummariesAfter() int {
-	return max(0, x.r.cfg().Context.MergeSummariesAfter)
-}
+// Keep the current hand-off and the three preceding it intact.
+const recentHandOffs = 4
 
 // maybeMergeSummaries runs after a compaction that wrote a summary.
 func (x *runState) maybeMergeSummaries(result contextmgr.OneRuleResult, line float64) {
-	after := x.mergeSummariesAfter()
-	if after == 0 || !result.Changed || result.HandOffTokens == 0 || result.Stop != "" || x.ctx.Err() != nil {
+	if !result.Changed || result.HandOffTokens == 0 || result.Stop != "" || x.ctx.Err() != nil {
 		return
 	}
 	summaries, _ := contextmgr.CarriedSummaries(x.s.RunMessages())
-	if len(summaries) < max(2, after) {
+	if len(summaries) < recentHandOffs+2 {
 		return
 	}
-	x.mergeSummaries(summaries, line)
+	x.mergeSummaries(summaries[recentHandOffs:], line)
 }
 
 func (x *runState) mergeSummaries(summaries []events.Message, line float64) {
@@ -70,7 +67,9 @@ func (x *runState) mergeSummaries(summaries []events.Message, line float64) {
 		before += message.ContextTokens()
 	}
 	merged := events.Message{ID: x.r.id("m"), Role: "harness", Category: "summary", Content: text, Tokens: estimatedTokenCount(text), Estimated: true}
-	x.s.ReplaceRunMessages(append([]events.Message{merged}, rest...))
+	prefix := append([]events.Message(nil), carried[:len(carried)-len(summaries)]...)
+	carried = summaries
+	x.s.ReplaceRunMessages(append(append(prefix, merged), rest...))
 	after := before - tokenTotal(carried) + merged.Tokens
 	x.s.RecordCompaction(after - before)
 	data["outcome"], data["before"], data["after"] = "merged", before, after
@@ -81,7 +80,7 @@ func (x *runState) mergeSummaries(summaries []events.Message, line float64) {
 	}
 	data["affected_ids"] = ids
 	x.r.bus.Publish(events.New(events.Compaction, x.s.ID, x.runID, data))
-	x.r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, map[string]any{"message": merged}))
+	x.r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, events.MessageAppendData{Message: merged, MergedSummary: true}))
 }
 
 // mergeConversation asks the model for the one summary. Recall is offered while the
@@ -117,6 +116,9 @@ func (x *runState) mergeConversation(summaries []events.Message, line float64) (
 		}
 		x.s.RecordCompactionModel(response.Usage.PromptTokens, response.Usage.CompletionTokens)
 		if len(response.ToolCalls) == 0 || request.Tools == nil {
+			if issue := contextmgr.HandOffIssue(response.Content, response.FinishReason, len(response.ToolCalls)); issue != "" {
+				return "", recalls, contextmgr.SummaryIssue(issue)
+			}
 			return strings.TrimSpace(response.Content), recalls, nil
 		}
 		messages = append(messages, llm.Message{Role: "assistant", Content: response.Content, ToolCalls: response.ToolCalls})

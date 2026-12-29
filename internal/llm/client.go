@@ -433,9 +433,12 @@ func parseResponse(raw []byte) (Response, error) {
 	if parsed.Usage.PromptTokensDetails != nil {
 		cached = parsed.Usage.PromptTokensDetails.CachedTokens
 	}
-	return Response{Content: contentString(m.Content), Reasoning: reasoning, ToolCalls: m.ToolCalls, FinishReason: parsed.Choices[0].FinishReason, Usage: Usage{PromptTokens: parsed.Usage.PromptTokens, CompletionTokens: parsed.Usage.CompletionTokens, CachedTokens: cached}, Timings: parsed.Timings, Raw: append(json.RawMessage(nil), raw...)}, nil
+	return Response{Content: contentString(m.Content), ContentNull: m.Content == nil, Reasoning: reasoning, ToolCalls: m.ToolCalls, FinishReason: parsed.Choices[0].FinishReason, Usage: Usage{PromptTokens: parsed.Usage.PromptTokens, CompletionTokens: parsed.Usage.CompletionTokens, CachedTokens: cached}, Timings: parsed.Timings, Raw: append(json.RawMessage(nil), raw...)}, nil
 }
 func contentString(value any) string {
+	if value == nil {
+		return ""
+	}
 	if s, ok := value.(string); ok {
 		return s
 	}

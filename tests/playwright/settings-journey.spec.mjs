@@ -1557,7 +1557,7 @@ test("30v Settings places each control once and acts from its owning page", asyn
     const moved = { permissions: "approval.mode untrusted-operator-toggle trusted-folder-add credentials.ask_before_use", credentials: "credential-open-add connector-add", devices: "broker-pair",
       appearance: "chat.text_size chat.typeface chat.text_color background_color", storage: "delete-all-chats empty-operator-attachments operator_files.log_retention_days",
 agents: "agent-add Instructions open-setup context.summary_pct context.accounting", notifications: "test-notification discord-webhook-url", activity: "activity-profile clear-stats",
-      about: "updates.auto_check telemetry.enabled effective-prompt context.merge_summaries_after" };
+      about: "updates.auto_check telemetry.enabled effective-prompt" };
     for (const [id, keys] of Object.entries(moved)) for (const key of keys.split(" ")) expect(placed.get(key), key).toEqual([id]);
     expect([...placed].filter(([key, pages]) => pages.length > 1 && !["copy", "show-key", "settings-section", "settings-save", "settings-discard"].includes(key))).toEqual([]);
 
@@ -2420,7 +2420,9 @@ test("39e Advanced Settings stays in the window and scrolls through resize", asy
     const wide = await panel.boundingBox();
     expect([wide.width, wide.height]).toEqual([1280, 900]);
     await page.setViewportSize({ width: 304, height: 254 });
-    const noted = content.locator(".setting-row").filter({ has: page.locator('[data-path="context.merge_summaries_after"]') });
+    await expect(content.locator('[data-path="context.merge_summaries_after"]')).toHaveCount(0);
+    await panel.getByRole("combobox", { name: "Settings section" }).selectOption("storage");
+    const noted = content.locator(".setting-row").filter({ has: page.getByLabel("Log retention in days") });
     await noted.scrollIntoViewIfNeeded();
     const stack = await noted.evaluate(row => {
       const label = row.querySelector("label").getBoundingClientRect(), field = row.querySelector("input").getBoundingClientRect(), note = row.querySelector(".control-note");

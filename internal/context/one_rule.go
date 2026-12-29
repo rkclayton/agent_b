@@ -9,12 +9,13 @@ import (
 	"harness/internal/session"
 )
 
-const HandOffInstruction = "Write a compact hand-off using exactly these headings:\nDONE:\nNEXT:\nFILES CHANGED:\nOPEN QUESTIONS:"
+const HandOffInstruction = "Write a compact hand-off using exactly these headings:\nDONE:\nNEXT:\nFILES CHANGED:\nOPEN QUESTIONS:\nRULES:\nFor each standing instruction from the person, an answered question or a local file write one JSON line with source (the bracketed message id) and quote (exact source text). For a withdrawal include withdraw (the exact old instruction), source and quote from the person who withdrew it."
 
 type OneRuleInput struct {
 	Used, Window, Fixed int
 	SummaryPct          float64
 	Pin                 string
+	Instructions        string
 	HandOffID           string
 	RefusalSentence     string
 	RefusalAttempt      int
@@ -62,6 +63,9 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 		reserve = refreshAllowance(in.Window, room)
 	}
 	files := recentFiles(messages)
+	allowance := max(2000, room/10)
+	sources := instructionSources(messages)
+	protected, spent := protectInstructions(messages, in.Pin, allowance)
 	keep := oneRuleKeep(messages, in.Pin, quarter)
 	older, kept := splitOneRule(messages, keep)
 	handoffID := in.HandOffID
@@ -113,29 +117,76 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 			older, kept = splitOneRule(messages, keep)
 		}
 	}
-	if reserve > 0 && len(files) > 0 {
-		keep = oneRuleKeep(messages, in.Pin, quarter-reserve)
-		older, kept = splitOneRule(messages, keep)
+	// A prune retains all user turns already. Charge them to the work
+	// allowance only when a hand-off replaces earlier turns.
+	fileBudget := 0
+	if len(files) > 0 {
+		fileBudget = reserve
 	}
+	keep = keepWork(messages, in.Pin, quarter-fileBudget-spent, protected)
+	older, kept = splitOneRule(messages, keep)
 	var carried []events.Message
 	if in.KeepSummaries {
 		carried, older = CarriedSummaries(older)
 	}
-	request := append(append([]events.Message(nil), older...), events.Message{Role: "user", Content: HandOffInstruction})
+	request := handOffRecords(in, older, kept)
 	result.HandOffRequestTokens = tokenSum(request[:len(request)-1]) + estimateTokens(HandOffInstruction)
 	maxSummary := max(500, int(.03*float64(max(0, in.Window-in.Fixed))))
-	text, reason := oneRuleSummary(ctx, request, maxSummary, in.Summarize)
-	handoff := events.Message{ID: handoffID, Role: "harness", Category: "summary", Content: text, Tokens: estimateTokens(text), Estimated: true}
-	result.HandOffTokens = handoff.Tokens
-	front := append([]events.Message{handoff}, carried...)
+	summarize := in.Summarize
+	if len(older) == 0 && tokenSum(kept) > room {
+		summarize = nil
+	}
+	text, reason := oneRuleSummary(ctx, request, maxSummary, summarize)
+	var additions []events.Message
+	if reason == "" {
+		if !strings.Contains(text, "\nRULES:") {
+			reason = "missing_rules"
+		}
+		text, kept, additions = applyQuotes(text, sources, kept, handoffID, allowance)
+		kept, additions = fitPrevious(messages, kept, additions, in.Pin, handoffID, allowance)
+	} else {
+		if len(carried) > 0 {
+			text = ""
+		}
+		recoveryInput := append([]events.Message(nil), messages...)
+		kept, additions = recoverWork(recoveryInput, kept, carried, quarter, room, protected, handoffID)
+		if c.bus != nil {
+			for i, m := range recoveryInput {
+				if m.Elided && !messages[i].Elided {
+					c.bus.Publish(events.New(events.MessageUpdated, s.ID, runID, map[string]any{"id": m.ID, "patch": map[string]any{"content": m.Content, "tokens": m.Tokens, "elided": true}}))
+				}
+			}
+		}
+	}
+	var handoff events.Message
+	if text != "" {
+		handoff = events.Message{ID: handoffID, Role: "harness", Category: "summary", Content: text, Tokens: estimateTokens(text), Estimated: true}
+	}
+	if text == fallbackHandOff && reason != "" {
+		handoff.Category = "compaction_notice"
+	} else {
+		result.HandOffTokens = handoff.Tokens
+	}
+	front := carried
+	if text != "" {
+		front = append([]events.Message{handoff}, carried...)
+	}
 	result.KeptIDs = append(messageIDs(carried), messageIDs(kept)...)
-	result.AfterChangeable = tokenSum(front) + tokenSum(kept)
+	result.AfterChangeable = tokenSum(front) + tokenSum(kept) + tokenSum(additions)
 	result.Changed, result.Retry = true, in.RefusalSentence != ""
 	if result.AfterChangeable > in.Window-in.Fixed {
-		kept = newestOneRule(messages, in.Pin)
-		result.AfterChangeable = tokenSum(front) + tokenSum(kept)
+		required := startingRead(kept, in.Pin)
+		for i, m := range kept {
+			if m.Category == ruleCategory {
+				required[i] = true
+			}
+		}
+		_, kept = splitOneRule(kept, keepWork(kept, in.Pin, 0, required))
+		result.AfterChangeable = tokenSum(front) + tokenSum(kept) + tokenSum(additions)
 		result.KeptIDs = append(messageIDs(carried), messageIDs(kept)...)
-		result.Stop = oneRuleTooBig(kept, in.Fixed, in.Window, result.AfterChangeable)
+		if result.AfterChangeable > room {
+			result.Stop = oneRuleTooBig(kept, in.Fixed, in.Window, result.AfterChangeable)
+		}
 	}
 	retainedWork := 0
 	for _, message := range kept {
@@ -146,6 +197,7 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 	stats, restored := refreshCompactionFiles(in, files, kept, min(reserve, quarter-retainedWork, room-result.AfterChangeable))
 	prune.copyFiles(stats)
 	result.AfterChangeable += tokenSum(restored)
+	restored = append(additions, restored...)
 	s.ReplaceRunMessages(InsertRefreshedReads(append(front, kept...), restored...))
 	s.RecordCompaction(result.AfterChangeable - result.BeforeChangeable)
 	removed, _ := splitOneRule(messages, indexSet(result.KeptIDs, messages))
@@ -287,6 +339,9 @@ func oneRuleSummary(ctx context.Context, request []events.Message, limit int, su
 	}
 	text, err := summarize(request, limit)
 	if err != nil {
+		if issue, ok := err.(SummaryIssue); ok {
+			return fallbackHandOff, string(issue)
+		}
 		reason := "error"
 		if strings.Contains(strings.ToLower(err.Error()), "refus") {
 			reason = "refusal"
@@ -351,8 +406,14 @@ func (c *Compactor) publishOneRule(s *session.Session, runID string, in OneRuleI
 	if in.Source != nil {
 		source = *in.Source
 	}
+	if reason == "" && source.Reason == "" {
+		source.Reason = "whole"
+	}
 	if reason != "" {
-		source.Outcome, source.Reason, source.FallbackReason = reason, reason, reason
+		source.Reason, source.FallbackReason = reason, reason
+		if reason != "missing_rules" {
+			source.Outcome = "error"
+		}
 	}
 	if kind != "prune" {
 		c.bus.Publish(events.New(events.CompactionSummary, s.ID, runID, source))

@@ -321,7 +321,11 @@ func verifySavedResultRecovery(t *testing.T, emptySummary bool) {
 	first.SetRunPin("task")
 	x := &runState{r: runner, s: first, runID: "compression", ctx: t.Context(), connection: &connection, recovery: record,
 		budget: events.Budget{UsedEst: 28000, NCtx: 32768, Ceiling: 24000, Categories: map[string]int{"system": 900}}}
-	if compacted := x.compactBeforeRequest(); !compacted.Changed || summaries != 1 {
+	wantSummaries := 1
+	if emptySummary {
+		wantSummaries++
+	}
+	if compacted := x.compactBeforeRequest(); !compacted.Changed || summaries != wantSummaries {
 		t.Fatalf("compaction %+v, calls %d", compacted, summaries)
 	}
 	if emptySummary {

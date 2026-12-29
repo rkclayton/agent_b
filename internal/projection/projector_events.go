@@ -947,7 +947,7 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		return next, nil
 	}
 	next.Messages = next.mutableMessages()
-	if wrapper.Message.Category == contextmgr.RefreshedRead {
+	if wrapper.Message.Category == contextmgr.RefreshedRead || wrapper.Message.Role == "harness" && (wrapper.Message.Category == "standing_rules" || wrapper.Message.Category == "user_excerpt") {
 		next.Messages = contextmgr.InsertRefreshedReads(next.Messages, wrapper.Message)
 		return next, nil
 	}
@@ -955,6 +955,11 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		at := min(1, len(next.Messages))
 		if wrapper.Message.Role == "harness" {
 			at = 0
+			if wrapper.MergedSummary {
+				for at < len(next.Messages) && contextmgr.IsSummary(next.Messages[at]) {
+					at++
+				}
+			}
 		}
 		next.Messages = append(next.Messages[:at], append([]events.Message{wrapper.Message}, next.Messages[at:]...)...)
 	} else {

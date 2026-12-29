@@ -18,7 +18,12 @@ func TestPhoneWorkspaceHeadings757(t *testing.T) {
 	defer writers.Close()
 	s.bus.SetSink(nil)
 	s.bus.SetDurableSink(writers.WriteRecord, s.projector.Apply, s.projector.MarkStale)
-	root := t.TempDir()
+	// Windows runners can spell TEMP using an 8.3 alias or different
+	// casing. Create the fixture under the actual desktop directory.
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"Alpha", "Beta", ""} {
 		path := ""
 		if name != "" {

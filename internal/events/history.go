@@ -131,6 +131,12 @@ func (h *historyIndex) append(message Message, location historyLocation, keepFul
 }
 
 func (h *historyIndex) update(id string, patch map[string]any) {
+	if path := valueString(patch["filed"]); path != "" {
+		if rec, ok := h.records[id]; ok && rec.meta.Role == "tool" {
+			rec.meta.Filed = path
+			h.records[id] = rec
+		}
+	}
 	if valueBool(patch["elided"]) {
 		h.elided[id] = true
 	}

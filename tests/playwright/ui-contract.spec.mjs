@@ -1197,6 +1197,25 @@ test("a refused built-in token shows the service sign-in row 2zl", async ({ brow
   }
 });
 
+test("769 a filed row opens the entire original result", async ({ browser }, testInfo) => {
+  const content = JSON.stringify({ assets: Array.from({ length: 1400 }, (_, i) => ({ name: "asset-" + i, bytes: 200 + i })) }, null, 2);
+  const args = { command: "inventory --json" };
+  const f = await thinkingFixture(browser, 1280, path => path.endsWith("/tool-result") ? { content, args } : {});
+  try {
+    await f.emit([{ type: "tool", key: "inventory", callID: "inventory", run_id: "run", name: "shell", args, detail_deferred: true,
+      result: { ok: true, ms: 120, filed: true } }, fixtureThought]);
+    await f.page.locator(".chat-work-summary-toggle").click();
+    const row = f.page.locator(".tool-tick");
+    await expect(row).toContainText("filed");
+    await row.click();
+    await expect(f.page.locator("pre.tool-detail")).toContainText("asset-1399");
+    expect(await f.page.locator("pre.tool-detail").evaluate((el, body) => el.textContent.includes(body), content)).toBe(true);
+    await row.scrollIntoViewIfNeeded();
+    expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+    await f.page.screenshot({ path: testInfo.outputPath("filed.png") });
+  } finally { await f.context.close(); }
+});
+
 test("an opened work row stays in place while the live line scrolls with chat 2zg", async ({ browser }, testInfo) => {
   const fixture = await thinkingFixture(browser);
   const { page } = fixture;

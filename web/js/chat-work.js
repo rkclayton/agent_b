@@ -126,7 +126,7 @@ export function toolTick(sessionID, entry, thought = null, change = null) {
   setAttribute(view.button, "aria-expanded", String(open));
   const failed = itemFailed(entry);
   const delegated = entry.name === "delegate" ? entry.result?.delegate : null;
-  const shortened = entry.result?.model_shortened ? ` · model kept ${formatBytes(entry.result.model_kept_bytes || 0)}` : "";
+  const shortened = entry.result?.filed ? "" : entry.result?.model_shortened ? ` · model kept ${formatBytes(entry.result.model_kept_bytes || 0)}` : "";
   const workspace = store.sessions[sessionID]?.workspace_dir;
   const target = delegated ? delegateKey(entry.args) : entry.name === "ask" && entry.result?.ok ? entry.content || "answered" : shortToolTarget(entry.name, entry.args, workspace);
   const action = entry.result ? responseSummarySentence(responseSummary([entry])) || entry.name : `Running ${entry.name}`;
@@ -156,7 +156,7 @@ export function toolTick(sessionID, entry, thought = null, change = null) {
   setAttribute(view.button, "title", unlessRepeated(view.tooltip, phrase));
   // item 363: a step has a time once it has run; one waiting for approval shows none
   const duration = entry.result ? Number(entry.result.ms || 0) : runningToolTime(store.sessions[sessionID], entry);
-  setText(view.button.children[2], duration === null ? "" : formatDuration(duration + Number(entry.argumentMS || 0)));
+  setText(view.button.children[2], (entry.result?.filed ? "filed · " : "") + (duration === null ? "" : formatDuration(duration + Number(entry.argumentMS || 0))));
   // item 36q (a): the thought before this call rides on its row, as a second, muted time
   const thoughtMS = Number(thought?.thinkingMS || 0);
   if (thought && !view.thoughtTime) {
@@ -199,7 +199,7 @@ export function toolTick(sessionID, entry, thought = null, change = null) {
     }
     if (!view.pre.textContent || view.args !== entry.args || view.result !== entry.result || view.content !== entry.content || view.displayedResult !== view.loaded || view.displayedError !== view.loadError) {
       const result = callServiceStatus(entry.name, entry.result);
-      let content = entry.detail_deferred ? view.loaded?.content ?? view.loadError ?? "Loading result…" : capResult(entry.content);
+      let content = entry.detail_deferred ? view.loaded?.content ?? view.loadError ?? "Loading result…" : entry.result?.filed ? entry.content : capResult(entry.content);
       const child = view.loaded?.delegate || (!entry.detail_deferred && delegated);
       const partial = entry.name === "web_search" && entry.result?.partial;
       let providers = "";

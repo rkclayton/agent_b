@@ -113,7 +113,21 @@ func (r *Recall) search(ctx context.Context, s *session.Session, owner, query st
 		if match.Score == 0 {
 			return
 		}
-		add(recallEntry{Source: "chat", Author: messageAuthor(message.Role), Title: title, Date: date, Message: &message}, match, at)
+		entry := recallEntry{Source: "chat", Author: messageAuthor(message.Role), Title: title, Date: date, Message: &message}
+		if len(message.Content) > 4096 || message.Tokens > 1024 {
+			if lines := q.Evidence(message.Content); len(lines) > 0 {
+				match.Lines = lines
+			}
+			if message.Role == "tool" {
+				entry.Reference = message.Name + ":" + message.ID
+				entry.Untrusted = true
+			}
+			message.Content = ""
+			message.Reasoning = ""
+			message.ToolCalls = nil
+			message.Attachments = nil
+		}
+		add(entry, match, at)
 	}
 	if w, ok := reader.(*events.Writers); ok && w != nil {
 		if err := w.VisitChatMessages(ctx, s.ID, read); err != nil {

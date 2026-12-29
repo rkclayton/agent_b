@@ -91,6 +91,9 @@ and is available through `recall` beside the other two. Saved note text is never
 then oldest notes are dropped until the file fits; `remember` reports the dropped count. `recall` with no arguments returns every retained note newest first and the ordinary
 per-result window bounds that one result; its `query`, `offset` and `limit` are below. Settings -> Activity continues to show the retained notes and count.
 
+After the first reply to a saved tool result larger than 3% of the model window, the model sees a single filed reference. Disk reads, instructions, pictures, user messages, question answers and helper reports are exempt. A message.updated patch marks the tool message elided with its filed path. The chat retains the original body. The existing compaction rule handles the reference as an elided result. A save failure leaves the result in context.
+`recall {id, query?, offset?}` reads a result in this chat by its tool and message id. Without a query it returns the outline and a page. With a query it returns matching lines with context and JSON paths. A missing saved copy falls back to the chat journal. Large messages found by query return matching excerpts.
+
 A phrase passed to `recall` also searches eligible past chats in the current profile. Its paged results identify each historical quotation by chat title, date, message and line. The local catalog lists up to 32 recent eligible live chats. Only matching excerpts enter the selected model connection's context. Historical quotations carry untrusted provenance. The default result ends with the number of archived chats excluded. Passing `archive: true` includes them.
 
 **Prompt cache across runs (item 6, measured v1.0.1/W2 from retained logs):** within a run the server reports most of the prefix cached (82% mean on a run's

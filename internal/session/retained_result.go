@@ -59,6 +59,36 @@ func (s *Session) SaveRetainedResult(content string) (path string, managed bool,
 	return immutableResultPrefix + id, true, nil
 }
 
+// FileResult changes only the answered tool message. The durable chat event keeps the original.
+func (s *Session) FileResult(m events.Message, path, line string, tokens int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.Messages) - 1; i >= s.scheduledMessageFloor; i-- {
+		item := &s.Messages[i]
+		if item.ID != m.ID {
+			continue
+		}
+		if item.Role != "tool" || item.Elided || item.ToolCallID != m.ToolCallID || item.Content != m.Content {
+			return false
+		}
+		item.Content, item.Filed, item.Tokens, item.Estimated, item.Elided = line, path, tokens, true, true
+		return true
+	}
+	return false
+}
+
+func (s *Session) FiledPath(id, name string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		m := &s.Messages[i]
+		if m.ID == id && m.Name == name && m.Role == "tool" {
+			return m.Filed
+		}
+	}
+	return ""
+}
+
 func (s *Session) resultNamespace() string {
 	return filepath.Dir(filepath.Dir(s.toolResultDirectory))
 }

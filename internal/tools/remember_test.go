@@ -393,8 +393,9 @@ func TestRecallSchemaExposesNoPath(t *testing.T) {
 	_, recall, _, _ := memoryTools(t)
 	properties, ok := recall.Schema()["properties"].(map[string]any)
 	_, path := properties["path"]
-	if !ok || path || len(properties) != 6 || properties["archive"] == nil || properties["name"] == nil || properties["query"] == nil || properties["offset"] == nil || properties["limit"] == nil || properties["history"] == nil {
-		t.Fatalf("recall properties = %#v, want query, offset, limit and history only", recall.Schema()["properties"])
+	id, typed := properties["id"].(map[string]any)
+	if !ok || path || len(properties) != 7 || !typed || id["type"] != "string" || properties["archive"] == nil || properties["name"] == nil || properties["query"] == nil || properties["offset"] == nil || properties["limit"] == nil || properties["history"] == nil {
+		t.Fatalf("recall properties = %#v, want id, name, query, offset, limit, archive and history only", recall.Schema()["properties"])
 	}
 }
 

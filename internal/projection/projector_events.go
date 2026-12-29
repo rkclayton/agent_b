@@ -1045,6 +1045,15 @@ func projectMessageUpdated(next Snapshot, data map[string]any, body any) Snapsho
 		if value, ok := patch["tokens"]; ok {
 			next.Messages[index].Tokens = intValue(value)
 		}
+		if value, ok := patch["filed"]; ok {
+			next.Messages[index].Filed = stringValue(value)
+			next.Messages[index].Estimated = true
+			next.Chat = next.mutableChat()
+			if entry := chatCall(next.Chat, next.Messages[index].ToolCallID); entry != nil && entry.Result != nil {
+				entry.Result = cloneMap(entry.Result)
+				entry.Result["filed"] = true
+			}
+		}
 		if value, ok := patch["elided"]; ok {
 			next.Messages[index].Elided = boolValue(value)
 		}

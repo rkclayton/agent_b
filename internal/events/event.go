@@ -263,6 +263,9 @@ type Message struct {
 	Tokens          int          `json:"tokens"`
 	Estimated       bool         `json:"estimated"`
 	Elided          bool         `json:"elided"`
+	Filed           string       `json:"filed,omitempty"`
+	SavedResult     string       `json:"saved_result,omitempty"`
+	ProtectedResult bool         `json:"protected_result,omitempty"`
 	Turn            int          `json:"turn"`
 	OK              *bool        `json:"ok,omitempty"`
 	Attachments     []Attachment `json:"attachments,omitempty"`

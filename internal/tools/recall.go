@@ -41,6 +41,7 @@ func (*Recall) Schema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
+			"id":      map[string]any{"type": "string", "description": "Filed tool:message id from this chat. Use query for matching lines or offset in bytes for the next page."},
 			"name":    map[string]any{"type": "string", "description": "Open the full stored record with this exact name."},
 			"query":   map[string]any{"type": "string", "description": "A word or phrase from the detail you need, found case-insensitively in eligible chat history, records and your saved notes. To list every saved note instead, send only limit."},
 			"offset":  map[string]any{"type": "integer", "minimum": 0, "description": "Zero-based matching result offset."},
@@ -88,6 +89,9 @@ type recallEntry struct {
 }
 
 func (r *Recall) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
+	if id, ok := args["id"].(string); ok {
+		return r.openResult(ctx, s, id, args)
+	}
 	owner := s.OwnerIDCopy()
 	if name, ok := args["name"].(string); ok {
 		offset, err := historyInteger(args, "offset", 0)
@@ -246,7 +250,8 @@ func historyInteger(args map[string]any, name string, fallback int) (int, error)
 func (r *Recall) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) CallDetail {
 	content, err := r.Call(ctx, s, args)
 	var page struct{ Entries []struct{ Untrusted bool } }
-	detail := CallDetail{Content: content, Err: err}
+	_, result := args["id"]
+	detail := CallDetail{Content: content, Err: err, Untrusted: result}
 	if err == nil && json.Unmarshal([]byte(content), &page) == nil {
 		for _, entry := range page.Entries {
 			if entry.Untrusted {

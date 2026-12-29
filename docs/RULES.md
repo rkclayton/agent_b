@@ -152,6 +152,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 
 | Rule | When | You see | Set where | Asked by |
 | --- | --- | --- | --- | --- |
+| Large tool results | After the next reply, a result over 3% of the window that was saved successfully becomes a short reference for the model. Disk reads, instructions, pictures, answers, helper reports and user text stay in place. | The row says filed. Open it for the full result. | per chat | you 2026-12-29 “put this in the "file cabinet" and give him reference to where its located after the tool call”, item rel-1.73.28 |
 | Git sign-in unavailable | Git in the shell has no usable sign-in and reports that terminal prompting is disabled. Git and its credential manager run noninteractively; existing sign-ins are still usable. | git needs a sign-in on this computer: sign in once from your own terminal | always, shell child environment | planner, item 2yp |
 | Desktop web links | The app window requests a new window for an outside HTTP or HTTPS address, including the Releases redirect. The system opens the address locally. The app window refuses non-web schemes in new windows. | The default browser opens. Account keeps its Get the code link if the browser fails to open. | desktop window | you 2026-12-28 “can we have it push to default browser so it uses sesion instead ?”, item rel-1.73.8 |
 | Local network after Allow | The phone is already connected when local networking becomes available or the PC's IPv4 addresses change. The PC sends the current addresses in the authenticated session. A Public Windows profile is shown even when the firewall rule exists. | The phone can try LAN the next time it opens. Settings shows “Blocked: this Wi-Fi is set to Public in Windows” when that profile applies. | Account & devices → Local network | you 2026-12-28 “he did that still relay”, item rel-1.73.13 |
@@ -226,14 +227,14 @@ internal/chatstore 346 361b6a16bf7c868eb60b30354f357961c5aa1cb078da333b5d134603e
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
 internal/config 527 5e074bfdde867fcbde668827ed60ad1a4a417b0b6a6d34f617f0b83666595819
 internal/connections 87 c3706351abf255ff3d6d46ed45ec193eb1af862a17181cf711ad1a931ccb8a3f
-internal/context 170 f8871ee08cd2bce5e39702d07987d230af2882bf630f486026845c4798a929aa
+internal/context 182 45dfbe8ea27db2ed5f4ae8c2929d7f6130fea6863eb8913b3ef0675a89f6eda5
 internal/credential 382 059538942571440e2c1d64cbec8d3eeca9787734eddb8c0d69008d076444388e
 internal/cron 341 14c8bbd118bfcbff955392d1dc87d6b870c8654ecb1c9cf32442508d9e4d1cd8
 internal/delivery 55 f89a66b1c416b3db429b988e238201c481183d637ddf5dd27b988035f7c236a5
 internal/detection 7 e7c2e41758898ae3032dfe954173e2263e65db625bbf517c0c56199865721d3e
 internal/direct 223 ec4df673841c918b7a83a4bc1b54ac722c1a895ea486f6b6053fe05fa1a0a44a
 internal/entra 65 40d9cc9e322cf13fc30a313035102b9100bc970f1f4da46832399729608e922b
-internal/events 474 041b650695de24c559916453a9af8cfe751016eed37b3b1c57373a919deb8b8e
+internal/events 476 5233b2f38f36498c73c893d92fda12235278fb3c879fdce808e4b23699da1fb1
 internal/frame 217 d949b801b8069467f0e1008bcbec812ed529b36f59ee90bba3ed21d0bb3876a0
 internal/google 76 89183382ec5aff817f541d98c54e2656fb87493d1723fd6e032e0cf1fc9f92af
 internal/hostplatform 279 0133d99094ee405821749e86eda81f694efe6dde29517c61dd9c72e434fd6e57
@@ -248,18 +249,18 @@ internal/permissionpolicy 16 e428529c4d97ff1d3c88d702bd1e6a9fa3467304aeb8568839a
 internal/phoneaccess 231 acb84461c451ccd5161cfd6cd90c38cdaef643b70e355048fedccae8b37c0de1
 internal/probe 166 a15a73b65b71cc64f717ce2bc18910cd43c79b2a715eaa0373830e80e46549e2
 internal/profiles 140 e1fcd9138f8d87a85917ee2a855e742502d46c9940cbe2c822ba744c8874226e
-internal/projection 547 107177e767296004e2b4eeae8b3c15f3b0238ad464abf41b6625a09521148584
+internal/projection 548 ecf20227c8fd17bccea4f5bb2702452fc24c97a83366eb662f42f89128892fed
 internal/projectorpins 147 2bcb3de2c55df558ec4c2fb752681b66f96f269db19d0c01d00effb3e02ac822
 internal/quietproc 11 c2346112392b5bec3dcaec831af3b8a2d19ceb3a41b3760dbbbedb6a7483de6f
-internal/recallquery 20 48a891d77f1e868351db56d64b90ebce3289cd274f7ceb14a4491e51d8e5b415
+internal/recallquery 43 d5df239e3b18e95a74e419fdfa47f41f97f8e9a71ac00b637e544c0f0f7553e7
 internal/recorder 121 e2914cbb3dd0c58c368d969a902ed723752a3eb110f91b714df756412061d899
 internal/runner 547 6407bc75c550554aa65c6c87382fcc387de92678fcb1de86577147d7ef5437ac
-internal/session 690 347ea0003dc71784f81269eae984f64d214c0763cea8703d0cd0015b31d166c2
+internal/session 697 9ec88bf553d4e284a82b0e6aeea362ac64401acc0b1cbed362f69150df53d5db
 internal/skills 162 720fa4dfc239e64613c8d9804da5a4d4cbb0c82b4a8ac3ec1afb8ba060a2a9b1
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 156 c00110404a146f40ffcad23a41b2f83fce83a431b6cce29d88b07a6d1f360607
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 3997 a78df75d96917c25705acbe1001b76b7b3f00b1d0db440b81577ca57b2b23840
+internal/tools 4020 056937fca88c821c84cf2773db171e597725eea26e6030d224fd19e3374a8e05
 internal/updater 348 9bd92cdd101162b62c7a6e4b4934267aa995964c9def7888b0815e98475cf604
 internal/web 4341 68495c5295bde164396b14a9628d3e2c3eea79703b6f4e9072a2b97000b878f4
 internal/workspace 58 fa48488f588f59b7d1b48d8bf63dae7cd61e3ad3d75fb383337314dd134c80b9

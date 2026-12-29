@@ -99,8 +99,9 @@ func TestTheDeviceSendsARateLimitedMessageAgain34z(t *testing.T) {
 	if len(got) != 4 || device.RateLimited()["over_allowance"] != 3 {
 		t.Fatalf("arrivals %d, counted %v", len(got), device.RateLimited())
 	}
-	if agent.Status().Reconnects != 0 || len(b.closes) != 0 {
-		t.Fatalf("the link was cut: %v", b.closes)
+	closes := b.closesSnapshot()
+	if agent.Status().Reconnects != 0 || len(closes) != 0 {
+		t.Fatalf("the link was cut: %v", closes)
 	}
 	t.Logf("device: refused 3 times, delivered on try 4 after %s", got[3].Sub(got[0]).Round(time.Millisecond))
 }
@@ -129,8 +130,9 @@ func TestTheDeviceGivesUpOnAMessageTheRelayNeverAllows34z(t *testing.T) {
 		t.Fatalf("a refused message arrived: %q", got)
 	default:
 	}
-	if agent.Status().State != "phone connected" || len(b.closes) != 0 || device.Counters().Unacknowledged != 0 {
-		t.Fatalf("after giving up: %+v closes %v counters %+v", agent.Status(), b.closes, device.Counters())
+	closes := b.closesSnapshot()
+	if agent.Status().State != "phone connected" || len(closes) != 0 || device.Counters().Unacknowledged != 0 {
+		t.Fatalf("after giving up: %+v closes %v counters %+v", agent.Status(), closes, device.Counters())
 	}
 	checkBackoff(t, arrivals())
 	t.Logf("device: gave up after %s and %d tries; link up", time.Since(started).Round(time.Millisecond), len(arrivals()))

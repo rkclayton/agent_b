@@ -27,7 +27,10 @@ func startMidHandshake(t *testing.T) *midHandshake {
 	slow.Store(true)
 	b.inject = func(role string, frame Frame) {
 		if role == "device" && frame.Type == FrameSessionResp && slow.Load() {
-			time.Sleep(30 * time.Second)
+			select {
+			case <-time.After(30 * time.Second):
+			case <-b.done:
+			}
 		}
 	}
 	agentID, deviceID, pairingID := newIdentity(t), newIdentity(t), make([]byte, 16)
@@ -106,7 +109,10 @@ func TestTenConnectReportsInASecondStartOneHandshake35q(t *testing.T) {
 	m.b.mu.Lock()
 	m.b.inject = func(role string, frame Frame) {
 		if role == "device" && frame.Type == FrameSessionResp {
-			time.Sleep(1500 * time.Millisecond)
+			select {
+			case <-time.After(1500 * time.Millisecond):
+			case <-m.b.done:
+			}
 		}
 	}
 	m.b.mu.Unlock()

@@ -257,6 +257,12 @@ jobs:
         with:
           node-version: '24'
       - run: go test -race ./internal/events ./internal/projection ./internal/broker -timeout 30m
+      # The stand-in's close() write once raced an unlocked read in a rate-limit test
+      # (NOTES 2026-12-27: device_test.go's close against rate_limit_test.go:132). The
+      # join in newStandIn and the snapshot readers remove it; these are the tests that
+      # read those slices, twenty times each on both runners.
+      - name: Verify the stand-in close-read fault twenty times
+        run: go test -race ./internal/broker -run '^(TestTheDeviceSendsARateLimitedMessageAgain34z|TestTheDeviceGivesUpOnAMessageTheRelayNeverAllows34z|TestThePCSendsARateLimitedMessageAgain34z|TestThePCGivesUpOnAMessageTheRelayNeverAllows34z|TestARefusalSpellKeepsTheSessionAndTheOrder35k|TestAPhoneThatClosesBothPathsReconnectsDirectly)$' -count=20
       - run: go test -race ./internal/agent -run '^TestReadGroupsRunFourAtOnceAndChangesStayOrdered2rs$' -count=1
       - name: Race a batch cancel during dispatch two hundred times
         run: go test -race ./internal/tools -run '^TestACancelDuringDispatchHasOneWriterPerTarget368$' -count=200

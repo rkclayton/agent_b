@@ -60,7 +60,10 @@ func startSlowPhone(t *testing.T, delay time.Duration) *slowPhone {
 	b.deadline = time.Minute // the real broker pings an idle link; this one must not cut it
 	b.inject = func(role string, frame Frame) {
 		if role == "device" && frame.Type == FrameSessionResp {
-			time.Sleep(delay)
+			select {
+			case <-time.After(delay):
+			case <-b.done:
+			}
 		}
 	}
 	agentID, deviceID, pairingID := newIdentity(t), newIdentity(t), make([]byte, 16)

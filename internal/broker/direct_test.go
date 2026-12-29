@@ -291,7 +291,7 @@ func transfer(t *testing.T, direct bool, count, size int) (time.Duration, time.D
 	go func() {
 		for index := range count {
 			if err := agent.Deliver([]byte(fmt.Sprintf("%06d%s", index, bulk))); err != nil {
-				t.Errorf("unit %d: %v; status=%+v route=%s events=%v closes=%v", index, err, agent.Status(), agent.Route(), b.events, b.closes)
+				t.Errorf("unit %d: %v; status=%+v route=%s events=%v closes=%v", index, err, agent.Status(), agent.Route(), b.eventsSnapshot(), b.closesSnapshot())
 				return
 			}
 		}

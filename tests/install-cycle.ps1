@@ -87,9 +87,16 @@ function Assert-ConnectedStop([string]$Output, [int]$Attempt) {
     $match = [regex]::Match($Output, 'STOP COMPLETE: Agent_b PID \d+ exited; waited ([0-9.]+)(ms|s) for its process handle to close')
     if (-not $match.Success) { throw "INSTALL CYCLE FAILED: connected update has no STOP COMPLETE line`n$Output" }
     $milliseconds = if ($match.Groups[2].Value -eq 's') { [double]$match.Groups[1].Value * 1000 } else { [double]$match.Groups[1].Value }
-    if ($milliseconds -ge 5000) { throw "INSTALL CYCLE FAILED: connected update waited $milliseconds ms, expected under 5000`n$Output" }
+    # The old threshold (5000 ms) measured the runner's load, not the product: a loaded
+    # ARM runner once stopped gracefully in 8824 ms and still failed this line. The
+    # installer bounds its own graceful wait at 15 s (cmd/harness/install_native_windows.go);
+    # past that bound the stop is logged STOP FORCED and the process is ended by handle,
+    # so that outcome - not a wall-clock number - is the failure here (cf. 340f0b87, which
+    # removed the same timing assumption). A ceiling below 15 s would only re-create the
+    # flake; at or above it STOP FORCED already covers every stuck stop.
+    if ($Output -match 'STOP FORCED') { throw "INSTALL CYCLE FAILED: connected update needed the forced stop after $milliseconds ms`n$Output" }
     if ($Output -match 'startup error|Agent_b could not start') { throw "INSTALL CYCLE FAILED: a stop was shown as a startup failure`n$Output" }
-    Write-Host "PASS connected update $Attempt/3 STOP COMPLETE after $milliseconds ms with no startup failure"
+    Write-Host "PASS connected update $Attempt/3 STOP COMPLETE after $milliseconds ms with no startup failure and no forced stop"
 }
 
 function Start-Installed {

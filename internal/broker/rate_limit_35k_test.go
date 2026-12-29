@@ -108,7 +108,8 @@ func TestARefusalSpellKeepsTheSessionAndTheOrder35k(t *testing.T) {
 		case text := <-received:
 			got = append(got, text)
 		case <-time.After(20 * time.Second):
-			t.Fatalf("received %v; counter violations %v; closes %v", got, violations(), b.closes)
+			closes := b.closesSnapshot()
+			t.Fatalf("received %v; counter violations %v; closes %v", got, violations(), closes)
 		}
 	}
 	select {
@@ -129,8 +130,9 @@ func TestARefusalSpellKeepsTheSessionAndTheOrder35k(t *testing.T) {
 			t.Fatalf("outcome %q", handle.Outcome())
 		}
 	}
-	if v := violations(); len(v) != 0 || len(b.closes) != 0 || agent.Status().Reconnects != 0 {
-		t.Fatalf("counter violations %v, closes %v, reconnects %d", v, b.closes, agent.Status().Reconnects)
+	closes := b.closesSnapshot()
+	if v := violations(); len(v) != 0 || len(closes) != 0 || agent.Status().Reconnects != 0 {
+		t.Fatalf("counter violations %v, closes %v, reconnects %d", v, closes, agent.Status().Reconnects)
 	}
 	t.Logf("spell of 6 s: %d refusals counted; every message delivered once, in order", device.RateLimited()["blocked"])
 }

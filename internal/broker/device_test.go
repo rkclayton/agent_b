@@ -694,6 +694,8 @@ type standInBroker struct {
 	expiry     time.Duration
 	address    string
 	mu         sync.Mutex
+	wg         sync.WaitGroup         // every goroutine the stand-in spawns: the expiry ticker and each connection handler
+	done       chan struct{}          // closed by cleanup; inject functions select on it to unblock at test end
 	ends       map[string]*standInEnd // by HELLO role
 	subscribed map[string]bool
 	sessionUp  bool
@@ -735,20 +737,77 @@ type standInPair struct {
 	confirmed bool
 }
 
+// newStandIn starts the expiry ticker and the HTTP server, and registers one cleanup
+// that joins every goroutine the stand-in spawns before the next test runs. Without
+// the join, httptest.Server.Close returns while a handler is still parked: its next
+// read-deadline close() writes b.closes after the test body has returned, and that
+// write races the unlocked reads below (the fault between device_test.go's close()
+// and rate_limit_test.go:132). The bound turns a genuinely stuck handler into one
+// named failure instead of a race in the following test.
 func newStandIn(t *testing.T) *standInBroker {
-	b := &standInBroker{deadline: 3 * time.Second, expiry: 5 * time.Second, ends: map[string]*standInEnd{}, subscribed: map[string]bool{}, intents: map[string]*standInIntent{},
+	b := &standInBroker{deadline: 3 * time.Second, expiry: 5 * time.Second, done: make(chan struct{}), ends: map[string]*standInEnd{}, subscribed: map[string]bool{}, intents: map[string]*standInIntent{},
 		pairing: map[string]*standInPair{}, forwarded: map[string]time.Time{}, frames: map[string]int{}, sent: map[string]int{}}
-	server := httptest.NewServer(websocket.Handler(b.serve))
-	t.Cleanup(server.Close)
-	b.address = "ws" + strings.TrimPrefix(server.URL, "http")
 	ctx, stop := context.WithCancel(context.Background())
-	t.Cleanup(stop)
+	tick := time.NewTicker(50 * time.Millisecond)
+	b.wg.Add(1)
 	go func() {
-		for tick := time.NewTicker(50 * time.Millisecond); ctx.Err() == nil; <-tick.C {
-			b.expire()
+		defer b.wg.Done()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				b.expire()
+			}
 		}
 	}()
+	server := httptest.NewServer(websocket.Handler(b.serve))
+	b.address = "ws" + strings.TrimPrefix(server.URL, "http")
+	t.Cleanup(func() {
+		close(b.done)
+		stop()
+		tick.Stop()
+		b.mu.Lock()
+		ends := make([]*standInEnd, 0, len(b.ends))
+		for _, end := range b.ends {
+			ends = append(ends, end)
+		}
+		b.mu.Unlock()
+		for _, end := range ends {
+			_ = end.ws.Close()
+		}
+		server.Close()
+		done := make(chan struct{})
+		go func() {
+			b.wg.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("the stand-in left a goroutine behind at cleanup")
+		}
+	})
 	return b
+}
+
+// closesSnapshot and eventsSnapshot are the only way a test body reads those slices:
+// the ticker and the handler goroutines append under mu, and an unlocked read races
+// them even inside its own test.
+func (b *standInBroker) closesSnapshot() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]string, len(b.closes))
+	copy(out, b.closes)
+	return out
+}
+
+func (b *standInBroker) eventsSnapshot() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]string, len(b.events))
+	copy(out, b.events)
+	return out
 }
 
 func (b *standInBroker) close(role, reason string, ws *websocket.Conn) {
@@ -898,6 +957,8 @@ func (b *standInBroker) pair(end *standInEnd, frame Frame) {
 }
 
 func (b *standInBroker) serve(ws *websocket.Conn) {
+	b.wg.Add(1)
+	defer b.wg.Done()
 	end, role := &standInEnd{ws: ws}, "unauthenticated"
 	defer func() {
 		b.mu.Lock()

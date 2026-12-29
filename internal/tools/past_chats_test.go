@@ -80,6 +80,9 @@ func TestPastChatRecall366(t *testing.T) {
 		return result
 	}
 	page := search("Fixture Phrase", false, 0, 20)
+	if ranked := search("after FIX-TURE", false, 0, 20); ranked.total != 2 || ranked.entries[0].Historical.Match.Score != 2 {
+		t.Fatalf("word search %+v", ranked)
+	}
 	if page.total != 2 || page.archived != 1 || len(page.catalog) != 2 || len(page.entries) != 2 {
 		t.Fatalf("default page: %+v", page)
 	}

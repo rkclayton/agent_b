@@ -68,6 +68,7 @@ func messageAuthor(role string) string {
 }
 
 type recallEntry struct {
+	Lines      []string                `json:"matching_lines,omitempty"`
 	Author     string                  `json:"author,omitempty"`
 	ChatID     string                  `json:"chat_id,omitempty"`
 	Created    string                  `json:"created,omitempty"`
@@ -104,9 +105,10 @@ func (r *Recall) Call(ctx context.Context, s *session.Session, args map[string]a
 	_, hasOffset := args["offset"]
 	_, hasLimit := args["limit"]
 	history := strings.TrimSpace(stringValue(args["history"], ""))
-	facts, err := r.memory.Facts(owner, s.Workspace, history != "")
-	if err != nil {
-		return "", err
+	query := strings.TrimSpace(stringValue(args["query"], ""))
+	facts, factsErr := r.memory.Facts(owner, s.Workspace, history != "")
+	if factsErr != nil && (history != "" || query == "") {
+		return "", factsErr
 	}
 	if history != "" {
 		for _, fact := range facts {
@@ -120,8 +122,6 @@ func (r *Recall) Call(ctx context.Context, s *session.Session, args map[string]a
 	if !hasQuery && !hasOffset && !hasLimit {
 		return allNotes(facts), nil
 	}
-	query, _ := args["query"].(string)
-	query = strings.TrimSpace(query)
 	offset, err := historyInteger(args, "offset", 0)
 	if err != nil {
 		return "", err
@@ -134,6 +134,10 @@ func (r *Recall) Call(ctx context.Context, s *session.Session, args map[string]a
 		return "", err
 	}
 	limit = min(max(limit, 1), 50)
+	if query != "" {
+		archive, _ := args["archive"].(bool)
+		return r.search(ctx, s, owner, query, archive, offset, limit, facts, factsErr)
+	}
 	notes := append(matchingNotes("folder", facts, query), matchingNotes("agent", facts, query)...)
 	// This chat's record comes first, then saved notes; each newest first.
 	var reader ChatHistoryReader
@@ -164,37 +168,11 @@ func (r *Recall) Call(ctx context.Context, s *session.Session, args map[string]a
 	for index := max(0, offset-chat); index < len(notes) && len(entries) < limit; index++ {
 		entries = append(entries, notes[index])
 	}
-	records, totalRecords, err := r.memory.SearchRecords(owner, s.MemoryFolder(), query, max(0, offset-chat-len(notes)), limit-len(entries))
-	if err != nil {
-		return "", err
-	}
-	for _, rec := range records {
-		entries = append(entries, recallEntry{Source: "record", Subject: rec.Name, Untrusted: rec.Untrusted})
-	}
-	total := chat + len(notes) + totalRecords
-	notice := ""
-	if query != "" && r.config != nil && r.record != nil {
-		if writers, ok := reader.(*events.Writers); ok && writers != nil {
-			archive, _ := args["archive"].(bool)
-			past, err := pastChatSearch(ctx, writers, r.registry, r.config(), owner, s.ID, query, archive, max(0, offset-total), limit-len(entries))
-			if err != nil {
-				return "", err
-			}
-			entries = append(entries, past.entries...)
-			total += past.total
-			if !archive {
-				notice = fmt.Sprintf("Archived chats excluded: %d.", past.archived)
-			}
-		}
-	}
+	total := chat + len(notes)
 	encoded, err := json.Marshal(struct {
 		Entries []recallEntry `json:"entries"`
 		Total   int           `json:"total"`
 	}{entries, total})
-	if err == nil && notice != "" {
-		suffix, _ := json.Marshal(notice)
-		return string(encoded[:len(encoded)-1]) + ",\n\"archive_notice\":" + string(suffix) + "}", nil
-	}
 	return string(encoded), err
 }
 

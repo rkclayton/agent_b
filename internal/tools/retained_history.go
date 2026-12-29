@@ -48,7 +48,7 @@ func (r *Recall) RetainedContent(ctx context.Context, s *session.Session, m even
 		if err != nil || !found || entry.Metadata.Created.Format(time.RFC3339Nano) != e.Created || entry.Metadata.Label != e.Title {
 			return unavailable
 		}
-		match, eligible, err := w.PastChatMatch(ctx, e.ChatID, e.Historical.Text, e.Historical.Message, allowed)
+		match, eligible, err := w.PastChatMatch(ctx, e.ChatID, e.Historical.Text, e.Historical.Message, allowed, e.Lines...)
 		if err != nil || !eligible || match.Text == "" {
 			return unavailable
 		}

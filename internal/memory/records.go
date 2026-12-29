@@ -15,6 +15,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"harness/internal/recallquery"
 )
 
 // Each record is independently readable and removable. Its first line contains
@@ -425,45 +427,63 @@ func recordIndex(dir string) (string, error) {
 // SearchRecords streams each body with overlap so a match may cross a read
 // boundary. The returned slice contains only the requested page.
 func (m *Manager) SearchRecords(agentID, workspace, query string, offset, limit int) ([]RecordInfo, int, error) {
-	if query == "" {
+	if strings.TrimSpace(query) == "" {
 		return nil, 0, nil
 	}
+	type hit struct {
+		info  RecordInfo
+		score int
+	}
+	var best []hit
+	total := 0
+	err := m.VisitRecords(agentID, workspace, recallquery.New(query), func(info RecordInfo, match recallquery.Match) {
+		total++
+		i := sort.Search(len(best), func(i int) bool {
+			return best[i].score < match.Score || best[i].score == match.Score && best[i].info.Modified.Before(info.Modified)
+		})
+		if i >= offset+limit {
+			return
+		}
+		best = append(best, hit{})
+		copy(best[i+1:], best[i:])
+		best[i] = hit{info, match.Score}
+		best = best[:min(len(best), offset+limit)]
+	})
+	var page []RecordInfo
+	for _, h := range best[min(max(0, offset), len(best)):] {
+		page = append(page, h.info)
+	}
+	return page, total, err
+}
+
+// VisitRecords scans each eligible layer independently so a bad file never
+// conceals a readable result in the same layer or the next.
+func (m *Manager) VisitRecords(agentID, workspace string, q *recallquery.Query, visit func(RecordInfo, recallquery.Match)) error {
 	dirs, err := m.recordDirs(agentID, workspace)
 	if err != nil {
-		return nil, 0, err
+		return err
 	}
-	var all []RecordInfo
-	total := 0
+	var first error
 	for _, dir := range dirs {
-		page, count, err := searchRecords(dir, query, max(0, offset-total), limit-len(all))
-		if err != nil {
-			return nil, 0, err
+		if err := visitRecordDir(dir, q, visit); err != nil && first == nil {
+			first = err
 		}
-		all = append(all, page...)
-		total += count
 	}
-	return all, total, nil
+	return first
 }
-func searchRecords(dir, query string, offset, limit int) ([]RecordInfo, int, error) {
-	var page []RecordInfo
-	if query == "" {
-		return page, 0, nil
-	}
+
+func visitRecordDir(dir string, q *recallquery.Query, visit func(RecordInfo, recallquery.Match)) error {
 	f, err := os.Open(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return page, 0, nil
+		return nil
 	}
 	if err != nil {
-		return nil, 0, err
+		return err
 	}
 	defer f.Close()
-	needle := strings.ToLower(query)
-	count := 0
+	var first error
 	for {
 		entries, scanErr := f.ReadDir(64)
-		if scanErr != nil && scanErr != io.EOF {
-			return nil, 0, scanErr
-		}
 		for _, e := range entries {
 			if !e.Type().IsRegular() || len(e.Name()) != 68 || !strings.HasSuffix(e.Name(), ".txt") {
 				continue
@@ -472,59 +492,28 @@ func searchRecords(dir, query string, offset, limit int) ([]RecordInfo, int, err
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
-			if err != nil {
-				return nil, 0, err
-			}
-			reader := bufio.NewReader(file)
-			info, err := recordHeader(reader)
-			match := strings.Contains(strings.ToLower(info.Name), needle)
-			if err == nil && !match {
-				match, err = recordContains(reader, needle)
-			}
-			file.Close()
-			if err != nil {
-				return nil, 0, err
-			}
-			if match {
-				if count >= offset && len(page) < limit {
-					page = append(page, info)
+			if err == nil {
+				reader := bufio.NewReaderSize(file, 32<<10)
+				var info RecordInfo
+				info, err = recordHeader(reader)
+				if err == nil {
+					match := q.Match(info.Name)
+					err = q.Scan(reader, &match)
+					if err == nil && match.Score > 0 {
+						visit(info, match)
+					}
 				}
-				count++
+				file.Close()
+			}
+			if err != nil && first == nil {
+				first = err
 			}
 		}
 		if scanErr == io.EOF {
-			break
+			return first
 		}
-	}
-	return page, count, nil
-}
-
-func recordContains(reader *bufio.Reader, needle string) (bool, error) {
-	// Read runes so UTF-8 sequences split across underlying buffers are retained.
-	var block strings.Builder
-	var overlap string
-	for {
-		r, _, err := reader.ReadRune()
-		if err != nil && err != io.EOF {
-			return false, err
-		}
-		if err == nil {
-			block.WriteRune(unicode.ToLower(r))
-		}
-		if block.Len() >= 32768 || err == io.EOF {
-			text := overlap + block.String()
-			if strings.Contains(text, needle) {
-				return true, nil
-			}
-			if err == io.EOF {
-				return false, nil
-			}
-			keep := max(0, len(text)-len(needle))
-			for keep < len(text) && !utf8.RuneStart(text[keep]) {
-				keep++
-			}
-			overlap = strings.Clone(text[keep:])
-			block.Reset()
+		if scanErr != nil {
+			return scanErr
 		}
 	}
 }

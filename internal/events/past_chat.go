@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"harness/internal/recallquery"
 )
 
 // ValidAgentOwnerID checks the immutable identity carried by journal bindings.
@@ -21,14 +23,16 @@ func ValidAgentOwnerID(id string) bool {
 
 // PastChatExcerpt contains only visible conversation text and its journal location.
 type PastChatExcerpt struct {
-	Text    string `json:"quote"`
-	Message string `json:"message_id"`
-	Role    string `json:"role"`
-	Line    int    `json:"line"`
+	Match     recallquery.Match `json:"-"`
+	Timestamp string            `json:"-"`
+	Text      string            `json:"quote"`
+	Message   string            `json:"message_id"`
+	Role      string            `json:"role"`
+	Line      int               `json:"line"`
 }
 
 // PastChatMatch checks the whole binding history even after finding a match.
-func (w *Writers) PastChatMatch(ctx context.Context, id, query, messageID string, allowed func(string) bool) (PastChatExcerpt, bool, error) {
+func (w *Writers) PastChatMatch(ctx context.Context, id, query, messageID string, allowed func(string) bool, lines ...string) (PastChatExcerpt, bool, error) {
 	var match PastChatExcerpt
 	if !filepath.IsLocal(id) || filepath.Base(id) != id {
 		return match, false, nil
@@ -110,6 +114,7 @@ func (w *Writers) PastChatMatch(ctx context.Context, id, query, messageID string
 	if !bound || query == "" {
 		return match, bound, nil
 	}
+	q := recallquery.New(query)
 	reader.Reset(io.NewSectionReader(f, start, end-start))
 	for {
 		if err := ctx.Err(); err != nil {
@@ -131,6 +136,7 @@ func (w *Writers) PastChatMatch(ctx context.Context, id, query, messageID string
 		var e struct {
 			Type      string
 			SessionID string `json:"session_id"`
+			TS        string
 			Data      MessageAppendData
 		}
 		if err := json.Unmarshal(line, &e); err != nil {
@@ -143,25 +149,30 @@ func (w *Writers) PastChatMatch(ctx context.Context, id, query, messageID string
 			if m == nil || m.ID == "" || suppressed[m.ID] || (messageID != "" && m.ID != messageID) || (m.Role != "user" && m.Role != "assistant") || m.Category != "history" || m.Elided {
 				continue
 			}
-			if excerpt, ok := excerptAround(m, query); ok {
-				return excerpt, true, nil
+			if messageID != "" {
+				// Reopening a prior quotation requires the original text, never
+				// a partial or normalized search match.
+				if strings.Contains(m.Content, query) {
+					for _, line := range lines {
+						if !strings.Contains(m.Content, line) {
+							return PastChatExcerpt{}, false, nil
+						}
+					}
+					return PastChatExcerpt{Message: m.ID, Role: m.Role, Text: query}, true, nil
+				}
+				continue
+			}
+			score := q.Match(m.Content)
+			if score.Score > 0 && score.Score >= match.Match.Score {
+				match = excerptAround(m, score.Start)
+				match.Timestamp = e.TS
+				match.Match = score
 			}
 		}
 	}
 	return match, true, nil
 }
-func excerptAround(m *Message, query string) (PastChatExcerpt, bool) {
-	folded := strings.ToLower(m.Content)
-	pos := strings.Index(folded, strings.ToLower(query))
-	if pos < 0 {
-		return PastChatExcerpt{}, false
-	}
-	count := utf8.RuneCountInString(folded[:pos])
-	start := 0
-	for i := 0; i < count; i++ {
-		_, size := utf8.DecodeRuneInString(m.Content[start:])
-		start += size
-	}
+func excerptAround(m *Message, start int) PastChatExcerpt {
 	left := start
 	for i := 0; i < 96 && left > 0; i++ {
 		_, size := utf8.DecodeLastRuneInString(m.Content[:left])
@@ -172,5 +183,5 @@ func excerptAround(m *Message, query string) (PastChatExcerpt, bool) {
 		_, size := utf8.DecodeRuneInString(m.Content[right:])
 		right += size
 	}
-	return PastChatExcerpt{Text: m.Content[left:right], Message: m.ID, Role: m.Role, Line: 1 + strings.Count(m.Content[:start], "\n")}, true
+	return PastChatExcerpt{Text: strings.Clone(m.Content[left:right]), Message: m.ID, Role: m.Role, Line: 1 + strings.Count(m.Content[:start], "\n")}
 }

@@ -22,7 +22,11 @@ type pastSearchPage struct {
 type chatCatalogLine struct{ Title, Date string }
 
 func pastChatSearch(ctx context.Context, w *events.Writers, registry *session.Registry, cfg config.Config, agent, current, query string, archive bool, offset, limit int) (pastSearchPage, error) {
+	return visitPastChats(ctx, w, registry, cfg, agent, current, query, archive, offset, limit, nil)
+}
+func visitPastChats(ctx context.Context, w *events.Writers, registry *session.Registry, cfg config.Config, agent, current, query string, archive bool, offset, limit int, visit func(recallEntry)) (pastSearchPage, error) {
 	var page pastSearchPage
+	var first error
 	entries, err := chatstore.New(w.ChatDir()).Scan()
 	if err != nil {
 		return page, err
@@ -57,7 +61,13 @@ func pastChatSearch(ctx context.Context, w *events.Writers, registry *session.Re
 		}
 		quote, eligible, err := w.PastChatMatch(ctx, meta.ID, needle, "", allowed)
 		if err != nil {
-			return page, err
+			if ctx.Err() != nil {
+				return page, ctx.Err()
+			}
+			if first == nil {
+				first = err
+			}
+			continue
 		}
 		if !eligible {
 			continue
@@ -76,7 +86,10 @@ func pastChatSearch(ctx context.Context, w *events.Writers, registry *session.Re
 			continue
 		}
 		if err != nil {
-			return page, err
+			if first == nil {
+				first = err
+			}
+			continue
 		}
 		if latest.ID != meta.ID || !latest.Created.Equal(meta.Created) {
 			continue
@@ -97,12 +110,15 @@ func pastChatSearch(ctx context.Context, w *events.Writers, registry *session.Re
 		if quote.Text == "" {
 			continue
 		}
-		if page.total >= offset && len(page.entries) < limit {
-			page.entries = append(page.entries, recallEntry{Source: "past_chat", Author: messageAuthor(quote.Role), ChatID: meta.ID, Created: meta.Created.Format(time.RFC3339Nano), Title: latest.Label, Date: date, Untrusted: true, Historical: &quote})
+		e := recallEntry{Source: "past_chat", Author: messageAuthor(quote.Role), ChatID: meta.ID, Created: meta.Created.Format(time.RFC3339Nano), Title: latest.Label, Date: date, Untrusted: true, Historical: &quote}
+		if visit != nil {
+			visit(e)
+		} else if page.total >= offset && len(page.entries) < limit {
+			page.entries = append(page.entries, e)
 		}
 		page.total++
 	}
-	return page, nil
+	return page, first
 }
 
 func visibleChatAgent(cfg config.Config, agent string) func(string) bool {

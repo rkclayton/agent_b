@@ -173,7 +173,7 @@ test("Settings navigation follows the design's order 30v", () => {
   const controller = splitSource("settings.js");
   const block = /const sectionLabels = \[([\s\S]*?)\];/.exec(controller)[1];
   const entries = [...block.matchAll(/\["([a-z]+)", "([^"]+)"(?:, "([^"]+)")?\]/g)].map(([, , name, group]) => group ? `${group}: ${name}` : name);
-  assert.deepEqual(entries, ["Agent: Agents & models", "Safety: Permissions", "Keys and sign-ins", "App: Look & voice", "Notifications", "Devices", "Storage", "System: Activity", "About"]);
+  assert.deepEqual(entries, ["Agent: Agents & models", "Safety: Permissions", "Keys and sign-ins", "App: Look & voice", "Notifications", "Account & devices", "Storage", "System: Activity", "About"]);
 });
 
 test("Delivery has no Settings page while file configuration remains supported", () => {
@@ -191,7 +191,7 @@ test("About exposes only build identity and exact clock values to screenshot mas
   assert.match(page, /checked <time class="settings-update-checked">never<\/time>/);
 });
 
-test("Devices shows Paired phone and the paired access controls as rows 3d6", () => {
+test("Account & devices shows Paired phone and the paired access controls as rows 3d6", () => {
 	const context = pageContext();
 	context.brokerStatus = { state: "holding", paired_device: "Phone" };
 	const security = securityPages(context);

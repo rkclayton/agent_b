@@ -5,6 +5,7 @@ import { patternGroup, patternListRow } from "./settings-pattern.js";
 
 let account = {};
 let error = "";
+let browserFailed = false;
 let inFlight;
 let timer;
 let redraw;
@@ -13,9 +14,25 @@ let providers = [];
 
 const providerNames = { apple:"Apple", google:"Google" };
 
+function showBrowserFailure(address) {
+  if (!account.authorize_url || address !== new URL(account.authorize_url).href) return;
+  browserFailed = true;
+  redraw?.();
+}
+globalThis.chrome?.webview?.addEventListener?.("message", event => showBrowserFailure(event.data?.desktopBrowserFailed));
+globalThis.addEventListener?.("desktop-browser-failed", event => showBrowserFailure(event.detail));
+
+document.addEventListener("click", event => {
+  if (!browserFailed || !event.target.closest?.(".account-code-link")) return;
+  browserFailed = false;
+  // Let the browser follow this link before replacing the row.
+  requestAnimationFrame(() => redraw?.());
+});
+
 export const accountActions = actionTable(["account-sign-in", "account-provider", "account-verify", "account-cancel-code", "account-sign-out", "account-delete", "account-remove", "account-pair", "account-allow", "account-deny"]);
 
 function setAccount(value) {
+  if (account.authorize_url !== value?.authorize_url) browserFailed = false;
   account = value || {};
   renderJoin();
   clearTimeout(timer);
@@ -105,7 +122,8 @@ export async function runAccountAction(action, button, sheet, onChange) {
 }
 
 export function renderAccountPage({html,attr,row}) {
-  const problem = error ? `<p class="field-error" role="status">${html(error)}</p>` : "";
+  const message = error || (browserFailed ? "Could not open the default browser." : "");
+  const problem = message ? `<p class="field-error" role="status">${html(message)}</p>` : "";
   const button = (action,label,id = "") => `<button type="button" data-action="account-${action}" data-id="${attr(id)}" ${action === "delete" ? 'class="alarm"' : ""}>${label}</button>`;
   if (!account.device_state) {
     const typed = document.getElementById("account-email")?.value || "";

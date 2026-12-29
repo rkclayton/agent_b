@@ -9,6 +9,7 @@
 #include <string.h>
 
 extern void agentbWindowCloseRequested(void);
+extern char *agentbBrowserFailureScript(char *);
 typedef void object;
 static void *gtk, *webkit;
 static int (*gtk_init_check_fn)(int *, char ***);
@@ -45,6 +46,7 @@ static object *(*webkit_navigation_policy_decision_get_navigation_action_fn)(obj
 static object *(*webkit_navigation_action_get_request_fn)(object *);
 static const char *(*webkit_uri_request_get_uri_fn)(object *);
 static void (*webkit_policy_decision_ignore_fn)(object *);
+static void (*webkit_web_view_run_javascript_fn)(object *, const char *, void *, void *, void *);
 
 #define LOAD(handle, name) do { *(void **)(&name##_fn) = dlsym(handle, #name); if (!name##_fn) return 0; } while (0)
 static pthread_mutex_t loader = PTHREAD_MUTEX_INITIALIZER;
@@ -65,6 +67,7 @@ static int load_runtime(void) {
     LOAD(webkit, webkit_web_view_new_with_context); LOAD(webkit, webkit_web_view_load_uri); LOAD(webkit, webkit_web_view_get_title);
     LOAD(webkit, webkit_navigation_policy_decision_get_navigation_action); LOAD(webkit, webkit_navigation_action_get_request);
     LOAD(webkit, webkit_uri_request_get_uri); LOAD(webkit, webkit_policy_decision_ignore);
+    LOAD(webkit, webkit_web_view_run_javascript);
     return 1;
 }
 int agentb_webkit_available(unsigned *major, unsigned *minor, unsigned *micro) {
@@ -107,7 +110,6 @@ static int local_uri(const char *uri) {
     return uri && !strncmp(uri, origin, origin_length) && (uri[origin_length] == '/' || uri[origin_length] == 0);
 }
 static int navigation_policy(object *view, object *decision, int type, void *data) {
-    (void)view;
     if (type != 0 && type != 1) return 0;
     object *navigation = webkit_navigation_policy_decision_get_navigation_action_fn(decision);
     if (!navigation) return 0;
@@ -115,7 +117,11 @@ static int navigation_policy(object *view, object *decision, int type, void *dat
     const char *uri = request ? webkit_uri_request_get_uri_fn(request) : NULL;
     if (type == 0 && (local_uri(uri) || (uri && (!strncmp(uri, "about:blank", 11) || !strncmp(uri, "data:", 5))))) return 0;
     // External links open in the desktop's ordinary browser, outside the app's webview.
-    if (uri && (!strncmp(uri, "https://", 8) || !strncmp(uri, "http://", 7))) gtk_show_uri_on_window_fn(data, uri, 0, NULL);
+    if (uri && (!strncmp(uri, "https://", 8) || !strncmp(uri, "http://", 7)) && !gtk_show_uri_on_window_fn(data, uri, 0, NULL)) {
+        char *script = agentbBrowserFailureScript((char *)uri);
+        webkit_web_view_run_javascript_fn(view, script, NULL, NULL, NULL);
+        free(script);
+    }
     webkit_policy_decision_ignore_fn(decision);
     return 1;
 }

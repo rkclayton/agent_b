@@ -67,8 +67,8 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Unattended boundary | A scheduled or unattended run reaches a call that would ask you; it is denied without asking. | `[!] boundary: ` | always | not asked for; found 2026-11-29 |
 | Hook refuses | A `before_tool` hook exits 2; the call does not run. | `error: hook refused ` | hooks | not asked for; found 2026-11-29 |
 | **Your folders and files** |  |  |  |  |
-| PC-approved phone scope | A paired device requests a setting or folder beyond its current PC grant. | `phone_access_required` · Grant the specific read or write in local Devices settings. | Settings → Devices → Phone access | planner, item 36b |
-| Phone grant expired | A scoped request or continuation arrives after its local grant expires. | `phone_scope_expired` · Renew access on the PC. | Settings → Devices → Phone access | planner, item 36b |
+| PC-approved phone scope | A paired device requests a setting or folder beyond its current PC grant. | `phone_access_required` · Grant the specific read or write in local Account & devices settings. | Settings → Account & devices → Phone access | planner, item 36b |
+| Phone grant expired | A scoped request or continuation arrives after its local grant expires. | `phone_scope_expired` · Renew access on the PC. | Settings → Account & devices → Phone access | planner, item 36b |
 | Phone path refused | A scoped request names an invalid, unavailable or out-of-scope relative path. | `phone_path_refused` · Choose an accessible path within the approved folder. | Approved folder | planner, item 36b |
 | Phone folder cursor expired or changed | A folder page cannot continue its original cursor. | `phone_cursor_invalid` · Open the folder again. | Phone folder view | planner, item 36b |
 | Phone transfer cursor expired or changed | A part cannot continue its original file transfer. | `phone_transfer_invalid` · Start the transfer again. | Phone file view | planner, item 36b |
@@ -141,9 +141,9 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Phone alert waits | An alert for the paired phone is held until its chat has been out of sight for 5 minutes, on the phone and on this PC. Opening the chat again first, or answering the card, ends it. After agent_b starts, the wait counts from the start. | none; the alert comes later or not at all | always | you 2026-12-22 “make it after chat has been closed for 5 minutes”; item 3cm |
 | Phone photo request | The agent calls `ask_photo`. The linked phone can send a photo, say it is queued, or decline. Stop or two minutes without an answer ends the wait. | No phone linked. / Photo is on its way. / Photo declined. / No photo answer arrived. | the agent's configured toolset | planner, item 35p |
 | Phone transfer size | A phone declares an upload above 500 MB or requests a delivered file above 500 MB. | 413 file_too_large | phone transfer | not asked for; found 2026-12-17 |
-| Pocket clipboard | A paired phone can read or set the clipboard when the local switch for that pairing is on. A private clipboard is not shared. | `clipboard_off`, `clipboard_busy`, `private` | Settings → Devices → Clipboard | you 2026-12-23 “i want most of what you say”, item 3d9 |
+| Pocket clipboard | A paired phone can read or set the clipboard when the local switch for that pairing is on. A private clipboard is not shared. | `clipboard_off`, `clipboard_busy`, `private` | Settings → Account & devices → Clipboard | you 2026-12-23 “i want most of what you say”, item 3d9 |
 | Pocket plan | A Free pairing requests a Pocket tool: Capture, Files, Scan, Clipboard, Tasks, Places, Look, Network or the Share-menu target. Ordinary chat and approving by fingerprint remain available. | `needs_pro` | account plan | you 2026-12-23 “anything that is not considered a normal chat function”, item 3d9 |
-| Pocket Look | A paired phone can request one current screenshot on a direct route when the local switch for that pairing is on. | `look_off`, `direct_route_required`, `screen_locked`, `no_screen` | Settings → Devices → Look | you 2026-12-23 “i want most of what you say”, item 3d9 |
+| Pocket Look | A paired phone can request one current screenshot on a direct route when the local switch for that pairing is on. | `look_off`, `direct_route_required`, `screen_locked`, `no_screen` | Settings → Account & devices → Look | you 2026-12-23 “i want most of what you say”, item 3d9 |
 | Phone network reading | The agent asks the paired phone for its network reading. The person chooses Send or Don't send; two minutes ends the request. | The phone network request expired. | the agent's configured toolset | you 2026-12-23 “a network option could pull whatever network info we can glean”, item 3d9 |
 | Confirm on phone | A policy approval sent from the paired phone requires its confirmation flag when the local switch is on. Denials stay available. | `confirmation_required` | Settings → Permissions | you 2026-12-23 “i want most of what you say”, item 3d9 |
 | Paired file size | An inline download exceeds 4 MiB or an inline upload exceeds the lower of 4 MiB and the desktop attachment limit. | 413 | attachment settings and broker framing | not asked for; found 2026-12-17 |
@@ -153,6 +153,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Rule | When | You see | Set where | Asked by |
 | --- | --- | --- | --- | --- |
 | Git sign-in unavailable | Git in the shell has no usable sign-in and reports that terminal prompting is disabled. Git and its credential manager run noninteractively; existing sign-ins are still usable. | git needs a sign-in on this computer: sign in once from your own terminal | always, shell child environment | planner, item 2yp |
+| Desktop web links | The app window requests a new window for an outside HTTP or HTTPS address, including the Releases redirect. The system opens the address locally. The app window refuses non-web schemes in new windows. | The default browser opens. Account keeps its Get the code link if the browser fails to open. | desktop window | you 2026-12-28 “can we have it push to default browser so it uses sesion instead ?”, item rel-1.73.8 |
 | **The model's context** |  |  |  |  |
 | Whole tool reference on first use | `call_service` is offered short (`visualization` was too, until item 38k made its whole form short). The first call of it in a chat — drawn, answered or refused — and the first after a compaction removed it, gets the tool's whole reference after its result. Every argument in the reference is accepted from the first call. | `The whole reference for` the tool, after the call's result | always | planner, item 36s |
 | Result saved and cut | A tool result exceeds the remaining model context. The chat verifies the saved bytes and offers the first unseen byte as a cursor. | `[tool result cut: %d of %d bytes returned; limit %d tokens; full output saved; use read_file path=%s offset=%d]` | connection context | planner, item 33v |
@@ -209,7 +210,7 @@ Existing program outcomes have a structural inventory. A new deliberate refusal 
 
 <!-- inventory
 cmd/agentb 67 4b360826d3da59e185bfe1fad26afb2612e839aaf863c0a00b4e5aa7a2fc04c4
-cmd/harness 2039 0c49c614868866b370516c8c7ad5477211195eaa08d4458005f4e60dcb483b67
+cmd/harness 2059 44c7556dfcaac378f9f2b28d9a77fa2e2dd719288d14253220fa7bb2e4094fa2
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
@@ -234,7 +235,7 @@ internal/entra 65 40d9cc9e322cf13fc30a313035102b9100bc970f1f4da46832399729608e92
 internal/events 464 892781301b9668d414ca30dc18842cec33a37866ee07fa5445d7b310584621df
 internal/frame 217 d949b801b8069467f0e1008bcbec812ed529b36f59ee90bba3ed21d0bb3876a0
 internal/google 76 89183382ec5aff817f541d98c54e2656fb87493d1723fd6e032e0cf1fc9f92af
-internal/hostplatform 271 e93a8d0448a569a43ab62ae231bc761188e9c7c21a82d0fe476eea221f70dbb6
+internal/hostplatform 272 1bb3777177fd306425ebc58f8f0a46284df78b9cb4f3abb048d900f6385e81c6
 internal/llm 346 a9dd164f8d3a9e6ca3c1cb7cfb7fa24e759cbaa8507302697164ddebf2fb40e7
 internal/mcp 54 a522edeaf928e9f40a849c2e46f7cbb1f4121604ab42ab97523ace42bd3a1e00
 internal/memory 620 1c0fb00882f11be9582b65fab4d10d26fb778fc8fb94d2e8aa91517b6ff6e9ca
@@ -257,7 +258,7 @@ internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9
 internal/telemetry 156 c00110404a146f40ffcad23a41b2f83fce83a431b6cce29d88b07a6d1f360607
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 3981 26320dd343341472299b8b2fc4896b1ae887ee0a303406d5d28d42011d37233e
-internal/updater 347 50af75639464aac10f4353dccd335876326c23170b7bac073f222196f3535c8b
+internal/updater 348 9bd92cdd101162b62c7a6e4b4934267aa995964c9def7888b0815e98475cf604
 internal/web 4050 c99a8edb5b5775634cf68a1f1507069e9065d6778a994e39cb7ce2faae27a680
 internal/workspace 56 564d40153637633aa98e6d70068254d797cf4a8bdb586176e249cb1cf94c684b
 -->

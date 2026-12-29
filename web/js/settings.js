@@ -130,7 +130,7 @@ export const connectionList = () => Array.isArray(store.connections) ? store.con
 export const sectionLabels = [
   ["agents", "Agents & models", "Agent"],
   ["permissions", "Permissions", "Safety"], ["credentials", "Keys and sign-ins"],
-  ["appearance", "Look & voice", "App"], ["notifications", "Notifications"], ["devices", "Devices"], ["storage", "Storage"],
+  ["appearance", "Look & voice", "App"], ["notifications", "Notifications"], ["devices", "Account & devices"], ["storage", "Storage"],
   ["activity", "Activity", "System"], ["about", "About"]
 ];
 
@@ -140,7 +140,7 @@ export const sectionLines = {
   credentials: "Saved on this PC only. Agents use them without seeing them.",
 };
 // Addresses and callers that still name a page by its earlier id.
-export const sectionAliases = { connections: "agents", models: "agents", profiles: "agents", users: "agents", chats: "appearance", shell: "permissions", security: "permissions", repos: "storage", phone: "devices", account: "devices", advanced: "about" };
+export const sectionAliases = { connections: "agents", models: "agents", profiles: "agents", users: "agents", chats: "appearance", shell: "permissions", security: "permissions", repos: "storage", phone: "devices", account: "devices", "sign-in": "devices", advanced: "about" };
 
 // `entry` is what the address asked for, read once by
 // workspace.js before the shell rewrote it. `entry.from` is the view another
@@ -552,7 +552,7 @@ export function render(force = false) {
     notifications: () => renderNotificationsPage(settingsPageContext(active)),
     devices: () => {
       const context = settingsPageContext(active);
-      return renderSecurityPage("phone", active, context) + renderAccountPage(context);
+      return renderAccountPage(context) + renderSecurityPage("phone", active, context);
     },
     storage: () => renderWorkspacePage(settingsPageContext(active)),
     about: () => {

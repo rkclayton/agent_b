@@ -48,13 +48,22 @@ static AgentBApplicationDelegate *applicationDelegate;
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decision {
     NSURL *url = action.request.URL;
     BOOL local = [url.scheme isEqual:self.origin.scheme] && [url.host isEqual:self.origin.host] && [url.port isEqual:self.origin.port];
-    if (local && action.targetFrame) { decision(WKNavigationActionPolicyAllow); return; }
-    if (local && !action.targetFrame) {
-        [webView loadRequest:action.request];
-    } else if ([url.scheme isEqual:@"http"] || [url.scheme isEqual:@"https"]) {
-        if (action.navigationType == WKNavigationTypeLinkActivated) [[NSWorkspace sharedWorkspace] openURL:url];
-    }
+    BOOL releaseHistory = local && [url.path isEqual:@"/api/release-history"];
+    if (local && !releaseHistory && action.targetFrame) { decision(WKNavigationActionPolicyAllow); return; }
     decision(WKNavigationActionPolicyCancel);
+    if (local && !releaseHistory) {
+        [webView loadRequest:action.request];
+    } else if (([url.scheme isEqual:@"http"] || [url.scheme isEqual:@"https"]) && url.host.length && !url.user &&
+               (releaseHistory || !action.targetFrame || action.navigationType == WKNavigationTypeLinkActivated)) {
+        [[NSWorkspace sharedWorkspace] openURL:url configuration:[NSWorkspaceOpenConfiguration configuration] completionHandler:^(NSRunningApplication *app, NSError *error) {
+            if (!error) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (view != webView) return;
+                [webView callAsyncJavaScript:@"dispatchEvent(new CustomEvent('desktop-browser-failed', {detail: address}));"
+                    arguments:@{@"address": url.absoluteString} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+            });
+        }];
+    }
 }
 @end
 

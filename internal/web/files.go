@@ -282,7 +282,7 @@ func (s *Server) openDeliveredFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) releaseHistory(w http.ResponseWriter, r *http.Request) {
-	destination := strings.Replace(strings.TrimSuffix(updater.LatestReleaseURL, "/latest"), "https://api.github.com/repos/", "https://github.com/", 1)
+	destination := updater.ReleaseHistoryURL()
 	switch r.Method {
 	case http.MethodGet:
 		http.Redirect(w, r, destination, http.StatusFound)

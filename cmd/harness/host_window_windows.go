@@ -230,6 +230,8 @@ type hostWindow struct {
 	controllerHandler       *comHandler
 	printRequest, printDone *comHandler
 	printing                string
+	newWindowRequested      *comHandler
+	newWindowToken          int64
 
 	url         string
 	userDataDir string
@@ -922,6 +924,9 @@ func (w *hostWindow) attach() error {
 		}
 	}
 	w.installAnswerPrinter()
+	if err := w.installBrowserOpener(); err != nil {
+		return err
+	}
 
 	// Non-client region support is what makes `app-region: drag` in
 	// web/css/tokens.css mean something. It is a browser setting, not a channel
@@ -971,6 +976,10 @@ func (w *hostWindow) finish(err error) {
 func (w *hostWindow) dispose() {
 	desktopNotificationDismissed(desktopNoticeID)
 	webserver.SetWindowBrowserProcess(0)
+	if w.newWindowRequested != nil {
+		comCall(w.webview, 45, uintptr(w.newWindowToken)) // remove_NewWindowRequested
+		w.newWindowRequested = nil
+	}
 	if w.controller != nil {
 		comCall(w.controller, 24) // Close
 		comRelease(w.controller)
@@ -1003,14 +1012,7 @@ func (w *hostWindow) installAnswerPrinter() {
 	if err != nil || origin.Host == "" {
 		return
 	}
-	read := func(obj unsafe.Pointer, index int) string {
-		var ptr *uint16
-		if comCall(obj, index, uintptr(unsafe.Pointer(&ptr))) != 0 || ptr == nil {
-			return ""
-		}
-		defer coTaskMemFree(uintptr(unsafe.Pointer(ptr)))
-		return utf16PtrToString(ptr)
-	}
+	read := webViewString
 	failure, _ := syscall.UTF16PtrFromString("{\"printFailed\":true}")
 	finish := func(code uintptr, result unsafe.Pointer) uintptr {
 		target := w.printing

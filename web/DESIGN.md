@@ -78,7 +78,7 @@ An operator-requested connector add, edit, or remove uses that same card shape. 
 | Agents & models → Language servers | The language servers of the open chat's folder: install, recheck, program and arguments. |
 | Agents & models → Tool limits | The size limits of the built-in tools, for every agent. |
 | Credentials | Search, add and edit saved web API keys, SSH logins and provider accounts. Provider consent and sign-out stay with each account. The list leads with the saved name, use, destination and current state. |
-| Devices | Phone pairing, access grants with read or write levels, capture routes, optional email sign-in, account devices and relay usage. A pending device can be approved on its single chat-list prompt. |
+| Account & devices | Phone pairing, access grants with read or write levels, capture routes, optional email sign-in, account devices and relay usage. A pending device can be approved on its single chat-list prompt. |
 | Agents → Details | Agent identity, model assignment, opening instructions and agent reasoning preferences. Connect a model opens setup inline. Legacy model prompt templates use the documented upgrade compatibility path. |
 | Agents → Skills, Tools | Per-agent on and off, in the menus of the agent's card. The master Skills switch retains individual selections while off. |
 | Agents → Memory | Scoped memory facts, the insertion token limit and the private-write control. Shared facts remain readable. |

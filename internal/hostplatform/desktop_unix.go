@@ -51,6 +51,12 @@ func agentbWindowCloseRequested() {
 	}()
 }
 
+//export agentbBrowserFailureScript
+func agentbBrowserFailureScript(address *C.char) *C.char {
+	value, _ := json.Marshal(C.GoString(address))
+	return C.CString("dispatchEvent(new CustomEvent('desktop-browser-failed', {detail: " + string(value) + "}));")
+}
+
 func NativeWindowAvailable() (string, error) {
 	if runtime.GOOS == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return "", errors.New("no desktop display is available")

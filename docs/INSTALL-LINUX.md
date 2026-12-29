@@ -33,7 +33,7 @@ ssh -N -L 8790:127.0.0.1:8790 USER@MODEL_HOST
 
 Open the browser URL printed by agent_b on the Linux host, including its
 fragment. Keep that URL private. Add your model connection in Setup, then open
-**Settings → Devices** and scan the QR code from the phone app.
+**Settings → Account & devices** and scan the QR code from the phone app.
 
 Use **Settings → About → Updates** to install a signed update when available. The executable must belong to the account running it. A systemd user service restarts under the same unit and keeps its data directory. Builds shipped before signed updating require a manual installation once.
 

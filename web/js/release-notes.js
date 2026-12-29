@@ -1,4 +1,4 @@
-import { api, store, subscribe } from "./bus.js";
+import { store, subscribe } from "./bus.js";
 import { openCard } from "./card.js";
 import { renderMarkdown } from "./markdown.js";
 
@@ -42,12 +42,11 @@ const observer = new MutationObserver(syncNote);
 observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
 if (approval) observer.observe(approval, { attributes: true, attributeFilter: ["hidden"] });
 
-document.addEventListener("click", event => {
-  const link = event.target.closest?.("[data-release-history]");
-  if (!link || !globalThis.chrome?.webview) return;
-  event.preventDefault();
-  void api(historyURL, {}).then(() => link.dispatchEvent(new CustomEvent("release-history.opened")))
-    .catch(() => link.dispatchEvent(new CustomEvent("release-history.error", { bubbles: true })));
+globalThis.chrome?.webview?.addEventListener?.("message", event => {
+  if (event.data?.releaseHistoryOpened) document.dispatchEvent(new Event("release-history.opened"));
+  if (event.data?.desktopBrowserFailed === new URL(historyURL, location.href).href) {
+    document.dispatchEvent(new Event("release-history.error"));
+  }
 });
 
 function compareVersions(a, b) {
@@ -71,17 +70,20 @@ function showReleaseNote({ entry, skipped }) {
   link.href = historyURL;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  link.dataset.releaseHistory = "";
   const status = element("span");
   status.className = "card-status";
   status.setAttribute("role", "status");
   const card = openCard(document, { who: "Release notes", say: `Updated to ${entry.version}`, className: "card-wide release-note", content: [copy], actions: [link, status], onClose: () => {
+    document.removeEventListener("release-history.opened", opened);
+    document.removeEventListener("release-history.error", failed);
     if (note !== card) return;
     read(receipt, entry.version);
   } });
   link.addEventListener("click", () => { if (!globalThis.chrome?.webview) requestAnimationFrame(() => card.close()); });
-  link.addEventListener("release-history.opened", () => card.close());
-  link.addEventListener("release-history.error", () => { status.textContent = "Could not open GitHub Releases."; });
+  const opened = () => card.close();
+  const failed = () => { status.textContent = "Could not open GitHub Releases."; };
+  document.addEventListener("release-history.opened", opened);
+  document.addEventListener("release-history.error", failed);
   return card;
 }
 

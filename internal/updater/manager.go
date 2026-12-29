@@ -26,6 +26,11 @@ import (
 
 const LatestReleaseURL = "https://api.github.com/repos/rkclayton/agent_b/releases/latest"
 
+// ReleaseHistoryURL is the public releases page for the update source.
+func ReleaseHistoryURL() string {
+	return strings.Replace(strings.TrimSuffix(LatestReleaseURL, "/latest"), "https://api.github.com/repos/", "https://github.com/", 1)
+}
+
 const (
 	manifestName = "release.json"
 	setupName    = "Agent_b-setup.exe"

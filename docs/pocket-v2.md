@@ -33,7 +33,7 @@ A name that is not here is not accepted. "Waits" is the rule of
 [direct-transport-v1](direct-transport-v1.md) section 7.1: over the relay it is answered 409
 `direct_route_required`. The LAN counts as direct.
 
-The two switches are on the PC, in Settings › Devices under the paired phone. Both are off until
+The two switches are on the PC, in Settings › Account & devices under the paired phone. Both are off until
 the person at the PC turns them on, they belong to that pairing, and a phone cannot change them.
 
 **Unknown fields.** A request body with a field this page does not name is refused 400
@@ -78,7 +78,7 @@ Body `{}`. A phone asks after each connect. 501 means an older PC: hide the whol
 
 - `parts`: what this version of the PC can do. A phone hides a part that is missing.
 - `clipboard`, `look`: the two switches for this phone. When off, the phone shows the row with
-  "Turn on in Settings › Devices on the PC".
+  "Turn on in Settings › Account & devices on the PC".
 - `confirm`: the Settings › Permissions switch.
 
 `pocket.changed`, data `{}`, is sent when any of these or the task list changes. Ask again for

@@ -36,7 +36,7 @@ function about() {
   const tag = build.tag ? (String(build.tag).startsWith("v") ? build.tag : `v${build.tag}`) : "version unknown";
   const commit = String(build.commit || "unknown").slice(0, 7);
   const headlessInstall = store.headless ? patternGroup("This install",`${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit} · ${store.native_desktop ? "desktop" : "experimental headless"}`)}</code>`)}
-      ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer" data-release-history>GitHub Releases</a>')}
+      ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer">GitHub Releases</a>')}
       ${signInStart?.supported ? signInRow() : ""}`) : "";
   if (store.headless && !store.update?.current_version) {
     return headlessInstall + patternGroup("Updates", row("Update", store.native_desktop ? "Install the new desktop package to update." : "Download a new archive to update.")) + diagnosticsGroup();
@@ -110,7 +110,7 @@ function about() {
   const checked = update.checked_at ? new Date(update.checked_at).toLocaleString() : "never";
   const started = store.server_started_at ? new Date(store.server_started_at).toLocaleString() : "unknown";
   const install = headlessInstall || patternGroup("This install",`${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit}${build.dirty ? " · dirty" : ""} · ${signatureWord}`)}</code>`)}
-    ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer" data-release-history>GitHub Releases</a>')}
+    ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer">GitHub Releases</a>')}
     ${row("Server", `<span class="settings-server-value">server started <time class="settings-server-started">${html(started)}</time>, ${html(tag)}</span>`)}
     ${signInRow()}`);
   return install + patternGroup("Updates",`

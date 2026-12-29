@@ -137,7 +137,7 @@ export function selectSettingsSection(section, agentID = "") {
   settingsState.newModel = null; settingsState.newAgent = null;
   const [path, query] = section.split("?");
   const [requested, tab] = path.split("/");
-  const target = requested === "skills" ? "agents" : sectionAliases[requested] || requested;
+  const target = requested === "skills" ? "agents" : sectionAliases[requested.replaceAll(" ", "-")] || requested;
   if (!sectionLabels.some(([id]) => id === target)) return;
   settingsState.activeSection = target;
   if (target === "agents") {

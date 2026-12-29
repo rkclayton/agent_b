@@ -33,7 +33,7 @@ func decodePocketScreen(out []byte, encoding *base64.Encoding, at time.Time) (Po
 	var screen PocketScreen
 	if json.Unmarshal(out, &screen) != nil {
 		switch strings.TrimSpace(string(out)) {
-		case "no_screen", "screen_locked", "invalid_body":
+		case "no_screen", "screen_locked", "invalid_body", "recording_refused":
 			return screen, errors.New(strings.TrimSpace(string(out)))
 		}
 		return screen, errors.New("no_screen")

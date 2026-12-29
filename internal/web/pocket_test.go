@@ -110,6 +110,27 @@ func TestPocketTasksAndDesktop3d9(t *testing.T) {
 	f.request("task.remove", map[string]any{"id": id}, 200)
 }
 
+func TestPocketScreenRecordingRefusalSaysSo3m9(t *testing.T) {
+	f := newPhoneAccessFixture(t)
+	s := f.server
+	s.pocketDesktopOps = &pocketDesktopOps{
+		clipboardAvailable: func() bool { return true }, screenAvailable: func() bool { return true },
+		readClipboard: func() (hostplatform.PocketClipboard, error) { return hostplatform.PocketClipboard{}, nil },
+		writeClipboard: func(string) error { return nil },
+		readScreen: func(display int) (hostplatform.PocketScreen, error) {
+			return hostplatform.PocketScreen{}, fmt.Errorf("recording_refused")
+		},
+	}
+	peer := pocketPeer("fixture-phone")
+	if s.setPocketSwitch(peer, "look", true).status != 200 {
+		t.Fatal("switch save")
+	}
+	result := f.request("screen.look", map[string]any{}, 409)
+	if result["error"] != "recording_refused" {
+		t.Fatal(result)
+	}
+}
+
 func TestPocketPlaceReceiptBound3d9(t *testing.T) {
 	server := &Server{roots: RuntimeRoots{Data: t.TempDir()}}
 	folder := server.pocketFolder("places")

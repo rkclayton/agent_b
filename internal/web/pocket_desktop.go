@@ -82,6 +82,9 @@ func (s *Server) pocketDesktop(device string, request appRequestUnit) reply {
 			if err.Error() == "screen_locked" {
 				return problem(409, "screen_locked")
 			}
+			if err.Error() == "recording_refused" {
+				return problem(409, "recording_refused")
+			}
 			return problem(409, "no_screen")
 		}
 		return jsonReply(200, shot)

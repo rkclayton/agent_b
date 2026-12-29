@@ -200,7 +200,10 @@ export function loadAgentPageData() {
         records: memory.value?.records || [],
         recordCount: memory.value?.record_count || 0,
         memoryError: memory.reason?.message,
+        notesUnavailable: memory.value?.notes_unavailable,
+        recordsUnavailable: memory.value?.records_unavailable,
         owned: skills.value?.owned_skills || [],
+        ownedError: skills.reason?.message || skills.value?.owned_error,
       });
       if (settingsState.open && settingsState.activeSection === "agents") render();
     });

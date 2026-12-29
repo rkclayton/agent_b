@@ -12,12 +12,13 @@ import (
 )
 
 type SettingsRecord struct {
-	Name      string    `json:"name"`
-	Date      time.Time `json:"date"`
-	Reference string    `json:"reference"`
-	Text      string    `json:"text,omitempty"`
-	Issue     string    `json:"issue,omitempty"`
-	More      bool      `json:"more,omitempty"`
+	Name          string    `json:"name"`
+	Date          time.Time `json:"date"`
+	Reference     string    `json:"reference"`
+	Text          string    `json:"text,omitempty"`
+	Issue         string    `json:"issue,omitempty"`
+	More          bool      `json:"more,omitempty"`
+	UserRequested bool      `json:"user_requested,omitempty"`
 }
 
 func (m *Manager) settingsRecordDirs(agentID string) []string {
@@ -52,6 +53,7 @@ func (m *Manager) SettingsRecords(agentID string, bodies bool) (int, []SettingsR
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var rows []SettingsRecord
+	var readErr error
 	count := 0
 	for _, dir := range m.settingsRecordDirs(agentID) {
 		root, err := m.openSettingsRecordDir(dir)
@@ -59,12 +61,14 @@ func (m *Manager) SettingsRecords(agentID string, bodies bool) (int, []SettingsR
 			continue
 		}
 		if err != nil {
-			return 0, nil, err
+			readErr = errors.Join(readErr, err)
+			continue
 		}
 		entries, err := fs.ReadDir(root.FS(), ".")
 		if err != nil {
 			root.Close()
-			return 0, nil, err
+			readErr = errors.Join(readErr, err)
+			continue
 		}
 		for _, entry := range entries {
 			name := entry.Name()
@@ -79,7 +83,7 @@ func (m *Manager) SettingsRecords(agentID string, bodies bool) (int, []SettingsR
 		root.Close()
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
-	return count, rows, nil
+	return count, rows, readErr
 }
 
 func settingsRecord(root *os.Root, dir, file string) SettingsRecord {
@@ -87,6 +91,7 @@ func settingsRecord(root *os.Root, dir, file string) SettingsRecord {
 	page, err := settingsRecordPage(root, file)
 	if err == nil && page.Name != "" {
 		row.Name, row.Date, row.Text, row.More = page.Name, page.Modified, page.Content, page.Next != nil
+		row.UserRequested = page.UserRequested
 		return row
 	}
 	row.Name, row.Date = page.Name, page.Modified
@@ -97,6 +102,7 @@ func settingsRecord(root *os.Root, dir, file string) SettingsRecord {
 			sidecar.Close()
 			if headerErr == nil && info.Name != "" {
 				row.Name, row.Date = info.Name, info.Modified
+				row.UserRequested = info.UserRequested
 			}
 		}
 	}

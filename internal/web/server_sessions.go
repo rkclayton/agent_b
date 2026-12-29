@@ -329,21 +329,16 @@ func (s *Server) agentMemoryShared(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && r.URL.Query().Get("view") == "facts" {
 		agentID := r.URL.Query().Get("agent_id")
 		workspace := s.memoryViewFolder(agentID, r.URL.Query().Get("session_id"))
+		if mode := r.URL.Query().Get("records"); mode == "count" || mode == "body" {
+			s.settingsMemoryView(w, agentID, workspace, mode == "body")
+			return
+		}
 		facts, err := s.memoryState.Facts(agentID, workspace, true)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error(), "memory")
 			return
 		}
-		view := map[string]any{"facts": facts, "notes": memory.ShareableFacts(agentID, facts)}
-		if mode := r.URL.Query().Get("records"); mode == "count" || mode == "body" {
-			count, records, err := s.memoryState.SettingsRecords(agentID, mode == "body")
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "The stored records could not be listed.", "memory")
-				return
-			}
-			view["record_count"], view["records"] = count, records
-		}
-		writeJSON(w, http.StatusOK, view)
+		writeJSON(w, http.StatusOK, map[string]any{"facts": facts, "notes": memory.ShareableFacts(agentID, facts)})
 		return
 	}
 	notes, err := s.memoryState.ShareableNotes()
@@ -352,6 +347,37 @@ func (s *Server) agentMemoryShared(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"notes": notes})
+}
+
+func (s *Server) settingsMemoryView(w http.ResponseWriter, agentID, folder string, bodies bool) {
+	facts, unreadable, factErr := s.memoryState.SettingsFacts(agentID, folder)
+	if facts == nil {
+		facts = []memory.Fact{}
+	}
+	names := make(map[string]string)
+	for _, agent := range s.ConfigSnapshot().Agents {
+		names[agent.OwnerID] = agent.Name
+	}
+	for i := range facts {
+		fact := &facts[i]
+		fact.UserRequested = fact.UserRequested || fact.Author == ""
+		if !fact.UserRequested {
+			fact.SavedBy = names[fact.Author]
+			if fact.SavedBy == "" {
+				fact.SavedBy = "a former agent"
+			}
+		}
+	}
+	view := map[string]any{"facts": facts, "notes": memory.ShareableFacts(agentID, facts)}
+	if factErr != nil || len(unreadable) > 0 {
+		view["notes_unavailable"] = true
+	}
+	count, records, err := s.memoryState.SettingsRecords(agentID, bodies)
+	if err != nil {
+		view["records_unavailable"] = true
+	}
+	view["record_count"], view["records"] = count, records
+	writeJSON(w, http.StatusOK, view)
 }
 
 func (s *Server) memoryViewFolder(agentID, sessionID string) string {

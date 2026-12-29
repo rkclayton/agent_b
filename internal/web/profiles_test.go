@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -98,6 +99,95 @@ func TestSettingsShowsAndRemovesAgentRecords742(t *testing.T) {
 	if count != 2 || len(records) != 2 || records[0].Name != "Fixture handoff" || records[0].Issue == "" || records[1].Text != "This record can be read." {
 		t.Fatalf("read error hid saved records: %d %+v", count, records)
 	}
+}
+
+func TestSettingsMemoryOriginFollowsTheRememberArgument744(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	bus := events.NewBus()
+	server := newTestServer(t, &cfg, filepath.Join(root, "harness.json"), root, RuntimeRoots{Data: root, Profile: root}, bus)
+	memories := memory.New(root, server.ConfigSnapshot, nil)
+	server.SetWorkspaceState(nil, memories)
+	profile := server.ConfigSnapshot().Agents[0]
+	chat := &session.Session{ID: "fixture", AgentID: profile.StableID(), OwnerID: profile.OwnerID, Workspace: root}
+	remember := tools.NewRemember(memories, bus)
+	for _, args := range []map[string]any{
+		{"destination": "memory", "note": "Use ISO dates in reports", "user_requested": true},
+		{"destination": "memory", "note": "Reconcile the report total"},
+		{"destination": "record", "name": "Requested handoff", "note": "Include the draft", "user_requested": true},
+		{"destination": "record", "name": "Learned workflow", "note": "Check the manifest"},
+	} {
+		if _, err := remember.Call(t.Context(), chat, args); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := memories.WriteNote(memories.SharedPath(), memory.Write{Note: "Operator's own note", Scope: "user"}); err != nil {
+		t.Fatal(err)
+	}
+	otherStore := filepath.Join(memories.Dir(), "owners", profile.OwnerID, "notes.md.records")
+	if err := os.WriteFile(otherStore, []byte("not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	server.settingsMemoryView(w, profile.StableID(), "", true)
+	var result struct {
+		Facts              []memory.Fact
+		Records            []memory.SettingsRecord
+		RecordsUnavailable bool `json:"records_unavailable"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || w.Code != 200 || !result.RecordsUnavailable {
+		t.Fatalf("memory view %d: %s (%v)", w.Code, w.Body, err)
+	}
+	origins := make(map[string]bool)
+	for _, fact := range result.Facts {
+		origins[fact.Text] = fact.UserRequested
+		if fact.Text == "Reconcile the report total" && fact.SavedBy != profile.Name {
+			t.Fatalf("saved by %q instead of %q", fact.SavedBy, profile.Name)
+		}
+	}
+	for _, record := range result.Records {
+		origins[record.Name] = record.UserRequested
+	}
+	want := map[string]bool{"Use ISO dates in reports": true, "Reconcile the report total": false, "Operator's own note": true, "Requested handoff": true, "Learned workflow": false}
+	if !maps.Equal(origins, want) {
+		t.Fatalf("memory origins %+v, want %+v", origins, want)
+	}
+}
+
+func TestOwnedSkillMenuSwitchOnlyChangesTheOwnedSkill744(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	path := filepath.Join(root, "harness.json")
+	server := newTestServer(t, &cfg, path, root, RuntimeRoots{Data: root, Profile: root}, events.NewBus())
+	server.SetWorkspaceState(nil, memory.New(root, server.ConfigSnapshot, nil))
+	profile := server.ConfigSnapshot().Agents[0]
+	owner := skills.OwnerRoot(server.agentSkillsBase(), profile.OwnerID)
+	const name = "report-check"
+	if _, err := skills.WriteOwned(owner, name, "---\nname: report-check\ndescription: Agent checklist\n---\nCheck the report.\n"); err != nil {
+		t.Fatal(err)
+	}
+	shared := filepath.Join(server.profileRoot(), "skills", name)
+	if err := os.MkdirAll(shared, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shared, "SKILL.md"), []byte("---\nname: report-check\ndescription: Shared checklist\n---\nShared instructions.\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	toggle := func(enabled bool) {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"action": "enable", "name": skills.OwnedSettingPrefix + name, "agent_id": profile.StableID(), "enabled": enabled})
+		w := httptest.NewRecorder()
+		server.skillsEndpoint(w, httptest.NewRequest("POST", "/api/skills", strings.NewReader(string(body))))
+		if w.Code != 200 {
+			t.Fatalf("skill switch %d: %s", w.Code, w.Body)
+		}
+		index := server.Index(profile.StableID())
+		if strings.Contains(index, "Agent checklist") != enabled || !strings.Contains(index, "Shared checklist") {
+			t.Fatalf("skill switch changed the wrong index: %s", index)
+		}
+	}
+	toggle(false)
+	toggle(true)
 }
 
 func TestAgentOwnedSkillsAndInstructionApproval3aj(t *testing.T) {

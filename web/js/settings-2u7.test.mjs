@@ -38,9 +38,10 @@ test("an added skill can be removed and a shipped one cannot", () => {
 });
 
 test("a skill an agent wrote is shared or deleted for that agent", () => {
-  const page = renderSkillsGroup({ ...helpers, store, agentData: new Map([["review", { owned: [{ name: "own" }] }]]) });
+  const page = renderSkillsGroup({ ...helpers, store, agentData: new Map([["review", { owned: [{ name: "own", description: "Review documents" }] }]]) });
   for (const action of ["owned-share", "owned-delete"]) assert.match(row(page, "own"), new RegExp(`data-action="${action}"[^>]*data-agent-id="review" data-id="own"`));
-  assert.match(row(page, "own"), /Written by Review/);
+  assert.match(page, /Written by Review<\/h4>[^]*Review documents[^]*Added by you<\/h4>[^]*Included with agent_b/);
+  assert.doesNotMatch(row(page, "own"), /Written by Review/);
 });
 
 test("a broken skill and a capture folder that is missing say so", () => {

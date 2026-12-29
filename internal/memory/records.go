@@ -20,9 +20,10 @@ import (
 // Each record is independently readable and removable. Its first line contains
 // the directory entry; everything following the newline is the original body.
 type RecordInfo struct {
-	Name      string    `json:"name"`
-	Modified  time.Time `json:"modified"`
-	Untrusted bool      `json:"untrusted,omitempty"`
+	Name          string    `json:"name"`
+	Modified      time.Time `json:"modified"`
+	Untrusted     bool      `json:"untrusted,omitempty"`
+	UserRequested bool      `json:"user_requested,omitempty"`
 }
 
 func recordFile(dir, name string) (string, error) {
@@ -49,7 +50,7 @@ func recordHeader(reader *bufio.Reader) (RecordInfo, error) {
 
 // Copy through a temporary file so a failed append or replacement leaves the
 // previously saved record intact. Callers serialize writes with Manager.mu.
-func writeRecord(dir, name, body, operation string, untrusted bool) (string, error) {
+func writeRecord(dir, name, body, operation string, untrusted bool, requested *bool) (string, error) {
 	path, err := recordFile(dir, name)
 	if err != nil {
 		return "", err
@@ -80,8 +81,12 @@ func writeRecord(dir, name, body, operation string, untrusted bool) (string, err
 		} else {
 			result = "replaced"
 		}
+		info.UserRequested = previous.UserRequested
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
+	}
+	if requested != nil {
+		info.UserRequested = *requested
 	}
 	tmp, err := os.CreateTemp(dir, ".record-*")
 	if err != nil {
@@ -134,10 +139,10 @@ func (m *Manager) recordsDir(agentID string) string {
 func (m *Manager) SaveRecord(agentID, name, body, operation string, untrusted bool) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return writeRecord(m.recordsDir(agentID), name, body, operation, untrusted)
+	return writeRecord(m.recordsDir(agentID), name, body, operation, untrusted, nil)
 }
 
-func (m *Manager) SaveKeepRecord(agentID, layer, name, body, operation string, untrusted, automatic bool) (string, error) {
+func (m *Manager) SaveKeepRecord(agentID, layer, name, body, operation string, untrusted, automatic bool, requested *bool) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	dir := m.recordsDir(agentID)
@@ -155,7 +160,7 @@ func (m *Manager) SaveKeepRecord(agentID, layer, name, body, operation string, u
 			name += " " + factDigest(body)
 		}
 	}
-	result, err := writeRecord(dir, name, body, operation, untrusted)
+	result, err := writeRecord(dir, name, body, operation, untrusted, requested)
 	return fmt.Sprintf("%s record %q", result, name), err
 }
 
@@ -570,7 +575,8 @@ func archiveMemoryLine(dir, line string) (string, error) {
 		}
 		f, err := os.Open(path)
 		if errors.Is(err, os.ErrNotExist) {
-			_, err = writeRecord(dir, name, note.Text, "", note.UntrustedInTurn)
+			requested := fact.UserRequested || fact.Author == ""
+			_, err = writeRecord(dir, name, note.Text, "", note.UntrustedInTurn, &requested)
 			return name, err
 		}
 		if err != nil {
@@ -587,7 +593,7 @@ func archiveMemoryLine(dir, line string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if string(data) == note.Text && info.Untrusted == note.UntrustedInTurn {
+		if string(data) == note.Text && info.Untrusted == note.UntrustedInTurn && info.UserRequested == (fact.UserRequested || fact.Author == "") {
 			return name, nil
 		}
 		name = storedNoteName(fact.Subject, note.Text) + " " + factDigest(line)

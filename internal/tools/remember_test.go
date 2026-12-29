@@ -424,7 +424,8 @@ func TestRememberToolsBlockByteDelta(t *testing.T) {
 	// Item 35v describes note, project and replaces and removes repeated usage guidance.
 	// Item 37b adds the verified project evidence selector.
 	// Item 3ak describes which facts belong in shared memory and what an agent keeps for itself.
-	const wantDelta = 1370
+	// Block 744 adds the optional user-requested origin bit.
+	const wantDelta = 1468
 	if delta := len(after) - len(before); delta != wantDelta {
 		t.Fatalf("remember tools-block byte delta=%d, want %d", delta, wantDelta)
 	}

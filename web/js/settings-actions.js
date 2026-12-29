@@ -334,7 +334,8 @@ export async function runAction(event, button, action, id) {
     errors.delete(key);
     const enabled = button.dataset.value === "true";
     const agent = (store.config.agents || []).find(item => agentKey(item) === agent_id);
-    const saved = pause ? !!agent?.skills?.[id]?.capture_paused : !!(agent?.skills?.[id]?.enabled ?? store.skills?.find(item => item.name === id)?.enabled);
+    const saved = pause ? !!agent?.skills?.[id]?.capture_paused :
+      !!(agent?.skills?.[id]?.enabled ?? (button.dataset.owned ? true : store.skills?.find(item => item.name === id)?.enabled));
     stageAction(key, saved, enabled, () => api("/api/skills", { action: pause ? action : "enable", name: id, agent_id, enabled }));
     return render();
   }

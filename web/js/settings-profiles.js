@@ -1,5 +1,6 @@
 import { agentKey, modelChoice } from "./panel-lifetime.js";
 import { patternGroup } from "./settings-pattern.js";
+import { renderAgentSkillMenu } from "./settings-skills.js";
 
 let html, attr, store, errors;
 
@@ -13,7 +14,8 @@ export function renderProfilesPage(context) {
     const data = field => `data-agent-id="${attr(id)}" data-agent-field="${field}"`;
     const cardData = context.agentData?.get(id) || {};
     const count = Array.isArray(cardData.facts) ? cardData.facts.length + (cardData.recordCount || 0) : null;
-    const notes = cardData.memoryError ? "Unavailable" : count === null ? "…" : `${count} ${count === 1 ? "note" : "notes"}`;
+    const partialCount = cardData.notesUnavailable || cardData.recordsUnavailable;
+    const notes = cardData.memoryError ? "Unavailable" : count === null ? "…" : `${partialCount ? "At least " : ""}${count} ${count === 1 ? "note" : "notes"}`;
     const toggle = (field, label, saved) => {
       const on = !!value(field, saved);
       return `<button type="button" role="switch" aria-label="${label}" aria-checked="${on}" class="switch ${on ? "on" : ""}" data-action="agent-card-toggle" data-id="${attr(id)}" data-field="${field}" data-value="${!on}" ${store.replay || (field==="private" && builtIn) ? "disabled" : ""}></button>`;
@@ -22,9 +24,7 @@ export function renderProfilesPage(context) {
     const names = [...new Set([...tools, ...(agent.toolset || [])])];
     const selectedTools = value("tools",agent.toolset || []);
     const toolMenu = `<button type="button" data-action="setting-menu-toggle" data-id="${attr(id)}-tools" data-agent-field="tools" data-agent-id="${attr(id)}" aria-label="Tools" aria-expanded="false">${selectedTools.length===names.length?"all ":""}${selectedTools.length} ▾</button><div class="setting-menu shell-menu agent-capability-menu" hidden>${names.map(name=>`<label><input type="checkbox" data-agent-tool="${attr(name)}" data-agent-id="${attr(id)}" ${selectedTools.includes(name)?"checked":""} ${disabled?"disabled":""}>${html(name)}</label>`).join("")}</div>`;
-    const skills = Object.entries(Object.fromEntries([...(store.skills || []).map(skill=>[skill.name,skill]),...Object.entries(agent.skills || {})])).map(([name, skill]) => `<div>${html(name)} <button type="button" role="switch" aria-label="${attr(name)}" aria-checked="${context.pendingValue(`${id}:skill:${name}`,skill.enabled !== false)}" class="switch ${context.pendingValue(`${id}:skill:${name}`,skill.enabled !== false) ? "on" : ""}" data-action="skill-toggle" data-agent-id="${attr(id)}" data-id="${attr(name)}" data-value="${!context.pendingValue(`${id}:skill:${name}`,skill.enabled !== false)}"></button><button type="button" data-action="capture-pause" data-agent-id="${attr(id)}" data-id="${attr(name)}" data-value="${!context.pendingValue(`${id}:capture-pause:${name}`,!!skill.capture_paused)}">${context.pendingValue(`${id}:capture-pause:${name}`,!!skill.capture_paused)?"Resume learning":"Pause learning"}</button></div>`).join("");
-    const skillCount = Object.entries(Object.fromEntries([...(store.skills || []).map(skill=>[skill.name,skill]),...Object.entries(agent.skills || {})])).filter(([name,skill])=>context.pendingValue(`${id}:skill:${name}`,skill.enabled!==false)).length;
-    const skillMenu = `<button type="button" data-action="setting-menu-toggle" data-id="${attr(id)}-skills" data-agent-skills="${attr(id)}" data-agent-field="skills_disabled" data-agent-id="${attr(id)}" aria-label="Skills" aria-expanded="false">${value("skills_disabled",agent.skills_disabled)?"off":`on · ${skillCount}`} ▾</button><div class="setting-menu shell-menu agent-capability-menu" hidden><div>Disable skills ${toggle("skills_disabled","Disable skills",agent.skills_disabled)}</div>${skills}</div>`;
+    const skillMenu = renderAgentSkillMenu({ id, agent, cardData, context, master: toggle("skills_disabled", "Disable skills", agent.skills_disabled), html, attr });
     const row = context.row;
     const name = builtIn ? `<strong>${html(agent.name)}</strong>` : `<input aria-label="Name" class="setting-input" ${data("name")} value="${attr(value("name",agent.name))}" ${disabled ? "disabled" : ""}>`;
     return `<section class="settings-pattern-card agent-settings-card" data-agent-card="${attr(id)}"><header class="agent-settings-header">${name}${builtIn?"":`<button type="button" data-action="agent-card-delete" data-id="${attr(id)}" aria-label="Remove ${attr(agent.name)}">Remove</button>`}</header>
@@ -34,7 +34,9 @@ export function renderProfilesPage(context) {
   }).join("");
   const selected = context.memoryAgent;
   const cardData = context.agentData?.get(selected);
-  return patternGroup("Agents",rows, '<button type="button" data-action="agent-add">Add agent</button>')+ (selected ? renderAgentMemory({...context,selectedAgent:selected,memoryFacts:cardData?.facts,shareableNotes:cardData?.notes || [],records:cardData?.records || [],memoryError:cardData?.memoryError}) : "");
+  const selectedName = agents.find(agent => agentKey(agent) === selected)?.name || selected;
+  return patternGroup("Agents",rows, '<button type="button" data-action="agent-add">Add agent</button>') +
+    (selected ? renderAgentMemory(selected, selectedName, cardData) : "");
 }
 
 // item 3bz: every model is listed; picking one makes it the default of the agent
@@ -45,21 +47,37 @@ function defaultModel(agent, id, value, data) {
   return `<select aria-label="Default model" class="setting-input" ${data("default_model")} ${store.replay ? "disabled" : ""}>${none}${connections.map(connection => `<option value="${attr(connection.id)}" ${connection.id === chosen ? "selected" : ""}>${html(modelChoice(connection).name || connection.id)}</option>`).join("")}</select>`;
 }
 
-function renderAgentMemory(context) {
-  const facts = context.memoryFacts;
-  const moveIndex = new Map((context.shareableNotes || []).map((note, index) => [note.reference, index]));
-  if (errors.has("profiles")) return `<div class="alarm" role="alert">${html(errors.get("profiles"))}</div>`;
-  if (context.memoryError) return `<div class="alarm" role="alert">${html(context.memoryError)}</div>`;
+function renderAgentMemory(agent, name, { facts, notes, records = [], memoryError, notesUnavailable, recordsUnavailable } = {}) {
+  const moveIndex = new Map((notes || []).map((note, index) => [note.reference, index]));
+  const alarm = message => `<div class="alarm" role="alert">${html(message)}</div>`;
+  const actionError = errors.has("profiles") ? alarm(errors.get("profiles")) : "";
+  if (memoryError) return actionError + alarm(memoryError);
   if (!Array.isArray(facts)) return '<div class="settings-note" role="status">Loading memory…</div>';
-  if (!facts.length && !context.records.length) return '<div class="settings-note">No memory for this agent.</div>';
-  const records = context.records.length ? '<tr class="memory-subject"><th scope="rowgroup" colspan="4">Stored records</th></tr>' +
-    context.records.map(record => {
-      const date = record.date && !record.date.startsWith("0001-") ? new Date(record.date).toLocaleString() : "—";
-      const text = record.issue || record.text || "";
-      const suffix = record.more ? "…" : "";
-      return `<tr class="profile-memory-note"><td>${html(date)}</td><td>Agent owned</td><td><strong>${html(record.name)}</strong> ${html(text + suffix)}</td><td>${removeMemoryButton(record.reference, context.selectedAgent)}</td></tr>`;
-    }).join("") : "";
-  return `<div class="profile-memory-block"><table class="profile-memory-table"><thead><tr><th>Date</th><th>Scope</th><th>Fact</th><th>Actions</th></tr></thead><tbody>${groupedFacts(facts, moveIndex, context.selectedAgent)}${records}</tbody></table></div>`;
+  const readErrors = (notesUnavailable ? alarm("Some memory notes could not be read.") : "") +
+    (recordsUnavailable ? alarm("Some stored records could not be listed.") : "");
+  if (!facts.length && !records.length) return actionError + (readErrors || '<div class="settings-note">No memory for this agent.</div>');
+  const saved = new Map();
+  const requested = { facts: [], records: [] };
+  const origin = (entry, by) => {
+    if (entry.user_requested) return requested;
+    if (!saved.has(by)) saved.set(by, { facts: [], records: [] });
+    return saved.get(by);
+  };
+  for (const fact of facts) origin(fact, fact.saved_by || name).facts.push(fact);
+  for (const record of records) origin(record, name).records.push(record);
+  const groups = [...saved].map(([by, items]) => renderMemoryGroup(`Saved by ${by}`, items, moveIndex, agent));
+  if (requested.facts.length || requested.records.length) groups.push(renderMemoryGroup("You asked for", requested, moveIndex, agent));
+  return actionError + readErrors + `<div class="profile-memory-block"><table class="profile-memory-table"><thead><tr><th>Date</th><th>Scope</th><th>Fact</th><th>Actions</th></tr></thead>${groups.join("")}</table></div>`;
+}
+
+function renderMemoryGroup(label, items, moveIndex, agent) {
+  const records = items.records.map(record => {
+    const date = record.date && !record.date.startsWith("0001-") ? new Date(record.date).toLocaleDateString() : "—";
+    const text = record.issue || record.text || "";
+    const suffix = record.more ? "…" : "";
+    return `<tr class="profile-memory-note"><td>${html(date)}</td><td>Stored record</td><td><strong>${html(record.name)}</strong> ${html(text + suffix)}</td><td>${removeMemoryButton(record.reference, agent)}</td></tr>`;
+  }).join("");
+  return `<tbody><tr class="setting-origin memory-origin"><th scope="rowgroup" colspan="4">${html(label)}</th></tr>${groupedFacts(items.facts, moveIndex, agent)}${records}</tbody>`;
 }
 
 function moveMemoryButton(index, agent) {

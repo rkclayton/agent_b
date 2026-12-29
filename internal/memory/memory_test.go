@@ -293,7 +293,7 @@ func TestPrivateMemoryRequiresProvenOwner367(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacyRecords := filepath.Join(m.Dir(), "records", fmt.Sprintf("%x", sha256.Sum256([]byte("writer"))))
-	if _, err := writeRecord(legacyRecords, "Unproven", "legacy record", "", false); err != nil {
+	if _, err := writeRecord(legacyRecords, "Unproven", "legacy record", "", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := m.MigrateRecords(); err != nil {

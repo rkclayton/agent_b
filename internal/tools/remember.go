@@ -49,6 +49,7 @@ func (*Remember) Schema() map[string]any {
 		"type": "object",
 		"properties": map[string]any{
 			"note":              map[string]any{"description": "Text to save. An empty string with a reference removes that note.", "type": "string"},
+			"user_requested":    map[string]any{"description": "True only if the user asked you to save this.", "type": "boolean"},
 			"destination":       map[string]any{"type": "string", "enum": []string{"memory", "record"}, "description": "Memory for a standing rule or lasting fact. Record for a subject or unclear request."},
 			"name":              map[string]any{"type": "string", "description": "Name for a stored record, used to open it in a later chat."},
 			"operation":         map[string]any{"type": "string", "enum": []string{"append", "replace"}, "description": "How to update an existing named record."},
@@ -81,6 +82,10 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		return "", fmt.Errorf("%w: select an agent for this chat before saving memory", memory.ErrInvalidWrite)
 	}
 	note, _ := args["note"].(string)
+	var requested *bool
+	if value, ok := args["user_requested"].(bool); ok {
+		requested = &value
+	}
 	reference := strings.TrimSpace(stringValue(args["reference"], ""))
 	if evidence := strings.TrimSpace(stringValue(args["verified_evidence"], "")); evidence != "" {
 		if strings.TrimSpace(note) != "" || reference != "" {
@@ -166,7 +171,7 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		if _, legacy := args["scope"]; legacy && destination == "" {
 			legacyPath = path
 		}
-		result, err := r.memory.SaveKeepRecord(owner, legacyPath, name, note, stringValue(args["operation"], ""), s.UntrustedInTurn(), args["name"] == nil && args["subject"] == nil)
+		result, err := r.memory.SaveKeepRecord(owner, legacyPath, name, note, stringValue(args["operation"], ""), s.UntrustedInTurn(), args["name"] == nil && args["subject"] == nil, requested)
 		if err != nil {
 			return "", err
 		}
@@ -194,6 +199,7 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		Fact:            strings.TrimSpace(stringValue(args["fact"], "")),
 		Reference:       reference,
 		Author:          owner,
+		UserRequested:   requested,
 		Run:             s.Run.LastRunID,
 		Chat:            s.ID,
 		Turn:            s.Run.Turn,

@@ -1965,7 +1965,7 @@ test("Always allowed lists exact target types and revoke one or all", async ({},
   } finally { await f.stop(); }
 });
 
-test("Memory groups current facts and opens a single fact's dated history", async ({}, testInfo) => {
+test("Memory groups current facts and shows their dated history", async ({}, testInfo) => {
   const data = join(root, "data-facts"), directory = join(data, "memory");
   await mkdir(directory, { recursive: true });
   const row = (id, subject, key, note, history = []) => {
@@ -1980,16 +1980,12 @@ test("Memory groups current facts and opens a single fact's dated history", asyn
   const f = await start({ exe: join(root, "Agent_b.exe"), appRoot: repo, data, memoryEnabled: true });
   try {
     const page = await f.context.newPage({ viewport: { width: 1280, height: 860 } });
-    await page.goto(`${f.base}/chat?setup=skip`);
-    await toggleSettings(page);
-    await page.locator('.settings-nav [data-id="agents"]').click();
-    await page.locator('[data-action="agent-tab"][data-id="memory"]').click();
+    await page.goto(`${f.base}/chat?setup=skip#settings/agents`);
+    await page.locator("[data-agent-card=ui]").getByRole("button", { name: "View", exact: true }).click();
     const table = page.locator(".profile-memory-table");
+    await expect(table.locator(".memory-origin")).toHaveText(["You asked for"]);
     await expect(table.locator(".memory-subject")).toHaveText(["Gateway", "Reports"]);
     await expect(table).toContainText("gateway-current.example.test");
-    await expect(table).not.toContainText("gateway-old.example.test");
-    const history = table.getByRole("button", { name: "History (1)" });
-    await history.click();
     await expect(table.locator(".memory-revisions")).toContainText("gateway-old.example.test");
     await expect(table.locator(".memory-revisions time")).toHaveAttribute("datetime", "2026-11-27T12:00:00Z");
     for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {

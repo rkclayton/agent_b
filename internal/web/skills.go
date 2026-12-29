@@ -56,7 +56,7 @@ func (s *Server) skillCatalog(agentID string) ([]skills.Skill, string) {
 	s.mu.Unlock()
 	list, block := skills.Scan(filepath.Join(root, "skills"), filepath.Join(root, "skill-state"), settings)
 	if agent, ok := s.ConfigSnapshot().Agent(agentID); ok {
-		_, ownedBlock := skills.OwnedCatalog(skills.OwnerRoot(s.agentSkillsBase(), agent.OwnerID))
+		_, ownedBlock, _ := skills.ReadOwnedCatalog(skills.OwnerRoot(s.agentSkillsBase(), agent.OwnerID), settings)
 		if ownedBlock != "" {
 			block = strings.TrimSpace(block + "\n\n" + ownedBlock)
 		}
@@ -125,7 +125,8 @@ func (s *Server) changeOwnedSkill(ctx context.Context, owner, chatID, action, na
 	}
 	root := skills.OwnerRoot(s.agentSkillsBase(), owner)
 	s.mu.Lock()
-	if _, ok := s.cfg.AgentByOwnerID(owner); !ok {
+	profile, ok := s.cfg.AgentByOwnerID(owner)
+	if !ok {
 		s.mu.Unlock()
 		return "", "", errors.New("this chat's agent was deleted")
 	}
@@ -141,6 +142,9 @@ func (s *Server) changeOwnedSkill(ctx context.Context, owner, chatID, action, na
 		result, path = change+" skill "+name, filepath.Join(root, name, "SKILL.md")
 	case "delete":
 		err = skills.RemoveOwned(root, name)
+		if err == nil {
+			err = s.forgetOwnedSkillSettingLocked(profile.StableID(), name)
+		}
 		result, learned = "Deleted skill "+name, "skill removed"
 	default:
 		err = errors.New("expected write, delete, or propose_instructions")
@@ -283,7 +287,11 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 		}
 		value := settings[request.Name]
 		value.Enabled = request.Enabled
-		settings[request.Name] = value
+		if strings.HasPrefix(request.Name, skills.OwnedSettingPrefix) && request.Enabled {
+			delete(settings, request.Name)
+		} else {
+			settings[request.Name] = value
+		}
 	case "import":
 		var value config.SkillSetting
 		request.Path = normalizeSkillImportPath(request.Path)
@@ -416,6 +424,10 @@ func (s *Server) ownedSkillSettings(w http.ResponseWriter, request skillRequest)
 	default:
 		err = errors.New("unknown owned skill action")
 	}
+	if err == nil && request.Action != "owned-list" {
+		err = s.forgetOwnedSkillSettingLocked(request.AgentID, request.Name)
+	}
+	settings := s.agentSkillSettingsCopyLocked(request.AgentID)
 	s.mu.Unlock()
 	if err != nil {
 		writeError(w, 400, err.Error(), "skills")
@@ -427,8 +439,22 @@ func (s *Server) ownedSkillSettings(w http.ResponseWriter, request skillRequest)
 	case "owned-share":
 		s.Learned(agent.OwnerID, "skill moved to shared", request.Name, "")
 	}
-	list, _ := skills.OwnedCatalog(root)
-	writeJSON(w, 200, map[string]any{"owned_skills": list})
+	list, _, readErr := skills.ReadOwnedCatalog(root, settings)
+	answer := map[string]any{"owned_skills": list}
+	if readErr != nil {
+		answer["owned_error"] = "Some skills written by this agent could not be read."
+	}
+	writeJSON(w, 200, answer)
+}
+
+func (s *Server) forgetOwnedSkillSettingLocked(agentID, name string) error {
+	settings := s.agentSkillSettingsLocked(agentID)
+	key := skills.OwnedSettingPrefix + name
+	if _, found := settings[key]; !found {
+		return nil
+	}
+	delete(settings, key)
+	return s.saveProfileConfig(*s.cfg)
 }
 
 func (s *Server) setAgentSkillsMaster(w http.ResponseWriter, id string, enabled bool) {

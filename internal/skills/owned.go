@@ -15,6 +15,7 @@ import (
 
 const ownedSkillLimit = 64
 const ownedSkillBytes = 64 * 1024
+const OwnedSettingPrefix = "owned/"
 
 // OwnerRoot is beside the stable owner's memory file.
 func OwnerRoot(owners, owner string) string {
@@ -25,20 +26,31 @@ func OwnerRoot(owners, owner string) string {
 }
 
 func OwnedCatalog(root string) ([]Skill, string) {
+	list, block, _ := ReadOwnedCatalog(root, nil)
+	return list, block
+}
+
+func ReadOwnedCatalog(root string, settings map[string]Setting) ([]Skill, string, error) {
 	if root == "" {
-		return nil, ""
+		return nil, "", nil
 	}
 	owned, err := openOwnedDirectory(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, "", nil
+	}
 	if err != nil {
-		return nil, ""
+		return nil, "", err
 	}
 	defer owned.Close()
 	directory, err := owned.Open(".")
 	if err != nil {
-		return nil, ""
+		return nil, "", err
 	}
-	entries, _ := directory.ReadDir(ownedSkillLimit)
+	entries, readErr := directory.ReadDir(ownedSkillLimit)
 	_ = directory.Close()
+	if errors.Is(readErr, io.EOF) {
+		readErr = nil
+	}
 	var list []Skill
 	for _, entry := range entries {
 		name := entry.Name()
@@ -48,27 +60,34 @@ func OwnedCatalog(root string) ([]Skill, string) {
 		relative := filepath.Join(name, "SKILL.md")
 		file, err := owned.Open(relative)
 		if err != nil {
+			readErr = errors.Join(readErr, err)
 			continue
 		}
 		body, err := io.ReadAll(io.LimitReader(file, ownedSkillBytes+1))
 		_ = file.Close()
 		declared, description, exclusion, _, reason := frontmatter(string(body))
 		if err == nil && len(body) <= ownedSkillBytes && declared == name && reason == "" {
-			list = append(list, Skill{Name: name, Description: description, Exclusion: exclusion, Path: filepath.Join(root, relative), Valid: true, Enabled: true, Source: "written by this agent"})
+			setting, configured := settings[OwnedSettingPrefix+name]
+			list = append(list, Skill{Name: name, Description: description, Exclusion: exclusion, Path: filepath.Join(root, relative), Valid: true, Enabled: !configured || setting.Enabled, Source: "written by this agent"})
+		} else {
+			readErr = errors.Join(readErr, errors.New("invalid owned skill"))
 		}
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Name < list[j].Name })
 	var lines []string
 	for index := range list {
 		skill := &list[index]
+		if !skill.Enabled {
+			continue
+		}
 		line := strings.Replace(promptIndexLine(*skill), "skill:/"+skill.Name+"/SKILL.md", filepath.ToSlash(skill.Path), 1)
 		skill.IndexTokens = estimateTokens(line)
 		lines = append(lines, line)
 	}
 	if len(lines) == 0 {
-		return list, ""
+		return list, "", readErr
 	}
-	return list, "## Your skills\n" + strings.Join(lines, "\n")
+	return list, "## Your skills\n" + strings.Join(lines, "\n"), readErr
 }
 
 // WriteOwned changes only the named SKILL.md. The owning server serializes

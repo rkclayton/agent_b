@@ -36,12 +36,13 @@ type Revision struct {
 type factRecord struct {
 	// Author is the permanent owner id of the agent that wrote the note. A note
 	// without one is the operator's (item 3am).
-	Author       string        `json:"author,omitempty"`
-	ID           string        `json:"id"`
-	Subject      string        `json:"subject,omitempty"`
-	Key          string        `json:"key,omitempty"`
-	History      []Revision    `json:"history,omitempty"`
-	Verification *Prerequisite `json:"verification,omitempty"`
+	Author        string        `json:"author,omitempty"`
+	UserRequested bool          `json:"user_requested,omitempty"`
+	ID            string        `json:"id"`
+	Subject       string        `json:"subject,omitempty"`
+	Key           string        `json:"key,omitempty"`
+	History       []Revision    `json:"history,omitempty"`
+	Verification  *Prerequisite `json:"verification,omitempty"`
 }
 
 type Prerequisite struct {
@@ -65,14 +66,16 @@ func (p Prerequisite) EvidenceReference() string {
 
 type Fact struct {
 	Note
-	Reference    string        `json:"reference,omitempty"`
-	Layer        string        `json:"layer"`
-	Subject      string        `json:"subject,omitempty"`
-	Key          string        `json:"key,omitempty"`
-	History      []Revision    `json:"history,omitempty"`
-	Verification *Prerequisite `json:"verification,omitempty"`
-	Author       string        `json:"-"`
-	Line         string        `json:"-"`
+	Reference     string        `json:"reference,omitempty"`
+	Layer         string        `json:"layer"`
+	Subject       string        `json:"subject,omitempty"`
+	Key           string        `json:"key,omitempty"`
+	History       []Revision    `json:"history,omitempty"`
+	Verification  *Prerequisite `json:"verification,omitempty"`
+	Author        string        `json:"-"`
+	UserRequested bool          `json:"user_requested,omitempty"`
+	SavedBy       string        `json:"saved_by,omitempty"`
+	Line          string        `json:"-"`
 }
 
 type factLayer struct{ path, label string }
@@ -140,17 +143,31 @@ func (m *Manager) visibleFactLayers(agentID, workspace string) ([]factLayer, err
 }
 
 func (m *Manager) Facts(agentID, workspace string, history bool) ([]Fact, error) {
+	facts, _, err := m.readFacts(agentID, workspace, history, false)
+	return facts, err
+}
+
+func (m *Manager) SettingsFacts(agentID, workspace string) ([]Fact, []string, error) {
+	return m.readFacts(agentID, workspace, true, true)
+}
+
+func (m *Manager) readFacts(agentID, workspace string, history, partial bool) ([]Fact, []string, error) {
 	layers, err := m.visibleFactLayers(agentID, workspace)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []Fact{}
+	var unreadable []string
 	for _, layer := range layers {
 		data, err := os.ReadFile(layer.path)
 		if err != nil && !os.IsNotExist(err) {
-			return nil, err
+			if !partial {
+				return nil, nil, err
+			}
+			unreadable = append(unreadable, layer.label)
+			continue
 		}
 		lines := strings.Split(normalize(string(data)), "\n")
 		ids := make(map[string]int)
@@ -162,7 +179,7 @@ func (m *Manager) Facts(agentID, workspace string, history bool) ([]Fact, error)
 			plain, fact := splitFact(line)
 			reference := memoryReference(layer.path, recordID(plain, fact))
 			ids[reference]++
-			entry := Fact{Note: parseNote(plain), Layer: layer.label, Line: plain, Subject: fact.Subject, Key: fact.Key, Reference: reference, Verification: fact.Verification, Author: fact.Author}
+			entry := Fact{Note: parseNote(plain), Layer: layer.label, Line: plain, Subject: fact.Subject, Key: fact.Key, Reference: reference, Verification: fact.Verification, Author: fact.Author, UserRequested: fact.UserRequested}
 			if history {
 				entry.History = fact.History
 			}
@@ -174,7 +191,7 @@ func (m *Manager) Facts(agentID, workspace string, history bool) ([]Fact, error)
 			}
 		}
 	}
-	return out, nil
+	return out, unreadable, nil
 }
 
 // Learned counts, from the files themselves, the notes this agent saved and the notes
@@ -319,6 +336,9 @@ func saveFactInLines(path string, lines []string, write Write) ([]string, bool, 
 	record.Verification = write.Verification
 	if write.Author != "" {
 		record.Author = write.Author
+	}
+	if write.UserRequested != nil {
+		record.UserRequested = *write.UserRequested
 	}
 	return append(lines, encodeFact(formatNote(text, write), record)), false, nil
 }

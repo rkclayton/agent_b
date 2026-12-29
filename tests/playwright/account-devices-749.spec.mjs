@@ -53,6 +53,14 @@ test("Account is first in Account & devices and a failed launch keeps the code l
       })), address);
       await expect(content.getByText("Could not open the default browser.")).toBeVisible();
       await expect(content.getByRole("link", { name: "Open Google" })).toHaveAttribute("href", address);
+
+      await page.goto(fixture.url + "?setup=skip#settings/about");
+      const releasePage = context.waitForEvent("page");
+      await content.getByRole("link", { name: "GitHub Releases" }).click();
+      const popup = await releasePage;
+      try { await expect(popup).toHaveURL(/\/api\/release-history$/); }
+      finally { await popup.close(); }
+      expect(fixture.asked).not.toContain("POST /api/release-history");
     } finally { await context.close(); }
     if (pairPhoto) {
       const site = await browser.newContext({ viewport: { width: 1920, height: 1200 }, colorScheme: "dark", deviceScaleFactor: 2 });

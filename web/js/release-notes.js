@@ -43,9 +43,9 @@ observer.observe(document.body, { attributes: true, attributeFilter: ["class"] }
 if (approval) observer.observe(approval, { attributes: true, attributeFilter: ["hidden"] });
 
 globalThis.chrome?.webview?.addEventListener?.("message", event => {
-  if (event.data?.releaseHistoryOpened) document.dispatchEvent(new Event("release-history.opened"));
+  if (event.data?.releaseHistoryOpened) document.dispatchEvent(new CustomEvent("release-history.opened"));
   if (event.data?.desktopBrowserFailed === new URL(historyURL, location.href).href) {
-    document.dispatchEvent(new Event("release-history.error"));
+    document.dispatchEvent(new CustomEvent("release-history.error"));
   }
 });
 

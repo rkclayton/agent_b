@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,41 @@ import (
 	"harness/internal/session"
 	"harness/internal/tools"
 )
+
+func TestDefaultFolderIsNotTheNamingTopic745(t *testing.T) {
+	topics := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		var body struct{ Messages []struct{ Content string } }
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil || len(body.Messages) != 2 {
+			t.Error("invalid naming request")
+			http.Error(w, "invalid naming request", http.StatusBadRequest)
+			return
+		}
+		topics <- body.Messages[1].Content
+		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"Weekly report"},"finish_reason":"stop"}]}`)
+	}))
+	defer server.Close()
+	cfg := config.Defaults(t.TempDir())
+	connection := cfg.Connections[0]
+	connection.BaseURL = server.URL
+	runner := NewRunner(newCapturedBus().Bus, tools.New(), nil, func(string) (*config.Connection, bool) { return &connection, true }, func() config.Config { return cfg })
+	runner.SetSessionRenamer(func(string, string, string) error { return nil })
+	for _, test := range []struct {
+		scratch bool
+		topic   string
+	}{{true, ""}, {false, "Folder:\nDefault\n\n"}} {
+		item := &session.Session{ID: "title-fixture", Scratch: test.scratch, Workspace: filepath.Join(cfg.Workspace, "Default")}
+		runner.nameAfterReply(t.Context(), item, "fixture", connection.ID, "Go", "The report is ready.")
+		select {
+		case got := <-topics:
+			if want := test.topic + "Reply:\nThe report is ready."; got != want {
+				t.Fatalf("naming topic %q, want %q", got, want)
+			}
+		default:
+			t.Fatal("no naming request")
+		}
+	}
+}
 
 func TestSamplingAndThinkingCapMatchSettings32w(t *testing.T) {
 	for _, model := range []string{"qwen3.8-fixture", "fixture"} {

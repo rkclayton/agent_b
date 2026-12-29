@@ -1,4 +1,5 @@
-import { locationAction, chatFolder, OWN_FOLDER, recentFirst } from "./chat-list.js";
+import { locationAction, chatFolder, recentFirst } from "./chat-list.js";
+import { folderLabel } from "./folder-path.js";
 import { chatName } from "./chat-lifecycle.js";
 import { registerMenu } from "./menu-behavior.js";
 import { requestConfirmation, requestText } from "./card.js";
@@ -64,7 +65,7 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
     return source.filter((row) => !!row.archived === archived).map((row) => {
     const session = getSession(row.id);
     const folder = chatFolder(session || {}, row);
-    return { ...row, folder: folder.key ? folder.name : OWN_FOLDER, folder_path: folder.path,
+    return { ...row, folder: folderLabel(folder.path), folder_path: folder.path,
       name: chatName(session, row.name), last_activity: session?.last_activity || row.last_activity };
     }).sort(recentFirst);
   };

@@ -167,7 +167,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Answer cut off | Output that reached its limit or ceiling is kept and marked. When thinking consumes the full output limit before an answer, the stop detail names that limit. | `[truncated]` | connection context | not asked for; found 2026-11-29 |
 | Chat authorship | Recall names the author of each message. Internal notes stay separate from your words and the agent’s replies. After a compaction or a restart one sentence names what failed, by message ID, without repeating your words. A partial read alone does not keep an old task open. | Recall author | always | you 2026-12-15 “agent b put a harness note in a chat, thought it was from me and answered it”, item 38s |
 | Chat switch notice | A started chat shows one line between messages for the agent and model choices made in that gap. The line compares the route at the preceding message with the current route. Returning to that route removes the line. | `Agent · A → B · Model · X → Y` | chat | you 2026-12-27 “that should be covered in 1 line when switching”, item 3dl |
-| New chat folder and model | New chat opens in its own folder. Each folder row opens a chat in that folder. When the agent's default connection is unavailable, a new chat without an explicit model choice uses the configured connection that last answered successfully. | New chat, folder-row plus, Choose folder… | chat list | you 2026-12-27 “i want all folders to be treated equally” and “yes” to the last working model, item 3dm |
+| New chat folder and model | New chat opens in Default. Each folder row opens a chat in that folder. When the agent's default connection is unavailable, a new chat without an explicit model choice uses the configured connection that last answered successfully. | New chat, folder-row plus, Choose folder… | chat list | you 2026-12-27 “i want all folders to be treated equally” and “yes” to the last working model, item 3dm |
 | Chat names | A blank or first-message name gets a model name when an ordinary chat receives reply text. A later answered turn can name it if the earlier turn or request failed. A name typed by the user stays pinned. | chat title | chat list | you 2026-12-27 “they are supposed to get named on the second attempt” and “we should be naming the chat after the first turn”, item 3dn |
 | **Tool output** |  |  |  |  |
 | Cursor-paged reads | A page with no records repeats the cursor just used. The read ends as partial. | `empty page repeated its cursor` | service batch reads | planner, item 36w |
@@ -219,7 +219,7 @@ internal/broker 1345 5807d939c2be52adac448b2ba28c0edd9a4d98bbfe523c41bde030524ad
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/capturing 352 87f38c6ada7f9a8f6e47aa6ae597ed49fcc4687bf3d69a7f2596213384034ce8
-internal/chats 276 ae68d5ee0a5bed97245806a084d8ea698dd4a7afbb658db34ea55ff4d5807b5c
+internal/chats 276 ab8a3e93274b537f6f0d7c7ce449d5cc9efb29c03786cd8aa9dd685236e84b7a
 internal/chatstore 346 361b6a16bf7c868eb60b30354f357961c5aa1cb078da333b5d134603efb7c67c
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
 internal/config 527 5e074bfdde867fcbde668827ed60ad1a4a417b0b6a6d34f617f0b83666595819

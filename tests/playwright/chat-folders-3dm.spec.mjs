@@ -80,7 +80,7 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
         if (body.action === "workspace-heading-remove") headings.delete(body.workspace);
         if (body.action === "workspace-move-preview") {
           if (sessions[body.id].run.status === "running") return route.fulfill({ json: { issue: "Wait for this chat's run to finish." } });
-          return route.fulfill({ json: { name: sessions[body.id].label, from: "Own folder", to: target.path, count: 1, bytes: 12, preview: [{ from: "notes.txt" }], token: "move" } });
+          return route.fulfill({ json: { name: sessions[body.id].label, from: "Default", from_default: sessions[body.id].scratch, to: target.path, count: 1, bytes: 12, preview: [{ from: "notes.txt" }], token: "move" } });
         }
         if (body.action === "workspace-move" || body.action === "workspace-bind") {
           sessions[body.id].workspace_dir = target?.path || "";

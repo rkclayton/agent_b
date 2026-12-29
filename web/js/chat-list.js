@@ -1,9 +1,10 @@
+import { DEFAULT_FOLDER, folderLabel, folderParts } from "./folder-path.js";
+
 const activityTime = (value) => Date.parse(value || "") || 0;
 export const recentFirst = (left, right) =>
   (activityTime(right.last_activity) - activityTime(left.last_activity)) || String(left.id).localeCompare(String(right.id));
 const needsAttention = (chat) => !!(chat.pending_approval || ["running", "queued", "stopping", "paused"].includes(chat.run?.status));
 
-export const OWN_FOLDER = "This chat's own folder";
 export const RECENT_LIMIT = 20;
 
 // A chat's working folder is the one shown below the composer; a chat in its
@@ -12,13 +13,12 @@ export function chatFolder(chat = {}, meta = {}) {
   if (chat.scratch) return { key: "", path: "", name: "" };
   const path = chat.workspace_dir || chat.workspace || "";
   if (!path) return { key: "", path: "", name: "" };
-  const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/);
-  return { key: meta.workspace_key || path.replace(/\\/g, "/").toLowerCase(), path, name: parts.at(-1) || path, parent: parts.at(-2) || "" };
+  return { key: meta.workspace_key || path.replace(/\\/g, "/").toLowerCase(), path, ...folderParts(path) };
 }
 
 // Folder groups rank by their newest chat. An empty own folder stays available.
 export function folderGroups(chats, metadata = new Map(), includeBase = false) {
-  const base = { kind: "folder", base: true, key: "default", path: "", name: "Own folder", label: "Own folder", chats: [] };
+  const base = { kind: "folder", base: true, key: "default", path: "", name: DEFAULT_FOLDER, label: DEFAULT_FOLDER, chats: [] };
   const groups = new Map();
   for (const chat of [...chats].sort(recentFirst)) {
     const folder = chatFolder(chat, metadata.get(chat.id));
@@ -34,7 +34,7 @@ export function folderGroups(chats, metadata = new Map(), includeBase = false) {
   const items = [...groups.values()];
   const names = new Map();
   for (const item of items) names.set(item.name.toLowerCase(), (names.get(item.name.toLowerCase()) || 0) + 1);
-  for (const item of items) item.label = names.get(item.name.toLowerCase()) > 1 && item.parent ? `${item.name} · ${item.parent}` : item.name;
+  for (const item of items) item.label = folderLabel(item.path, names.get(item.name.toLowerCase()) > 1);
   return items;
 }
 
@@ -72,7 +72,7 @@ export function arrangeChats(sessions = {}, tree = {}, newRecentChatID = "") {
     if (!base.chats.length && newest.has("default")) base.chats.push(newest.get("default"));
     const names = new Map();
     for (const folder of recentGroups) names.set(folder.name.toLowerCase(), (names.get(folder.name.toLowerCase()) || 0) + 1);
-    for (const folder of recentGroups) folder.label = names.get(folder.name.toLowerCase()) > 1 && folder.parent ? `${folder.name} · ${folder.parent}` : folder.name;
+    for (const folder of recentGroups) folder.label = folderLabel(folder.path, names.get(folder.name.toLowerCase()) > 1);
   }
   return { recent, recentGroups, categories };
 }

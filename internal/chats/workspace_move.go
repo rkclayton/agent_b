@@ -25,17 +25,19 @@ type workspaceMoveEntry struct {
 }
 
 type workspaceMoveResult struct {
-	Name      string               `json:"name"`
-	From      string               `json:"from"`
-	To        string               `json:"to"`
-	Count     int                  `json:"count"`
-	Bytes     int64                `json:"bytes"`
-	Preview   []workspaceMoveEntry `json:"preview,omitempty"`
-	Renames   []workspaceMoveEntry `json:"renames,omitempty"`
-	Token     string               `json:"token,omitempty"`
-	Same      bool                 `json:"same,omitempty"`
-	Issue     string               `json:"issue,omitempty"`
-	Locations []string             `json:"locations,omitempty"`
+	Name        string               `json:"name"`
+	From        string               `json:"from"`
+	To          string               `json:"to"`
+	FromDefault bool                 `json:"from_default"`
+	ToDefault   bool                 `json:"to_default"`
+	Count       int                  `json:"count"`
+	Bytes       int64                `json:"bytes"`
+	Preview     []workspaceMoveEntry `json:"preview,omitempty"`
+	Renames     []workspaceMoveEntry `json:"renames,omitempty"`
+	Token       string               `json:"token,omitempty"`
+	Same        bool                 `json:"same,omitempty"`
+	Issue       string               `json:"issue,omitempty"`
+	Locations   []string             `json:"locations,omitempty"`
 }
 
 func (s *Chats) workspaceMove(body TreeInput) (int, any, error) {
@@ -87,13 +89,14 @@ func (s *Chats) workspaceMove(body TreeInput) (int, any, error) {
 	}
 	err := update(body.ID, func(chat session.ListEntry) (string, bool, error) {
 		result.Name, result.From, result.To = chat.Label, chat.Workspace, project
+		result.FromDefault, result.ToDefault = chat.Scratch, project == ""
 		if chat.Scratch {
-			result.From = "Own folder"
+			result.From = "Default"
 		}
 		destination := project
 		createHome := false
 		if destination == "" {
-			result.To = "Own folder"
+			result.To = "Default"
 			entry, found, err := store.Find(body.ID)
 			if err != nil {
 				return "", false, err

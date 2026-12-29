@@ -7,7 +7,7 @@ import { surfaceForPage } from "./surfaces.js";
 import { connectionHealth } from "./settings-connections.js";
 import { beginNavigation } from "./navigation-telemetry.js";
 import { arrangeChats, chatFolder, locationAction, menuLabels, panelDrag, recentFirst } from "./chat-list.js";
-import { folderKey } from "./folder-path.js";
+import { DEFAULT_FOLDER, folderKey, folderLabel } from "./folder-path.js";
 import { registerMenu } from "./menu-behavior.js";
 import { openCard, requestConfirmation } from "./card.js";
 import { createAppMenus } from "./app-menus.js";
@@ -516,15 +516,13 @@ function createShell(options = {}) {
       const preview = await api("/api/chats/tree", { ...body, action: "workspace-move-preview" });
       if (preview.same) { folderMoveOpen = false; return; }
       if (preview.issue) return showIssue(preview.issue);
-      const ownFolder = "Own folder";
-      const basename = (path) => path === ownFolder ? path : path.split(/[\\/]/).filter(Boolean).at(-1) || path;
       const files = (preview.preview || []).map((entry) => entry.from);
       const renames = new Map((preview.renames || []).map((entry) => [entry.from, entry.to]));
       const lines = [...files.filter((name) => !renames.has(name)), ...Array.from(renames, ([from, to]) => `${from} → ${to}`)];
       const detail = {
-        rows: [["From", basename(preview.from)], ["To", folder.label], ["Files", preview.count], ["Size", `${preview.bytes.toLocaleString()} bytes`]],
+        rows: [["From", preview.from_default ? DEFAULT_FOLDER : folderLabel(preview.from)], ["To", preview.to_default ? DEFAULT_FOLDER : folder.label], ["Files", preview.count], ["Size", `${preview.bytes.toLocaleString()} bytes`]],
         text: lines.join("\n"),
-        note: preview.from !== ownFolder ? "Files stay in the original project folder." : "",
+        note: preview.from_default ? "" : "Files stay in the original project folder.",
       };
       if (!await requestConfirmation(`Move ${preview.name || displayedName(session)}?`, { detail, confirmLabel: "Move", anchor })) {
         folderMoveOpen = false;

@@ -2598,7 +2598,7 @@ test("3di New chat opens its own folder and folder-row buttons open projects (3d
   const f = harness;
   const page = await f.context.newPage();
   const projects = [join(root, "Studio"), join(root, "Workshop")];
-  const own = "This chat's own folder";
+  const own = "Default";
   const picker = page.locator(".chat-list-folder-picker");
   const newChat = page.locator(".chat-list-new");
   const fixed = page.locator(".chat-folder-fixed");
@@ -2610,7 +2610,7 @@ test("3di New chat opens its own folder and folder-row buttons open projects (3d
     expect(response.ok()).toBe(true);
     const { session } = await response.json();
     expect(Boolean(session.scratch)).toBe(expected === own);
-    await expect(fixed).toHaveAccessibleName(`Folder: ${expected === own ? "this chat's own" : expected.split(/[\\/]/).at(-1)}`);
+    await expect(fixed).toHaveAccessibleName(`Folder: ${expected === own ? own : expected.split(/[\\/]/).at(-1)}`);
     return session.id;
   };
   const sendTurn = async id => {
@@ -2638,7 +2638,7 @@ test("3di New chat opens its own folder and folder-row buttons open projects (3d
     const folders = page.locator(".chat-list-group.recent .chat-list-folder");
     for (const [width, height] of [[390, 720], [1280, 860]]) {
       await page.setViewportSize({ width, height });
-      for (const label of ["Studio", "Workshop", "Own folder"]) {
+      for (const label of ["Studio", "Workshop", "Default"]) {
         const plus = folders.getByRole("button", { name: `New chat in ${label}`, exact: true });
         await expect(plus).toBeVisible();
         const box = await plus.boundingBox();
@@ -2686,7 +2686,7 @@ test("3bb the folder line works before creation and on an existing chat", async 
     await label.click();
     await expect(page.locator(".chat-folder-menu")).toBeVisible();
     const workingFolders = page.locator(".chat-folder-menu");
-    await expect(workingFolders.getByRole("button",{name:"This chat's own folder"})).toBeVisible();
+    await expect(workingFolders.getByRole("button",{name:"Default",exact:true})).toBeVisible();
     await expect(workingFolders.getByRole("button",{name:/3bb-picked-folder/})).toBeVisible();
     await expect(workingFolders.getByRole("button",{name:"Choose folder…"})).toBeVisible();
     await expect(page.getByRole("button",{name:"Copy folder path"})).toHaveCount(0);
@@ -2718,9 +2718,9 @@ test("3bb the folder line works before creation and on an existing chat", async 
     const session = Object.values(state.sessions).find(s => (s.workspace_dir || s.workspace)?.toLowerCase() === folder.toLowerCase());
     expect(session).toBeTruthy();
     await label.click();
-    await page.locator(".chat-folder-menu").getByRole("button", { name: "This chat's own folder", exact: true }).click();
+    await page.locator(".chat-folder-menu").getByRole("button", { name: "Default", exact: true }).click();
     await page.locator('[data-card="confirm"]').getByRole("button", { name: "Move", exact: true }).click();
-    await expect(label).toHaveAccessibleName("Folder: this chat's own");
+    await expect(label).toHaveAccessibleName("Folder: Default");
     await expect.poll(async () => (await harness.getState()).sessions[session.id]?.scratch).toBe(true);
     for (const method of ["GET","POST"]) {
       const refused = await page.request.fetch(harness.base + "/api/sessions/" + session.id + "/folder",{method,headers,...(method==="POST"?{data:{path:""}}:{})});

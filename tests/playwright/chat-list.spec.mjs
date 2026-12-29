@@ -256,7 +256,7 @@ test("39d sidebar folder disclosures and 736 workspace moves", async ({ browser 
           const destination = Object.values(snapshot.sessions).find((item) => item.workspace.replaceAll("\\", "/").toLowerCase() === body.workspace)?.workspace;
           if (body.action === "workspace-move-preview") {
             const files = chat.scratch ? [{ from: "proposal.txt", to: "proposal (2).txt" }] : [];
-            return route.fulfill({ json: { name: chat.label, from: chat.scratch ? "Own folder" : chat.workspace, to: destination || "Own folder", count: files.length, bytes: files.length * 12, preview: files, renames: files, token: "fixture-plan" } });
+            return route.fulfill({ json: { name: chat.label, from: chat.scratch ? "Default" : chat.workspace, from_default: chat.scratch, to: destination || "Default", to_default: !destination, count: files.length, bytes: files.length * 12, preview: files, renames: files, token: "fixture-plan" } });
           }
           writes++;
           if (body.action === "workspace-move") {
@@ -362,9 +362,9 @@ test("39d sidebar folder disclosures and 736 workspace moves", async ({ browser 
     await card.getByRole("button", { name: "Move", exact: true }).press("Enter");
     await expect(heading("Garden").locator("..").locator(draft)).toBeVisible();
     await folderLine.click();
-    await workingFolders.getByRole("button", { name: "This chat's own folder", exact: true }).click();
+    await workingFolders.getByRole("button", { name: "Default", exact: true }).click();
     await card.getByRole("button", { name: "Move", exact: true }).click();
-    await expect(heading("Own folder").locator("..").locator(draft)).toBeVisible();
+    await expect(heading("Default").locator("..").locator(draft)).toBeVisible();
      expect(writes).toBe(3);
   } finally {
     await context.close();

@@ -119,11 +119,10 @@ func (r *Runner) nameAfterReply(parent context.Context, item *session.Session, r
 	defer cancel()
 	topic := "Message:\n" + user + "\n\n"
 	if len(strings.Fields(user)) < 2 {
-		folder := "Own folder"
+		topic = ""
 		if workspace, scratch := item.WorkspaceLocation(); !scratch && workspace != "" {
-			folder = filepath.Base(workspace)
+			topic = "Folder:\n" + filepath.Base(workspace) + "\n\n"
 		}
-		topic = "Folder:\n" + folder + "\n\n"
 	}
 	response, err := llm.New(connection).Chat(ctx, llm.Request{Messages: []llm.Message{
 		{Role: llm.RoleSystem, Content: chatNameInstruction},

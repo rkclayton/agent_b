@@ -14,7 +14,7 @@ test("Recent is every chat by turn, categorized ones included, and workers absen
   const tree = { categories: [{ id: "pinned", name: "Pinned" }, { id: "t1", name: "Clients" }], chats: [{ id: "a", categories: ["pinned"] }, { id: "b" }, { id: "c", categories: ["t1"] }] };
   const list = arrangeChats(sessions, tree);
   assert.deepEqual(list.recent.map(({ id }) => id), ["b", "a", "c"]);
-  assert.deepEqual(list.recentGroups.map(({ name }) => name), ["app", "Own folder"]);
+  assert.deepEqual(list.recentGroups.map(({ name }) => name), ["app", "Default"]);
   assert.deepEqual(list.recentGroups[0].chats.map(({ id }) => id), ["b", "a"]);
   assert.deepEqual(list.recentGroups[1].chats.map(({ id }) => id), ["c"]);
   assert.deepEqual(list.categories.map(({ id }) => id), ["pinned"]);
@@ -75,7 +75,7 @@ test("standing headings cover empty, missing, and older work without increasing 
   const list = arrangeChats(sessions, { workspace_headings: headings });
   assert.equal(list.recent.length, 20);
   assert.equal(list.recentGroups.length, 31);
-  assert.equal(list.recentGroups[0].label, "Own folder");
+  assert.equal(list.recentGroups[0].label, "Default");
   assert.equal(list.recentGroups.find(folder => folder.key === headings[28].key).issue, headings[28].issue);
   assert.deepEqual(list.recentGroups.find(folder => folder.key === headings[29].key).chats, []);
   for (const folder of list.recentGroups) if (folder.key !== "default" && folder.key !== headings[28].key && folder.key !== headings[29].key) assert.ok(folder.chats.length);

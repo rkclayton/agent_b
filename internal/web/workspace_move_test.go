@@ -12,7 +12,10 @@ import (
 func TestChatWorkspaceMove736(t *testing.T) {
 	server, registry, writers, _, _, _ := consoleServer(t)
 	defer writers.Close()
-	project, other := t.TempDir(), t.TempDir()
+	project, other := filepath.Join(t.TempDir(), "Default"), t.TempDir()
+	if err := os.Mkdir(project, 0700); err != nil {
+		t.Fatal(err)
+	}
 	for _, path := range []string{project, other} {
 		if _, err := registry.Create("project", "coder", path); err != nil {
 			t.Fatal(err)
@@ -38,6 +41,9 @@ func TestChatWorkspaceMove736(t *testing.T) {
 	}
 	type reply struct {
 		Token, Issue string
+		From, To     string
+		FromDefault  bool `json:"from_default"`
+		ToDefault    bool `json:"to_default"`
 		Count        int
 		Bytes        int64
 		Renames      []struct{ From, To string }
@@ -72,12 +78,18 @@ func TestChatWorkspaceMove736(t *testing.T) {
 	if preview.Token == "" || preview.Count != 1 || preview.Bytes != 5 || len(preview.Renames) != 1 || preview.Renames[0].To != "draft (2).txt" {
 		t.Fatalf("preview: %+v", preview)
 	}
+	if preview.From != "Default" || !preview.FromDefault || preview.To != project || preview.ToDefault {
+		t.Fatalf("Default collision in preview: %+v", preview)
+	}
 	read(filepath.Join(home, "draft.txt"), "draft")
 	read(filepath.Join(project, "draft.txt"), "existing")
 	for _, folder := range []string{project, other, ""} {
 		preview = request("workspace-move-preview", chat.ID, folder, "")
 		if folder != project && preview.Count != 0 {
 			t.Fatalf("project files included: %+v", preview)
+		}
+		if preview.FromDefault != (folder == project) || preview.ToDefault != (folder == "") {
+			t.Fatalf("folder kinds in preview: %+v", preview)
 		}
 		if response := request("workspace-move", chat.ID, folder, preview.Token); response.Issue != "" {
 			t.Fatalf("move %q: %+v", folder, response)

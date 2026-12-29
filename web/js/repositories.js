@@ -1,5 +1,5 @@
 import { api, store } from "./bus.js";
-import { folderKey } from "./folder-path.js";
+import { folderKey, folderLabel } from "./folder-path.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { registerMenu } from "./menu-behavior.js";
 
@@ -30,7 +30,6 @@ export function agentThinkingLevel(session, connection, levels) {
   const effort = agent?.effort || connection.reasoning.effort;
   return levels.includes(effort) ? effort : levels.at(-1);
 }
-const folderName = path => path?.split(/[\\/]/).filter(Boolean).at(-1) || "this chat's own";
 const workingPath = session => session?.scratch ? "" : session?.workspace_dir || session?.workspace || "";
 
 function folderIcon() {
@@ -61,7 +60,7 @@ export function mountFolderChoices(composer, actions = {}) {
   choices.append(status, menu);
   const displayFolder = (session, node) => {
     const path = session?.workspace_dir || session?.workspace || "";
-    const name = folderName(session?.scratch ? "" : path);
+    const name = folderLabel(session?.scratch ? "" : path);
     node.replaceChildren(folderIcon(),element("b",name),element("span"," ▾"));
     node.setAttribute("aria-label", `Folder: ${name}`);
     node.title = path || name;
@@ -179,8 +178,7 @@ export function mountFolderChoices(composer, actions = {}) {
     };
     menu.append(element("span", "Work in"));
     for (const folder of actions.workspaceFolders?.() || []) {
-      const label = folder.base ? "This chat's own folder" : folder.label;
-      const row = option(label, folder.path, () => { controller.close(); void pick(folder); });
+      const row = option(folder.label, folder.path, () => { controller.close(); void pick(folder); });
       if (folder.issue) row.title = folder.issue;
       const path = session ? workingPath(session) : draftPath;
       if (folderKey(folder.path) === folderKey(path)) row.setAttribute("aria-current", "true");
@@ -193,7 +191,7 @@ export function mountFolderChoices(composer, actions = {}) {
         if (!session) { await pick({ path }); return; }
         const registered = await api("/api/repositories", { path });
         const canonical = registered.repo || path;
-        await pick({ path: canonical, key: folderKey(canonical), label: folderName(canonical) });
+        await pick({ path: canonical, key: folderKey(canonical), label: folderLabel(canonical) });
       } catch (error) { showIssue(error.message); }
     });
     place(fixedFolder);

@@ -131,7 +131,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Approval interrupted | The approval wait ends before a choice can be applied. | Call canceled. | Pending approval card | not asked for; found 2026-12-17 |
 | **Paired chat requests** |  |  |  |  |
 | Pairing replaced on Free | THIS RULE REMOVES A PAIRING. The Free plan holds one phone and one PC. A new pairing that a person confirmed and the server signed takes the old one's place as it completes, on whichever end was full; both old devices are told. Pro is not touched, and a run in progress goes on. The account does not link the replaced phone to this PC again by itself. | Free plan: pairing a new phone replaces the paired one / Replaced by a newer pairing | your plan | you 2026-12-22 “how about we just replace it for them and handle that logic ourselves?”; item 3cy |
-| PC removal | Uninstall gives the installed client a short window to retire its broker identity before cleanup. Devices settings removes the selected pairing. A broker tombstone for a saved pairing clears its local copy and ends the link. | `PC removal:` | Uninstall and Devices | planner, item 3a5 |
+| PC removal | Uninstall gives the installed client a short window to retire its broker identity before cleanup. Devices settings closes the selected phone's local session and listener and clears the pairing before telling the broker. A pending notification names only the old pairing and resumes after restart. A broker tombstone ends the local link and clears the saved pairing. | The removed phone leaves Devices. A saved pairing that could not be cleared is shown there. | Uninstall and Devices | planner, item 3a5 and block 774 |
 | Archive external chats | Archiving a chat that works in an external folder stores the archive state in the app's chat directory. The external folder and its files stay in place. | `archive` | Chats | planner, item 3ab |
 | Chat action fields | A paired chat action contains an unexpected field, a path, invalid encoding or lacks its required confirmation or identifiers. | 400 | app-message v1 | not asked for; found 2026-12-17 |
 | Delivered item unavailable | The item lacks a matching PC-origin delivery record or the exchange copy is missing or changed. | 404 | app-message v1 | not asked for; found 2026-12-17 |
@@ -218,7 +218,7 @@ cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
 internal/agent 1920 bb0858579d7ae2bdbb3ae35b2af408c96fc5b524b6b3d0eb58c979c2b1579b1b
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
-internal/broker 1436 aef952432213c6a7e710cc75fda28bac844b9f4af7f2b9d81daa42d1f71bf617
+internal/broker 1437 bf81617299e3ebfc6b911a243bc96861a3711c45c6cdc0b2434b62724c392e74
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/capturing 352 87f38c6ada7f9a8f6e47aa6ae597ed49fcc4687bf3d69a7f2596213384034ce8
@@ -262,6 +262,6 @@ internal/telemetry 156 c00110404a146f40ffcad23a41b2f83fce83a431b6cce29d88b07a6d1
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 4020 056937fca88c821c84cf2773db171e597725eea26e6030d224fd19e3374a8e05
 internal/updater 348 9bd92cdd101162b62c7a6e4b4934267aa995964c9def7888b0815e98475cf604
-internal/web 4342 ac8e3f58f1cd371b8de699edc2b41c6e3b7d78bc3af437f1e8afc4502a9d06c3
+internal/web 4369 56a05f6c2681b1bdd17e5ca7ef694585807a7d5f0b7939dd2225a9b55ed39c72
 internal/workspace 58 fa48488f588f59b7d1b48d8bf63dae7cd61e3ad3d75fb383337314dd134c80b9
 -->

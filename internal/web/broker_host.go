@@ -39,12 +39,13 @@ type storedBrokerIdentity struct {
 }
 
 type storedBrokerPairing struct {
-	AccountLinked   bool   `json:"account_linked,omitempty"`
-	Version         int    `json:"version"`
-	PairingID       []byte `json:"pairing_id"`
-	DeviceKeyID     []byte `json:"device_key_id"`
-	DeviceSigning   []byte `json:"device_signing"`
-	DeviceAgreement []byte `json:"device_agreement"`
+	AccountLinked   bool     `json:"account_linked,omitempty"`
+	Version         int      `json:"version"`
+	PairingID       []byte   `json:"pairing_id,omitempty"`
+	DeviceKeyID     []byte   `json:"device_key_id,omitempty"`
+	DeviceSigning   []byte   `json:"device_signing,omitempty"`
+	DeviceAgreement []byte   `json:"device_agreement,omitempty"`
+	PendingRemovals []string `json:"pending_removals,omitempty"`
 }
 
 // BrokerClient is the live host Settings talks to.
@@ -61,6 +62,7 @@ type BrokerClient struct {
 	client            *broker.Client
 	identityStore     *credential.Store
 	pairingStore      *credential.Store
+	removals          pairingRemovals
 	pairingLog        string
 	logMu             sync.Mutex
 
@@ -188,12 +190,13 @@ func NewBrokerClient(address string, dataRoot ...string) (*BrokerClient, error) 
 				}
 			}
 		}
-		pairing, err := loadBrokerPairing(pairingStore)
+		pairing, removals, err := readBrokerPairingState(pairingStore)
 		if err != nil && !errors.Is(err, credential.ErrNotStored) {
 			return nil, err
 		}
-		if err == nil {
-			client.pairing = &pairing
+		client.removals.pending = removals
+		if pairing != nil {
+			client.pairing = pairing
 			client.device = "phone"
 			client.status = broker.Status{State: "broker unreachable"}
 		}
@@ -254,51 +257,77 @@ func decodeBrokerIdentity(raw []byte) (broker.Identity, error) {
 // RetireBrokerInstallation uses only existing credentials. An unpaired install
 // leaves no new identity behind when its files are removed.
 func RetireBrokerInstallation(ctx context.Context, address, dataRoot string) error {
-	pairing, err := credential.NewNamed(dataRoot, "broker-pairing")
+	store, err := credential.NewPairingStore(dataRoot, "broker-pairing")
 	if err != nil {
 		return err
 	}
-	if _, err := loadBrokerPairing(pairing); err != nil {
-		return err
-	}
-	identity, err := credential.NewNamed(dataRoot, "broker-identity")
+	pairing, pending, err := readBrokerPairingState(store)
 	if err != nil {
 		return err
+	}
+	if pairing == nil && len(pending) == 0 {
+		return credential.ErrNotStored
+	}
+	var localErr error
+	if pairing != nil {
+		local := BrokerClient{pairingStore: store, removals: pairingRemovals{pending: pending}}
+		localErr = local.queuePhoneRemovalLocked(pairing.PairingID)
+	}
+	identity, err := credential.NewPairingStore(dataRoot, "broker-identity")
+	if err != nil {
+		return errors.Join(localErr, err)
 	}
 	raw, err := identity.Read()
 	if err != nil {
-		return err
+		return errors.Join(localErr, err)
 	}
 	keys, err := decodeBrokerIdentity(raw)
 	if err != nil {
-		return err
+		return errors.Join(localErr, err)
 	}
 	if err := broker.Tombstone(ctx, broker.Dial(address), keys, nil); err != nil {
-		return err
+		return errors.Join(localErr, err)
 	}
-	if err := errors.Join(pairing.Clear(), identity.Clear()); err != nil {
+	if err := errors.Join(store.Clear(), identity.Clear()); err != nil {
 		log.Print("PC removal: broker confirmed; local credentials could not be cleared")
 	}
 	return nil
 }
 
-func loadBrokerPairing(store *credential.Store) (broker.Pairing, error) {
+func readBrokerPairingState(store *credential.Store) (*broker.Pairing, []string, error) {
 	raw, err := store.Read()
 	if err != nil {
-		return broker.Pairing{}, err
+		return nil, nil, err
 	}
 	var record storedBrokerPairing
-	if json.Unmarshal(raw, &record) != nil || record.Version != brokerBlobVersion || len(record.PairingID) != 16 || len(record.DeviceKeyID) != 16 || len(record.DeviceSigning) != 32 || len(record.DeviceAgreement) != 32 {
-		return broker.Pairing{}, errors.New("the stored broker pairing is invalid")
+	if len(raw) > maxBrokerPairingRecord || json.Unmarshal(raw, &record) != nil || record.Version != brokerBlobVersion || !validPendingRemovals(record.PendingRemovals) {
+		return nil, nil, errors.New("the stored broker pairing is invalid")
 	}
-	return broker.Pairing{PairingID: record.PairingID, DeviceKeyID: record.DeviceKeyID, DeviceSigning: record.DeviceSigning, DeviceAgreement: record.DeviceAgreement, AccountLinked: record.AccountLinked}, nil
+	if len(record.PairingID) == 0 && len(record.DeviceKeyID) == 0 && len(record.DeviceSigning) == 0 && len(record.DeviceAgreement) == 0 {
+		return nil, record.PendingRemovals, nil
+	}
+	if len(record.PairingID) != 16 || len(record.DeviceKeyID) != 16 || len(record.DeviceSigning) != 32 || len(record.DeviceAgreement) != 32 {
+		return nil, nil, errors.New("the stored broker pairing is invalid")
+	}
+	return &broker.Pairing{PairingID: record.PairingID, DeviceKeyID: record.DeviceKeyID, DeviceSigning: record.DeviceSigning, DeviceAgreement: record.DeviceAgreement, AccountLinked: record.AccountLinked}, record.PendingRemovals, nil
 }
 
 func (c *BrokerClient) savePairing(pairing broker.Pairing) error {
+	return c.writeBrokerPairingState(&pairing)
+}
+
+func (c *BrokerClient) writeBrokerPairingState(pairing *broker.Pairing) error {
 	if c.pairingStore == nil {
 		return nil
 	}
-	record := storedBrokerPairing{Version: brokerBlobVersion, PairingID: pairing.PairingID, DeviceKeyID: pairing.DeviceKeyID, DeviceSigning: pairing.DeviceSigning, DeviceAgreement: pairing.DeviceAgreement, AccountLinked: pairing.AccountLinked}
+	if pairing == nil && len(c.removals.pending) == 0 {
+		return c.pairingStore.Clear()
+	}
+	record := storedBrokerPairing{Version: brokerBlobVersion, PendingRemovals: c.removals.pending}
+	if pairing != nil {
+		record.PairingID, record.DeviceKeyID, record.DeviceSigning, record.DeviceAgreement, record.AccountLinked =
+			pairing.PairingID, pairing.DeviceKeyID, pairing.DeviceSigning, pairing.DeviceAgreement, pairing.AccountLinked
+	}
 	encoded, err := json.Marshal(record)
 	if err != nil {
 		return err
@@ -308,7 +337,6 @@ func (c *BrokerClient) savePairing(pairing broker.Pairing) error {
 	}
 	readBack, err := c.pairingStore.Read()
 	if err != nil || !bytes.Equal(readBack, encoded) {
-		_ = c.pairingStore.Clear()
 		return errors.New("the broker pairing did not read back as written")
 	}
 	return nil
@@ -530,6 +558,9 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 		return broker.PairingOffer{}, err
 	}
 	c.recordPairing("started")
+	if err := c.waitPhoneRemovalDial(context.Background()); err != nil {
+		return broker.PairingOffer{}, err
+	}
 	transport, err := c.dial(context.Background())
 	if err != nil {
 		return broker.PairingOffer{}, err
@@ -674,17 +705,16 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 			// one step under the lock: the old pairing's end must not clear the new one's file
 			c.mu.Lock()
 			if c.cancel != cancel { // his Cancel came first
+				_ = c.queuePhoneRemovalLocked(pairing.PairingID)
 				c.mu.Unlock()
 				c.recordPairing("outcome cancelled")
-				cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
-				defer done()
-				_ = c.removePhone(cleanup, pairing)
 				return
 			}
 			if storeErr := c.savePairing(pairing); storeErr != nil {
 				c.offer, c.ended = nil, endedOther
 				c.cancel = nil
 				c.status = broker.Status{State: "not paired", LastError: storeErr.Error()}
+				_ = c.queuePhoneRemovalLocked(pairing.PairingID)
 				c.mu.Unlock()
 				c.recordPairing("outcome failed: " + storeErr.Error())
 				return
@@ -842,39 +872,30 @@ func pairingEnd(err error, shown broker.PairingOffer) (string, string) {
 // RevokePairing ends the pairing from this side.
 func (c *BrokerClient) RevokePairing() error {
 	c.mu.Lock()
-	pairing := c.pairing
-	c.mu.Unlock()
-	if pairing == nil {
+	if c.pairing == nil {
+		c.mu.Unlock()
 		return errors.New("nothing is paired")
 	}
-	if err := c.removePhone(context.Background(), *pairing); err != nil {
-		return err
+	pairing := c.pairing
+	err := c.forgetPhoneLocked(true)
+	c.mu.Unlock()
+	if pairing.AccountLinked {
+		c.keepUnlinked(pairing.DeviceKeyID)
 	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.pairing != pairing {
-		return nil
-	}
-	if c.pairingStore != nil {
-		if err := c.pairingStore.Clear(); err != nil {
-			return err
-		}
-	}
-	c.stopSessionLocked()
-	c.pairing = nil
-	c.device = ""
-	c.status = broker.Status{State: "not paired"}
-	if c.server != nil {
-		c.server.phone.Access.SetPeer("")
-	}
-	return nil
+	return err
 }
 
-func (c *BrokerClient) removePhone(ctx context.Context, pairing broker.Pairing) error {
+func (c *BrokerClient) removePhone(ctx context.Context, pairingID []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	err := broker.Tombstone(ctx, c.dial, c.identity, pairing.PairingID)
-	c.recordPairing("PC removal: " + pcRemovalOutcome(err))
+	started := time.Now()
+	err := broker.Tombstone(ctx, c.dial, c.identity, pairingID)
+	var refusal *broker.Problem
+	if errors.As(err, &refusal) && !refusal.Fatal && refusal.Code == "not_paired" && refusal.Detail == "pairing unavailable" {
+		c.recordPairing("PC removal step=notify result=already_absent elapsed_ms=" + fmt.Sprint(time.Since(started).Milliseconds()))
+		return nil
+	}
+	c.recordPairing("PC removal step=notify result=" + pcRemovalOutcome(err) + " elapsed_ms=" + fmt.Sprint(time.Since(started).Milliseconds()))
 	return err
 }
 

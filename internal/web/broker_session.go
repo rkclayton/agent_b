@@ -43,6 +43,7 @@ import (
 func (c *BrokerClient) attach(server *Server) {
 	c.mu.Lock()
 	c.server = server
+	c.startPhoneRemovalWorkerLocked()
 	var pairing *broker.Pairing
 	if c.pairing != nil && c.client == nil {
 		copy := *c.pairing
@@ -64,7 +65,7 @@ func (c *BrokerClient) attach(server *Server) {
 func (c *BrokerClient) startSession(pairing broker.Pairing) {
 	c.mu.Lock()
 	server := c.server
-	if server == nil {
+	if server == nil || len(pairing.PairingID) == 16 && (c.pairing == nil || !bytes.Equal(c.pairing.PairingID, pairing.PairingID)) {
 		c.mu.Unlock()
 		return
 	}
@@ -82,7 +83,10 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 	live := newPhoneStreamState()
 	live.device = device
 	live.pocketPaid = c.pocketPaidPlan
-	client = broker.NewClient(c.identity, pairing, c.dial, func(_ []byte, plaintext []byte) []byte {
+	client = broker.NewClient(c.identity, pairing, c.dialPairedPhone, func(_ []byte, plaintext []byte) []byte {
+		if ctx.Err() != nil {
+			return nil
+		}
 		if c.deliverMirrorResponse(plaintext) {
 			return nil
 		}
@@ -114,8 +118,9 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 	})
 	client.OnRefused(func(code, detail string) {
 		if code == "revoked" && detail == broker.PairingReplaced {
-			c.keepUnlinked(pairing.DeviceKeyID) // before the account sees this PC unpaired
-			c.pairingReplaced(pairing)
+			if c.pairingReplaced(pairing) {
+				c.keepUnlinked(pairing.DeviceKeyID)
+			}
 			return
 		}
 		outcome := "refused by the broker — " + code + ": " + detail
@@ -123,14 +128,8 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		c.recordPairing("session outcome " + outcome)
 		c.mu.Lock()
 		c.lastRefusal = outcome
-		if code == "tombstoned" && c.client == client && c.pairing != nil && bytes.Equal(c.pairing.PairingID, pairing.PairingID) {
-			c.stopSessionLocked()
-			c.pairing, c.device = nil, ""
-			c.status = broker.Status{State: "not paired"}
-			server.phone.Access.SetPeer("")
-			if c.pairingStore != nil && c.pairingStore.Clear() != nil {
-				c.recordPairing("PC removal: saved pairing could not be cleared")
-			}
+		if (code == "tombstoned" || code == "revoked") && c.client == client && c.pairing != nil && bytes.Equal(c.pairing.PairingID, pairing.PairingID) {
+			_ = c.forgetPhoneLocked(false)
 			c.recordPairing("PC removal: saved pairing tombstoned")
 		}
 		if code == "rate_limited" && detail == "account_over_allowance" {

@@ -176,11 +176,11 @@ func TestAccountRemovalStopsItsPairingWithBrokerOffline399(t *testing.T) {
 	pairing := broker.Pairing{AccountLinked: true, PairingID: bytes.Repeat([]byte{3}, 16), DeviceKeyID: bytes.Repeat([]byte{5}, 16)}
 	stopped, stop := context.WithCancel(t.Context())
 	client := &BrokerClient{pairing: &pairing, stopSession: stop, dial: func(context.Context) (broker.Transport, error) { return nil, errors.New("fixture broker offline") }}
-	client.revokeAccountPairing(t.Context(), strings.Repeat("a", 32))
+	client.revokeAccountPairing(strings.Repeat("a", 32))
 	if client.pairing != &pairing || stopped.Err() != nil {
 		t.Fatal("a different device removed the PC link")
 	}
-	client.revokeAccountPairing(t.Context(), hex.EncodeToString(pairing.DeviceKeyID))
+	client.revokeAccountPairing(hex.EncodeToString(pairing.DeviceKeyID))
 	if client.pairing != nil || stopped.Err() == nil {
 		t.Fatal("the account link stayed active after explicit removal")
 	}

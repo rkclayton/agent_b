@@ -552,6 +552,9 @@ func runNativeUninstall(application, data, startMenu, sendTo, uninstallRegistry 
 			log.Printf("retired account cleanup failed: %T", cleanupErr)
 		}
 	}
+	if code := runBrokerUninstall(data); code != 3 {
+		log.Printf("PC removal step=uninstall result=%d", code)
+	}
 	stage = "copy"
 	return uninstallPerUserNative(plan, purge, func() error {
 		stage = "register"

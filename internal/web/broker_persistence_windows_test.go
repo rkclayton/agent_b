@@ -162,6 +162,7 @@ func TestRevokeDeletesOnlyTheStoredPairingAndNextStartDialsNothing2ob(t *testing
 	if err := client.RevokePairing(); err != nil {
 		t.Fatal(err)
 	}
+	client.notifyPendingRemovals(t.Context())
 	if !removed {
 		t.Fatal("revoke did not send a tombstone for just the paired phone")
 	}

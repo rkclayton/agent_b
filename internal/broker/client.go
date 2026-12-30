@@ -1428,6 +1428,9 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 			if err := DecodeInto(frame.Payload, &revoked); err != nil {
 				return err
 			}
+			if revoked.PairingID != "" && revoked.PairingID != hexID(c.pairing.PairingID) {
+				continue
+			}
 			return &Problem{Code: "revoked", Detail: ended, Fatal: true}
 		case FramePCTombstoned:
 			var notice tombstoneReceipt

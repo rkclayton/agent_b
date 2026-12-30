@@ -443,6 +443,9 @@ func (c *BrokerClient) accountChange(ctx context.Context, action, device string,
 		path := accountPath
 		if action == "sign-out" {
 			path += "/session"
+		} else {
+			c.revokeAccountPairing("")
+			c.cancelAccountJoin("")
 		}
 		if err := send(http.MethodDelete, path, nil); err != nil {
 			return err
@@ -452,7 +455,6 @@ func (c *BrokerClient) accountChange(ctx context.Context, action, device string,
 		c.cancelAccountJoin("")
 		a.attempted = ""
 		if action == "delete" {
-			c.revokeAccountPairing(ctx, "")
 			if store := a.desktop.rosterStore; store != nil {
 				if err := store.Clear(); err != nil {
 					_ = a.save()
@@ -473,11 +475,11 @@ func (c *BrokerClient) accountChange(ctx context.Context, action, device string,
 		if handled, err := c.removeListedDesktopLocked(ctx, device); handled || err != nil {
 			return err
 		}
+		c.revokeAccountPairing(device)
+		c.cancelAccountJoin(device)
 		if err := send(http.MethodDelete, path, nil); err != nil {
 			return err
 		}
-		c.revokeAccountPairing(ctx, device)
-		c.cancelAccountJoin(device)
 	case "decision":
 		return send(http.MethodPost, path+"/decision", map[string]bool{"approve": approve})
 	case "pair":
@@ -556,7 +558,7 @@ func (c *BrokerClient) reconcileAccountPairing(ctx context.Context, view *accoun
 			present = present || (peer.Approved != "" && peer.Identity.ID == id)
 		}
 		if !present {
-			c.revokeAccountPairing(ctx, id)
+			c.revokeAccountPairing(id)
 			view.Paired = false
 		}
 	}
@@ -671,6 +673,9 @@ func (c *BrokerClient) joinAccountPhone(code, peer []byte, offerID, token string
 			_ = c.accountRequest(cleanup, http.MethodDelete, accountPath+"/offers/"+offerID, nil, nil, true)
 		}
 	}()
+	if c.waitPhoneRemovalDial(ctx) != nil {
+		return
+	}
 	transport, err := c.dial(ctx)
 	if err != nil {
 		return
@@ -695,10 +700,12 @@ func (c *BrokerClient) joinAccountPhone(code, peer []byte, offerID, token string
 	}
 	c.mu.Lock()
 	if c.cancel != cancel || c.pairing != nil || ctx.Err() != nil {
+		_ = c.queuePhoneRemovalLocked(pairing.PairingID)
 		c.mu.Unlock()
 		return
 	}
 	if c.savePairing(pairing) != nil {
+		_ = c.queuePhoneRemovalLocked(pairing.PairingID)
 		c.mu.Unlock()
 		return
 	}
@@ -719,25 +726,15 @@ func (c *BrokerClient) cancelAccountJoin(peer string) {
 	}
 }
 
-func (c *BrokerClient) revokeAccountPairing(ctx context.Context, peer string) {
+func (c *BrokerClient) revokeAccountPairing(peer string) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	pairing := c.pairing
 	if pairing == nil || !pairing.AccountLinked || peer != "" && hex.EncodeToString(pairing.DeviceKeyID) != peer {
-		c.mu.Unlock()
 		return
 	}
-	c.stopSessionLocked()
-	c.pairing = nil
-	c.device = ""
-	c.status = broker.Status{State: "not paired"}
-	if c.server != nil {
-		c.server.phone.Access.SetPeer("")
-	}
-	if c.pairingStore != nil {
-		_ = c.pairingStore.Clear()
-	}
-	c.mu.Unlock()
-	_ = c.removePhone(ctx, *pairing)
+	_ = c.forgetPhoneLocked(true)
+	c.keepUnlinkedLocked(pairing.DeviceKeyID)
 }
 
 func (c *BrokerClient) relayAllowance() string {

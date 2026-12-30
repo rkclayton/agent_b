@@ -176,6 +176,15 @@ func TestRevocationClosesTheDirectRouteWithinASecond(t *testing.T) {
 	replies := make(chan string, 4)
 	agent, device := linkDirect(t, b, true, true, echoPrefix, func(plaintext []byte) { replies <- string(plaintext) })
 	waitRoute(t, agent, device, "direct", 10*time.Second)
+	pong := fmt.Sprintf("agent 0x%02x", FramePong)
+	before := b.count(pong, b.frames)
+	b.sendTo("agent", FrameRevoked, revokePayload{PairingID: "00112233445566778899aabbccddeeff", Reason: "user"})
+	b.sendTo("agent", FramePing, map[string]string{"token": "after stale removal"})
+	for deadline := time.Now().Add(time.Second); b.count(pong, b.frames) == before; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the broker connection stopped after revocation of an older pairing")
+		}
+	}
 	agent.mu.Lock()
 	route := agent.directNow.route
 	agent.mu.Unlock()

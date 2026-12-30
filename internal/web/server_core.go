@@ -216,6 +216,7 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 func (s *Server) Close() {
 	s.kokoro.close()
 	if client, ok := s.brokerHost().(*BrokerClient); ok {
+		client.closePhoneRemovalWorker()
 		client.account.Lock()
 		done := client.account.stopPollingLocked()
 		client.cancelAccountJoin("")

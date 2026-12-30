@@ -101,7 +101,7 @@ Each is a separate named platform-protected credential under the operator data r
 and read-back path as connection credentials. The protected blobs are available to code running as the same Windows user;
 they are not exposed through configuration, logs, events, prompts, diagnostics, or tool results.
 The Linux build stores its pairing identity and pair record in key files with mode 0600 in a 0700 directory, and tightens loose permissions at startup.
-Revoking a phone deletes only the pairing blob after the revoke is sent successfully; the stable desktop identity remains.
+Revoking a phone closes its local session and listener and removes the saved pairing before contacting the broker. The protected pairing store keeps only the pending pairing ID until the broker confirms it. The stable desktop identity remains. A retry sends the original pairing ID, so it does not revoke a newer pairing.
 While the desktop has an authenticated broker connection, approval-needed, run-stopped,
 and item-stuck events each send one sealed push even when the phone has no live session;
 the pairing log records only the fixed push kind and the broker's accepted, refused, or no-token outcome.

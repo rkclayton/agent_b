@@ -293,22 +293,17 @@ func (c *BrokerClient) shownRoute(status broker.Status) broker.Status {
 }
 
 // pairingReplaced forgets a pairing that a newer one took the place of.
-func (c *BrokerClient) pairingReplaced(old broker.Pairing) {
+func (c *BrokerClient) pairingReplaced(old broker.Pairing) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.pairing == nil || !bytes.Equal(c.pairing.PairingID, old.PairingID) {
-		return // the newer one is this PC's own
+		return false // the newer one is this PC's own
 	}
-	c.stopSessionLocked()
-	c.pairing, c.device = nil, ""
-	c.status = broker.Status{State: "not paired", LastError: "Replaced by a newer pairing. Free holds one phone and one PC; Pro holds more"}
-	if c.server != nil {
-		c.server.phone.Access.SetPeer("")
-	}
-	if c.pairingStore != nil && c.pairingStore.Clear() != nil {
-		c.recordPairing("replaced: the saved pairing could not be cleared")
+	if c.forgetPhoneLocked(false) == nil {
+		c.status.LastError = "Replaced by a newer pairing. Free holds one phone and one PC; Pro holds more"
 	}
 	c.recordPairing("outcome replaced by a newer pairing")
+	return true
 }
 
 // keepUnlinked stops the account from linking this phone again by itself, across restarts:
@@ -317,6 +312,11 @@ func (c *BrokerClient) keepUnlinked(phone []byte) {
 	a := &c.account
 	a.Lock()
 	defer a.Unlock()
+	c.keepUnlinkedLocked(phone)
+}
+
+func (c *BrokerClient) keepUnlinkedLocked(phone []byte) {
+	a := &c.account
 	if a.session.Token == "" {
 		return
 	}
@@ -345,11 +345,9 @@ func (c *BrokerClient) acceptPairing(pairing broker.Pairing) error {
 		return nil
 	}
 	c.recordPairing("pairing ticket: " + refusalText(err))
-	cleanup, done := context.WithTimeout(context.Background(), 10*time.Second)
-	defer done()
-	if c.removePhone(cleanup, pairing) != nil {
-		c.recordPairing("pairing ticket: the refused pairing could not be taken back at the broker")
-	}
+	c.mu.Lock()
+	_ = c.queuePhoneRemovalLocked(pairing.PairingID)
+	c.mu.Unlock()
 	var problem *broker.Problem
 	if errors.As(err, &problem) && problem.Code == "free_plan_limit" {
 		return errors.New(endedPlanLimit)

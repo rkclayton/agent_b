@@ -28,9 +28,49 @@ The model reads a smaller copy of the pages and the phone's text. Its answer
 can choose an enabled kind and return field values. The desktop validates
 the results and performs delivery. The call has no tools and creates no chat.
 
-The inbox holds uncertain documents and duplicates. The local browser can
-approve an existing duplicate through `POST /api/files/captures/send-anyway` with
+The inbox holds uncertain documents, duplicates and captures waiting for Send.
+The local browser approves a capture through `POST /api/files/captures/send-anyway` with
 `{"id":"<capture id>"}`. The approved capture uses the same checked
 destination. The audit at `captures/history.jsonl` is available as untrusted,
 read-only text through `capture:/history.jsonl`. Delivered original photos
 are retained for 30 days.
+
+## API destinations
+
+Set `kind` to `api` and `service` to the name of a configured HTTP service.
+Settings shows its host. The service supplies its address and credentials.
+The skill supplies a `send` request and the `answer_id` field in the JSON reply.
+
+```json
+{
+  "kind": "api",
+  "service": "Stockroom",
+  "send": {
+    "method": "POST",
+    "path": "inbound/captures",
+    "body": {"reference": "${capture_id}", "vendor": "${vendor}"},
+    "photo": {"kind": "multipart", "field": "document"}
+  },
+  "find": {"method": "GET", "path": "inbound/lookup", "query": {"reference": "${capture_id}"}},
+  "answer_id": "id"
+}
+```
+
+Paths are fixed within the registered service. A whole JSON value such as
+`${vendor}` is replaced with the checked value, including its type. A missing
+field leaves the capture in the inbox. Query values are URL-encoded. A
+multipart request places the body in the `json` part and attaches each original
+page under the configured field. With `photo.kind` set to `base64`, that field
+holds one base64 string for a single page or an array of strings for several
+pages. Omit `photo` to send fields alone.
+
+The original capture ID is the `Idempotency-Key` on every attempt. An API that
+receives repeated requests uses that key to return the original receipt. If
+the skill declares a `find` request, it must look up the capture ID and return
+the receipt or HTTP 404. A confirmed response records the HTTP status and ID
+in the audit. A service refusal stays in the inbox with its short message.
+
+Declare `change` and `take_back` requests when the service supports those
+operations. An API destination without `take_back` waits for Send by default.
+Use `ask_first: false` to send immediately or `ask_first: true` to require Send
+for any destination. The HTTP service's confirmation setting also applies.

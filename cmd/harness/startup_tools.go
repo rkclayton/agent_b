@@ -128,6 +128,7 @@ func (a *harnessApp) wireTools() {
 	a.cronManager.SetRunner(a.scheduled.run)
 	a.cronManager.SetChecker(a.scheduled.check)
 	a.web.SetScheduleChecks(callServiceTool)
+	a.web.SetCaptureService(callServiceTool)
 	a.cronManager.SetHooks(nil, a.scheduled.finish)
 	a.cronManager.SetReportPublisher(a.web.PublishOwnedScheduleReport)
 	a.web.SetSchedules(a.cronManager)

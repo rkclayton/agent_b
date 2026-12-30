@@ -39,6 +39,7 @@ type routeDelivery struct {
 	Tables        []routeTable `json:"tables"`
 	HistoryOffset *int64       `json:"history_offset,omitempty"`
 	DeliveredAt   time.Time    `json:"delivered_at,omitempty"`
+	API           *apiDelivery `json:"api,omitempty"`
 }
 
 func prepareRouteDelivery(root string, record capture.Record, kind *skills.CaptureKind, fields routedFields, folder string) (*routeDelivery, error) {

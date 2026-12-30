@@ -292,6 +292,9 @@ Proposed for the receiver before the desktop sends it (block 770).
 `vehicle`, or `other`), an outcome (`delivered`, `waiting`, or `inbox`),
 one fixed failure class when applicable, a count and elapsed seconds.
 It carries no field, name, path, image, or document identifier.
+API routes use fixed classes for service refusal, sign-in refusal, no reply,
+rate limiting, service error, unavailable or changed service, pending review,
+unconfirmed lookup, and an invalid or disallowed request (block 772).
 
 ## Dictation on a phone (item 3da)
 

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -45,12 +46,40 @@ type CaptureSum struct {
 }
 
 type CaptureDestination struct {
-	Kind   string `json:"kind"`
-	Folder string `json:"folder,omitempty"`
-	Name   string `json:"name,omitempty"`
+	Kind     string             `json:"kind"`
+	Folder   string             `json:"folder,omitempty"`
+	Name     string             `json:"name,omitempty"`
+	Service  string             `json:"service,omitempty"`
+	Send     *CaptureAPIRequest `json:"send,omitempty"`
+	Change   *CaptureAPIRequest `json:"change,omitempty"`
+	TakeBack *CaptureAPIRequest `json:"take_back,omitempty"`
+	Find     *CaptureAPIRequest `json:"find,omitempty"`
+	AnswerID string             `json:"answer_id,omitempty"`
+	AskFirst *bool              `json:"ask_first,omitempty"`
+}
+
+type CaptureAPIRequest struct {
+	Method string            `json:"method"`
+	Path   string            `json:"path"`
+	Body   json.RawMessage   `json:"body,omitempty"`
+	Photo  *CaptureAPIPhoto  `json:"photo,omitempty"`
+	Query  map[string]string `json:"query,omitempty"`
+}
+
+type CaptureAPIPhoto struct {
+	Kind  string `json:"kind"`
+	Field string `json:"field"`
+}
+
+func (d CaptureDestination) HoldsForApproval() bool {
+	if d.AskFirst != nil {
+		return *d.AskFirst
+	}
+	return d.Kind == "api" && d.TakeBack == nil
 }
 
 var captureFieldName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+var captureAPIFieldName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]{0,63}$`)
 
 func captureKind(source, path string) (*CaptureKind, string) {
 	lines := strings.SplitN(strings.ReplaceAll(source, "\r\n", "\n"), "\n---\n", 2)
@@ -110,12 +139,14 @@ func captureKind(source, path string) (*CaptureKind, string) {
 	destination, err := readCaptureKindJSON(filepath.Join(dir, "destination.json"), &kind.Destination)
 	if os.IsNotExist(err) {
 		kind.Destination = CaptureDestination{Kind: "folder", Name: name}
-	} else if err != nil || kind.Destination.Kind != "folder" || !filepath.IsAbs(kind.Destination.Folder) ||
-		(kind.Destination.Name != "" && !ValidCaptureFlowName(kind.Destination.Name)) {
-		return kind, "destination.json needs a folder destination with an absolute path"
+	} else if err != nil || !validCaptureDestination(kind.Destination) {
+		return kind, "destination.json needs an absolute folder or a configured service and valid API requests"
 	}
 	if kind.Destination.Name == "" {
 		kind.Destination.Name = name
+		if kind.Destination.Kind == "api" {
+			kind.Destination.Name = kind.Destination.Service
+		}
 	}
 	hash := sha256.New()
 	for _, part := range [][]byte{[]byte(source), fields, destination} {
@@ -124,6 +155,54 @@ func captureKind(source, path string) (*CaptureKind, string) {
 	}
 	kind.Hash = hex.EncodeToString(hash.Sum(nil))
 	return kind, ""
+}
+
+func validCaptureDestination(d CaptureDestination) bool {
+	if d.Name != "" && !ValidCaptureFlowName(d.Name) {
+		return false
+	}
+	if d.Kind == "folder" {
+		return filepath.IsAbs(d.Folder) && d.Service == "" && d.Send == nil && d.Change == nil && d.TakeBack == nil && d.Find == nil && d.AnswerID == ""
+	}
+	if d.Kind != "api" || d.Folder != "" || strings.TrimSpace(d.Service) == "" || !captureAPIFieldName.MatchString(d.AnswerID) || d.Send == nil {
+		return false
+	}
+	return validCaptureAPIRequest(d.Send, false) && validCaptureAPIRequest(d.Change, false) &&
+		validCaptureAPIRequest(d.TakeBack, false) && validCaptureAPIRequest(d.Find, true)
+}
+
+func validCaptureAPIRequest(r *CaptureAPIRequest, find bool) bool {
+	if r == nil {
+		return true
+	}
+	path, err := url.Parse(r.Path)
+	if err != nil || r.Path == "" || path.IsAbs() || path.Host != "" || path.RawQuery != "" || path.Fragment != "" ||
+		strings.ContainsAny(r.Path, `{}\`) || strings.HasPrefix(r.Path, "//") {
+		return false
+	}
+	for _, segment := range strings.Split(path.Path, "/") {
+		if segment == "." || segment == ".." {
+			return false
+		}
+	}
+	if find {
+		if r.Method != "GET" || len(r.Body) != 0 || r.Photo != nil {
+			return false
+		}
+		for _, value := range r.Query {
+			if value == "${capture_id}" {
+				return true
+			}
+		}
+		return false
+	}
+	if r.Method != "POST" && r.Method != "PUT" && r.Method != "PATCH" && r.Method != "DELETE" {
+		return false
+	}
+	if len(r.Body) > 0 && r.Body[0] != '{' {
+		return false
+	}
+	return r.Photo == nil || (r.Photo.Kind == "multipart" || r.Photo.Kind == "base64") && captureAPIFieldName.MatchString(r.Photo.Field)
 }
 
 func readCaptureKindJSON(path string, out any) ([]byte, error) {

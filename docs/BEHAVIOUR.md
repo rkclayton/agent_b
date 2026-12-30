@@ -91,6 +91,8 @@ After a command exits, its output reader has 500 ms to finish draining. If anoth
 
 When OCR reads a PC attachment, its capture record is created beside the extracted text. A paired capture upload writes one validated bundle to the active profile. Sending it to a chat creates chat-owned copies, and explicit inbox removal retains only its duplicate receipt.
 
+An enabled kind can send checked capture fields and selected photos to a registered HTTP service. The skill declares the method, path, body template and optional lookup. The registered service supplies the address and credentials. A service that requires confirmation, or a destination that holds for review, waits for Send. Retries reuse the capture's key and try a declared lookup after a missing reply.
+
 <!-- inventory
 model cmd/harness/startup_services.go 1
 model internal/agent/budget.go 3
@@ -226,6 +228,8 @@ write internal/capture/store.go 6
 write internal/capturing/index.go 2
 write internal/capturing/jobs.go 2
 write internal/capturing/router.go 5
+write internal/capturing/router_api.go 1
+write internal/capturing/router_api_body.go 2
 write internal/capturing/router_delivery.go 4
 write internal/capturing/router_queue.go 2
 write internal/capturing/router_retention.go 2

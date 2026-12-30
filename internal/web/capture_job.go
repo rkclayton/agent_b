@@ -23,7 +23,7 @@ func (s *Server) captureDeps() capturing.Deps {
 	return capturing.Deps{
 		Profile: s.profileRoot(), Protected: []string{s.profileRoot(), s.roots.Data, s.roots.Application},
 		Lock: &s.agentChangeMu, Offers: s.captureOffers, Bus: s.bus, Scheduler: s.scheduler, Registry: s.registry,
-		Kinds: s.captureKinds, RouteModel: s.captureRouteModel, OperatorRoot: operatorRoot,
+		Kinds: s.captureKinds, RouteModel: s.captureRouteModel, RouteService: s.captureService, OperatorRoot: operatorRoot,
 		DefaultAgent: func() string { return s.ConfigSnapshot().DefaultAgentID() },
 		RunDone:      s.captureRunDone,
 		Send: func(device string, record capture.Record, chat, instruction string) (agent.SubmitResult, bool) {
@@ -34,6 +34,24 @@ func (s *Server) captureDeps() capturing.Deps {
 			return submission, ok
 		},
 	}
+}
+
+func (s *Server) SetCaptureService(service capturing.RouteService) { s.captureService = service }
+
+func (s *Server) captureKindService(skill *skills.Skill) {
+	kind := skill.CaptureKind
+	if kind == nil || !skill.Valid || kind.Destination.Kind != "api" {
+		return
+	}
+	name := kind.Destination.Service
+	if s.captureService != nil {
+		if info, ok := s.captureService.CaptureService(name); ok {
+			skill.CaptureHost = info.Host
+			return
+		}
+	}
+	skill.Valid, skill.Enabled = false, false
+	skill.Reason = "Set up " + name + " in Settings to send to this service."
 }
 
 func (s *Server) captureRouteModel() *config.Connection {
@@ -49,7 +67,9 @@ func (s *Server) captureKinds() []skills.Skill {
 	}
 	list, _ := s.skillCatalog(cfg.DefaultAgentID())
 	counts := map[string]int{}
-	for _, skill := range list {
+	for i := range list {
+		s.captureKindService(&list[i])
+		skill := list[i]
 		if skill.CaptureKind != nil && skill.Enabled && skill.Valid {
 			counts[strings.ToLower(skill.CaptureKind.Name)]++
 		}
@@ -77,7 +97,7 @@ func (s *Server) sendCaptureDuplicate(w http.ResponseWriter, r *http.Request) {
 	}
 	s.agentChangeMu.Lock()
 	defer s.agentChangeMu.Unlock()
-	if err := s.captures.SendDuplicate(s.captureRoot(), asked.ID, time.Now()); err != nil {
+	if err := s.captures.ApproveRoute(s.captureRoot(), asked.ID, time.Now()); err != nil {
 		writeError(w, 409, "this capture could not be queued again", "capture")
 		return
 	}

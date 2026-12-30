@@ -41,6 +41,7 @@ type routerState struct {
 	Failures  int          `json:"failures,omitempty"`
 	Delivered time.Time    `json:"delivered,omitempty"`
 	Dropped   bool         `json:"dropped,omitempty"`
+	Approved  bool         `json:"approved,omitempty"`
 }
 
 type routeHistory struct {
@@ -54,6 +55,7 @@ type routeHistory struct {
 	Model       string        `json:"model,omitempty"`
 	Destination string        `json:"destination,omitempty"`
 	Reply       string        `json:"reply,omitempty"`
+	API         *apiReceipt   `json:"api_receipt,omitempty"`
 	Checks      []string      `json:"checks_passed,omitempty"`
 	Issues      []routeIssue  `json:"checks_failed,omitempty"`
 	Fields      *routedFields `json:"fields,omitempty"`
@@ -79,6 +81,10 @@ func writeRouteState(folder string, state routerState) error {
 }
 
 func appendRouteHistory(root, id, step, who string, draft *routeDraft, issues []routeIssue, now time.Time) error {
+	return writeRouteHistory(root, newRouteHistory(id, step, who, draft, issues, now))
+}
+
+func newRouteHistory(id, step, who string, draft *routeDraft, issues []routeIssue, now time.Time) routeHistory {
 	entry := routeHistory{At: now.UTC(), ID: id, Step: step, Who: who, Issues: issues}
 	if step == "delivered" {
 		entry.Reply = "written and flushed"
@@ -91,6 +97,10 @@ func appendRouteHistory(root, id, step, who string, draft *routeDraft, issues []
 			entry.Checks = []string{"schema", "printed_values", "totals"}
 		}
 	}
+	return entry
+}
+
+func writeRouteHistory(root string, entry routeHistory) error {
 	raw, err := json.Marshal(entry)
 	if err != nil {
 		return err
@@ -140,7 +150,12 @@ func finishRouteHistory(root, folder, id string, plan *routeDelivery, draft *rou
 			}
 		}
 	}
-	return appendRouteHistory(root, id, "delivered", "router", draft, nil, plan.DeliveredAt)
+	entry := newRouteHistory(id, "delivered", "router", draft, nil, plan.DeliveredAt)
+	if plan.API != nil {
+		entry.API = plan.API.Reply
+		entry.Reply = "service confirmed"
+	}
+	return writeRouteHistory(root, entry)
 }
 
 func (c *Captures) routeOne(ctx context.Context, root, id string, now time.Time) time.Duration {
@@ -210,7 +225,7 @@ func (c *Captures) routeOne(ctx context.Context, root, id string, now time.Time)
 		if WriteJob(folder, view) == nil {
 			c.Emit(view)
 		}
-		log.Printf("capture router outcome=waiting class=%s", issue.Class)
+		log.Printf("capture router outcome=waiting class=%s elapsed_ms=%d", issue.Class, time.Since(started).Milliseconds())
 		return backoff
 	}
 	inbox := func(issues []routeIssue) time.Duration {
@@ -229,7 +244,7 @@ func (c *Captures) routeOne(ctx context.Context, root, id string, now time.Time)
 			return time.Minute
 		}
 		c.Emit(view)
-		log.Printf("capture router outcome=inbox class=%s", issues[0].Class)
+		log.Printf("capture router outcome=inbox class=%s elapsed_ms=%d", issues[0].Class, time.Since(started).Milliseconds())
 		return 0
 	}
 	if pending.Draft == nil {
@@ -310,20 +325,37 @@ func (c *Captures) routeOne(ctx context.Context, root, id string, now time.Time)
 	if ctx.Err() != nil || c.Root() != root {
 		return time.Second
 	}
-	plan, err := c.openRouteDelivery(root, folder, record, pending.Draft, d, now)
-	if err != nil {
-		return wait(routeIssue{"destination_unavailable", "the " + pending.Draft.Destination.Name + " folder is unavailable"})
-	}
-	for _, page := range plan.Files {
-		if err := copyRouteImage(folder, page, plan.Folder); err != nil {
-			return wait(destinationRouteIssue(plan.Label, "page", err))
+	destination := pending.Draft.Destination
+	var plan *routeDelivery
+	if destination.Kind == "api" {
+		var issue *routeIssue
+		var retry bool
+		plan, issue, retry = routeAPI(ctx, root, folder, record, pending, d.RouteService, now)
+		if issue != nil {
+			if retry {
+				return wait(*issue)
+			}
+			return inbox([]routeIssue{*issue})
 		}
-	}
-	for i := range plan.Tables {
-		if err := appendRouteTable(plan.Folder, &plan.Tables[i], id, func() error {
-			return saveRouteDelivery(filepath.Join(folder, "router-delivery.json"), plan)
-		}); err != nil {
-			return wait(destinationRouteIssue(plan.Label, "CSV", err))
+	} else {
+		if destination.HoldsForApproval() && !pending.Approved {
+			return inbox([]routeIssue{{"confirm_destination", "Review this capture and send it when ready."}})
+		}
+		plan, err = c.openRouteDelivery(root, folder, record, pending.Draft, d, now)
+		if err != nil {
+			return wait(routeIssue{"destination_unavailable", "the " + destination.Name + " folder is unavailable"})
+		}
+		for _, page := range plan.Files {
+			if err := copyRouteImage(folder, page, plan.Folder); err != nil {
+				return wait(destinationRouteIssue(plan.Label, "page", err))
+			}
+		}
+		for i := range plan.Tables {
+			if err := appendRouteTable(plan.Folder, &plan.Tables[i], id, func() error {
+				return saveRouteDelivery(filepath.Join(folder, "router-delivery.json"), plan)
+			}); err != nil {
+				return wait(destinationRouteIssue(plan.Label, "CSV", err))
+			}
 		}
 	}
 	if err := rememberRouteDuplicate(root, pending.Draft.Duplicate, id, now); err != nil {
@@ -341,6 +373,9 @@ func (c *Captures) routeOne(ctx context.Context, root, id string, now time.Time)
 	}
 	view.View.Status = "done"
 	view.View.Result = ResultLine(strings.Join(parts, ", ") + ", sent to " + plan.Label)
+	if destination.Kind == "api" && destination.Change == nil {
+		view.View.Result = ResultLine(view.View.Result + ". It can’t be changed from here.")
+	}
 	if WriteJob(folder, view) != nil || writeRouteState(folder, pending) != nil {
 		return time.Minute
 	}
@@ -351,7 +386,7 @@ func (c *Captures) routeOne(ctx context.Context, root, id string, now time.Time)
 		log.Print("capture router step=index_cleanup class=unavailable")
 	}
 	c.Emit(view)
-	log.Printf("capture router outcome=delivered pages=%d elapsed_ms=%d", len(plan.Files), time.Since(started).Milliseconds())
+	log.Printf("capture router outcome=delivered pages=%d elapsed_ms=%d", len(record.Images), time.Since(started).Milliseconds())
 	return 0
 }
 

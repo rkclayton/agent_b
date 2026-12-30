@@ -3,6 +3,7 @@
 package capturing
 
 import (
+	"context"
 	"path/filepath"
 	"sync"
 
@@ -12,6 +13,7 @@ import (
 	"harness/internal/events"
 	"harness/internal/session"
 	"harness/internal/skills"
+	"harness/internal/tools"
 )
 
 // Captures owns the capture jobs in flight, the folder watch and the batch route lock.
@@ -33,6 +35,7 @@ type Deps struct {
 	Offers       func() []skills.Skill
 	Kinds        func() []skills.Skill
 	RouteModel   func() *config.Connection
+	RouteService RouteService
 	OperatorRoot string
 	Bus          *events.Bus
 	Scheduler    *agent.Scheduler
@@ -42,6 +45,11 @@ type Deps struct {
 	RunDone func(chat, run string) (string, bool)
 	// Send submits a capture to chat as device would and answers the submission.
 	Send func(device string, record capture.Record, chat, instruction string) (agent.SubmitResult, bool)
+}
+
+type RouteService interface {
+	CaptureService(string) (tools.CaptureServiceInfo, bool)
+	SendCapture(context.Context, tools.CaptureServiceRequest) tools.CaptureServiceReply
 }
 
 // Use names where captures find the rest of the program, read at each call.

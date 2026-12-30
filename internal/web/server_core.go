@@ -72,6 +72,7 @@ type Server struct {
 	scheduler         *agent.Scheduler
 	schedules         *cron.Manager
 	scheduleChecks    scheduleChecks
+	captureService    capturing.RouteService
 	runner            *agent.Runner
 	prompt            *agent.PromptRenderer
 	skillIndexes      [16]cachedSkillIndex

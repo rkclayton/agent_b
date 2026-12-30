@@ -36,7 +36,8 @@ func (s *Server) skillState() []skills.Skill {
 	list, _ := s.skillCatalog(s.ConfigSnapshot().DefaultAgentID())
 	connection := s.captureRouteModel()
 	for index := range list {
-		if kind := list[index].CaptureKind; kind != nil && list[index].CaptureError == "" && kind.NeedsImage &&
+		s.captureKindService(&list[index])
+		if kind := list[index].CaptureKind; kind != nil && list[index].Valid && list[index].CaptureError == "" && kind.NeedsImage &&
 			(connection == nil || !connection.NativeImageInput() || connection.Capabilities.Vision != config.VisionReadsImages) {
 			list[index].CaptureError = "The capture model does not read pictures."
 		}

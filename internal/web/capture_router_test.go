@@ -20,6 +20,7 @@ import (
 	"harness/internal/capturing"
 	"harness/internal/config"
 	"harness/internal/operatorfiles"
+	"harness/internal/tools"
 )
 
 func capturePictureFixture(t *testing.T, id, name, text string) map[string]any {
@@ -43,6 +44,43 @@ func capturePictureFixture(t *testing.T, id, name, text string) map[string]any {
 	packet.Write(raw)
 	packet.Write(picture)
 	return map[string]any{"capture_id": id, "content": base64.RawURLEncoding.EncodeToString(packet.Bytes())}
+}
+
+func TestCaptureAPIServiceOnSkillRow772(t *testing.T) {
+	f := newAgentConnectionFixture(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
+	s := f.server
+	location := filepath.Join(s.profileRoot(), "skills", "order-form")
+	if err := os.MkdirAll(location, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, source := range map[string]string{
+		"SKILL.md":         "---\nname: order-form\ndescription: Read an order form\ncapture_type: Order form\n---\nRead the reference.",
+		"fields.json":      `{"main":"reference","fields":[{"name":"reference","type":"text","source":"printed","required":true}]}`,
+		"destination.json": `{"kind":"api","service":"Stockroom","send":{"method":"POST","path":"record","body":{"ref":"${reference}"}},"answer_id":"recordId"}`,
+	} {
+		if err := os.WriteFile(filepath.Join(location, name), []byte(source), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.mu.Lock()
+	s.agentSkillSettingsLocked(s.cfg.DefaultAgentID())["order-form"] = config.SkillSetting{Enabled: true}
+	s.mu.Unlock()
+	var setUp bool
+	for _, item := range s.skillState() {
+		if item.Name == "order-form" {
+			setUp = !item.Valid && !item.Enabled && strings.Contains(item.Reason, "Stockroom")
+		}
+	}
+	if !setUp || len(s.captureKinds()) != 0 {
+		t.Fatal("a missing service must have a reason and be absent from capture routing")
+	}
+	s.SetCaptureService(tools.NewCallService(map[string]config.Service{"Stockroom": {
+		BaseURL: "https://stockroom.example/base", Auth: "none", AllowedMethods: []string{"POST"},
+	}}))
+	kinds := s.captureKinds()
+	if len(kinds) != 1 || kinds[0].CaptureHost != "stockroom.example" || kinds[0].CaptureKind.Destination.Name != "Stockroom" {
+		t.Fatalf("the configured service did not resolve the kind: %+v", kinds)
+	}
 }
 
 func TestFifthCaptureKindRoutesFromSkillFolder770(t *testing.T) {

@@ -13,22 +13,28 @@ import (
 
 const capturePhotoRetention = 30 * 24 * time.Hour
 
-// SendDuplicate resumes an explicitly approved duplicate from its recorded
-// fields, through the same checked destination and delivery journal.
-func (c *Captures) SendDuplicate(root, id string, now time.Time) error {
+// ApproveRoute resumes a capture deliberately sent from review, using its
+// recorded fields and the same checked delivery journal.
+func (c *Captures) ApproveRoute(root, id string, now time.Time) error {
 	if !capture.ValidID(id) {
 		return errors.New("invalid capture id")
 	}
 	folder := filepath.Join(root, id)
 	state, err := readRouteState(folder)
-	if err != nil || state.Stage != "inbox" || state.Draft == nil ||
-		len(state.Issues) != 1 || state.Issues[0].Class != "duplicate" {
-		return errors.New("this capture is not waiting as a duplicate")
+	if err != nil || state.Stage != "inbox" || state.Draft == nil || len(state.Issues) != 1 {
+		return errors.New("this capture is not waiting for approval")
+	}
+	switch state.Issues[0].Class {
+	case "duplicate":
+	case "confirm_destination", "service_refused":
+		state.Approved = true
+	default:
+		return errors.New("this capture needs corrections before sending")
 	}
 	if _, err := os.Stat(filepath.Join(folder, "inbox")); err != nil {
 		return err
 	}
-	if err := appendRouteHistory(root, id, "send_anyway", "this PC", state.Draft, nil, now); err != nil {
+	if err := appendRouteHistory(root, id, "send_approved", "this PC", state.Draft, nil, now); err != nil {
 		return err
 	}
 	state.Stage, state.Issues, state.Next, state.Failures = "ready", nil, time.Time{}, 0

@@ -316,7 +316,7 @@ func TestCaptureRouterCanSendDuplicateAnyway770(t *testing.T) {
 	if err := writeRouteState(folder, state); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.SendDuplicate(root, id, now); err != nil {
+	if err := c.ApproveRoute(root, id, now); err != nil {
 		t.Fatal(err)
 	}
 	if retry := c.routeOne(context.Background(), root, id, now); retry != 0 {

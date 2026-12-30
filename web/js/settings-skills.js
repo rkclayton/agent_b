@@ -15,6 +15,9 @@ function originHeading(label, html) {
 
 function captureDestination(skill) {
   const kind = skill.capture_kind;
+  if (kind?.destination?.kind === "api") {
+    return `Sends to ${kind.destination.service}${skill.capture_service_host ? ` (${skill.capture_service_host})` : ""}`;
+  }
   return kind?.destination ? `Sends to ${kind.destination.folder || `Captures/${kind.destination.name}`}` : "";
 }
 

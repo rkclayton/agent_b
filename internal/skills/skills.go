@@ -37,6 +37,7 @@ type Skill struct {
 	StatePath     string       `json:"state_path,omitempty"`
 	Capture       *CaptureFlow `json:"capture,omitempty"`
 	CaptureKind   *CaptureKind `json:"capture_kind,omitempty"`
+	CaptureHost   string       `json:"capture_service_host,omitempty"`
 	CaptureFolder string       `json:"capture_folder,omitempty"`
 	CaptureError  string       `json:"capture_error,omitempty"`
 	CapturePaused bool         `json:"-"`

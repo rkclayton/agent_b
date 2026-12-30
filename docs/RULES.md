@@ -138,6 +138,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Capture ID reused for different bytes | A paired upload repeats a capture ID with different contents. | 409 capture id already holds different content | always | planner, item 354 |
 | One run per capture and flow | A paired upload repeats the same capture and selected PC flow. | The first job's status is returned. | always | planner, item 35o |
 | Capture flow folder watch | A settled file in an enabled flow's watched folder matches the flow's kinds and the watch is active. | A capture job opens a chat, asks under Permissions → Ask about, and files the original in `done` or `failed`. | Agents → Skills & Tools and Permissions → Ask about | planner, item 395 |
+| Capture destination approval | An API destination declares no `take_back`, a destination sets `ask_first: true`, or a configured service requires confirmation. | The checked capture stays in the inbox until Send. | `ask_first: false` overrides the API default. The service's confirmation setting still applies. | you 2026-12-29 “yes” to holding an irreversible delivery; item rel-1.73.31 |
 | Phone alert waits | An alert for the paired phone is held until its chat has been out of sight for 5 minutes, on the phone and on this PC. Opening the chat again first, or answering the card, ends it. After agent_b starts, the wait counts from the start. | none; the alert comes later or not at all | always | you 2026-12-22 “make it after chat has been closed for 5 minutes”; item 3cm |
 | Phone photo request | The agent calls `ask_photo`. The linked phone can send a photo, say it is queued, or decline. Stop or two minutes without an answer ends the wait. | No phone linked. / Photo is on its way. / Photo declined. / No photo answer arrived. | the agent's configured toolset | planner, item 35p |
 | Phone transfer size | A phone declares an upload above 500 MB or requests a delivered file above 500 MB. | 413 file_too_large | phone transfer | not asked for; found 2026-12-17 |
@@ -221,7 +222,7 @@ internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232
 internal/broker 1437 bf81617299e3ebfc6b911a243bc96861a3711c45c6cdc0b2434b62724c392e74
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
-internal/capturing 744 ca7846dc57e2f1514b25447b1c344473bc614c3390cadc8afa999b6a5abe526a
+internal/capturing 860 3f88596f59e7f3ce446bfe66d947b1f7675a62a7e7874de3a483e5b76404cf8f
 internal/chats 323 93dce9a46a565ba329b29b22f3b00a50897af97a20455167dbb8bf4b200a286c
 internal/chatstore 346 361b6a16bf7c868eb60b30354f357961c5aa1cb078da333b5d134603efb7c67c
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
@@ -256,12 +257,12 @@ internal/recallquery 43 d5df239e3b18e95a74e419fdfa47f41f97f8e9a71ac00b637e544c0f
 internal/recorder 121 e2914cbb3dd0c58c368d969a902ed723752a3eb110f91b714df756412061d899
 internal/runner 548 d6a1933034d53885f67a6cf2aac118fcd92bc9438447579efc9b14a6b4324122
 internal/session 707 5412b01f6bbb5c581697f4110c42a31ab19a743d6ba0bc577857886eb132c7e3
-internal/skills 195 5eedb4ab4bedb29af422a9e8f948e4a98d0f2ab90ecb8df5f9614a111f7bfbe7
+internal/skills 211 9c71cff9f9e245f47726bb37735fc429c07f5c108c3a9e98351091a117e56509
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 156 c00110404a146f40ffcad23a41b2f83fce83a431b6cce29d88b07a6d1f360607
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 4020 056937fca88c821c84cf2773db171e597725eea26e6030d224fd19e3374a8e05
+internal/tools 4051 88ffda1cf620ce9a39170139e2d9d36425e1484fde07888d557025570898fe9f
 internal/updater 348 9bd92cdd101162b62c7a6e4b4934267aa995964c9def7888b0815e98475cf604
-internal/web 4382 6e1f1d06cc65abd834238e2cea659cc0f6095d9b15c843e1bcb064ab1437b564
+internal/web 4385 f0919d4d58b8873341c631a944317f71b4a89995e4e4b7733aba666f239a788d
 internal/workspace 58 fa48488f588f59b7d1b48d8bf63dae7cd61e3ad3d75fb383337314dd134c80b9
 -->

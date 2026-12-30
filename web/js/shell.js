@@ -109,7 +109,9 @@ function createShell(options = {}) {
     toggle.onclick = () => setListMode(mode);
   }
   const viewAll = button("View all", "View all", "chat-list-view-all");
-  const listActions = node("div", "chat-list-top-actions"); listActions.append(newChatButton, newFolderButton, searchChatsButton, scheduledChats, archivedChats, captureButton);
+  const listActions = node("div", "chat-list-top-actions");
+  listActions.append(newChatButton, newFolderButton, searchChatsButton, scheduledChats, archivedChats);
+  if (page === "chat") listActions.append(captureButton);
   const menuControllers = new WeakMap();
   const newInFolder = path => void createChat("agent_b", null, path);
   newChatButton.onclick = () => newInFolder("");

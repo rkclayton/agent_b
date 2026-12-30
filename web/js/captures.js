@@ -69,7 +69,7 @@ export function createCaptureReview(trigger) {
   let listAbort, searchTimer, badgeTimer, selectionToken = 0, busy = false, batch = [];
   let edits = new Map();
   const thumbnails = new Map();
-  const observer = new IntersectionObserver((changes) => {
+  const observer = new window.IntersectionObserver((changes) => {
     for (const entry of changes) {
       if (!entry.isIntersecting) continue;
       observer.unobserve(entry.target);
@@ -420,14 +420,15 @@ export function createCaptureReview(trigger) {
     });
   }
 
+  async function changed(event) {
+    if (!pane || busy) return;
+    await loadPage();
+    if (selected && selected === event.id) await loadDetail(selected, edits.size !== 0);
+  }
+
   trigger.onclick = open;
   return {
     refreshBadge() { clearTimeout(badgeTimer); badgeTimer = setTimeout(() => void refreshBadge(), 80); },
-    async changed(event) {
-      if (!pane) return;
-      if (busy) return;
-      await loadPage();
-      if (selected && selected === event.id) await loadDetail(selected, edits.size !== 0);
-    },
+    changed,
   };
 }

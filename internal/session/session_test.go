@@ -15,6 +15,35 @@ import (
 	workspaceinfo "harness/internal/workspace"
 )
 
+func TestCaptureHistoryReadOnly770(t *testing.T) {
+	root := t.TempDir()
+	item := &Session{Workspace: t.TempDir(), captureIndex: filepath.Join(root, "text")}
+	history := filepath.Join(root, "history.jsonl")
+	if err := os.WriteFile(history, []byte("{}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"capture:/history.jsonl", history} {
+		if got, err := item.ReadRoot(path); err != nil || got != root {
+			t.Fatalf("history read root: %q %v", got, err)
+		}
+		if _, err := item.WriteRoot(path); err == nil {
+			t.Fatal("the capture history was writable")
+		}
+	}
+	if got := item.ResolveOperatorPath("capture:/history.jsonl"); got != history {
+		t.Fatalf("unexpected history target: %q", got)
+	}
+	if err := os.Remove(history); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(history, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := item.ReadRoot("capture:/history.jsonl"); err == nil {
+		t.Fatal("the history alias exposed a directory")
+	}
+}
+
 func TestCredentialGrantIdleAndBound2ye(t *testing.T) {
 	now := time.Now()
 	for _, hours := range []float64{0, 4, 8} {

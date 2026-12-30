@@ -34,7 +34,12 @@ type cachedSkillIndex struct {
 
 func (s *Server) skillState() []skills.Skill {
 	list, _ := s.skillCatalog(s.ConfigSnapshot().DefaultAgentID())
+	connection := s.captureRouteModel()
 	for index := range list {
+		if kind := list[index].CaptureKind; kind != nil && list[index].CaptureError == "" && kind.NeedsImage &&
+			(connection == nil || !connection.NativeImageInput() || connection.Capabilities.Vision != config.VisionReadsImages) {
+			list[index].CaptureError = "The capture model does not read pictures."
+		}
 		if flow := list[index].Capture; flow != nil && flow.Folder != "" {
 			folder, err := os.Open(flow.Folder)
 			if err == nil {
@@ -246,6 +251,7 @@ func (s *Server) skillsEndpoint(w http.ResponseWriter, r *http.Request) {
 		method(w)
 		return
 	}
+	defer s.captures.InvalidateRouteKinds()
 	var request skillRequest
 	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 		writeError(w, 400, "invalid skill request", "skills")

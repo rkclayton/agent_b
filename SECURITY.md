@@ -312,7 +312,7 @@ A currently paired phone may list directories, create folders and select chat wo
 
 The paired phone's expanded Settings and file access requires an explicit grant in local Phone settings. Grants are scoped to the active profile, pairing, setting or opened directory, and read or write permission. They expire after one hour and end on restart or revocation. The phone's screen lock remains a device-side safeguard. File operations use handles rooted in the directory approved on the PC. Protected application and system directories are outside the grant flow. Incoming files are staged and published only after receipt of the full file. Name collisions offer rename or cancel. File bytes use the direct route.
 
-The `capture:/` read-only tool scope exposes framed text from the active PC profile's inbox under the existing file-tool approval policy. Its resolved paths are confined to the text index, outside the inbox's originals and job routing records.
+The `capture:/` read-only tool scope exposes framed text from the active PC profile's inbox under the existing file-tool approval policy. Its resolved paths are confined to the text index and the single `capture:/history.jsonl` audit file. Automatic routing gets no model tools. The desktop validates fields and writes only to the destination configured in the enabled skill.
 
 Agent_b ships with `listen` bound to loopback and has no login of its own: the local browser session below is what admits a page.
 An AgentB account is optional and separate. It links this PC and the person's phones through the broker, its session token stays in the

@@ -271,11 +271,18 @@ func TestIncludedSkillsOverrideUpdateAndIndexBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, block := Scan(root, stateRoot, nil)
-	if len(list) != 11 {
+	if len(list) != 15 {
 		t.Fatalf("included count=%d", len(list))
 	}
-	stateful := 0
+	stateful, captureKinds := 0, 0
 	for _, item := range list {
+		if item.CaptureKind != nil {
+			captureKinds++
+			if !item.Included || item.Source != "included" || !item.Valid || item.Enabled || strings.Contains(block, item.Name) {
+				t.Fatalf("capture skill default=%+v", item)
+			}
+			continue
+		}
 		available := hostplatform.Desktop || item.Name != "price-watch"
 		if !item.Included || item.Source != "included" || item.Enabled != available || !available && !strings.Contains(item.Reason, "PowerShell") {
 			t.Fatalf("included default=%+v", item)
@@ -286,6 +293,9 @@ func TestIncludedSkillsOverrideUpdateAndIndexBudget(t *testing.T) {
 				t.Fatalf("state path=%q", item.StatePath)
 			}
 		}
+	}
+	if captureKinds != 4 {
+		t.Fatalf("included capture kinds=%d", captureKinds)
 	}
 	if stateful != 3 {
 		t.Fatalf("stateful=%d", stateful)

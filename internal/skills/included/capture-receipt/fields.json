@@ -1,0 +1,93 @@
+{
+  "main": "store",
+  "same_when": [
+    "store",
+    "date",
+    "total"
+  ],
+  "fields": [
+    {
+      "name": "store",
+      "type": "text",
+      "source": "printed",
+      "required": true
+    },
+    {
+      "name": "date",
+      "type": "date",
+      "source": "printed",
+      "required": true
+    },
+    {
+      "name": "subtotal",
+      "type": "number",
+      "source": "printed"
+    },
+    {
+      "name": "tax",
+      "type": "number",
+      "source": "printed"
+    },
+    {
+      "name": "tip",
+      "type": "number",
+      "source": "printed"
+    },
+    {
+      "name": "total",
+      "type": "number",
+      "source": "printed",
+      "required": true
+    },
+    {
+      "name": "payment_type",
+      "type": "text",
+      "source": "printed"
+    },
+    {
+      "name": "lines",
+      "type": "rows",
+      "repeated": true,
+      "fields": [
+        {
+          "name": "description",
+          "type": "text",
+          "source": "printed",
+          "required": true
+        },
+        {
+          "name": "quantity",
+          "type": "number",
+          "source": "printed"
+        },
+        {
+          "name": "unit_price",
+          "type": "number",
+          "source": "printed"
+        },
+        {
+          "name": "amount",
+          "type": "number",
+          "source": "printed",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "sums": [
+    {
+      "result": "subtotal",
+      "add": [
+        "lines.amount"
+      ]
+    },
+    {
+      "result": "total",
+      "add": [
+        "subtotal",
+        "tax",
+        "tip"
+      ]
+    }
+  ]
+}

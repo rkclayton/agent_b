@@ -1,0 +1,39 @@
+{
+  "main": "item",
+  "same_when": [
+    "serial"
+  ],
+  "fields": [
+    {
+      "name": "item",
+      "type": "text",
+      "source": "printed",
+      "required": true
+    },
+    {
+      "name": "sku",
+      "type": "text",
+      "source": "printed"
+    },
+    {
+      "name": "serial",
+      "type": "text",
+      "source": "printed"
+    },
+    {
+      "name": "model",
+      "type": "text",
+      "source": "printed"
+    },
+    {
+      "name": "quantity",
+      "type": "number",
+      "source": "printed"
+    },
+    {
+      "name": "barcode",
+      "type": "text",
+      "source": "barcode"
+    }
+  ]
+}

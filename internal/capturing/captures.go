@@ -8,6 +8,7 @@ import (
 
 	"harness/internal/agent"
 	"harness/internal/capture"
+	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/session"
 	"harness/internal/skills"
@@ -19,6 +20,7 @@ type Captures struct {
 	batchMu   sync.Mutex
 	stopWatch func()
 	host      func() Deps
+	router    captureRouter
 }
 
 // Deps is what captures use from the rest of the program.
@@ -29,6 +31,9 @@ type Deps struct {
 	// Lock is held while captures change what an agent may see.
 	Lock         *sync.Mutex
 	Offers       func() []skills.Skill
+	Kinds        func() []skills.Skill
+	RouteModel   func() *config.Connection
+	OperatorRoot string
 	Bus          *events.Bus
 	Scheduler    *agent.Scheduler
 	Registry     *session.Registry
@@ -57,6 +62,7 @@ func (c *Captures) Close() {
 	if c.stopWatch != nil {
 		c.stopWatch()
 	}
+	c.router.close()
 	c.Jobs.Close()
 }
 

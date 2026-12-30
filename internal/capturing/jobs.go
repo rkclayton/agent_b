@@ -97,12 +97,13 @@ type JobView struct {
 }
 
 type Job struct {
-	View    JobView `json:"view"`
-	Pairing string  `json:"pairing"`
-	Flow    string  `json:"flow"`
-	Chat    string  `json:"chat,omitempty"`
-	Run     string  `json:"run,omitempty"`
-	Source  string  `json:"source,omitempty"`
+	View      JobView `json:"view"`
+	Pairing   string  `json:"pairing"`
+	Flow      string  `json:"flow"`
+	Chat      string  `json:"chat,omitempty"`
+	Run       string  `json:"run,omitempty"`
+	Source    string  `json:"source,omitempty"`
+	Automatic bool    `json:"automatic,omitempty"`
 }
 
 // Notice is a job's status for the phone it was paired with.
@@ -192,7 +193,7 @@ func (c *Captures) JobStatus(device, id string) (int, any) {
 	if job.Pairing != device {
 		return problem(404, "capture unavailable")
 	}
-	if !job.Terminal() && !c.Jobs.Contains(folder) {
+	if !job.Automatic && !job.Terminal() && !c.Jobs.Contains(folder) {
 		c.Recover(folder, &job)
 	}
 	return 200, job.View

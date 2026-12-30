@@ -53,6 +53,9 @@ func (s *Server) receiveCapture(device string, req appRequestUnit, id string, de
 			return s.appProblem(req.ID, 400, "capture flow unavailable")
 		}
 	}
+	if chat == "" && destination.Flow == "" && s.captures.AutoRouteEnabled() {
+		destination.Automatic = true
+	}
 	record, dup, err := capture.Store(root, id, src, size, destination)
 	switch {
 	case errors.Is(err, capture.ErrConflict):
@@ -85,6 +88,11 @@ func (s *Server) receiveCapture(device string, req appRequestUnit, id string, de
 	}
 	if destination.Flow != "" {
 		return responseUnit(req.ID)(s.captures.StartJob(device, record, destination))
+	}
+	if destination.Automatic && len(record.Images) > 0 {
+		if err := s.captures.EnqueueCapture(root, id); err != nil {
+			return s.appProblem(req.ID, 500, "capture is saved; the routing queue is unavailable")
+		}
 	}
 	if dup {
 		return s.appResponse(req.ID, 200, map[string]string{"outcome": "duplicate"})

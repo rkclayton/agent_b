@@ -307,10 +307,21 @@ func (s *Session) ReadRoot(path string) (string, error) {
 		if _, err := s.captureAlias(path); err != nil {
 			return "", err
 		}
+		if path == "capture:/history.jsonl" {
+			return filepath.Dir(s.captureIndex), nil
+		}
 		return s.captureIndex, nil
 	}
-	if s.captureIndex != "" && filepath.IsAbs(candidate) && pathWithin(s.captureIndex, candidate) {
-		return s.captureIndex, nil
+	if s.captureIndex != "" && filepath.IsAbs(candidate) {
+		if pathWithin(s.captureIndex, candidate) {
+			return s.captureIndex, nil
+		}
+		if s.isCaptureHistory(candidate) {
+			if _, err := s.captureAlias("capture:/history.jsonl"); err != nil {
+				return "", err
+			}
+			return filepath.Dir(s.captureIndex), nil
+		}
 	}
 	if filepath.IsAbs(candidate) && s.SkillStateRoot != "" && pathWithin(s.SkillStateRoot, candidate) {
 		return s.SkillStateRoot, nil
@@ -368,13 +379,28 @@ func (s *Session) IsCaptureIndex(path string) bool {
 func (s *Session) isCaptureIndex(path string) bool {
 	candidate := filepath.FromSlash(path)
 	return s.captureIndex != "" && (strings.HasPrefix(path, "capture:/") ||
-		filepath.IsAbs(candidate) && pathWithin(s.captureIndex, candidate))
+		filepath.IsAbs(candidate) && (pathWithin(s.captureIndex, candidate) ||
+			s.isCaptureHistory(candidate)))
+}
+
+func (s *Session) isCaptureHistory(candidate string) bool {
+	relative, err := filepath.Rel(filepath.Join(filepath.Dir(s.captureIndex), "history.jsonl"), candidate)
+	return err == nil && relative == "."
 }
 
 func (s *Session) captureAlias(path string) (string, error) {
 	name := filepath.FromSlash(strings.TrimPrefix(path, "capture:/"))
 	if s.captureIndex == "" || (name != "" && !filepath.IsLocal(name)) {
 		return "", errors.New("capture inbox path is unavailable")
+	}
+	if path == "capture:/history.jsonl" {
+		target := filepath.Join(filepath.Dir(s.captureIndex), name)
+		if stat, err := os.Lstat(target); err == nil && !stat.Mode().IsRegular() {
+			return "", errors.New("capture history is not a regular file")
+		} else if err != nil && !os.IsNotExist(err) {
+			return "", err
+		}
+		return target, nil
 	}
 	return filepath.Join(s.captureIndex, name), nil
 }

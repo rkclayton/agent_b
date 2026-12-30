@@ -2,20 +2,28 @@ package web
 
 import (
 	"encoding/json"
+	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"harness/internal/agent"
 	"harness/internal/capture"
 	"harness/internal/capturing"
+	"harness/internal/config"
 	"harness/internal/skills"
 )
 
 // captureDeps is where capture handling finds the rest of the server, read at each call.
 func (s *Server) captureDeps() capturing.Deps {
+	operatorRoot := ""
+	if s.operatorFiles != nil {
+		operatorRoot = s.operatorFiles.Root()
+	}
 	return capturing.Deps{
 		Profile: s.profileRoot(), Protected: []string{s.profileRoot(), s.roots.Data, s.roots.Application},
 		Lock: &s.agentChangeMu, Offers: s.captureOffers, Bus: s.bus, Scheduler: s.scheduler, Registry: s.registry,
+		Kinds: s.captureKinds, RouteModel: s.captureRouteModel, OperatorRoot: operatorRoot,
 		DefaultAgent: func() string { return s.ConfigSnapshot().DefaultAgentID() },
 		RunDone:      s.captureRunDone,
 		Send: func(device string, record capture.Record, chat, instruction string) (agent.SubmitResult, bool) {
@@ -26,6 +34,54 @@ func (s *Server) captureDeps() capturing.Deps {
 			return submission, ok
 		},
 	}
+}
+
+func (s *Server) captureRouteModel() *config.Connection {
+	cfg := s.ConfigSnapshot()
+	connection, _ := cfg.AgentConnection(cfg.DefaultAgentID(), "b")
+	return connection
+}
+
+func (s *Server) captureKinds() []skills.Skill {
+	cfg := s.ConfigSnapshot()
+	if cfg.AgentSkillsDisabled(cfg.DefaultAgentID()) {
+		return nil
+	}
+	list, _ := s.skillCatalog(cfg.DefaultAgentID())
+	counts := map[string]int{}
+	for _, skill := range list {
+		if skill.CaptureKind != nil && skill.Enabled && skill.Valid {
+			counts[strings.ToLower(skill.CaptureKind.Name)]++
+		}
+	}
+	kinds := make([]skills.Skill, 0, len(counts))
+	for _, skill := range list {
+		if skill.CaptureKind != nil && skill.Enabled && skill.Valid && counts[strings.ToLower(skill.CaptureKind.Name)] == 1 {
+			kinds = append(kinds, skill)
+		}
+	}
+	return kinds
+}
+
+func (s *Server) sendCaptureDuplicate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "POST required", http.StatusMethodNotAllowed)
+		return
+	}
+	var asked struct {
+		ID string `json:"id"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&asked) != nil || !capture.ValidID(asked.ID) {
+		writeError(w, 400, "invalid capture id", "capture")
+		return
+	}
+	s.agentChangeMu.Lock()
+	defer s.agentChangeMu.Unlock()
+	if err := s.captures.SendDuplicate(s.captureRoot(), asked.ID, time.Now()); err != nil {
+		writeError(w, 409, "this capture could not be queued again", "capture")
+		return
+	}
+	writeJSON(w, 202, map[string]any{"ok": true})
 }
 
 // StartCaptureWatch starts taking files from the capture flows' watched folders.

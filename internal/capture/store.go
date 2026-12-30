@@ -19,6 +19,7 @@ type Destination struct {
 	Instruction string `json:"instruction,omitempty"`
 	Flow        string `json:"flow,omitempty"`
 	Pairing     string `json:"pairing,omitempty"`
+	Automatic   bool   `json:"automatic,omitempty"`
 }
 
 // Store validates the entire transfer before publishing a folder. Images are

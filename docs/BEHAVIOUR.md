@@ -19,6 +19,7 @@
 | A chat's first reply needs a title | The first user message and reply can go back to that chat's connection with a short title request. If that failed, the next message tries again; the first start of a version that can name them tries each such chat once. | A manual name takes precedence. No setting. |
 | The experimental quick check is on and a command would need the confirmation after outside content | Your own messages in that chat, the tool, the command and its working folder go to the chat's connection in one short request, at most 15 seconds, never retried. No tool result, attachment, web or service content, assistant text or memory is sent. | Permissions → Advanced → quick check; off by default. |
 | A paired device asks to draft a skill | That request's example texts go to the selected connection with an instruction to extract fields. | Requested by the paired device. No background drafting. |
+| A paired phone sends a photo without a chat or flow and a Capture skill is on | A smaller copy of each page, its phone text and enabled Capture skill instructions go to the default connection. The request offers no tools. An invalid answer gets one retry. | Settings → Agents & models → Skills. Each Capture skill shows its destination. |
 | A model call fails temporarily | The active run can retry its selected model. Chat reports the failure if the model does not answer. | Request limits. |
 | Thinking reaches the output limit before answering | The run ends and names the output limit. | Chat shows Answer cut off. Models shows the reasoning cap for servers that accept one. |
 | A run sends its next request | It can include the stored system prompt, enabled tools, selected workspace instructions and notes, recorded chat history, attachments, and the reason a previous run stopped. | Chat records, prompt and attachment settings. Preserve governs earlier reasoning; a connection or model added from item 36j on starts with it on, and one that has it off is offered it. Sampling shows the values the protocol omits. |
@@ -100,6 +101,7 @@ model internal/agent/phone_line.go 1
 model internal/agent/run.go 3
 model internal/agent/run_phases.go 1
 model internal/agent/summary_merge.go 1
+model internal/capturing/router_model.go 1
 model internal/connections/health.go 5
 model internal/llm/client.go 11
 model internal/llm/comfyui.go 4
@@ -136,6 +138,7 @@ timer internal/broker/dial.go 2
 timer internal/broker/lan.go 1
 timer internal/broker/plan_token.go 1
 timer internal/broker/route.go 2
+timer internal/capturing/router_queue.go 1
 timer internal/capturing/watch.go 1
 timer internal/chatstore/watch.go 1
 timer internal/connections/reachability.go 1
@@ -222,6 +225,10 @@ write internal/capture/pc.go 2
 write internal/capture/store.go 6
 write internal/capturing/index.go 2
 write internal/capturing/jobs.go 2
+write internal/capturing/router.go 5
+write internal/capturing/router_delivery.go 4
+write internal/capturing/router_queue.go 2
+write internal/capturing/router_retention.go 2
 write internal/capturing/routes.go 3
 write internal/capturing/store.go 6
 write internal/capturing/watch.go 9

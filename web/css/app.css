@@ -2947,6 +2947,7 @@
 .agent-skill-menu:not([hidden]) { display: grid; grid-template-columns: minmax(0, max-content) auto auto; column-gap: 8px; }
 .agent-skill-menu > * { grid-column: 1 / -1; }
 .agent-skill-menu > .setting-origin-skill { display: grid; grid-template-columns: subgrid; }
+.setting-skill-detail { display: block; color: var(--mute); overflow-wrap: anywhere; }
 .setting-origin-skill > span { overflow-wrap: anywhere; }
 .agent-add-review {display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;padding:16px;border:1px solid var(--hairline);}
 .agent-add-review header {grid-column:1/-1;}

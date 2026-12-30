@@ -71,6 +71,7 @@ type Scheduler struct {
 	unreachable    map[string]string // chat ID → the connection that failed
 	stoppedRuns    map[string]bool
 	naming         map[string]int
+	captureSlots   map[string]int
 	namingChats    map[string]bool
 	helperSlots    map[helperSlot]int
 	helperCapacity chan struct{}
@@ -651,7 +652,7 @@ func (s *Scheduler) RefreshCapacity() {
 // connectionRunsLocked counts the runs a connection is serving and names the role of
 // one of them, for "waiting for model · behind <role>".
 func (s *Scheduler) connectionRunsLocked(connectionID string) (int, string, string) {
-	count, role, holder := s.naming[connectionID], "", ""
+	count, role, holder := s.naming[connectionID]+s.captureSlots[connectionID], "", ""
 	for sessionID := range s.active {
 		if s.paused[sessionID] {
 			continue
@@ -672,6 +673,34 @@ func (s *Scheduler) connectionRunsLocked(connectionID string) (int, string, stri
 		}
 	}
 	return count, role, holder
+}
+
+// TryCaptureSlot reserves unused model capacity for a document read. Chats
+// already waiting for capacity are considered before the capture.
+func (s *Scheduler) TryCaptureSlot(connectionID string) (func(), bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.restarting || s.runner == nil {
+		return nil, false
+	}
+	s.drainLocked()
+	if count, _, _ := s.connectionRunsLocked(connectionID); count >= s.connectionLimit(connectionID) {
+		return nil, false
+	}
+	if s.captureSlots == nil {
+		s.captureSlots = map[string]int{}
+	}
+	s.captureSlots[connectionID]++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.captureSlots[connectionID]--
+		if s.captureSlots[connectionID] == 0 {
+			delete(s.captureSlots, connectionID)
+		}
+		s.drainLocked()
+		s.repositionLocked()
+	}, true
 }
 
 func (s *Scheduler) admitLocked(item *session.Session) bool {

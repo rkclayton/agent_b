@@ -13,6 +13,11 @@ function originHeading(label, html) {
   return `<h4 class="setting-origin">${html(label)}</h4>`;
 }
 
+function captureDestination(skill) {
+  const kind = skill.capture_kind;
+  return kind?.destination ? `Sends to ${kind.destination.folder || `Captures/${kind.destination.name}`}` : "";
+}
+
 export function renderAgentSkillMenu({ id, agent, cardData, context, master, html, attr }) {
   const catalog = new Map((context.store.skills || []).map(skill => [skill.name, skill]));
   for (const [name, setting] of Object.entries(agent.skills || {})) {
@@ -26,8 +31,9 @@ export function renderAgentSkillMenu({ id, agent, cardData, context, master, htm
     const on = selected(skill);
     const paused = context.pendingValue(`${id}:capture-pause:${skill.key}`, !!skill.capture_paused);
     const data = `data-agent-id="${attr(id)}" data-id="${attr(skill.key)}"`;
-    const pause = skill.owned ? "" : `<button type="button" data-action="capture-pause" ${data} data-value="${!paused}">${paused ? "Resume learning" : "Pause learning"}</button>`;
-    return `<div class="setting-origin-skill"><span>${html(skill.name)}</span><button type="button" role="switch" aria-label="${attr(skill.name)}" aria-checked="${on}" class="switch ${on ? "on" : ""}" data-action="skill-toggle" ${data} data-value="${!on}" ${skill.owned ? 'data-owned="true"' : ""} ${context.store.replay ? "disabled" : ""}></button>${pause}</div>`;
+    const pause = skill.owned || skill.capture_kind ? "" : `<button type="button" data-action="capture-pause" ${data} data-value="${!paused}">${paused ? "Resume learning" : "Pause learning"}</button>`;
+    const detail = [captureDestination(skill), skill.capture_error, skill.valid === false && skill.reason].filter(Boolean).join(" · ");
+    return `<div class="setting-origin-skill"><span>${html(skill.name)}${detail ? `<small class="setting-skill-detail">${html(detail)}</small>` : ""}</span><button type="button" role="switch" aria-label="${attr(skill.name)}" aria-checked="${on}" class="switch ${on ? "on" : ""}" data-action="skill-toggle" ${data} data-value="${!on}" ${skill.owned ? 'data-owned="true"' : ""} ${context.store.replay || skill.valid === false ? "disabled" : ""}></button>${pause}</div>`;
   }).join("");
   const group = (label, items) => items.length ? originHeading(label, html) + rows(items) : "";
   const issue = cardData.ownedError ? `<p class="alarm" role="alert">${html(cardData.ownedError)}</p>` : "";
@@ -43,7 +49,7 @@ export function renderSkillsGroup({ html, attr, store, errors, errorMarkup, agen
   const off = store.replay ? "disabled" : "";
   const added = (store.skills || []).filter(skill => !skill.included).map(skill => {
     const flow = skill.capture ? `Capture flow · ${skill.capture_folder || "phone only"}` : "";
-    const detail = [skill.description || skill.reason, flow, skill.capture_error, ...(skill.warnings || [])].filter(Boolean).map(html).join(" · ");
+    const detail = [skill.description || skill.reason, flow, captureDestination(skill), skill.capture_error, ...(skill.warnings || [])].filter(Boolean).map(html).join(" · ");
     return patternListRow(html(skill.name || "Invalid skill"), detail, skill.included ? "" : `<button type="button" data-action="skill-remove" data-id="${attr(skill.name)}" data-confirm="skill ${attr(skill.name)}" ${off}>Remove</button>`, `data-skill="${attr(skill.name)}"`);
   }).join("");
   const owned = (store.config?.agents || []).map(agent => {

@@ -1,0 +1,32 @@
+{
+  "main": "plate",
+  "fields": [
+    {
+      "name": "plate",
+      "type": "text",
+      "source": "printed",
+      "required": true
+    },
+    {
+      "name": "vin",
+      "type": "text",
+      "source": "printed",
+      "check": "vin_check_digit"
+    },
+    {
+      "name": "make",
+      "type": "text",
+      "source": "seen"
+    },
+    {
+      "name": "model",
+      "type": "text",
+      "source": "seen"
+    },
+    {
+      "name": "colour",
+      "type": "text",
+      "source": "seen"
+    }
+  ]
+}

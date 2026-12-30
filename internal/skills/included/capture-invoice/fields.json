@@ -1,0 +1,111 @@
+{
+  "main": "vendor",
+  "same_when": [
+    "vendor",
+    "number"
+  ],
+  "fields": [
+    {
+      "name": "vendor",
+      "type": "text",
+      "source": "printed",
+      "required": true
+    },
+    {
+      "name": "number",
+      "type": "text",
+      "source": "printed",
+      "required": true
+    },
+    {
+      "name": "date",
+      "type": "date",
+      "source": "printed",
+      "required": true
+    },
+    {
+      "name": "due_date",
+      "type": "date",
+      "source": "printed"
+    },
+    {
+      "name": "subtotal",
+      "type": "number",
+      "source": "printed"
+    },
+    {
+      "name": "tax",
+      "type": "number",
+      "source": "printed"
+    },
+    {
+      "name": "shipping",
+      "type": "number",
+      "source": "printed"
+    },
+    {
+      "name": "discount",
+      "type": "number",
+      "source": "printed"
+    },
+    {
+      "name": "total",
+      "type": "number",
+      "source": "printed",
+      "required": true
+    },
+    {
+      "name": "currency",
+      "type": "text",
+      "source": "printed"
+    },
+    {
+      "name": "lines",
+      "type": "rows",
+      "repeated": true,
+      "fields": [
+        {
+          "name": "description",
+          "type": "text",
+          "source": "printed",
+          "required": true
+        },
+        {
+          "name": "quantity",
+          "type": "number",
+          "source": "printed"
+        },
+        {
+          "name": "unit_price",
+          "type": "number",
+          "source": "printed"
+        },
+        {
+          "name": "amount",
+          "type": "number",
+          "source": "printed",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "sums": [
+    {
+      "result": "subtotal",
+      "add": [
+        "lines.amount"
+      ]
+    },
+    {
+      "result": "total",
+      "add": [
+        "subtotal",
+        "tax",
+        "shipping"
+      ],
+      "subtract": [
+        "discount"
+      ]
+    }
+  ]
+}

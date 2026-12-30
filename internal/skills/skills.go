@@ -36,6 +36,7 @@ type Skill struct {
 	State         bool         `json:"state,omitempty"`
 	StatePath     string       `json:"state_path,omitempty"`
 	Capture       *CaptureFlow `json:"capture,omitempty"`
+	CaptureKind   *CaptureKind `json:"capture_kind,omitempty"`
 	CaptureFolder string       `json:"capture_folder,omitempty"`
 	CaptureError  string       `json:"capture_error,omitempty"`
 	CapturePaused bool         `json:"-"`
@@ -219,6 +220,11 @@ func Scan(root, stateRoot string, settings map[string]Setting) ([]Skill, string)
 			}
 			if skill.Valid {
 				skill.Capture = captureFlow(string(data))
+				skill.CaptureKind, skill.CaptureError = captureKind(string(data), path)
+				if skill.CaptureError != "" {
+					skill.Valid = false
+					skill.Reason = skill.CaptureError
+				}
 				if skill.Capture != nil {
 					skill.CaptureFolder = skill.Capture.Folder
 				}
@@ -233,7 +239,7 @@ func Scan(root, stateRoot string, settings map[string]Setting) ([]Skill, string)
 			key = folder
 		}
 		setting, configured := settings[key]
-		skill.Enabled, skill.LastRead = (!configured || setting.Enabled) && skill.Valid, setting.LastRead
+		skill.Enabled, skill.LastRead = ((!configured && skill.CaptureKind == nil) || setting.Enabled) && skill.Valid, setting.LastRead
 		skill.CapturePaused = setting.CapturePaused
 		if setting.Source != "" && !isIncluded {
 			skill.Source = setting.Source
@@ -245,7 +251,7 @@ func Scan(root, stateRoot string, settings map[string]Setting) ([]Skill, string)
 	lines := []string{}
 	hasState := false
 	for _, skill := range list {
-		if skill.Enabled {
+		if skill.Enabled && skill.CaptureKind == nil {
 			lines = append(lines, promptIndexLine(skill))
 			hasState = hasState || skill.StatePath != ""
 		}

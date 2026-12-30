@@ -17,6 +17,10 @@ test("skill and memory origins are shown once, above their entries", async ({ br
       skills: [
         { name: "invoice-check", description: "Match a supplier invoice to its order", valid: true, enabled: true },
         { name: "debug", description: "Check a calculation", valid: true, enabled: true, included: true },
+        ...["Invoice", "Receipt", "Label", "Vehicle"].map(name => ({
+          name: `capture-${name.toLowerCase()}`, valid: true, enabled: false, included: true,
+          capture_kind: { name, destination: { name } },
+        })),
       ],
       connections: [connection],
       config: { agents: [lead, reviewer], connections: [connection] },
@@ -60,7 +64,7 @@ test("skill and memory origins are shown once, above their entries", async ({ br
         await expect(card).toContainText("4 notes");
         const group = page.locator(".settings-pattern-group:has([data-action='skill-add-pick'])");
         const origins = ["Written by agent_b", "Added by you", "Included with agent_b"];
-        await expect(group.locator(".setting-origin")).toHaveText([...origins.slice(0, 2), "Included with agent_b1"]);
+        await expect(group.locator(".setting-origin")).toHaveText([...origins.slice(0, 2), "Included with agent_b5"]);
         await expect(group.locator("[data-owned-skill]")).toHaveText(/Build from a tag, run the gate, swap, verify/);
         await expect(group.locator("[data-owned-skill]")).not.toContainText("Written by");
         await expect(group.getByText("Written by Review", { exact: true })).toHaveCount(0);
@@ -78,6 +82,7 @@ test("skill and memory origins are shown once, above their entries", async ({ br
         for (const label of ["server-deploy", "invoice-check", "debug"]) {
           await expect(menu.getByRole("switch", { name: label })).toHaveCount(1);
         }
+        await expect(menu.getByText("Sends to Captures/Invoice", { exact: true })).toHaveCount(1);
         const box = await menu.boundingBox();
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(width + 1);

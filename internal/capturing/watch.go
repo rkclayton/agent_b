@@ -35,6 +35,7 @@ type folderCursor struct {
 
 // StartWatch takes settled files from every capture flow's watched folder, once.
 func (c *Captures) StartWatch() {
+	c.startRouter()
 	if c.stopWatch != nil {
 		return
 	}

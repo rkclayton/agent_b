@@ -285,6 +285,14 @@ Proposed for the receiver before the desktop sends it (block 751).
 `firewall_unreadable` or `profile_unreadable`. It carries no interface,
 rule, program or network identifier.
 
+## Capture routing
+
+Proposed for the receiver before the desktop sends it (block 770).
+`capture.routed` carries a shipped kind (`invoice`, `receipt`, `label`,
+`vehicle`, or `other`), an outcome (`delivered`, `waiting`, or `inbox`),
+one fixed failure class when applicable, a count and elapsed seconds.
+It carries no field, name, path, image, or document identifier.
+
 ## Dictation on a phone (item 3da)
 
 `dictation.use` is sent by the phone apps, never by this PC: one event when a dictation ends.

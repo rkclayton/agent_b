@@ -30,7 +30,7 @@ func (f *resultFixture769) Call(context.Context, *session.Session, map[string]an
 	return f.data, nil
 }
 
-func TestFileAfterReply769(t *testing.T) {
+func TestFileBatchAfterReply769(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)
 	cfg.Context.Accounting = "estimated"
@@ -53,33 +53,45 @@ func TestFileAfterReply769(t *testing.T) {
 			return
 		}
 		n := requests.Add(1)
-		var body string
+		var body, second string
 		for _, m := range req.Messages {
 			if m.Role == "tool" && m.ToolCallID == "service" {
 				body, _ = m.Content.(string)
+			}
+			if m.Role == "tool" && m.ToolCallID == "second" {
+				second, _ = m.Content.(string)
 			}
 		}
 		switch n {
 		case 1:
 			recoveryToolCall(t, w, "service", "call_service", map[string]any{"path": "/assets"})
-		case 2, 3, 4:
-			if n == 2 && !strings.Contains(body, service.data) {
+		case 2:
+			if !strings.Contains(body, service.data) {
 				t.Errorf("first use got %d bytes", len(body))
 			}
-			if n > 2 {
-				if !strings.Contains(body, "/assets") || strings.Contains(body, "cobalt-bird") || estimatedTokenCount(body) >= 60 {
-					t.Errorf("bad reference length %d", len(body))
-				}
-				_, tail, ok := strings.Cut(body, "recall {\"id\":\"")
-				if !ok {
-					t.Error("no recall id")
-				} else {
-					id, _, _ := strings.Cut(tail, "\"")
-					ref.Store(id)
-				}
+			recoveryToolCall(t, w, "step", "run_script", map[string]any{"source": "continue"})
+		case 3:
+			if !strings.Contains(body, service.data) {
+				t.Error("result filed before the batch crossed 10%")
+			}
+			recoveryToolCall(t, w, "second", "call_service", map[string]any{"path": "/more-assets"})
+		case 4:
+			if !strings.Contains(body, service.data) || !strings.Contains(second, service.data) {
+				t.Error("batch filed before the model saw the second result")
 			}
 			recoveryToolCall(t, w, fmt.Sprintf("step%d", n), "run_script", map[string]any{"source": fmt.Sprint(n)})
 		case 5:
+			for _, item := range []struct{ body, path string }{{body, "/assets"}, {second, "/more-assets"}} {
+				if !strings.Contains(item.body, item.path) || strings.Contains(item.body, "cobalt-bird") || estimatedTokenCount(item.body) >= 60 {
+					t.Errorf("bad reference for %s, %d bytes", item.path, len(item.body))
+				}
+			}
+			_, tail, ok := strings.Cut(body, "recall {\"id\":\"")
+			if !ok {
+				t.Error("no recall id")
+			}
+			id, _, _ := strings.Cut(tail, "\"")
+			ref.Store(id)
 			recoveryToolCall(t, w, "lookup", "recall", map[string]any{"id": ref.Load(), "query": "cobalt_bird"})
 		default:
 			answer := fmt.Sprint(req.Messages[len(req.Messages)-1].Content)
@@ -115,12 +127,12 @@ func TestFileAfterReply769(t *testing.T) {
 	s.ToolsEnabled = map[string]bool{"call_service": true, "run_script": true, "recall": true}
 	s.Append(events.Message{ID: "task", Role: "user", Content: "Inspect the assets", Category: "history"})
 	runner := NewRunner(bus, tools.New(service, recoveryFixtureTool("run_script"), recall), &PromptRenderer{text: "system"}, lookup, current)
-	if reason, detail, _ := runner.Run(t.Context(), s, "test"); reason != "done" || requests.Load() != 6 || service.reads.Load() != 1 {
+	if reason, detail, _ := runner.Run(t.Context(), s, "test"); reason != "done" || requests.Load() != 6 || service.reads.Load() != 2 {
 		t.Fatalf("%s %s requests %d calls %d", reason, detail, requests.Load(), service.reads.Load())
 	}
 	var id string
 	for _, m := range s.MessagesCopy() {
-		if m.Name == "call_service" && m.Filed != "" && m.Elided {
+		if m.Name == "call_service" && m.ToolCallID == "service" && m.Filed != "" && m.Elided {
 			id = m.ID
 		}
 	}

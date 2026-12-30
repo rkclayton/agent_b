@@ -1,11 +1,11 @@
 {
-  "date": "2026-12-29",
+  "date": "2026-12-30",
   "build": {
     "tag": "v1.97.0",
-    "commit": "70bea6386bfae4dc6a928434fbae88f77dc6c533",
-    "dirty": false
+    "commit": "29afe916d7067f388090450a9a59b7b30f22bed7",
+    "dirty": true
   },
-  "source_hash": "22148de35ce7476522639c9b283619e425d7f192aa3e3a6e002378a2670ab76a",
+  "source_hash": "23324cfef861be8936196dc0ba19c1fec1859aa784ef2bed2766390b2827d75b",
   "runs": [
     {
       "connection": "stand-in model",

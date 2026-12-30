@@ -10,37 +10,43 @@ import (
 	"harness/internal/session"
 )
 
-// Filing holds an answered batch only until the next successful reply.
+// Filing describes a tool result to replace after a successful reply.
 type Filing struct {
-	Result events.Message
-	Asked  string
+	result events.Message
+	call   events.ToolCall
 }
 
-// RepliedResults uses the actual request, before any new calls can be appended.
-func RepliedResults(records []events.Message, window int) []Filing {
+// FilingBatch uses the actual request, so every candidate has reached the
+// model before a successful reply can trigger filing.
+func FilingBatch(records []events.Message, window int) []Filing {
 	if window <= 0 {
 		return nil
 	}
 	var batch []Filing
-	for i := len(records) - 1; i >= 0; i-- {
-		m := records[i]
+	var calls []events.ToolCall
+	tokens := 0
+	for _, m := range records {
 		if m.Role == "assistant" {
-			for _, call := range m.ToolCalls {
-				for j := range batch {
-					if batch[j].Result.ToolCallID == call.ID {
-						batch[j].Asked = asked(call)
-					}
-				}
-			}
-			break
+			calls = m.ToolCalls
 		}
 		if m.Role != "tool" || m.Elided || m.ProtectedResult || len(m.Attachments) != 0 || (m.Category != "results" && m.Category != "fetched") || m.Tokens <= window*3/100 {
 			continue
 		}
 		switch m.Name {
 		case "search", "list_dir", "shell", "run_script", "process", "fetch_url", "web_search", "call_service":
-			batch = append(batch, Filing{Result: m})
+			f := Filing{result: m}
+			for _, call := range calls {
+				if m.ToolCallID == call.ID {
+					f.call = call
+					break
+				}
+			}
+			batch = append(batch, f)
+			tokens += m.Tokens
 		}
+	}
+	if tokens <= window/10 {
+		return nil
 	}
 	return batch
 }
@@ -58,7 +64,7 @@ func asked(call events.ToolCall) string {
 
 func FileResults(s *session.Session, bus *events.Bus, runID string, batch []Filing) {
 	for _, f := range batch {
-		m := f.Result
+		m := f.result
 		path := m.SavedResult
 		if path == "" {
 			id, managed, err := s.SaveRetainedResult(m.Content)
@@ -73,7 +79,7 @@ func FileResults(s *session.Session, bus *events.Bus, runID string, batch []Fili
 		} else if !s.RetainedResultAvailable(path) {
 			continue
 		}
-		line := fmt.Sprintf("%s %s (%d tokens) %s — recall {\"id\":\"%s:%s\"}", m.Name, f.Asked, m.Tokens, recallquery.Outline(m.Content, 44), m.Name, m.ID)
+		line := fmt.Sprintf("%s %s (%d tokens) %s — recall {\"id\":\"%s:%s\"}", m.Name, asked(f.call), m.Tokens, recallquery.Outline(m.Content, 44), m.Name, m.ID)
 		tokens := estimateTokens(line)
 		if tokens >= 60 || tokens >= m.Tokens || !s.FileResult(m, path, line, tokens) {
 			continue

@@ -465,7 +465,7 @@ func (x *runState) buildRequest() runOutcome {
 		}
 
 		x.request = llm.Request{Messages: messages, Tools: x.schemas, ToolChoice: "auto", Thinking: x.connection.Reasoning.Enabled}
-		x.filing = contextmgr.RepliedResults(requestRecords, x.connection.Context.NCtx)
+		x.filing = contextmgr.FilingBatch(requestRecords, x.connection.Context.NCtx)
 		x.budget, x.budgetErr = r.budget.MeasureWithBusy(x.ctx, x.connection, x.s, x.capabilities.accounting, budgetInput{SystemBase: systemBase, SystemProject: systemProject, SystemSkills: systemSkills, SystemWorkspaceMemory: systemWorkspaceMemory, System: x.system, WithoutToolSystems: withoutToolSystems, Schemas: x.schemas, AllSchemas: allSchemas, Messages: messages[1:], Records: requestRecords}, false, func(err error) {
 			x.budgetBusy = true
 			r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": err.Error()}))

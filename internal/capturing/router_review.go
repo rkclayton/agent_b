@@ -79,11 +79,12 @@ func (c *Captures) ReviewRoutes(ctx context.Context, pairing string, filter Rout
 			if err != nil {
 				continue
 			}
-			if item.Status == "inbox" {
+			needsReview := item.Status == "inbox" || item.Status == "taken_back"
+			if needsReview {
 				page.Needs++
 			}
 			if filter.Before != "" && reviewCursor(item) >= filter.Before || filter.Kind != "" && !strings.EqualFold(item.Kind, filter.Kind) ||
-				filter.Status != "" && item.Status != filter.Status || filter.Day != "" && item.At.Local().Format("2006-01-02") != filter.Day ||
+				filter.Status != "" && item.Status != filter.Status && !(filter.Status == "inbox" && needsReview) || filter.Day != "" && item.At.Local().Format("2006-01-02") != filter.Day ||
 				query != "" && !routeMatchesReview(item, state.Draft, query) {
 				continue
 			}
@@ -173,6 +174,13 @@ func routeReviewItem(root, id, pairing string, now time.Time) (RouteReviewItem, 
 	item.CanSend = state.Stage == "inbox" && len(state.Issues) == 1 && (state.Issues[0].Class == "duplicate" || state.Issues[0].Class == "confirm_destination" || state.Issues[0].Class == "service_refused")
 	item.CanPutBack = state.Stage == "taken_back"
 	if state.Stage == "delivered" {
+		if destination.Kind == "api" {
+			plan, err := readSavedDelivery(folder)
+			if err != nil || plan.API == nil || plan.API.Reply == nil || plan.API.Reply.ID == "" {
+				item.Why = "The destination did not return a record id."
+				return item, state, nil
+			}
+		}
 		item.CanCorrect = destination.Kind != "api" || destination.Change != nil
 		item.CanTakeBack = destination.Kind != "api" || destination.TakeBack != nil
 		item.CanMove = item.CanTakeBack

@@ -526,7 +526,8 @@
       "chat.delete.all",
       "phone.file.pull",
       "phone.file.send",
-      "screen.look"
+      "screen.look",
+      "capture.review.photo"
     ],
     "error_word": "direct_route_required",
     "refused_answer": {

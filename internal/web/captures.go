@@ -98,6 +98,7 @@ func (s *Server) receiveCapture(device string, req appRequestUnit, id string, de
 		return s.appResponse(req.ID, 200, map[string]string{"outcome": "duplicate"})
 	}
 	s.captures.Emit(capturing.Job{View: capturing.JobView{ID: id, Status: "received"}, Pairing: device})
+	s.captures.EmitReview(root, id, 0)
 	return s.appResponse(req.ID, 200, map[string]string{"outcome": "stored"})
 }
 

@@ -237,6 +237,9 @@ func (c *Captures) routeOne(ctx context.Context, root, id string, now time.Time)
 		view.View.Status, view.View.Result = "queued", routerWaitReason(issue)
 		if WriteJob(folder, view) == nil {
 			c.Emit(view)
+			if pending.Failures == 1 {
+				c.EmitReview(root, id, pending.Revision)
+			}
 		}
 		log.Printf("capture router outcome=waiting class=%s elapsed_ms=%d", issue.Class, time.Since(started).Milliseconds())
 		return backoff

@@ -143,6 +143,9 @@ export function reduce(event) {
     // item 36r: a close or an update asked while a run is in session; app-close.js asks him.
     case "app.close_asked": if (!store.replay && typeof window !== "undefined") window.dispatchEvent(new CustomEvent("agentb-app-close-asked", { detail: data })); break;
     case "attachment.ocr_progress": break;
+    case "capture.review.changed":
+      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("agentb-capture-review", { detail: data }));
+      return;
     // The persistent desktop chat list rereads its filesystem metadata only
     // when a structural chat-list operation says that view changed.
     case "chat.list.patch":
@@ -548,5 +551,5 @@ function applyServerEvent(event) {
   }
 }
 source.onmessage = applyServerEvent;
-for (const type of ["snapshot", "projection.patch", "connection.probed", "connection.health", "config.changed", "agent.connection_change", "chat.list.patch", "scheduled.jobs_changed", "update.changed", "app.close_asked"])
+for (const type of ["snapshot", "projection.patch", "connection.probed", "connection.health", "config.changed", "agent.connection_change", "chat.list.patch", "scheduled.jobs_changed", "capture.review.changed", "update.changed", "app.close_asked"])
   source.addEventListener(type, applyServerEvent);

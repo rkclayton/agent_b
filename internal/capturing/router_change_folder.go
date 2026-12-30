@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"harness/internal/capture"
 )
@@ -107,6 +108,18 @@ func (c *Captures) applyRouteFolderChange(source string, change routeFolderChang
 }
 
 func (c *Captures) checkMutationFolder(folder string) error {
+	if root := c.deps().OperatorRoot; root != "" {
+		realRoot, rootErr := filepath.EvalSymlinks(root)
+		realFolder, folderErr := filepath.EvalSymlinks(folder)
+		if rootErr == nil && folderErr == nil {
+			relative, err := filepath.Rel(realRoot, realFolder)
+			original, sameErr := filepath.Rel(folder, realFolder)
+			parent, leaf := filepath.Split(relative)
+			if err == nil && sameErr == nil && original == "." && strings.EqualFold(filepath.Clean(parent), "Captures") && capture.ValidName(leaf) && !capture.ValidID(leaf) {
+				return nil
+			}
+		}
+	}
 	resolved, refusal := c.routeFolder(folder)
 	if refusal != "" {
 		return errors.New(refusal)

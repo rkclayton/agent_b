@@ -14,6 +14,7 @@ import { createAppMenus } from "./app-menus.js";
 import "./app-close.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { createChatsWindow, DELETE_CHAT_QUESTION } from "./chats-window.js";
+import { createCaptureReview } from "./captures.js";
 import { connectSchedules, createTimerIcon, patchScheduleRobot, scheduleDeleteMessage, scheduleSummary, watchSchedules } from "./chat-schedules.js";
 import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 import { mountAccountJoin } from "./settings-account.js";
@@ -84,6 +85,18 @@ function createShell(options = {}) {
   const searchChatsButton = iconButton("search", "Search chats", "chat-list-primary-action chat-list-search");
   const scheduledChats = iconButton("clock", "Scheduled chats", "chat-list-primary-action");
   const archivedChats = iconButton("archive", "Archived chats", "chat-list-primary-action");
+  const captureButton = iconButton("camera", "Captures", "chat-list-primary-action chat-list-captures");
+  captureButton.hidden = true;
+  if (page === "chat" && !store.replay) {
+    const captures = createCaptureReview(captureButton);
+    subscribe((_state, event) => {
+      if (event.type === "snapshot" || event.type === "config.changed") captures.refreshBadge();
+    });
+    window.addEventListener("agentb-capture-review", (event) => {
+      captures.refreshBadge();
+      void captures.changed(event.detail);
+    });
+  }
   let listMode = "";
   const setListMode = (mode) => {
     listMode = listMode === mode ? "" : mode;
@@ -96,7 +109,7 @@ function createShell(options = {}) {
     toggle.onclick = () => setListMode(mode);
   }
   const viewAll = button("View all", "View all", "chat-list-view-all");
-  const listActions = node("div", "chat-list-top-actions"); listActions.append(newChatButton, newFolderButton, searchChatsButton, scheduledChats, archivedChats);
+  const listActions = node("div", "chat-list-top-actions"); listActions.append(newChatButton, newFolderButton, searchChatsButton, scheduledChats, archivedChats, captureButton);
   const menuControllers = new WeakMap();
   const newInFolder = path => void createChat("agent_b", null, path);
   newChatButton.onclick = () => newInFolder("");
@@ -1233,6 +1246,7 @@ function iconButton(kind, title, className) {
 const iconPaths = {
   plus: ["M12 5v14M5 12h14"],
   archive: ["M4 5h16v4H4zM6 9v10h12V9M10 13h4"],
+  camera: ["M4 7h4l2-3h4l2 3h4v12H4z", "M15.5 13a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0z"],
   pin: ["M9 3.5h6M10 3.5v6l-3 3.5h10l-3-3.5v-6", "M12 13v7.5"],
   tag: ["M3.5 4h8.5l8.5 8.5-8 8-9-9z", "M8 7.5h.01"],
   "tag-plus": ["M3.5 4h7l8 8-7 7-8-8z", "M7.5 7.5h.01", "M19 2.5v5M16.5 5h5"],

@@ -131,6 +131,10 @@ func captureAnswerShape(schema []skills.CaptureField, fields map[string]json.Raw
 	return true
 }
 func captureThumbnail(path string) (string, error) {
+	return captureThumbnailEdge(path, 1200)
+}
+
+func captureThumbnailEdge(path string, edge int) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return "", err
@@ -148,7 +152,6 @@ func captureThumbnail(path string) (string, error) {
 		return "", err
 	}
 	width, height := meta.Width, meta.Height
-	const edge = 1200
 	if max(width, height) > edge {
 		maximum := max(width, height)
 		width, height = max(1, width*edge/maximum), max(1, height*edge/maximum)

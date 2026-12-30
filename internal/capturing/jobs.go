@@ -241,6 +241,7 @@ func (c *Captures) StartJob(device string, record capture.Record, route capture.
 		return problem(500, "capture status unavailable")
 	}
 	c.Emit(job)
+	c.EmitReview(filepath.Dir(folder), record.ID, 0)
 	if offer == nil || !matches(*offer.Capture, record) {
 		c.set(folder, &job, "failed", "Capture flow unavailable.", nil)
 		return 200, map[string]any{"outcome": "stored", "job": job.View}
@@ -402,6 +403,7 @@ func (c *Captures) set(folder string, job *Job, status, result string, file *Job
 	}
 	*job = next
 	c.Emit(next)
+	c.EmitReview(filepath.Dir(folder), next.View.ID, 0)
 }
 
 // Emit publishes job's status to the phone it is paired with.

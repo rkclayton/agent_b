@@ -34,15 +34,16 @@ type routeDraft struct {
 }
 
 type routerState struct {
-	Stage     string       `json:"stage"`
-	Draft     *routeDraft  `json:"draft,omitempty"`
-	Issues    []routeIssue `json:"issues,omitempty"`
-	Next      time.Time    `json:"next,omitempty"`
-	Failures  int          `json:"failures,omitempty"`
-	Delivered time.Time    `json:"delivered,omitempty"`
-	Dropped   bool         `json:"dropped,omitempty"`
-	Approved  bool         `json:"approved,omitempty"`
-	Revision  uint64       `json:"revision,omitempty"`
+	Stage        string       `json:"stage"`
+	Draft        *routeDraft  `json:"draft,omitempty"`
+	Issues       []routeIssue `json:"issues,omitempty"`
+	Next         time.Time    `json:"next,omitempty"`
+	Failures     int          `json:"failures,omitempty"`
+	Delivered    time.Time    `json:"delivered,omitempty"`
+	Dropped      bool         `json:"dropped,omitempty"`
+	Approved     bool         `json:"approved,omitempty"`
+	Revision     uint64       `json:"revision,omitempty"`
+	ReviewChosen bool         `json:"review_chosen,omitempty"`
 }
 
 type routeHistory struct {

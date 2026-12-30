@@ -20,6 +20,8 @@ type captureReviewRequest struct {
 	Field      string                      `json:"field,omitempty"`
 	Value      string                      `json:"value,omitempty"`
 	Filter     capturing.RouteReviewFilter `json:"filter,omitempty"`
+	Items      []capturing.RouteChange     `json:"items,omitempty"`
+	Small      bool                        `json:"small,omitempty"`
 }
 
 func (s *Server) captureReviewPage(w http.ResponseWriter, r *http.Request) {
@@ -61,7 +63,14 @@ func (s *Server) captureReview(ctx context.Context, device string, requested cap
 	now := time.Now()
 	switch requested.Action {
 	case "capabilities":
-		return http.StatusOK, map[string]any{"capability": capturing.CaptureReviewCapability, "kinds_on": s.captures.AutoRouteEnabled()}
+		kinds := s.captures.ReviewKinds()
+		body := map[string]any{"capability": capturing.CaptureReviewCapability, "kinds_on": len(kinds) != 0, "kinds": kinds}
+		if device == "" && len(kinds) != 0 {
+			if count, ready := s.captures.ReviewBadgeSnapshot(); ready {
+				body["needs_review"] = count
+			}
+		}
+		return http.StatusOK, body
 	case "list":
 		page, err := s.captures.ReviewRoutes(ctx, device, requested.Filter, now)
 		if err != nil {
@@ -82,7 +91,7 @@ func (s *Server) captureReview(ctx context.Context, device string, requested cap
 		}
 		return http.StatusOK, item
 	case "photo":
-		image, err := s.captures.ReviewPhoto(requested.ID, device, now)
+		image, err := s.captures.ReviewPhoto(requested.ID, device, now, requested.Small)
 		if err != nil {
 			return captureReviewError(http.StatusNotFound, err.Error())
 		}
@@ -90,7 +99,7 @@ func (s *Server) captureReview(ctx context.Context, device string, requested cap
 	case "send":
 		s.agentChangeMu.Lock()
 		defer s.agentChangeMu.Unlock()
-		if err := s.captures.ApproveRoute(s.captureRoot(), requested.ID, now); err != nil {
+		if err := s.captures.ApproveRouteFrom(s.captureRoot(), requested.ID, s.captureReviewActor(device), now); err != nil {
 			return captureReviewError(http.StatusConflict, err.Error())
 		}
 		return http.StatusAccepted, map[string]bool{"ok": true}
@@ -122,7 +131,7 @@ func routedChange(request captureReviewRequest) capturing.RouteChange {
 
 func (s *Server) captureReviewBatch(ctx context.Context, device string, requested captureReviewRequest, now time.Time) (int, any) {
 	filter := requested.Filter
-	if filter.Day == "" && filter.Kind == "" {
+	if filter.Day == "" && filter.Kind == "" && len(requested.Items) == 0 {
 		return captureReviewError(http.StatusBadRequest, "choose a capture day or kind")
 	}
 	if filter.Day != "" {
@@ -136,27 +145,40 @@ func (s *Server) captureReviewBatch(ctx context.Context, device string, requeste
 		filter.Status, action = "taken_back", "put_back"
 	}
 	actor := s.captureReviewActor(device)
-	done := 0
+	done := []string{}
 	failures := []map[string]string{}
+	apply := func(change capturing.RouteChange) {
+		change.Action = action
+		if !s.captures.ReviewOwns(change.ID, device) {
+			failures = append(failures, map[string]string{"id": change.ID, "reason": "this capture is unavailable"})
+			return
+		}
+		if err := s.captures.ChangeRoute(ctx, change, actor, now); err != nil {
+			failures = append(failures, map[string]string{"id": change.ID, "reason": err.Error()})
+		} else {
+			done = append(done, change.ID)
+		}
+	}
+	if len(requested.Items) != 0 {
+		for _, item := range requested.Items {
+			apply(capturing.RouteChange{ID: item.ID, Revision: item.Revision})
+		}
+		return http.StatusOK, map[string]any{"done": len(done), "done_ids": done, "not_done": len(failures), "failures": failures}
+	}
 	for ctx.Err() == nil {
 		page, err := s.captures.ReviewRoutes(ctx, device, filter, now)
 		if err != nil {
 			return captureReviewError(http.StatusServiceUnavailable, "the capture batch could not be read")
 		}
 		for _, row := range page.Items {
-			change := capturing.RouteChange{Action: action, ID: row.ID, Revision: row.Revision}
-			if err := s.captures.ChangeRoute(ctx, change, actor, now); err != nil {
-				failures = append(failures, map[string]string{"id": row.ID, "reason": err.Error()})
-			} else {
-				done++
-			}
+			apply(capturing.RouteChange{ID: row.ID, Revision: row.Revision})
 		}
 		if page.Before == "" {
 			break
 		}
 		filter.Before = page.Before
 	}
-	return http.StatusOK, map[string]any{"done": done, "not_done": len(failures), "failures": failures}
+	return http.StatusOK, map[string]any{"done": len(done), "done_ids": done, "not_done": len(failures), "failures": failures}
 }
 
 func (s *Server) captureReviewActor(device string) string {

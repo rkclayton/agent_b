@@ -2,6 +2,7 @@ package capturing
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log"
 	"os"
@@ -16,15 +17,23 @@ const capturePhotoRetention = 30 * 24 * time.Hour
 // ApproveRoute resumes a capture deliberately sent from review, using its
 // recorded fields and the same checked delivery journal.
 func (c *Captures) ApproveRoute(root, id string, now time.Time) error {
+	return c.ApproveRouteFrom(root, id, "this PC", now)
+}
+
+func (c *Captures) ApproveRouteFrom(root, id, who string, now time.Time) error {
 	if !capture.ValidID(id) {
 		return errors.New("invalid capture id")
 	}
 	folder := filepath.Join(root, id)
 	state, err := readRouteState(folder)
-	if err != nil || state.Stage != "inbox" || state.Draft == nil || len(state.Issues) != 1 {
+	if err != nil || state.Stage != "inbox" || state.Draft == nil || !state.ReviewChosen && len(state.Issues) != 1 {
 		return errors.New("this capture is not waiting for approval")
 	}
-	switch state.Issues[0].Class {
+	class := "confirm_destination"
+	if !state.ReviewChosen {
+		class = state.Issues[0].Class
+	}
+	switch class {
 	case "duplicate":
 	case "confirm_destination", "service_refused":
 		state.Approved = true
@@ -34,8 +43,20 @@ func (c *Captures) ApproveRoute(root, id string, now time.Time) error {
 	if _, err := os.Stat(filepath.Join(folder, "inbox")); err != nil {
 		return err
 	}
-	if err := appendRouteHistory(root, id, "send_approved", "this PC", state.Draft, nil, now); err != nil {
+	if err := appendRouteHistory(root, id, "send_approved", who, state.Draft, nil, now); err != nil {
 		return err
+	}
+	path := filepath.Join(folder, "destination.json")
+	raw, err := os.ReadFile(path)
+	var destination capture.Destination
+	if err != nil || json.Unmarshal(raw, &destination) != nil || destination.Chat != "" {
+		return errors.New("the saved capture destination is unavailable")
+	}
+	if !destination.Automatic {
+		destination.Automatic = true
+		if err := writeRouteJSON(path, destination); err != nil {
+			return err
+		}
 	}
 	state.Stage, state.Issues, state.Next, state.Failures = "ready", nil, time.Time{}, 0
 	if err := os.Remove(filepath.Join(folder, "router-queued")); err != nil && !os.IsNotExist(err) {

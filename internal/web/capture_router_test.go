@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -65,6 +66,88 @@ func TestCaptureReviewVectors771(t *testing.T) {
 	answer = server.dispatchAppMessage("different-phone", vectors.Photo, newPhoneStreamState())
 	if json.Unmarshal(answer, &response) != nil || response.Status != 404 {
 		t.Fatalf("the photo went to a different pairing: %d", response.Status)
+	}
+}
+
+func TestCaptureReviewNotifiesThePCOfPairedMove773(t *testing.T) {
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		kind := "Review invoice"
+		if bytes.Contains(raw, []byte("The person picked")) {
+			kind = "Review receipt"
+		}
+		answer := `{"kind":"` + kind + `","multiple":false,"fields":{"vendor":"Cedar Supply"}}`
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"role": "assistant", "content": answer}, "finish_reason": "stop"}}})
+	}))
+	defer model.Close()
+	f := newAgentConnectionFixture(t, model.URL, model.URL)
+	s := f.server
+	files := t.TempDir()
+	s.SetOperatorFiles(operatorfiles.New(files, filepath.Join(files, "logs"), s.ConfigSnapshot))
+	for _, name := range []string{"invoice", "receipt"} {
+		skill := "review-" + name
+		dir := filepath.Join(s.profileRoot(), "skills", skill)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for file, text := range map[string]string{
+			"SKILL.md":    "---\nname: " + skill + "\ndescription: Read a supplier document\ncapture_type: Review " + name + "\n---\nRead the printed supplier.",
+			"fields.json": `{"main":"vendor","fields":[{"name":"vendor","type":"text","source":"printed","required":true}]}`,
+		} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(text), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s.mu.Lock()
+		s.agentSkillSettingsLocked(s.cfg.DefaultAgentID())[skill] = config.SkillSetting{Enabled: true}
+		s.mu.Unlock()
+	}
+	s.StartCaptureWatch()
+	stream, stop := s.bus.Subscribe()
+	defer stop()
+	const phone = "fixture-phone"
+	live := newPhoneStreamState()
+	live.device = phone
+	send := func(route string, object any) appResponseUnit {
+		t.Helper()
+		body, _ := json.Marshal(object)
+		unit, _ := json.Marshal(appRequestUnit{V: 1, Kind: "request", ID: capture.NewID(), Route: route, Body: body})
+		var response appResponseUnit
+		if err := json.Unmarshal(s.dispatchAppMessage(phone, unit, live), &response); err != nil || response.Status != 200 {
+			t.Fatalf("paired request %s failed: %s, %v", route, response.Body, err)
+		}
+		return response
+	}
+	id := capture.NewID()
+	send("chat.attachment.upload", capturePictureFixture(t, id, "Review invoice", "Cedar Supply"))
+	waitRevision := func(revision uint64) {
+		t.Helper()
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case event := <-stream:
+				if change, ok := event.Data.(capturing.CaptureReviewNotice); ok && change.ID == id && change.Pairing == phone && change.Revision == revision {
+					if revision > 0 {
+						return
+					}
+					view, err := s.captures.ReviewRoute(id, "", time.Now())
+					if err == nil && view.Item.Status == "delivered" {
+						return
+					}
+				}
+			case <-timer.C:
+				t.Fatalf("the desktop did not receive capture revision %d", revision)
+			}
+		}
+	}
+	waitRevision(0)
+	send("capture.review", map[string]any{"capability": capturing.CaptureReviewCapability, "action": "move", "id": id, "kind": "Review receipt", "revision": 0})
+	waitRevision(1)
+	status, value := s.captureReview(t.Context(), "", captureReviewRequest{Action: "get", ID: id})
+	view, ok := value.(capturing.RouteReviewDetail)
+	if status != 200 || !ok || view.Item.Kind != "Review receipt" || view.Item.Revision != 1 {
+		t.Fatalf("the desktop detail did not follow the phone: %d %+v", status, value)
 	}
 }
 

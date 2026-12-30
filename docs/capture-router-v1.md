@@ -94,3 +94,14 @@ while still retained.
 `capture:/corrections/<skill>.jsonl` lists corrections with before and after,
 person or phone, time, skill hash and the running count for that field and
 skill version. The same record appears in the append-only capture history.
+
+When a capture kind is enabled, the camera next to the chat list opens
+Captures. The badge counts captures that need a decision. The page lists the
+latest captures with thumbnails. Search matches the displayed name, kind,
+destination and checked field values. Select a row for its picture, fields,
+destination, available actions and history. Choosing a kind for an inbox
+capture leaves it ready for review until you press Send.
+
+A day's Undo applies to the eligible rows currently shown for that day.
+Put back returns the rows successfully taken back. Changes from a paired
+phone update the open page.

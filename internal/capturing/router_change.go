@@ -64,7 +64,12 @@ func (c *Captures) ChangeRoute(ctx context.Context, requested RouteChange, who s
 	}
 	defer c.Jobs.Release(folder)
 	before, err := readRouteState(folder)
-	if err != nil || before.Draft == nil {
+	if os.IsNotExist(err) {
+		if _, markerErr := os.Stat(filepath.Join(folder, "inbox")); markerErr == nil {
+			before, err = routerState{Stage: "inbox"}, nil
+		}
+	}
+	if err != nil || before.Draft == nil && before.Stage != "inbox" {
 		return errors.New("this capture has no saved delivery")
 	}
 	if before.Revision != requested.Revision {
@@ -75,6 +80,9 @@ func (c *Captures) ChangeRoute(ctx context.Context, requested RouteChange, who s
 	}
 	if _, err := os.Lstat(filepath.Join(folder, "router-change.json")); !os.IsNotExist(err) {
 		return errors.New("this capture has a delivery change waiting to finish")
+	}
+	if before.Draft == nil {
+		before.Draft = &routeDraft{}
 	}
 	change := &routeMutation{ID: capture.NewID(), Change: requested, Who: who, At: now.UTC(), Before: before, After: before, Phase: "apply"}
 	change.After.Revision++
@@ -116,6 +124,25 @@ func (c *Captures) ChangeRoute(ctx context.Context, requested RouteChange, who s
 
 func (c *Captures) prepareRouteChange(ctx context.Context, root, folder string, record capture.Record, d Deps, m *routeMutation) error {
 	before, requested := m.Before, m.Change
+	if before.Stage == "inbox" {
+		switch requested.Action {
+		case "move":
+			draft, issues, err := c.readMovedCapture(ctx, folder, record, d, requested.Kind)
+			if err == nil {
+				m.After.Draft, m.After.Issues, m.After.ReviewChosen = draft, issues, true
+			}
+			return err
+		case "correct":
+			draft, err := correctedRouteDraft(before.Draft, requested.Field, requested.Value)
+			if err == nil {
+				m.After.Draft = draft
+				m.After.Issues = slices.DeleteFunc(slices.Clone(m.After.Issues), func(issue routeIssue) bool { return strings.Contains(issue.Detail, requested.Field) })
+				m.After.ReviewChosen = true
+			}
+			return err
+		}
+		return errors.New("this capture is still in the inbox")
+	}
 	var after routeSnapshot
 	if requested.Action == "put_back" {
 		if before.Stage != "taken_back" {

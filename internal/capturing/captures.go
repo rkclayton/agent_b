@@ -21,6 +21,8 @@ type Captures struct {
 	Jobs      Jobs
 	batchMu   sync.Mutex
 	routeMu   sync.Mutex
+	reviewMu  sync.Mutex
+	review    *routeReviewIndex
 	stopWatch func()
 	host      func() Deps
 	router    captureRouter

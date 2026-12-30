@@ -651,22 +651,25 @@ Vector `phone-submit-row`:
 Send `capture.review` with `action: capabilities` to discover support. A
 supported PC returns `capability: capture.review/1` and `kinds_on`. Subsequent
 requests include that capability. Existing phones keep their existing routes.
+The desktop also uses the enabled `kinds` and the optional `needs_review`
+count, which appears once the capture index is ready.
 
 | Action | Other request keys | Response body |
 | --- | --- | --- |
-| `list` | `filter` with optional `search`, `kind`, `status`, `day` and `before` | `items`, optional `before` for the next page, `needs_review` and `kinds_on`. Newest first. `status` includes `inbox`, `waiting`, `delivered` and `taken_back`. |
-| `get` | `id` | `capture`, current `fields` and recent `history`. The capture describes available operations and their reason when unavailable. |
+| `list` | `filter` with optional `search`, `kind`, `status`, `day` and `before` | `items`, optional `before` for the next page, `needs_review` and `kinds_on`. Newest first. `status` includes `received`, `inbox`, `waiting`, `delivered` and `taken_back`. |
+| `get` | `id` | `capture`, current `fields`, field `schema` and recent `history`. The capture describes available operations and their reason when unavailable. |
 | `send`, `remove`, `take_back`, `put_back` | `id`, and `revision` for a delivery change | `ok`, or a human-readable `error` on conflict. |
-| `move` | `id`, `revision`, `kind` | `ok`, or a human-readable `error`. |
+| `move` | `id`, `revision`, `kind` | `ok`, or a human-readable `error`. Moving an inbox capture selects a kind and waits for `send`. |
 | `correct` | `id`, `revision`, `field`, `value` | `ok`, or a human-readable `error`. |
-| `take_back_batch`, `put_back_batch` | `filter` with `day`, `kind` or both | `done`, `not_done` and `failures` with each affected `id` and `reason`. |
+| `take_back_batch`, `put_back_batch` | `filter` with `day`, `kind` or both, or an explicit `items` list of IDs and revisions | `done`, `done_ids`, `not_done` and `failures` with each affected `id` and `reason`. |
 
 Revisions start at zero. A delivery change from an older revision gets status
 409. Once a phone has sent the capability, it can receive
 `capture.review.changed` events with `id` and `revision` for its captures. Read
 the affected row again when an event arrives. Capture history and fields are
 untrusted data. The local desktop uses `POST /api/files/captures/review` with
-the same action bodies under its browser session. The photo route needs a
-local or direct link even when the photo would fit in a single message.
+the same action bodies under its browser session. Its `photo` action accepts
+`small: true` for the list thumbnail. The phone photo route needs a local or
+direct link even when the photo would fit in a single message.
 
 See [capture review vectors](capture-review-v1-vectors.json).

@@ -96,6 +96,7 @@ func (c *Captures) finishRouteRemoval(root, path string, pending *routeRemoval) 
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	c.updateReviewIndex(root, id, time.Now())
 	if bus := c.deps().Bus; bus != nil {
 		bus.PublishTransient(events.New(CaptureReviewEvent, "", "", CaptureReviewNotice{ID: id, Pairing: pending.Pairing, Revision: pending.Rev}))
 	}

@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 
 	"harness/internal/capture"
 	"harness/internal/events"
@@ -95,7 +96,7 @@ func (c *Captures) finishRouteMutation(ctx context.Context, root, folder string,
 			return err
 		}
 	}
-	if mutation.After.Stage == "taken_back" {
+	if mutation.After.Stage == "taken_back" || mutation.After.Stage == "inbox" {
 		if err := WriteMetadata(filepath.Join(folder, "inbox"), nil); err != nil {
 			return err
 		}
@@ -186,6 +187,9 @@ func finishMutationHistory(root, folder string, mutation *routeMutation) error {
 		return err
 	}
 	step := map[string]string{"move": "moved", "correct": "corrected", "take_back": "taken_back", "put_back": "put_back"}[mutation.Change.Action]
+	if mutation.Change.Action == "move" && mutation.Before.Stage == "inbox" {
+		step = "kind_chosen"
+	}
 	if mutation.Offset == nil {
 		offset := info.Size()
 		mutation.Offset = &offset
@@ -201,6 +205,7 @@ func finishMutationHistory(root, folder string, mutation *routeMutation) error {
 }
 
 func (c *Captures) EmitReview(root, id string, revision uint64) {
+	c.updateReviewIndex(root, id, time.Now())
 	var destination capture.Destination
 	raw, err := os.ReadFile(filepath.Join(root, id, "destination.json"))
 	if err == nil {

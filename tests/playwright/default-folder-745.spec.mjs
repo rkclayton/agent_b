@@ -22,7 +22,10 @@ test("Default names the built-in folder and distinguishes a project named Defaul
       categories: [], workspace_headings: [{ key: projectKey, path: project }],
       chats: Object.values(sessions).map(item => ({ id: item.id, name: item.label })),
     },
-    api: { "/api/devices": { pc_name: "Studio-PC", devices: [{ name: "Alex’s phone" }] } },
+    api: {
+      "/api/devices": { pc_name: "Studio-PC", devices: [{ name: "Alex’s phone" }] },
+      "/api/files/captures/review": { kinds_on: Boolean(process.env.AGENTB_DEFAULT_SITE_CAPTURE), needs_review: 1 },
+    },
   });
   const contexts = [];
   const open = async (size, scale = 1) => {

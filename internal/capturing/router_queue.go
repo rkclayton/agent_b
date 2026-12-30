@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"harness/internal/capture"
+	"harness/internal/events"
 	"harness/internal/skills"
 )
 
@@ -167,6 +168,15 @@ func (r *captureRouter) next(root string) (string, int64, error) {
 func (c *Captures) runRouter(ctx context.Context, done chan<- struct{}, wake <-chan struct{}) {
 	defer close(done)
 	var root string
+	var warmCancel context.CancelFunc
+	var warmDone chan struct{}
+	stopWarm := func() {
+		if warmCancel != nil {
+			warmCancel()
+			<-warmDone
+		}
+	}
+	defer stopWarm()
 	var lastSweep time.Time
 	timer := time.NewTimer(0)
 	defer timer.Stop()
@@ -181,11 +191,17 @@ func (c *Captures) runRouter(ctx context.Context, done chan<- struct{}, wake <-c
 		wait := time.Minute
 		current := c.Root()
 		if root != current {
+			stopWarm()
 			root = current
 			lastSweep = time.Time{}
+			var warmContext context.Context
+			warmContext, warmCancel = context.WithCancel(ctx)
+			warmDone = make(chan struct{})
+			go c.warmReviewIndex(warmContext, root, warmDone)
 			c.recoverRouteRemovals(ctx, root)
 			c.recoverRouterQueue(ctx, root)
 		}
+		c.compactReviewIndex(root)
 		if now := time.Now(); now.Sub(lastSweep) >= 24*time.Hour {
 			lastSweep = now
 			c.expireRoutedPhotos(ctx, root, now)
@@ -205,6 +221,20 @@ func (c *Captures) runRouter(ctx context.Context, done chan<- struct{}, wake <-c
 			}
 		}
 		timer.Reset(wait)
+	}
+}
+
+func (c *Captures) warmReviewIndex(ctx context.Context, root string, done chan<- struct{}) {
+	defer close(done)
+	start := time.Now()
+	if _, err := c.openReviewIndex(ctx, root, start); err != nil {
+		if ctx.Err() == nil {
+			log.Printf("capture review step=index_read class=unavailable duration_ms=%d", time.Since(start).Milliseconds())
+		}
+		return
+	}
+	if bus := c.deps().Bus; bus != nil && ctx.Err() == nil {
+		bus.PublishTransient(events.New(CaptureReviewEvent, "", "", CaptureReviewNotice{}))
 	}
 }
 

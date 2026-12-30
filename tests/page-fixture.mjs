@@ -23,6 +23,7 @@ export async function servePage({ state = {}, tree = { folders: [], chats: [] },
   let finish;
   const answer = new Promise((resolve, reject) => { finish = { resolve, reject }; });
   const calls = [], asked = [];
+  const streams = new Set();
   const boot = `<script>for (const [key, value] of Object.entries(${JSON.stringify(storage)})) localStorage.setItem(key, typeof value === "string" ? value : JSON.stringify(value)); sessionStorage.setItem("agentb.selection", ${JSON.stringify(JSON.stringify({ agent_id: "agent_b", session_id: selected }))});</script>`;
   const probe = `<script type="module">
     const send = (body) => fetch("/fixture-result", { method: "POST", body: JSON.stringify(body) });
@@ -50,7 +51,12 @@ export async function servePage({ state = {}, tree = { folders: [], chats: [] },
       response.setHeader("Content-Type", types[path.extname(file)] || "application/octet-stream");
       return void response.end(fs.readFileSync(file));
     }
-    if (url.pathname === "/api/events") { response.writeHead(200, { "Content-Type": "text/event-stream" }); return void response.write(`event: snapshot\ndata: ${JSON.stringify({ type: "snapshot", data: snapshot })}\n\n`); }
+    if (url.pathname === "/api/events") {
+      response.writeHead(200, { "Content-Type": "text/event-stream" });
+      streams.add(response);
+      response.on("close", () => streams.delete(response));
+      return void response.write(`event: snapshot\ndata: ${JSON.stringify({ type: "snapshot", data: snapshot })}\n\n`);
+    }
     asked.push(`${request.method} ${url.pathname}`);
     if (request.method !== "GET") calls.push({ path: url.pathname, body: body ? JSON.parse(body) : null });
     if (url.pathname === "/api/state") return json(snapshot);
@@ -60,6 +66,7 @@ export async function servePage({ state = {}, tree = { folders: [], chats: [] },
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
   return {
     url: `http://127.0.0.1:${server.address().port}/chat`, answer, asked, fail: finish.reject,
+    emit: (event) => { for (const stream of streams) stream.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`); },
     close: async () => { server.closeAllConnections(); await new Promise((done) => server.close(done)); },
   };
 }

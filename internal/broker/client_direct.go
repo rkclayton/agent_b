@@ -240,7 +240,6 @@ func (c *Client) directFrame(frame Frame) error {
 		if err := DecodeInto(frame.Payload, &refused); err != nil {
 			return err
 		}
-		c.recordEvent("direct refused reason=" + refused.Reason)
 		if attempt != nil {
 			attempt.Refused(refused)
 		}
@@ -306,7 +305,14 @@ func (c *Client) directDone(state *directState, result direct.Result) {
 		return // not a direct attempt
 	}
 	if result.Class != direct.ClassNone {
-		c.recordEvent("direct fell back stage=" + result.Stage + " class=" + result.Class)
+		record := fmt.Sprintf("direct fell back stage=%s class=%s elapsed_ms=%d", result.Stage, result.Class, max(0, result.Took.Milliseconds()))
+		if result.RefusalReason != "" {
+			record += " reason=" + result.RefusalReason
+		}
+		if result.ClockSkewS != 0 {
+			record += fmt.Sprintf(" clock=clock_off clock_side=agent clock_skew_s=%d", result.ClockSkewS)
+		}
+		c.recordEvent(record)
 	}
 	c.observe(events.DirectAttempt, attemptRecord(result, "windows-"+strings.TrimPrefix(buildinfo.Current().Tag, "v")))
 }

@@ -176,6 +176,9 @@ func (c *BrokerClient) stopSessionLocked() {
 		_ = c.lan.listener.Close()
 	}
 	c.lan.listener, c.lan.state = nil, lanOff
+	if c.lan.diagnostic != "" {
+		c.recordLANStateLocked("off", "session", time.Now())
+	}
 	c.client, c.stopSession, c.openChat = nil, nil, nil
 }
 

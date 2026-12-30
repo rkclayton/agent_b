@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -104,35 +105,39 @@ func (c Config) caps() []string {
 
 // Result is how an attempt ended, for the route label and telemetry.
 type Result struct {
-	Stage  string
-	Class  string
-	NAT    string
-	Counts map[string]int
-	Took   time.Duration
+	Stage         string
+	Class         string
+	NAT           string
+	Counts        map[string]int
+	Took          time.Duration
+	RefusalReason string
+	ClockSkewS    int64
 }
 
 // Attempt is one direct setup (§ 2 step 3).
 type Attempt struct {
-	config    Config
-	header    Header
-	key       []byte
-	sendDir   byte
-	openDir   byte
-	endpoint  *Endpoint
-	started   time.Time
-	remote    chan Local
-	done      chan struct{}
-	mu        sync.Mutex
-	seq       uint64
-	stage     string
-	class     string
-	pending   []string
-	described bool
-	finished  bool
-	localNAT  string
-	peerNAT   string
-	gathered  bool
-	natSent   bool
+	config        Config
+	header        Header
+	key           []byte
+	sendDir       byte
+	openDir       byte
+	endpoint      *Endpoint
+	started       time.Time
+	remote        chan Local
+	done          chan struct{}
+	mu            sync.Mutex
+	seq           uint64
+	stage         string
+	class         string
+	refusalReason string
+	clockSkewS    int64
+	pending       []string
+	described     bool
+	finished      bool
+	localNAT      string
+	peerNAT       string
+	gathered      bool
+	natSent       bool
 }
 
 // Offer starts an attempt as the agent: it gathers, sends DIRECT_OFFER and
@@ -175,7 +180,7 @@ func Answer(config Config, offer Frame) (*Attempt, error) {
 		return nil, ErrProof
 	}
 	if offer.ExpiresAt <= now.UnixMilli() {
-		return nil, ErrProof
+		return nil, &setupFailure{ClassPeerTimeout, fmt.Errorf("direct offer expired: %w", ErrProof)}
 	}
 	attempt, err := newAttempt(config, header, now)
 	if err != nil {
@@ -368,8 +373,12 @@ func (a *Attempt) Handle(frameType byte, frame Frame) {
 	if frame.AttemptID != a.header.AttemptID || frame.PairingID != a.header.PairingID || frame.SenderKeyID != a.header.RecipientKeyID {
 		return
 	}
-	if frame.ExpiresAt != a.header.ExpiresAt || frame.ExpiresAt <= a.config.now().UnixMilli() {
+	if frame.ExpiresAt != a.header.ExpiresAt {
 		a.fail(a.Stage(), ClassProof)
+		return
+	}
+	if frame.ExpiresAt <= a.config.now().UnixMilli() {
+		a.fail(a.Stage(), ClassPeerTimeout)
 		return
 	}
 	switch frameType {
@@ -420,11 +429,11 @@ func (a *Attempt) Handle(frameType byte, frame Frame) {
 			return // the peer has no more candidates
 		}
 		switch end.Class {
-		case ClassNoCandidates, ClassUDPBlocked, ClassPeerTimeout, ClassSignalingLost, ClassProof, ClassVersion, ClassRevoked, ClassRouteLost:
+		case ClassNoCandidates, ClassUDPBlocked, ClassNATBoth, ClassPeerTimeout, ClassSignalingLost, ClassProof, ClassVersion, ClassRevoked, ClassRouteLost:
 		default:
 			end.Class = ClassRouteLost
 		}
-		a.finish(a.Stage(), end.Class, false)
+		a.finish(a.Stage(), end.Class, false, Refused{})
 	}
 }
 
@@ -433,7 +442,17 @@ func (a *Attempt) Refused(refused Refused) {
 	if refused.AttemptID != a.header.AttemptID {
 		return
 	}
-	a.fail(a.Stage(), ClassSignalingLost)
+	class := ClassSignalingLost
+	switch refused.Reason {
+	case "direct_stale":
+		if refused.Clock != "not_milliseconds" {
+			class = ClassPeerTimeout
+		}
+	case "peer_absent", "direct_replay", "direct_rate", "direct_size":
+	default:
+		refused.Reason = ClassUnknown
+	}
+	a.finish(a.Stage(), class, true, refused)
 }
 
 // Lost is the broker connection closing mid-setup.
@@ -506,9 +525,9 @@ func (a *Attempt) Fail(class string) Result {
 	return a.result()
 }
 
-func (a *Attempt) fail(stage, class string) { a.finish(stage, class, true) }
+func (a *Attempt) fail(stage, class string) { a.finish(stage, class, true, Refused{}) }
 
-func (a *Attempt) finish(stage, class string, tell bool) {
+func (a *Attempt) finish(stage, class string, tell bool, refused Refused) {
 	a.mu.Lock()
 	if a.finished {
 		a.mu.Unlock()
@@ -520,6 +539,11 @@ func (a *Attempt) finish(stage, class string, tell bool) {
 	}
 	a.finished = true
 	a.stage, a.class = stage, class
+	a.refusalReason = refused.Reason
+	if refused.Reason == "direct_stale" && (refused.Clock == "ahead" || refused.Clock == "behind" || refused.Clock == "agrees") &&
+		(refused.ClockSkewS > 20 || refused.ClockSkewS < -20) {
+		a.clockSkewS = min(max(refused.ClockSkewS, -86400), 86400)
+	}
 	nat := a.localNAT
 	a.mu.Unlock()
 	if tell {
@@ -561,5 +585,6 @@ func (a *Attempt) result() Result {
 	if !knownNAT(nat) {
 		nat = NATUnknown
 	}
-	return Result{Stage: a.stage, Class: a.class, NAT: nat, Counts: counts, Took: a.config.now().Sub(a.started)}
+	return Result{Stage: a.stage, Class: a.class, NAT: nat, Counts: counts, Took: a.config.now().Sub(a.started),
+		RefusalReason: a.refusalReason, ClockSkewS: a.clockSkewS}
 }

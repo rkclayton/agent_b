@@ -1,5 +1,8 @@
 # Direct paired transport — `agentb-direct-v1`
 
+Version 1, revision 10 (block 751, 2026-12-29) records the broker's receive-time
+window and its refusal diagnostics from v0.25.135 and v0.25.136 (§ 4.2).
+
 Version 1, revision 9 (item 3ct, 2026-12-22) puts the LAN route first (§ 13), keeps the relay for a paid plan (§ 7) and pauses a device whose plan token has expired (§ 14).
 
 Version 1, revision 7 (item 35l, 2026-12-16) defines the two-destination NAT observation in § 5 and adds its optional class to the sealed gathering and end messages.
@@ -114,11 +117,16 @@ refuses with `DIRECT_REFUSED` (nonfatal; the frame is not forwarded):
 | --- | --- |
 | sender is an endpoint of `pairing_id` and the pairing is active | existing fatal `not_paired` path, not `DIRECT_REFUSED` |
 | recipient is the other endpoint and is connected | `peer_absent` |
-| `expires_at` is after the broker clock and at most 60,000 ms after it | `direct_stale` |
 | a `DIRECT_OFFER`'s `attempt_id` has not been seen for this pairing in the last 10 minutes | `direct_replay` |
+| frames for a known attempt arrive within 30 seconds of the offer's arrival at the broker, from broker v0.25.135 | `direct_stale` |
 | at most 4 offers per pairing per minute | `direct_rate` |
 | at most 40 frames per sender per attempt | `direct_rate` |
 | `body` decodes to at most 4,096 bytes | `direct_size` |
+
+Older brokers check that `expires_at` is ahead of the broker clock by at most 60,000 ms.
+Newer brokers forward the original timestamp for endpoints. From v0.25.136 the
+`direct_stale` response also carries `clock` and signed `clock_skew_s`
+for diagnostics. Released clients ignore the extra fields.
 
 The broker keeps, per pairing, the attempt ids of the last 10 minutes and nothing else: no body,
 no candidate, no address beyond the network metadata it already sees. Signaling frames do not
@@ -165,8 +173,9 @@ signature   = base64url( Ed25519.sign(sender_identity_key, proof_input) )
 `<kind>` is `offer` or `answer`. `body_without_signature` is the canonical body JSON with the
 `signature` key left out. The recipient verifies against the identity key it was paired with, and
 rejects (class `proof_rejected`): a signature that does not verify; a `session_id` other than its
-current relay session's; an `attempt_id` it has seen in this relay session; an `expires_at` before
-its own clock; an answer whose `attempt_id` is not its current offer's. Because the signature
+current relay session's; an `attempt_id` it has seen in this relay session; an answer whose
+`attempt_id` is not its current offer's. It also rejects an elapsed `expires_at` as
+`peer_timeout`. Because the signature
 covers the DTLS fingerprint, the DTLS handshake on the direct route is bound to this pairing and
 this attempt: an end aborts a DTLS connection whose peer certificate fingerprint differs from the
 signed one.

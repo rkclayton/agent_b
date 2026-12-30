@@ -218,7 +218,21 @@ func (d *DeviceClient) openDirectAnswer(ctx context.Context, state *deviceDirect
 
 // directFrame takes a signaling frame the broker forwarded to the device.
 func (d *DeviceClient) directFrame(ctx context.Context, t Transport, frame Frame) error {
+	d.mu.Lock()
+	state := d.directNow
+	var attempt *direct.Attempt
+	if state != nil {
+		attempt = state.attempt
+	}
+	d.mu.Unlock()
 	if frame.Type == direct.FrameRefused {
+		var refused direct.Refused
+		if err := DecodeInto(frame.Payload, &refused); err != nil {
+			return err
+		}
+		if attempt != nil {
+			attempt.Refused(refused)
+		}
 		return nil
 	}
 	var signal direct.Frame
@@ -229,13 +243,6 @@ func (d *DeviceClient) directFrame(ctx context.Context, t Transport, frame Frame
 		d.answerDirect(ctx, t, signal)
 		return nil
 	}
-	d.mu.Lock()
-	state := d.directNow
-	var attempt *direct.Attempt
-	if state != nil {
-		attempt = state.attempt
-	}
-	d.mu.Unlock()
 	if attempt != nil {
 		attempt.Handle(frame.Type, signal)
 		if frame.Type == direct.FrameEnd {

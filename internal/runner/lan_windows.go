@@ -23,27 +23,33 @@ import (
 const lanRuleName = "Agent_b local network"
 
 // LANAllowed reads whether an inbound rule lets the installed program listen.
-func LANAllowed() bool {
+func LANAllowed() (bool, error) {
 	executable, err := os.Executable()
-	if err != nil || !OwnsInstallation() {
-		return false
+	if err != nil {
+		return false, err
+	}
+	if !OwnsInstallation() {
+		return false, nil
 	}
 	key, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules`, registry.QUERY_VALUE)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer key.Close()
 	names, err := key.ReadValueNames(-1)
 	if err != nil {
-		return false
+		return false, err
 	}
 	rules := make([]string, 0, len(names))
+	var readErr error
 	for _, name := range names {
 		if rule, _, err := key.GetStringValue(name); err == nil {
 			rules = append(rules, rule)
+		} else if readErr == nil {
+			readErr = err
 		}
 	}
-	return lanAllowedBy(rules, executable)
+	return lanAllowedBy(rules, executable), readErr
 }
 
 // lanAllowedBy: an active inbound TCP allow rule for the program, and no block rule.

@@ -27,7 +27,7 @@ func TestTheLANListensOnlyUnderAnAllowRule3ct(t *testing.T) {
 			t.Errorf("%s: %v, want %v", name, got, check.want)
 		}
 	}
-	if LANAllowed() {
+	if allowed, _ := LANAllowed(); allowed {
 		t.Error("a test executable was allowed to listen")
 	}
 }

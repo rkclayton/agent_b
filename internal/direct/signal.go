@@ -95,9 +95,11 @@ type Frame struct {
 
 // Refused is the broker's DIRECT_REFUSED payload (§ 4.2).
 type Refused struct {
-	PairingID string `json:"pairing_id"`
-	AttemptID string `json:"attempt_id"`
-	Reason    string `json:"reason"`
+	PairingID  string `json:"pairing_id"`
+	AttemptID  string `json:"attempt_id"`
+	Reason     string `json:"reason"`
+	Clock      string `json:"clock,omitempty"`
+	ClockSkewS int64  `json:"clock_skew_s,omitempty"`
 }
 
 // Description is an offer or an answer body (§ 4.3), keys in the contract's order.

@@ -804,6 +804,13 @@ and `dependency_run`, with fixed result reasons and bounded byte counts.
 
 ### `direct.attempt`
 
+Proposed additions for the receiver before clients send them (block 751).
+On a broker refusal, `reason` is one of `peer_absent`, `direct_stale`,
+`direct_replay`, `direct_rate`, `direct_size` or `unknown`.
+When the broker also reports sender clock skew beyond 20 seconds and the
+timestamp uses milliseconds, `clock` is `clock_off`, `clock_skew_s` is
+signed and clamped to ±86,400, and `clock_side` is `agent` or `device`.
+
 Admitted by the intake from broker v0.25.66 (server O130); sent from v1.60.145 (item 34d).
 
 One record per direct-route setup attempt from each end, as [`direct-transport-v1.md`](direct-transport-v1.md) section 9 defines the stages and classes. No address, port, candidate, network name, pairing id or chat id is carried.

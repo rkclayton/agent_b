@@ -239,15 +239,29 @@ func TestAttemptsEndWithTheirClass(t *testing.T) {
 		}
 	})
 	t.Run("refused by the broker", func(t *testing.T) {
-		pair := newTestPair(t)
-		broker := &stubBroker{onOffer: func(Frame) {}}
-		agent, err := Offer(Config{Role: Agent, Peer: pair.agentPeer, Relay: pair.relay, Send: broker.agentSend, Loopback: true})
-		if err != nil {
-			t.Fatal(err)
-		}
-		agent.Refused(Refused{AttemptID: agent.ID(), Reason: "peer_absent"})
-		if endpoint, result := agent.Wait(context.Background()); endpoint != nil || result.Class != ClassSignalingLost {
-			t.Fatalf("result=%+v", result)
+		for _, item := range []struct {
+			refusal       Refused
+			class, reason string
+			skew          int64
+		}{
+			{Refused{Reason: "peer_absent"}, ClassSignalingLost, "peer_absent", 0},
+			{Refused{Reason: "direct_stale", Clock: "agrees", ClockSkewS: -45}, ClassPeerTimeout, "direct_stale", -45},
+			{Refused{Reason: "direct_stale", Clock: "ahead", ClockSkewS: 100000}, ClassPeerTimeout, "direct_stale", 86400},
+			{Refused{Reason: "direct_stale", Clock: "not_milliseconds", ClockSkewS: -100000}, ClassSignalingLost, "direct_stale", 0},
+			{Refused{Reason: "unexpected value"}, ClassSignalingLost, ClassUnknown, 0},
+		} {
+			pair := newTestPair(t)
+			broker := &stubBroker{onOffer: func(Frame) {}}
+			agent, err := Offer(Config{Role: Agent, Peer: pair.agentPeer, Relay: pair.relay, Send: broker.agentSend, Loopback: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			item.refusal.AttemptID = agent.ID()
+			agent.Refused(item.refusal)
+			if endpoint, result := agent.Wait(t.Context()); endpoint != nil || result.Stage != StageOffered ||
+				result.Class != item.class || result.RefusalReason != item.reason || result.ClockSkewS != item.skew {
+				t.Fatalf("refusal=%+v result=%+v", item.refusal, result)
+			}
 		}
 	})
 }

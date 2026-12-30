@@ -161,7 +161,7 @@ func TestTheLANListensOnlyWhenAllowed3ct(t *testing.T) {
 	defer writers.Close()
 	client.server = host
 	allowed := false
-	client.EnableLAN(func() bool { return allowed }, func() error { return errors.New("Windows permission was not given") }, nil, nil)
+	client.EnableLAN(func() (bool, error) { return allowed, nil }, func() error { return errors.New("Windows permission was not given") }, nil, nil)
 	client.startSession(pairing)
 	defer func() {
 		client.mu.Lock()
@@ -201,7 +201,7 @@ func TestAllowShowsTheWindowsNetworkProfile754(t *testing.T) {
 				return net.Listen(network, "127.0.0.1:0")
 			}
 			allowed := false
-			client.EnableLAN(func() bool { return allowed }, func() error {
+			client.EnableLAN(func() (bool, error) { return allowed, nil }, func() error {
 				allowed = true
 				return nil
 			}, nil, func(context.Context) (string, error) { return item.profile, item.profileError })
@@ -217,10 +217,51 @@ func TestAllowShowsTheWindowsNetworkProfile754(t *testing.T) {
 			if err := client.AllowLAN(); err != nil {
 				t.Fatal(err)
 			}
-			for deadline := time.Now().Add(time.Second); client.lanStatus() != item.want; time.Sleep(10 * time.Millisecond) {
-				if time.Now().After(deadline) {
-					t.Fatalf("LAN state %q, want %q", client.lanStatus(), item.want)
+			wantDiagnostic := item.want
+			if item.profileError != nil {
+				wantDiagnostic = lanProfileUnreadable
+			}
+			for deadline := time.Now().Add(time.Second); ; time.Sleep(10 * time.Millisecond) {
+				client.mu.Lock()
+				state, diagnostic := client.lan.state, client.lan.diagnostic
+				client.mu.Unlock()
+				if state == item.want && diagnostic == wantDiagnostic {
+					break
 				}
+				if time.Now().After(deadline) {
+					t.Fatalf("LAN state %q and diagnostic %q, want %q and %q", state, diagnostic, item.want, wantDiagnostic)
+				}
+			}
+		})
+	}
+}
+
+func TestLANListenDiagnostics751(t *testing.T) {
+	for _, item := range []struct {
+		allowed bool
+		err     error
+		want    string
+	}{
+		{false, nil, lanBlocked},
+		{false, errors.New("fixture firewall read error"), lanFirewallUnreadable},
+		{true, nil, lanPortUnavailable},
+	} {
+		t.Run(item.want, func(t *testing.T) {
+			client := &BrokerClient{client: &broker.Client{}}
+			client.EnableLAN(func() (bool, error) { return item.allowed, item.err }, nil, nil, nil)
+			client.lan.listen = func(string, string) (net.Listener, error) {
+				if !item.allowed {
+					t.Error("attempted to listen without permission")
+				}
+				return nil, errors.New("fixture cannot bind")
+			}
+			client.listenLANLocked()
+			if client.lan.diagnostic != item.want {
+				t.Fatalf("LAN diagnostic %q, want %q", client.lan.diagnostic, item.want)
+			}
+			client.stopSessionLocked()
+			if client.lan.diagnostic != "off" {
+				t.Fatalf("LAN diagnostic %q after stopping", client.lan.diagnostic)
 			}
 		})
 	}

@@ -5,7 +5,7 @@ package runner
 import "context"
 
 // LANAllowed: no firewall of the system's own asks before a program listens here.
-func LANAllowed() bool { return true }
+func LANAllowed() (bool, error) { return true, nil }
 
 func AllowLAN() error   { return nil }
 func AddLANRule() error { return unavailable }

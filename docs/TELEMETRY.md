@@ -279,6 +279,12 @@ No address, network name or port is ever in it.
 {"type":"route.use","at":"2026-12-23T00:00:00Z","route":"lan","count":3,"ms":420}
 ```
 
+Proposed for the receiver before the desktop sends it (block 751).
+`lan.state` carries one `state` after startup and on state changes:
+`on`, `blocked`, `public_network`, `port_unavailable`, `off`,
+`firewall_unreadable` or `profile_unreadable`. It carries no interface,
+rule, program or network identifier.
+
 ## Dictation on a phone (item 3da)
 
 `dictation.use` is sent by the phone apps, never by this PC: one event when a dictation ends.

@@ -34,33 +34,36 @@ const (
 const pausedState = "paused"
 
 const (
-	lanOn              = "on"
-	lanBlocked         = "blocked"
-	lanPublicNetwork   = "public_network"
-	lanPortUnavailable = "port_unavailable"
-	lanOff             = ""
+	lanOn                 = "on"
+	lanBlocked            = "blocked"
+	lanPublicNetwork      = "public_network"
+	lanPortUnavailable    = "port_unavailable"
+	lanOff                = ""
+	lanFirewallUnreadable = "firewall_unreadable"
+	lanProfileUnreadable  = "profile_unreadable"
 )
 
 type brokerLAN struct {
-	allowed   func() bool
-	allow     func() error
-	changes   func(context.Context) (<-chan struct{}, error)
-	profile   func(context.Context) (string, error)
-	listen    func(string, string) (net.Listener, error)
-	state     string
-	listener  net.Listener
-	session   context.Context
-	ticketURL string // empty: this broker signs no tickets
-	ticketKey string
-	planStore *credential.Store
-	plan      broker.PlanToken
-	asking    sync.Mutex // one question to the server at a time
-	asked     time.Time
+	allowed    func() (bool, error)
+	allow      func() error
+	changes    func(context.Context) (<-chan struct{}, error)
+	profile    func(context.Context) (string, error)
+	listen     func(string, string) (net.Listener, error)
+	state      string
+	diagnostic string
+	listener   net.Listener
+	session    context.Context
+	ticketURL  string // empty: this broker signs no tickets
+	ticketKey  string
+	planStore  *credential.Store
+	plan       broker.PlanToken
+	asking     sync.Mutex // one question to the server at a time
+	asked      time.Time
 }
 
 // EnableLAN lets the paired phone connect on the local network. allowed says whether this
 // program may listen without the system asking; allow is the person's own Allow button.
-func (c *BrokerClient) EnableLAN(allowed func() bool, allow func() error, changes func(context.Context) (<-chan struct{}, error), profile func(context.Context) (string, error)) {
+func (c *BrokerClient) EnableLAN(allowed func() (bool, error), allow func() error, changes func(context.Context) (<-chan struct{}, error), profile func(context.Context) (string, error)) {
 	c.lan.allowed, c.lan.allow, c.lan.changes, c.lan.profile = allowed, allow, changes, profile
 }
 
@@ -84,29 +87,48 @@ func (c *BrokerClient) listenLANLocked() {
 	if c.lan.allowed == nil || c.client == nil || c.lan.listener != nil {
 		return
 	}
-	if !c.lan.allowed() {
+	started := time.Now()
+	allowed, firewallErr := c.lan.allowed()
+	if firewallErr != nil {
+		c.recordLANStateLocked(lanFirewallUnreadable, "firewall", started)
+	}
+	if !allowed {
 		c.lan.state = lanBlocked
+		if firewallErr == nil {
+			c.recordLANStateLocked(lanBlocked, "firewall", started)
+		}
 		return
 	}
 	listen := c.lan.listen
 	if listen == nil {
 		listen = net.Listen
 	}
-	started := time.Now()
+	started = time.Now()
 	listener, err := listen("tcp4", ":"+strconv.Itoa(lanPort))
 	if err != nil {
 		listener, err = listen("tcp4", ":0")
 	}
 	if err != nil {
 		c.lan.state = lanPortUnavailable
-		c.recordPairing("LAN listener failed step=bind class=os elapsed_ms=" + strconv.FormatInt(time.Since(started).Milliseconds(), 10))
+		c.recordLANStateLocked(lanPortUnavailable, "bind", started)
 		return
 	}
 	port := listener.Addr().(*net.TCPAddr).Port
 	c.lan.state, c.lan.listener = lanOn, listener
+	if c.lan.profile == nil {
+		c.recordLANStateLocked(lanOn, "bind", started)
+	}
 	ctx, client := c.lan.session, c.client
 	go client.ServeLAN(ctx, listener)
 	go c.watchLAN(ctx, client, port)
+}
+
+func (c *BrokerClient) recordLANStateLocked(state, step string, started time.Time) {
+	if c.lan.diagnostic == state {
+		return
+	}
+	c.lan.diagnostic = state
+	c.recordPairing("LAN state=" + state + " step=" + step + " elapsed_ms=" + strconv.FormatInt(time.Since(started).Milliseconds(), 10))
 }
 
 func (c *BrokerClient) watchLAN(ctx context.Context, client *broker.Client, port int) {
@@ -157,7 +179,6 @@ func (c *BrokerClient) watchLAN(ctx context.Context, client *broker.Client, port
 func (c *BrokerClient) watchLANProfile(ctx context.Context, client *broker.Client, requested <-chan struct{}) {
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
-	lastFailed := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -170,10 +191,6 @@ func (c *BrokerClient) watchLANProfile(ctx context.Context, client *broker.Clien
 		if ctx.Err() != nil {
 			return
 		}
-		if err != nil && !lastFailed {
-			c.recordPairing("LAN network profile failed step=read class=os elapsed_ms=" + strconv.FormatInt(time.Since(started).Milliseconds(), 10))
-		}
-		lastFailed = err != nil
 		state := lanOn
 		if err == nil && category == "Public" {
 			state = lanPublicNetwork
@@ -181,6 +198,11 @@ func (c *BrokerClient) watchLANProfile(ctx context.Context, client *broker.Clien
 		c.mu.Lock()
 		if c.client == client {
 			c.lan.state = state
+			diagnostic := state
+			if err != nil {
+				diagnostic = lanProfileUnreadable
+			}
+			c.recordLANStateLocked(diagnostic, "profile", started)
 		}
 		c.mu.Unlock()
 	}

@@ -166,6 +166,7 @@ timer internal/updater/manager.go 2
 timer internal/web/account.go 1
 timer internal/web/broker_host.go 4
 timer internal/web/broker_lan.go 2
+timer internal/web/broker_removal.go 1
 timer internal/web/broker_session.go 1
 timer internal/web/kokoro.go 1
 timer internal/web/server_core.go 1

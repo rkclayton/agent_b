@@ -93,6 +93,8 @@ When OCR reads a PC attachment, its capture record is created beside the extract
 
 An enabled kind can send checked capture fields and selected photos to a registered HTTP service. The skill declares the method, path, body template and optional lookup. The registered service supplies the address and credentials. A service that requires confirmation, or a destination that holds for review, waits for Send. Retries reuse the capture's key and try a declared lookup after a missing reply.
 
+Moving a capture to a new kind sends the usual no-tool reading request. Returning to a previous kind uses its saved fields. Folder revisions touch the recorded CSV rows and copies. API revisions send the configured change or take-back request using the service's saved ID. The capture history keeps the operation and its outcome.
+
 <!-- inventory
 model cmd/harness/startup_services.go 1
 model internal/agent/budget.go 3
@@ -230,8 +232,15 @@ write internal/capturing/jobs.go 2
 write internal/capturing/router.go 5
 write internal/capturing/router_api.go 1
 write internal/capturing/router_api_body.go 2
+write internal/capturing/router_change.go 1
+write internal/capturing/router_change_api.go 1
+write internal/capturing/router_change_commit.go 4
+write internal/capturing/router_change_csv.go 4
+write internal/capturing/router_change_folder.go 1
+write internal/capturing/router_corrections.go 3
 write internal/capturing/router_delivery.go 4
 write internal/capturing/router_queue.go 2
+write internal/capturing/router_remove.go 2
 write internal/capturing/router_retention.go 2
 write internal/capturing/routes.go 3
 write internal/capturing/store.go 6

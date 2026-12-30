@@ -93,6 +93,19 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		answer := server.dispatchAppMessage(device, plaintext, live)
 		var request appRequestUnit
 		_ = json.Unmarshal(plaintext, &request)
+		if request.Route == "capture.review.photo" {
+			var reply appResponseUnit
+			if json.Unmarshal(answer, &reply) == nil && reply.Status == http.StatusOK {
+				parts, err := appSplitBudget(answer, wireBudget(handlerSink{client}), true)
+				if err == nil {
+					err = live.sendParts(handlerSink{client}, parts)
+				}
+				if err != nil {
+					return server.appProblem(request.ID, http.StatusConflict, broker.DirectRouteRequired)
+				}
+				return nil
+			}
+		}
 		return deliverPhoneAnswer(handlerSink{client}, server, request.ID, answer, live)
 	})
 	client.OnSessionEvent(func(message string) {
@@ -621,7 +634,23 @@ type phoneStreamState struct {
 	device     string
 	pocketPaid func() bool
 	// permissions: the phone's last chat.open listed "permissions" in accepts (item 3bq)
-	permissions bool
+	permissions   bool
+	captureReview bool
+}
+
+func (l *phoneStreamState) setCaptureReview() {
+	l.mu.Lock()
+	l.captureReview = true
+	l.mu.Unlock()
+}
+
+func (l *phoneStreamState) acceptsCaptureReview() bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.captureReview
 }
 
 func (l *phoneStreamState) setPermissions(on bool) {
@@ -646,6 +675,7 @@ func (p *phoneStreamState) reset() {
 	p.mu.Lock()
 	p.epoch++
 	p.mode, p.session, p.cursor, p.prepared, p.held = 0, "", projection.Cursor{}, false, nil
+	p.captureReview = false
 	p.mu.Unlock()
 }
 func (p *phoneStreamState) begin(session string) uint64 {
@@ -1014,6 +1044,13 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				notice, valid := event.Data.(capturing.Notice)
 				if valid && live != nil && live.device != "" && live.device == notice.Pairing {
 					event.Data = notice.View
+					send(map[string]any{"v": 1, "kind": "event", "data": event})
+				}
+				continue
+			}
+			if event.Type == capturing.CaptureReviewEvent {
+				notice, valid := event.Data.(capturing.CaptureReviewNotice)
+				if valid && live.acceptsCaptureReview() && live.device == notice.Pairing {
 					send(map[string]any{"v": 1, "kind": "event", "data": event})
 				}
 				continue

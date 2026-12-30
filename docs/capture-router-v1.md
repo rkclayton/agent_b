@@ -74,3 +74,23 @@ Declare `change` and `take_back` requests when the service supports those
 operations. An API destination without `take_back` waits for Send by default.
 Use `ask_first: false` to send immediately or `ask_first: true` to require Send
 for any destination. The HTTP service's confirmation setting also applies.
+
+## Review a delivery
+
+A finished capture can move to another kind, have a field corrected, or be
+taken back and put back. Moving to a kind used previously restores its saved
+fields and corrections. Moving to a new kind reads that kind once and lists
+missing or unchecked fields. A folder change edits only the matching CSV rows
+and verified copies. An API correction or take-back uses the corresponding
+request. Use `${destination_id}` in its body or query for the saved service ID.
+Each change has a stable request key for retries. The receipt is checked again
+before a service location changes.
+
+Take back a day, a kind or both in one request. The reply lists any item that
+could not be changed, including a changed destination copy. Review actions that
+need the original are unavailable after 30 days. The original remains intact
+while still retained.
+
+`capture:/corrections/<skill>.jsonl` lists corrections with before and after,
+person or phone, time, skill hash and the running count for that field and
+skill version. The same record appears in the append-only capture history.

@@ -250,6 +250,8 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `capture.remove` | remove the inbox copy | `{id}` returns the removal outcome. |
 | `capture.flows` | available PC capture flows | `{}` returns `{flows:[{name,kinds?}]}` for enabled skills. |
 | `capture.status` | one capture belonging to this pairing | `{id}` returns `{id,status,result?,file?}`. |
+| `capture.review` | capture review and history for this pairing | `action: capabilities` returns the `capture.review/1` capability. Include that word on other review requests. |
+| `capture.review.photo` | one retained capture belonging to this pairing | `{capability,id}` returns `{image}` in parts on the local or direct route. |
 | `photo.answer` | answer one open photo request | `{session_id,call_id,answer:"declined"|"queued"}`. |
 | `phone.access` | read PC-approved scope | `{}` returns `settings` with `id,label,kind,value,writable,group` and optional `choices,min,max`, and `folders` with `id,label,writable`. Only current grants for this pairing appear. |
 | `phone.setting.set` | save one PC-approved setting | `{setting,value}` returns that setting after the existing PC save and validation. |
@@ -644,3 +646,27 @@ Vector `phone-submit-row`:
 ```json
 {"data":{"cursor":{"generation":"s1-1577836800000000000","offset":4352},"operations":[{"op":"upsert","path":"/chat/message:m1","value":{"key":"message:m1","request_id":"0123456789abcdef0123456789abcdef","text":"fixture","type":"user"}}],"previous_cursor":{"generation":"s1-1577836800000000000","offset":4096},"schema_version":1,"session_id":"s1"},"kind":"patch","v":1}
 ```
+### Capture review
+
+Send `capture.review` with `action: capabilities` to discover support. A
+supported PC returns `capability: capture.review/1` and `kinds_on`. Subsequent
+requests include that capability. Existing phones keep their existing routes.
+
+| Action | Other request keys | Response body |
+| --- | --- | --- |
+| `list` | `filter` with optional `search`, `kind`, `status`, `day` and `before` | `items`, optional `before` for the next page, `needs_review` and `kinds_on`. Newest first. `status` includes `inbox`, `waiting`, `delivered` and `taken_back`. |
+| `get` | `id` | `capture`, current `fields` and recent `history`. The capture describes available operations and their reason when unavailable. |
+| `send`, `remove`, `take_back`, `put_back` | `id`, and `revision` for a delivery change | `ok`, or a human-readable `error` on conflict. |
+| `move` | `id`, `revision`, `kind` | `ok`, or a human-readable `error`. |
+| `correct` | `id`, `revision`, `field`, `value` | `ok`, or a human-readable `error`. |
+| `take_back_batch`, `put_back_batch` | `filter` with `day`, `kind` or both | `done`, `not_done` and `failures` with each affected `id` and `reason`. |
+
+Revisions start at zero. A delivery change from an older revision gets status
+409. Once a phone has sent the capability, it can receive
+`capture.review.changed` events with `id` and `revision` for its captures. Read
+the affected row again when an event arrives. Capture history and fields are
+untrusted data. The local desktop uses `POST /api/files/captures/review` with
+the same action bodies under its browser session. The photo route needs a
+local or direct link even when the photo would fit in a single message.
+
+See [capture review vectors](capture-review-v1-vectors.json).

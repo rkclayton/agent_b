@@ -46,7 +46,11 @@ type appPart struct {
 // appSplit returns the unit itself when it fits max, and otherwise the ordered
 // `part` units that carry it, each of which fits max.
 func appSplit(unit []byte, max int) ([][]byte, error) {
-	if len(unit) <= max {
+	return appSplitBudget(unit, max, false)
+}
+
+func appSplitBudget(unit []byte, max int, forceParts bool) ([][]byte, error) {
+	if !forceParts && len(unit) <= max {
 		return [][]byte{unit}, nil
 	}
 	id := make([]byte, 16)

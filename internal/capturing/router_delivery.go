@@ -44,14 +44,7 @@ type routeDelivery struct {
 
 func prepareRouteDelivery(root string, record capture.Record, kind *skills.CaptureKind, fields routedFields, folder string) (*routeDelivery, error) {
 	delivery := &routeDelivery{Folder: folder, Label: kind.Destination.Name}
-	date := record.CapturedAt.Format("2006-01-02")
-	for _, field := range kind.Fields {
-		if value := fields.Values[field.Name]; field.Type == "date" && value != "" {
-			date = value
-			break
-		}
-	}
-	title := routeNamePart(date + " " + fields.Values[kind.Main])
+	title := routeFileTitle(record, kind.Fields, kind.Main, fields)
 	for i, image := range record.Images {
 		stem := title
 		if len(record.Images) > 1 {
@@ -100,6 +93,17 @@ func prepareRouteDelivery(root string, record capture.Record, kind *skills.Captu
 		Name: name + ".csv", Header: append(header, "capture_id"), Rows: [][]string{append(row, record.ID)},
 	})
 	return delivery, nil
+}
+
+func routeFileTitle(record capture.Record, schema []skills.CaptureField, main string, fields routedFields) string {
+	date := record.CapturedAt.Format("2006-01-02")
+	for _, field := range schema {
+		if value := fields.Values[field.Name]; field.Type == "date" && value != "" {
+			date = value
+			break
+		}
+	}
+	return routeNamePart(date + " " + fields.Values[main])
 }
 
 func routeNamePart(value string) string {

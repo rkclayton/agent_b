@@ -20,6 +20,7 @@ import (
 type Captures struct {
 	Jobs      Jobs
 	batchMu   sync.Mutex
+	routeMu   sync.Mutex
 	stopWatch func()
 	host      func() Deps
 	router    captureRouter

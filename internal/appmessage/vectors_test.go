@@ -259,12 +259,17 @@ func TestDocumentAndVectorsAgree(t *testing.T) {
 	var photoRequests struct {
 		Decline, Queued struct{ Route string }
 	}
+	var captureReview struct {
+		Capabilities, Move struct{ Request struct{ Route string } }
+		Photo              struct{ Route string }
+	}
 	for _, fixture := range []struct {
 		name string
 		into any
 	}{
 		{"capture-jobs-v1-vectors.json", &captureJobs},
 		{"photo-requests-v1-vectors.json", &photoRequests},
+		{"capture-review-v1-vectors.json", &captureReview},
 	} {
 		data, err := os.ReadFile("../../docs/" + fixture.name)
 		if err != nil {
@@ -278,6 +283,10 @@ func TestDocumentAndVectorsAgree(t *testing.T) {
 		t.Fatal("both photo answers must share the same route")
 	}
 	file.Routes = append(file.Routes, captureJobs.Flows.Request.Route, captureJobs.Status.Request.Route, photoRequests.Decline.Route)
+	if captureReview.Capabilities.Request.Route != captureReview.Move.Request.Route {
+		t.Fatal("capture review capability discovery and changes must share the review route")
+	}
+	file.Routes = append(file.Routes, captureReview.Capabilities.Request.Route, captureReview.Photo.Route)
 	document = strings.ReplaceAll(document, "\r\n", "\n")
 	if !strings.Contains(document, file.Document) && !strings.Contains(file.Document, "app-message-v1.md") {
 		t.Errorf("the vectors name document %q", file.Document)

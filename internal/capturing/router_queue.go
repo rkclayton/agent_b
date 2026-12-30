@@ -183,6 +183,7 @@ func (c *Captures) runRouter(ctx context.Context, done chan<- struct{}, wake <-c
 		if root != current {
 			root = current
 			lastSweep = time.Time{}
+			c.recoverRouteRemovals(ctx, root)
 			c.recoverRouterQueue(ctx, root)
 		}
 		if now := time.Now(); now.Sub(lastSweep) >= 24*time.Hour {
@@ -221,6 +222,12 @@ func (c *Captures) recoverRouterQueue(ctx context.Context, root string) {
 				continue
 			}
 			folder := filepath.Join(root, id)
+			if _, err := os.Stat(filepath.Join(folder, "router-change.json")); err == nil {
+				if err := c.queueRouteMutation(root, id); err != nil {
+					log.Print("capture review step=recovery_queue class=unavailable")
+				}
+				continue
+			}
 			raw, err := os.ReadFile(filepath.Join(folder, "destination.json"))
 			var dest capture.Destination
 			if err != nil || json.Unmarshal(raw, &dest) != nil || !dest.Automatic {

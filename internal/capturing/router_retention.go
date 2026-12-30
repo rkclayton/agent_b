@@ -74,8 +74,11 @@ func expireRoutedPhoto(root, id string, now time.Time) error {
 	if os.IsNotExist(err) {
 		return nil
 	}
-	if err != nil || state.Stage != "delivered" || state.Dropped || now.Before(state.Delivered.Add(capturePhotoRetention)) {
+	if err != nil || state.Delivered.IsZero() || state.Dropped || now.Before(state.Delivered.Add(capturePhotoRetention)) {
 		return err
+	}
+	if _, err := os.Stat(filepath.Join(folder, "router-change.json")); !os.IsNotExist(err) {
+		return nil
 	}
 	raw, err := os.ReadFile(filepath.Join(folder, "capture.json"))
 	if err != nil {

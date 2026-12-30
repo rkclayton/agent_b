@@ -24,11 +24,18 @@ import (
 const captureAPISpool = ".api-upload"
 
 func buildCaptureAPIRequest(folder string, record capture.Record, draft *routeDraft, spec *skills.CaptureAPIRequest, approved bool) (tools.CaptureServiceRequest, func(), error) {
+	return buildCaptureAPIRequestWithID(folder, record, draft, spec, approved, "", record.ID)
+}
+
+func buildCaptureAPIRequestWithID(folder string, record capture.Record, draft *routeDraft, spec *skills.CaptureAPIRequest, approved bool, destinationID, requestID string) (tools.CaptureServiceRequest, func(), error) {
 	if spec == nil {
 		return tools.CaptureServiceRequest{}, nil, errCaptureAPIBody
 	}
-	request := tools.CaptureServiceRequest{Service: draft.Destination.Service, Method: spec.Method, Path: spec.Path, Key: record.ID, AnswerID: draft.Destination.AnswerID, Approved: approved, Query: url.Values{}}
+	request := tools.CaptureServiceRequest{Service: draft.Destination.Service, Method: spec.Method, Path: spec.Path, Key: requestID, AnswerID: draft.Destination.AnswerID, Approved: approved, Query: url.Values{}}
 	fields := captureAPIFields(record.ID, draft)
+	if destinationID != "" {
+		fields["destination_id"] = destinationID
+	}
 	for key, template := range spec.Query {
 		value, err := fillCaptureAPI(template, fields)
 		if err != nil {

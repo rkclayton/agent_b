@@ -20,7 +20,7 @@ type pocketSwitches struct {
 // request or attachment uses the shared upload route and is checked separately.
 func pocketPartForRoute(route string) string {
 	switch route {
-	case "capture.list", "capture.send", "capture.remove", "capture.flows", "capture.status":
+	case "capture.list", "capture.send", "capture.remove", "capture.flows", "capture.status", "capture.review", "capture.review.photo":
 		return "capture"
 	case "capture.routes", "capture.batch.deliver", "capture.batch.status":
 		return "scan"

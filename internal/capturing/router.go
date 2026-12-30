@@ -42,6 +42,7 @@ type routerState struct {
 	Delivered time.Time    `json:"delivered,omitempty"`
 	Dropped   bool         `json:"dropped,omitempty"`
 	Approved  bool         `json:"approved,omitempty"`
+	Revision  uint64       `json:"revision,omitempty"`
 }
 
 type routeHistory struct {
@@ -56,6 +57,12 @@ type routeHistory struct {
 	Destination string        `json:"destination,omitempty"`
 	Reply       string        `json:"reply,omitempty"`
 	API         *apiReceipt   `json:"api_receipt,omitempty"`
+	Operation   string        `json:"operation,omitempty"`
+	From        string        `json:"from,omitempty"`
+	To          string        `json:"to,omitempty"`
+	Field       string        `json:"field,omitempty"`
+	Before      string        `json:"before,omitempty"`
+	After       string        `json:"after,omitempty"`
 	Checks      []string      `json:"checks_passed,omitempty"`
 	Issues      []routeIssue  `json:"checks_failed,omitempty"`
 	Fields      *routedFields `json:"fields,omitempty"`
@@ -172,12 +179,18 @@ func (c *Captures) routeOne(ctx context.Context, root, id string, now time.Time)
 		return time.Second
 	}
 	defer c.Jobs.Release(folder)
+	if _, err := os.Stat(filepath.Join(folder, "router-change.json")); err == nil {
+		if err := c.recoverRouteMutation(ctx, root, folder, d); err != nil {
+			return time.Minute
+		}
+		return 0
+	}
 	pending, err := readRouteState(folder)
 	if err != nil && !os.IsNotExist(err) {
 		log.Print("capture router step=state class=unreadable")
 		return time.Minute
 	}
-	if pending.Stage == "delivered" || pending.Stage == "inbox" {
+	if pending.Stage == "delivered" || pending.Stage == "inbox" || pending.Stage == "taken_back" {
 		return 0
 	}
 	if now.Before(pending.Next) {
@@ -244,6 +257,7 @@ func (c *Captures) routeOne(ctx context.Context, root, id string, now time.Time)
 			return time.Minute
 		}
 		c.Emit(view)
+		c.EmitReview(root, id, pending.Revision)
 		log.Printf("capture router outcome=inbox class=%s elapsed_ms=%d", issues[0].Class, time.Since(started).Milliseconds())
 		return 0
 	}
@@ -325,6 +339,8 @@ func (c *Captures) routeOne(ctx context.Context, root, id string, now time.Time)
 	if ctx.Err() != nil || c.Root() != root {
 		return time.Second
 	}
+	c.routeMu.Lock()
+	defer c.routeMu.Unlock()
 	destination := pending.Draft.Destination
 	var plan *routeDelivery
 	if destination.Kind == "api" {
@@ -386,37 +402,15 @@ func (c *Captures) routeOne(ctx context.Context, root, id string, now time.Time)
 		log.Print("capture router step=index_cleanup class=unavailable")
 	}
 	c.Emit(view)
+	c.EmitReview(root, id, pending.Revision)
 	log.Printf("capture router outcome=delivered pages=%d elapsed_ms=%d", len(record.Images), time.Since(started).Milliseconds())
 	return 0
 }
 
 func (c *Captures) openRouteDelivery(root, folder string, record capture.Record, draft *routeDraft, d Deps, now time.Time) (*routeDelivery, error) {
-	target := draft.Destination.Folder
-	if target == "" {
-		if !filepath.IsAbs(d.OperatorRoot) {
-			return nil, errors.New("your files folder is unavailable")
-		}
-		target = filepath.Join(d.OperatorRoot, "Captures", routeNamePart(draft.Kind))
-		resolved, err := tools.Resolve(d.OperatorRoot, target)
-		if err != nil {
-			return nil, err
-		}
-		target = resolved
-		if err := os.MkdirAll(target, 0700); err != nil {
-			return nil, err
-		}
-		target, _ = filepath.EvalSymlinks(target)
-		operator, _ := filepath.EvalSymlinks(d.OperatorRoot)
-		relative, err := filepath.Rel(operator, target)
-		if err != nil || !filepath.IsLocal(relative) || target == "" {
-			return nil, errors.New("default capture destination left your files folder")
-		}
-	} else {
-		var refusal string
-		target, refusal = c.routeFolder(target)
-		if refusal != "" {
-			return nil, errors.New(refusal)
-		}
+	target, err := c.routeTarget(draft, d)
+	if err != nil {
+		return nil, err
 	}
 	path := filepath.Join(folder, "router-delivery.json")
 	encoded, err := os.ReadFile(path)
@@ -440,8 +434,7 @@ func (c *Captures) openRouteDelivery(root, folder string, record capture.Record,
 	if !os.IsNotExist(err) {
 		return nil, err
 	}
-	kind := &skills.CaptureKind{Name: draft.Kind, Fields: draft.Schema, Main: draft.Main, Destination: draft.Destination}
-	plan, err := prepareRouteDelivery(root, record, kind, draft.Fields, target)
+	plan, err := buildFolderRoute(root, record, draft, target)
 	if err != nil {
 		return nil, err
 	}
@@ -452,6 +445,42 @@ func (c *Captures) openRouteDelivery(root, folder string, record capture.Record,
 		return nil, err
 	}
 	return plan, nil
+}
+
+func (c *Captures) routeTarget(draft *routeDraft, d Deps) (string, error) {
+	target := draft.Destination.Folder
+	if target == "" {
+		if !filepath.IsAbs(d.OperatorRoot) {
+			return "", errors.New("your files folder is unavailable")
+		}
+		target = filepath.Join(d.OperatorRoot, "Captures", routeNamePart(draft.Kind))
+		resolved, err := tools.Resolve(d.OperatorRoot, target)
+		if err != nil {
+			return "", err
+		}
+		target = resolved
+		if err := os.MkdirAll(target, 0700); err != nil {
+			return "", err
+		}
+		target, _ = filepath.EvalSymlinks(target)
+		operator, _ := filepath.EvalSymlinks(d.OperatorRoot)
+		relative, err := filepath.Rel(operator, target)
+		if err != nil || !filepath.IsLocal(relative) || target == "" {
+			return "", errors.New("default capture destination left your files folder")
+		}
+	} else {
+		var refusal string
+		target, refusal = c.routeFolder(target)
+		if refusal != "" {
+			return "", errors.New(refusal)
+		}
+	}
+	return target, nil
+}
+
+func buildFolderRoute(root string, record capture.Record, draft *routeDraft, target string) (*routeDelivery, error) {
+	kind := &skills.CaptureKind{Name: draft.Kind, Fields: draft.Schema, Main: draft.Main, Destination: draft.Destination}
+	return prepareRouteDelivery(root, record, kind, draft.Fields, target)
 }
 
 type routeDuplicateReceipt struct {

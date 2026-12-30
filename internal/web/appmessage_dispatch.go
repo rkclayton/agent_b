@@ -58,6 +58,7 @@ var appMessageRoutes = map[string]struct{}{
 	"chat.file": {}, "capture.list": {}, "capture.send": {}, "capture.remove": {},
 	"capture.flows": {}, "capture.status": {}, "capture.routes": {}, "capture.batch.deliver": {},
 	"capture.batch.status": {}, "photo.answer": {}, "chat.attachment.upload": {}, "chat.history": {},
+	"capture.review": {}, "capture.review.photo": {},
 	"chat.list.page": {}, "chat.permissions": {}, "chat.mirror": {}, "chat.mirror.since": {},
 	"chat.mirror.take": {}, "skill.author": {}, "model.start": {}, "model.stop": {},
 	"phone.access": {}, "phone.setting.set": {}, "phone.folder.list": {}, "phone.file.pull": {},
@@ -280,6 +281,8 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 		return s.captureAction(deviceID, request)
 	case "capture.flows", "capture.status":
 		return s.captureJobRequest(deviceID, request)
+	case "capture.review", "capture.review.photo":
+		return s.captureReviewPhone(deviceID, request, live)
 	case "capture.routes", "capture.batch.deliver", "capture.batch.status":
 		return s.captureBatchRequest(deviceID, request)
 	case "photo.answer":

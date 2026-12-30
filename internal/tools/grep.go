@@ -197,6 +197,9 @@ func (g *Grep) Call(ctx context.Context, s *session.Session, args map[string]any
 		rel := filepath.ToSlash(workspaceRel(readRoot, filePath))
 		if captureIndex {
 			rel = "capture:/" + rel
+			if path == "capture:/corrections" || strings.HasPrefix(path, "capture:/corrections/") {
+				rel = "capture:/corrections/" + filepath.Base(filePath)
+			}
 		}
 		index, position := 0, 0
 		text := normalizeLF(string(data))

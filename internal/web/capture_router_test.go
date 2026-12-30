@@ -16,12 +16,57 @@ import (
 	"testing"
 	"time"
 
+	"harness/internal/broker"
 	"harness/internal/capture"
 	"harness/internal/capturing"
 	"harness/internal/config"
 	"harness/internal/operatorfiles"
 	"harness/internal/tools"
 )
+
+func TestCaptureReviewVectors771(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "capture-review-v1-vectors.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors struct {
+		Revision     string
+		Capabilities struct{ Request json.RawMessage }
+		Photo        json.RawMessage
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil || vectors.Revision != capturing.CaptureReviewCapability || !broker.WaitsForDirect(vectors.Photo) {
+		t.Fatalf("invalid capture review vectors: %v", err)
+	}
+	f := newAgentConnectionFixture(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
+	server := f.server
+	live := newPhoneStreamState()
+	live.device = "fixture-phone"
+	answer := server.dispatchAppMessage(live.device, vectors.Capabilities.Request, live)
+	var response appResponseUnit
+	if json.Unmarshal(answer, &response) != nil || response.Status != 200 || !bytes.Contains(response.Body, []byte(vectors.Revision)) || live.acceptsCaptureReview() {
+		t.Fatalf("unexpected capability answer: %s", answer)
+	}
+	id := "0123456789abcdef0123456789abcdef"
+	content := capturePictureFixture(t, id, "Receipt", "Cedar Supply")
+	body, _ := json.Marshal(content)
+	request, _ := json.Marshal(appRequestUnit{V: 1, Kind: "request", ID: "upload", Route: "chat.attachment.upload", Body: body})
+	answer = server.dispatchAppMessage(live.device, request, live)
+	if json.Unmarshal(answer, &response) != nil || response.Status != 200 {
+		t.Fatalf("capture fixture upload: %s", answer)
+	}
+	answer = server.dispatchAppMessage(live.device, vectors.Photo, live)
+	if json.Unmarshal(answer, &response) != nil || response.Status != 200 || !bytes.Contains(response.Body, []byte("data:image/jpeg;base64,")) || !live.acceptsCaptureReview() {
+		t.Fatalf("capture photo was not offered: %d", response.Status)
+	}
+	parts, err := appSplitBudget(answer, 1<<20, true)
+	if err != nil || len(parts) != 1 || !broker.WaitsForDirect(parts[0]) {
+		t.Fatalf("a small photo must still use direct-only parts: %v", err)
+	}
+	answer = server.dispatchAppMessage("different-phone", vectors.Photo, newPhoneStreamState())
+	if json.Unmarshal(answer, &response) != nil || response.Status != 404 {
+		t.Fatalf("the photo went to a different pairing: %d", response.Status)
+	}
+}
 
 func capturePictureFixture(t *testing.T, id, name, text string) map[string]any {
 	t.Helper()

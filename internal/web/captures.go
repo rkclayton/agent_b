@@ -140,10 +140,7 @@ func (s *Server) captureAction(device string, req appRequestUnit) []byte {
 		if s.captures.Jobs.Contains(filepath.Join(root, q.ID)) {
 			return s.appProblem(req.ID, 409, "capture job running")
 		}
-		if err := capturing.RemoveIndex(root, q.ID); err != nil {
-			return s.appProblem(req.ID, 500, "capture index cleanup pending")
-		}
-		if err := capturing.Finish(root, q.ID); err != nil {
+		if err := s.captures.RemoveRouteInbox(root, q.ID, s.captureReviewActor(device), time.Now()); err != nil {
 			return s.appProblem(req.ID, 500, "capture could not be removed")
 		}
 		return s.appResponse(req.ID, 200, map[string]string{"outcome": "removed"})

@@ -1,0 +1,18 @@
+{
+  "revision": "capture.review/1",
+  "capabilities": {
+    "request": {"v": 1, "kind": "request", "id": "capability", "route": "capture.review", "body": {"action": "capabilities"}},
+    "answer": {"v": 1, "kind": "response", "id": "capability", "status": 200, "body": {"capability": "capture.review/1", "kinds_on": true}}
+  },
+  "list": {
+    "request": {"v": 1, "kind": "request", "id": "review", "route": "capture.review", "body": {"capability": "capture.review/1", "action": "list", "filter": {"status": "inbox"}}},
+    "answer": {"v": 1, "kind": "response", "id": "review", "status": 200, "body": {"items": [], "needs_review": 0, "kinds_on": true}}
+  },
+  "move": {
+    "request": {"v": 1, "kind": "request", "id": "change-1", "route": "capture.review", "body": {"capability": "capture.review/1", "action": "move", "id": "0123456789abcdef0123456789abcdef", "revision": 0, "kind": "Receipt"}},
+    "answer": {"v": 1, "kind": "response", "id": "change-1", "status": 200, "body": {"ok": true}},
+    "conflict": {"v": 1, "kind": "response", "id": "change-2", "status": 409, "body": {"error": "this capture changed in another window"}}
+  },
+  "photo": {"v": 1, "kind": "request", "id": "photo", "route": "capture.review.photo", "body": {"capability": "capture.review/1", "id": "0123456789abcdef0123456789abcdef"}},
+  "changed": {"type": "capture.review.changed", "data": {"id": "0123456789abcdef0123456789abcdef", "revision": 1}}
+}

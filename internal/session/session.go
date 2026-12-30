@@ -310,6 +310,9 @@ func (s *Session) ReadRoot(path string) (string, error) {
 		if path == "capture:/history.jsonl" {
 			return filepath.Dir(s.captureIndex), nil
 		}
+		if path == "capture:/corrections" || strings.HasPrefix(path, "capture:/corrections/") {
+			return filepath.Join(filepath.Dir(s.captureIndex), "corrections"), nil
+		}
 		return s.captureIndex, nil
 	}
 	if s.captureIndex != "" && filepath.IsAbs(candidate) {
@@ -321,6 +324,21 @@ func (s *Session) ReadRoot(path string) (string, error) {
 				return "", err
 			}
 			return filepath.Dir(s.captureIndex), nil
+		}
+		corrections := filepath.Join(filepath.Dir(s.captureIndex), "corrections")
+		if pathWithin(corrections, candidate) {
+			rel, err := filepath.Rel(corrections, candidate)
+			if err != nil {
+				return "", err
+			}
+			alias := "capture:/corrections"
+			if rel != "." {
+				alias += "/" + filepath.ToSlash(rel)
+			}
+			if _, err := s.captureAlias(alias); err != nil {
+				return "", err
+			}
+			return corrections, nil
 		}
 	}
 	if filepath.IsAbs(candidate) && s.SkillStateRoot != "" && pathWithin(s.SkillStateRoot, candidate) {
@@ -380,7 +398,7 @@ func (s *Session) isCaptureIndex(path string) bool {
 	candidate := filepath.FromSlash(path)
 	return s.captureIndex != "" && (strings.HasPrefix(path, "capture:/") ||
 		filepath.IsAbs(candidate) && (pathWithin(s.captureIndex, candidate) ||
-			s.isCaptureHistory(candidate)))
+			s.isCaptureHistory(candidate) || pathWithin(filepath.Join(filepath.Dir(s.captureIndex), "corrections"), candidate)))
 }
 
 func (s *Session) isCaptureHistory(candidate string) bool {
@@ -397,6 +415,28 @@ func (s *Session) captureAlias(path string) (string, error) {
 		target := filepath.Join(filepath.Dir(s.captureIndex), name)
 		if stat, err := os.Lstat(target); err == nil && !stat.Mode().IsRegular() {
 			return "", errors.New("capture history is not a regular file")
+		} else if err != nil && !os.IsNotExist(err) {
+			return "", err
+		}
+		return target, nil
+	}
+	if path == "capture:/corrections" || strings.HasPrefix(path, "capture:/corrections/") {
+		dir := filepath.Join(filepath.Dir(s.captureIndex), "corrections")
+		if info, err := os.Lstat(dir); err == nil && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0) {
+			return "", errors.New("the corrections directory is unavailable")
+		} else if err != nil && !os.IsNotExist(err) {
+			return "", err
+		}
+		if path == "capture:/corrections" {
+			return dir, nil
+		}
+		leaf := strings.TrimPrefix(path, "capture:/corrections/")
+		if !filepath.IsLocal(leaf) || strings.ContainsAny(leaf, "/\\:") || filepath.Ext(leaf) != ".jsonl" {
+			return "", errors.New("the requested corrections file is unavailable")
+		}
+		target := filepath.Join(dir, leaf)
+		if stat, err := os.Lstat(target); err == nil && !stat.Mode().IsRegular() {
+			return "", errors.New("the corrections file is unavailable")
 		} else if err != nil && !os.IsNotExist(err) {
 			return "", err
 		}

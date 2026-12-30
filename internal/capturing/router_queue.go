@@ -168,15 +168,8 @@ func (r *captureRouter) next(root string) (string, int64, error) {
 func (c *Captures) runRouter(ctx context.Context, done chan<- struct{}, wake <-chan struct{}) {
 	defer close(done)
 	var root string
-	var warmCancel context.CancelFunc
-	var warmDone chan struct{}
-	stopWarm := func() {
-		if warmCancel != nil {
-			warmCancel()
-			<-warmDone
-		}
-	}
-	defer stopWarm()
+	stopWarm := func() {}
+	defer func() { stopWarm() }()
 	var lastSweep time.Time
 	timer := time.NewTimer(0)
 	defer timer.Stop()
@@ -194,10 +187,7 @@ func (c *Captures) runRouter(ctx context.Context, done chan<- struct{}, wake <-c
 			stopWarm()
 			root = current
 			lastSweep = time.Time{}
-			var warmContext context.Context
-			warmContext, warmCancel = context.WithCancel(ctx)
-			warmDone = make(chan struct{})
-			go c.warmReviewIndex(warmContext, root, warmDone)
+			stopWarm = c.startReviewIndex(ctx, root)
 			c.recoverRouteRemovals(ctx, root)
 			c.recoverRouterQueue(ctx, root)
 		}
@@ -221,6 +211,16 @@ func (c *Captures) runRouter(ctx context.Context, done chan<- struct{}, wake <-c
 			}
 		}
 		timer.Reset(wait)
+	}
+}
+
+func (c *Captures) startReviewIndex(ctx context.Context, root string) func() {
+	warmContext, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go c.warmReviewIndex(warmContext, root, done)
+	return func() {
+		cancel()
+		<-done
 	}
 }
 

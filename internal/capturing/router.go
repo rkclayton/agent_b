@@ -353,7 +353,7 @@ func (c *Captures) openRouteDelivery(root, folder string, record capture.Record,
 	target := draft.Destination.Folder
 	if target == "" {
 		if !filepath.IsAbs(d.OperatorRoot) {
-			return nil, errors.New("operator files folder is unavailable")
+			return nil, errors.New("your files folder is unavailable")
 		}
 		target = filepath.Join(d.OperatorRoot, "Captures", routeNamePart(draft.Kind))
 		resolved, err := tools.Resolve(d.OperatorRoot, target)
@@ -368,7 +368,7 @@ func (c *Captures) openRouteDelivery(root, folder string, record capture.Record,
 		operator, _ := filepath.EvalSymlinks(d.OperatorRoot)
 		relative, err := filepath.Rel(operator, target)
 		if err != nil || !filepath.IsLocal(relative) || target == "" {
-			return nil, errors.New("default capture destination left operator files")
+			return nil, errors.New("default capture destination left your files folder")
 		}
 	} else {
 		var refusal string

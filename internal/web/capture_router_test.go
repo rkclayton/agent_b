@@ -138,7 +138,7 @@ func TestFifthCaptureKindRoutesFromSkillFolder770(t *testing.T) {
 		t.Fatalf("the duplicate was not kept in the inbox: %v", err)
 	}
 	approval := httptest.NewRecorder()
-	server.sendCaptureDuplicate(approval, httptest.NewRequest("POST", "/api/captures/send-anyway", strings.NewReader(`{"id":"`+second+`"}`)))
+	server.sendCaptureDuplicate(approval, httptest.NewRequest("POST", "/api/files/captures/send-anyway", strings.NewReader(`{"id":"`+second+`"}`)))
 	if approval.Code != http.StatusAccepted {
 		t.Fatalf("the duplicate could not be approved: %s", approval.Body)
 	}

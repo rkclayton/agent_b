@@ -29,7 +29,7 @@ can choose an enabled kind and return field values. The desktop validates
 the results and performs delivery. The call has no tools and creates no chat.
 
 The inbox holds uncertain documents and duplicates. The local browser can
-approve an existing duplicate through `POST /api/captures/send-anyway` with
+approve an existing duplicate through `POST /api/files/captures/send-anyway` with
 `{"id":"<capture id>"}`. The approved capture uses the same checked
 destination. The audit at `captures/history.jsonl` is available as untrusted,
 read-only text through `capture:/history.jsonl`. Delivered original photos

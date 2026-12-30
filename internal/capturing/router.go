@@ -219,7 +219,13 @@ func (c *Captures) routeOne(ctx context.Context, root, id string, now time.Time)
 			return time.Minute
 		}
 		view.View.Status, view.View.Result = "done", "Kept in the inbox: "+issues[0].Detail
-		if WriteJob(folder, view) != nil || writeRouteState(folder, pending) != nil {
+		d.Lock.Lock()
+		err := WriteJob(folder, view)
+		if err == nil {
+			err = writeRouteState(folder, pending)
+		}
+		d.Lock.Unlock()
+		if err != nil {
 			return time.Minute
 		}
 		c.Emit(view)

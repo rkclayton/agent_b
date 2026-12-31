@@ -20,7 +20,7 @@ import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 import { mountAccountJoin } from "./settings-account.js";
 import { agentNetworkUnseen, onAgentNetwork, refreshAgentNetworkBadge } from "./agent-network.js";
 import { remoteWindow, selectWindow } from "./desktop-window.js";
-import { desktopMachineView, refreshDesktopMachines } from "./desktop-machines.js";
+import { desktopEnabled, desktopMachineView, refreshDesktopMachines } from "./desktop-machines.js";
 
 const activeRunStates = new Set(["running", "queued", "stopping"]);
 // a chat had two sides and the shell remembered which one
@@ -291,7 +291,7 @@ function createShell(options = {}) {
         for (const id of ids) void requestAvailability(id).catch(() => {});
       }
       sessionHeading.setAttribute("aria-expanded", "true");
-      if (!store.replay && (remoteWindow || store.config.agent_network?.enabled)) {
+      if (!store.replay && (remoteWindow || desktopEnabled())) {
         void refreshDesktopMachines().then(() => {
           render(false);
           if (!connectionMenu.hidden) renderConnectionMenu();
@@ -407,11 +407,11 @@ function createShell(options = {}) {
   }
   function shownMachine() {
     const directory = desktopMachineView();
-    return remoteWindow || (store.config.agent_network?.enabled && directory.machines?.find(m => m.id === directory.current));
+    return remoteWindow || (desktopEnabled() && directory.machines?.find(m => m.id === directory.current));
   }
   subscribe((_state, event) => {
     if (store.replay || !["snapshot", "config.changed"].includes(event.type)) return;
-    if (remoteWindow || store.config.agent_network?.enabled) void refreshDesktopMachines().then(() => render(false)).catch(() => {});
+    if (remoteWindow || desktopEnabled()) void refreshDesktopMachines().then(() => render(false)).catch(() => {});
   });
   function renderConnectionMenu() {
     const session = store.sessions[store.selection.session_id];
@@ -428,7 +428,7 @@ function createShell(options = {}) {
       return value;
     };
     const directory = desktopMachineView();
-    const machines = remoteWindow || store.config.agent_network?.enabled ? directory : {};
+    const machines = remoteWindow || desktopEnabled() ? directory : {};
     if (machines.state === "ready") {
       heading("Your machines");
       for (const machine of machines.machines || []) {

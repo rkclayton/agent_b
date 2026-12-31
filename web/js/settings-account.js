@@ -1,4 +1,4 @@
-import { desktopMachineView, refreshDesktopMachines, showDesktopJoin, startDesktopList } from "./desktop-machines.js";
+import { canEnrollDesktop, desktopMachineView, refreshDesktopMachines, showDesktopJoin, startDesktopList } from "./desktop-machines.js";
 import { remoteWindow } from "./desktop-window.js";
 import { api, store } from "./bus.js";
 import { requestConfirmation } from "./card.js";
@@ -48,7 +48,7 @@ export function refreshAccount(onChange) {
   inFlight = api("/api/broker/account", undefined, "GET").then(value => {
     error = "";
     setAccount(value);
-    if (onChange && !remoteWindow && value.device_state && (value.device_state === "pending" || store.config.agent_network?.enabled || desktopMachineView().joining)) {
+    if (onChange && !remoteWindow && canEnrollDesktop(value)) {
       return refreshDesktopMachines();
     }
   }).catch(problem => {
@@ -153,7 +153,7 @@ export function renderAccountPage({html,attr,row}) {
   }
   const directory = desktopMachineView();
   const machineList = () => {
-    if (remoteWindow || !(store.config.agent_network?.enabled || account.device_state === "pending" || directory.joining)) return "";
+    if (remoteWindow || !canEnrollDesktop(account)) return "";
     if (directory.state === "create") return patternGroup("Your machines", "", button("machine-create","Set up machine list"));
     if (directory.state === "join") return patternGroup("Your machines", "", button("machine-join", directory.joining ? "Check number" : "Join machine list"));
     if (directory.state !== "ready") return "";

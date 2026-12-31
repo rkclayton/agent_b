@@ -625,7 +625,12 @@ func (m *Manager) Install(ctx context.Context, sessionID string) (string, error)
 		} else {
 			stage = "verify"
 		}
-		RecordAttempt(m.dataRoot, "update", stage, state.CurrentVersion, release.Version, "failed", err.Error(), started)
+		var failure *InstallFailure
+		if errors.As(err, &failure) {
+			recordAttempt(m.dataRoot, "update", stage, state.CurrentVersion, release.Version, "failed", failure.Class, started)
+		} else {
+			RecordAttempt(m.dataRoot, "update", stage, state.CurrentVersion, release.Version, "failed", err.Error(), started)
+		}
 		return "", err
 	}
 	// the setup LAUNCHING is not the setup SUCCEEDING. An installer

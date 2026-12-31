@@ -83,10 +83,12 @@ func TestPortableUpdateVerifiesBeforeHandoff(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name                              string
+		handoffFailure                    *InstallFailure
 		signature                         []byte
 		payload, checkError, installError string
 	}{
 		{name: "verified", signature: ed25519.Sign(signer, encoded), payload: payload},
+		{name: "missing dependency", signature: ed25519.Sign(signer, encoded), payload: payload, handoffFailure: &InstallFailure{Class: "settings", Message: "private local remedy"}},
 		{name: "unsigned", checkError: "signature"},
 		{name: "tampered", signature: ed25519.Sign(signer, encoded), payload: "signed fixturE", installError: "SHA-256 mismatch"},
 		{name: "oversized", signature: ed25519.Sign(signer, encoded), payload: payload + "x", installError: "size mismatch"},
@@ -125,6 +127,9 @@ func TestPortableUpdateVerifiesBeforeHandoff(t *testing.T) {
 					installed = asset
 					var err error
 					staged, err = os.ReadFile(asset.Path)
+					if err == nil && test.handoffFailure != nil {
+						return test.handoffFailure
+					}
 					return err
 				},
 			})
@@ -142,6 +147,21 @@ func TestPortableUpdateVerifiesBeforeHandoff(t *testing.T) {
 				t.Fatal("attaching a window while automatic checks are off cleared the manual offer")
 			}
 			_, err = manager.Install(context.Background(), "")
+			if test.handoffFailure != nil {
+				if err != test.handoffFailure || manager.State().Error != test.handoffFailure.Message {
+					t.Fatalf("local install error: %v", err)
+				}
+				if !ReplayAttempts(manager.dataRoot, func(kind, at string, data map[string]any, ack func()) bool {
+					if kind != "install.result" || data["failure_class"] != "settings" || data["stage"] != "verify" || len(data) != 7 {
+						t.Fatal(kind, data)
+					}
+					ack()
+					return true
+				}) {
+					t.Fatal("missing install failure")
+				}
+				return
+			}
 			if test.installError != "" {
 				if err == nil || !strings.Contains(err.Error(), test.installError) || installed.Path != "" {
 					t.Fatalf("unverified asset passed handoff: %v, %+v", err, installed)

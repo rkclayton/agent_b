@@ -28,7 +28,62 @@ import (
 	"harness/internal/broker"
 	"harness/internal/config"
 	"harness/internal/credential"
+	"harness/internal/updater"
 )
+
+func TestLinuxDesktopPackageAuthorization(t *testing.T) {
+	for _, test := range []struct {
+		cause         error
+		class, remedy string
+	}{
+		{&os.PathError{Op: "fork/exec", Path: "/usr/bin/pkexec", Err: syscall.ENOENT}, "settings", "Install pkexec"},
+		{os.ErrPermission, "access", "authorization"},
+		{exec.Command("/bin/sh", "-c", "exit 126").Run(), "access", "authorization"},
+		{exec.Command("/bin/sh", "-c", "exit 127").Run(), "access", "authorization"},
+		{exec.Command("/bin/sh", "-c", "exit 2").Run(), "process_exit", "verified"},
+		{exec.Command("/bin/sh", "-c", "exit 3").Run(), "process_exit", "install"},
+	} {
+		got, ok := linuxPackageResult(test.cause, false).(*updater.InstallFailure)
+		if !ok || got.Class != test.class || !strings.Contains(got.Message, test.remedy) {
+			t.Fatalf("%v: %+v", test.cause, got)
+		}
+	}
+}
+
+func TestLinuxRestartReceipt(t *testing.T) {
+	exited := exec.Command("/bin/true")
+	if err := exited.Run(); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		child *exec.Cmd
+		err   error
+		class string
+	}{
+		{nil, os.ErrPermission, "access"},
+		{nil, os.ErrNotExist, "settings"},
+		{nil, nil, "timeout"},
+		{exited, nil, "process_exit"},
+	} {
+		u := linuxUpdate{Data: t.TempDir(), From: "v1.96.3", Version: "v1.101.0", Started: time.Now()}
+		u.failure("restarting", linuxRestartClass(test.child, test.err), "local recovery detail")
+		m := updater.New(updater.Options{DataRoot: u.Data, CurrentVersion: u.From})
+		outcome := m.InstallOutcome()
+		m.Close()
+		if outcome == nil || outcome.OK || outcome.Phase != "restarting" || outcome.Error != "local recovery detail" {
+			t.Fatal(outcome)
+		}
+		if !updater.ReplayAttempts(u.Data, func(kind, at string, data map[string]any, ack func()) bool {
+			if kind != "install.result" || data["failure_class"] != test.class || data["stage"] != "start" || data["from"] != u.From || data["to"] != u.Version || len(data) != 7 {
+				t.Fatal(kind, data)
+			}
+			ack()
+			return true
+		}) {
+			t.Fatal("no restart receipt")
+		}
+	}
+}
 
 func TestLinuxHeadlessSignedUpdateJourney(t *testing.T) {
 	if os.Getenv("AGENTB_TEST_LINUX_UPDATE") != "1" {

@@ -10,6 +10,8 @@ sudo apt install ./agentb-desktop-amd64.deb
 
 Open agent_b from the application menu. The native WebKitGTK window hosts the same local app and data and needs a desktop display. Stop a separately running headless instance before opening the desktop with the same data directory. **Settings → About → Updates** checks for signed packages and asks for system authorization when you install one.
 
+Older desktop packages could install without `pkexec`, the program that requests authorization. If `/usr/bin/pkexec` is missing, run `sudo apt install pkexec` once and retry the update from your desktop session.
+
 Settings → About can start the desktop app at sign-in. Setup installs the pinned CPU llama.cpp runtime and model on amd64 and arm64. The desktop package includes the native SVG renderer; Settings → Look & voice offers the downloadable Kokoro voices. Linux offers Ask and Skip permissions. [Contained mode](contained-linux.md) is Windows-only because Linux would require a separately installed restricted identity and privileged folder-permission helper to preserve its access-revocation contract.
 
 ## Headless

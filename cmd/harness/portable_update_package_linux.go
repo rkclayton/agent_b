@@ -61,19 +61,25 @@ func installLinuxDesktopPackage(ctx context.Context, asset updater.PortableAsset
 		command = exec.CommandContext(ctx, "/usr/bin/sudo", "-n", linuxDesktopExecutable, linuxPackageHelper)
 	}
 	command.Stdin = io.MultiReader(bytes.NewReader(header), bytes.NewReader(proof), file)
-	if _, err := command.Output(); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			switch exit.ExitCode() {
-			case 126, 127:
-				return errors.New("System authorization was not granted. The running app is still open.")
-			case 2:
-				return errors.New("The package could not be verified by the system installer.")
-			}
-		}
-		return errors.New("The system could not install the desktop package.")
+	_, err = command.Output()
+	return linuxPackageResult(err, fixture)
+}
+
+func linuxPackageResult(err error, fixture bool) error {
+	if err == nil {
+		return nil
 	}
-	return nil
+	if !fixture && errors.Is(err, os.ErrNotExist) {
+		return &updater.InstallFailure{Class: "settings", Message: "Install pkexec and try the desktop update again."}
+	}
+	var exit *exec.ExitError
+	if errors.Is(err, os.ErrPermission) || errors.As(err, &exit) && (exit.ExitCode() == 126 || exit.ExitCode() == 127) {
+		return &updater.InstallFailure{Class: "access", Message: "System authorization was not granted. The running app is still open."}
+	}
+	if exit != nil && exit.ExitCode() == 2 {
+		return &updater.InstallFailure{Class: "process_exit", Message: "The package could not be verified by the system installer."}
+	}
+	return &updater.InstallFailure{Class: "process_exit", Message: "The system could not install the desktop package."}
 }
 
 func runLinuxPackageHelper() bool {
@@ -225,6 +231,7 @@ func finishLinuxDesktopUpdate(update linuxUpdate) error {
 	}
 	if hostplatform.ProcessRunning(update.Parent, update.ParentStart) {
 		cleanLinuxUpdate(dir)
+		update.failure("stopping the running application", "timeout", "The previous desktop app did not close. Reopen the app to finish the update.")
 		return errors.New("the previous desktop app did not close")
 	}
 	child := exec.Command(update.Target, update.Args...)
@@ -233,7 +240,8 @@ func finishLinuxDesktopUpdate(update linuxUpdate) error {
 	defer stdout.Close()
 	defer stderr.Close()
 	child.Stdout, child.Stderr = stdout, stderr
-	if err := child.Start(); err == nil {
+	launchErr := child.Start()
+	if launchErr == nil {
 		for time.Now().Before(deadline) {
 			if linuxReady(dir, update) {
 				_ = child.Process.Release()
@@ -244,6 +252,9 @@ func finishLinuxDesktopUpdate(update linuxUpdate) error {
 			}
 			time.Sleep(250 * time.Millisecond)
 		}
+	}
+	class := linuxRestartClass(child, launchErr)
+	if launchErr == nil {
 		_ = child.Process.Kill()
 		_ = child.Wait()
 	}
@@ -251,11 +262,10 @@ func finishLinuxDesktopUpdate(update linuxUpdate) error {
 	previous.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	previous.Stdout, previous.Stderr = stdout, stderr
 	if err := previous.Start(); err != nil {
-		updater.RecordPortableOutcome(update.Data, update.Version, "The updated desktop app could not start. The previous app is saved for recovery.")
+		update.failure("restarting", class, "The updated desktop app could not start. The previous app is saved for recovery.")
 		return err
 	}
 	_ = previous.Process.Release()
-	updater.RecordPortableOutcome(update.Data, update.Version, "The updated desktop app did not become ready. The previous version was restarted.")
-	updater.RecordAttempt(update.Data, "update", "restarting", update.From, update.Version, "failed", "restart_failed", update.Started)
+	update.failure("restarting", class, "The updated desktop app did not become ready. The previous version was restarted.")
 	return nil
 }

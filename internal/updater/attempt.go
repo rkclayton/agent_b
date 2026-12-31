@@ -89,6 +89,13 @@ func savePending(root string, event map[string]any) {
 	}
 }
 
+// InstallFailure keeps the installer's class independent of the local remedy.
+type InstallFailure struct {
+	Class, Message string
+}
+
+func (e *InstallFailure) Error() string { return e.Message }
+
 // FailureClass names the kind of failure in fixed words and carries none of the text.
 func FailureClass(detail string) string {
 	detail = strings.ToLower(detail)
@@ -102,6 +109,10 @@ func FailureClass(detail string) string {
 	return "other"
 }
 func RecordAttempt(root, action, phase, from, to, outcome, detail string, started time.Time) {
+	recordAttempt(root, action, phase, from, to, outcome, FailureClass(detail), started)
+}
+
+func recordAttempt(root, action, phase, from, to, outcome, class string, started time.Time) {
 	stage := "verify"
 	switch phase {
 	case "download", "downloading":
@@ -118,7 +129,7 @@ func RecordAttempt(root, action, phase, from, to, outcome, detail string, starte
 	failure := "none"
 	outcome = fixed(outcome, "ok cancelled", "failed")
 	if outcome == "failed" {
-		failure = FailureClass(detail)
+		failure = fixed(class, "access locked disk_full network timeout signature port_busy settings process_exit", "other")
 	}
 	savePending(root, map[string]any{"type": events.InstallResult, "action": fixed(action, "update uninstall", "install"), "stage": stage, "from": resultVersion(from), "to": resultVersion(to), "outcome": outcome, "failure_class": failure, "duration_ms": max(0, min(time.Since(started).Milliseconds(), 86400000))})
 }

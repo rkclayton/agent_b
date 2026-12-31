@@ -346,6 +346,31 @@ func runPortableUpdateHelper() bool {
 	return true
 }
 
+func (u linuxUpdate) failure(phase, class, message string) {
+	updater.RecordPortableFailure(u.Data, u.From, u.Version, phase, class, message, u.Started)
+}
+
+// Inspect the child before cleanup. Killing it ourselves would otherwise
+// make an unresponsive process indistinguishable from one that exited.
+func linuxRestartClass(child *exec.Cmd, launchErr error) string {
+	switch {
+	case errors.Is(launchErr, os.ErrPermission):
+		return "access"
+	case errors.Is(launchErr, os.ErrNotExist):
+		return "settings"
+	case errors.Is(launchErr, context.DeadlineExceeded):
+		return "timeout"
+	case launchErr != nil:
+		return "process_exit"
+	case child != nil && child.Process != nil && !hostplatform.ProcessRunning(child.Process.Pid, 0):
+		return "process_exit"
+	default:
+		// A systemd service has no child handle. Only the absence of
+		// its ready signal is known at the deadline.
+		return "timeout"
+	}
+}
+
 func finishLinuxUpdate(update linuxUpdate) error {
 	dir := linuxUpdateDir(update.Target)
 	deadline := time.Now().Add(updater.InstallOutcomeTimeout)
@@ -354,9 +379,10 @@ func finishLinuxUpdate(update linuxUpdate) error {
 	}
 	if hostplatform.ProcessRunning(update.Parent, update.ParentStart) {
 		if err := os.Rename(linuxBackupPath(dir), update.Target); err != nil {
+			update.failure("stopping the running application", "timeout", "The previous Linux host did not shut down and its executable could not be restored.")
 			return err
 		}
-		updater.RecordPortableOutcome(update.Data, update.Version, "The previous Linux host did not shut down. Its executable was restored.")
+		update.failure("stopping the running application", "timeout", "The previous Linux host did not shut down. Its executable was restored.")
 		cleanLinuxUpdate(dir)
 		return nil
 	}
@@ -395,6 +421,7 @@ func finishLinuxUpdate(update linuxUpdate) error {
 			time.Sleep(250 * time.Millisecond)
 		}
 	}
+	class := linuxRestartClass(child, launchErr)
 	if child != nil {
 		_ = child.Process.Kill()
 		_ = child.Wait()
@@ -404,16 +431,16 @@ func finishLinuxUpdate(update linuxUpdate) error {
 		err := exec.CommandContext(ctx, "/usr/bin/systemctl", "--user", "stop", update.Unit).Run()
 		cancel()
 		if err != nil {
+			update.failure("restarting", class, "The updated Linux service did not become ready and could not be stopped for recovery.")
 			return err
 		}
 	}
 	if err := os.Rename(linuxBackupPath(dir), update.Target); err != nil {
-		updater.RecordPortableOutcome(update.Data, update.Version, "The previous Linux host could not be restored.")
+		update.failure("restarting", class, "The previous Linux host could not be restored.")
 		return err
 	}
 	failure := "The new Linux host did not become ready. The previous version was restored."
-	updater.RecordPortableOutcome(update.Data, update.Version, failure)
-	updater.RecordAttempt(update.Data, "update", "restarting", update.From, update.Version, "failed", "restart_failed", update.Started)
+	update.failure("restarting", class, failure)
 	old, err := start()
 	if old != nil {
 		_ = old.Process.Release()

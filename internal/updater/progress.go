@@ -257,6 +257,13 @@ func RecordPortableOutcome(root, version, failure string) {
 	appendOutcomePhase(root, phase)
 }
 
+// RecordPortableFailure keeps the local recovery message separate from the
+// stage and failure class replayed by the next running version.
+func RecordPortableFailure(root, from, to, phase, class, message string, started time.Time) {
+	appendOutcomePhase(root, progressPhase{At: time.Now().UTC().Format(time.RFC3339Nano), Phase: phase, Text: message, Done: true})
+	recordAttempt(root, "update", phase, from, to, "failed", class, started)
+}
+
 func appendOutcomePhase(root string, phase progressPhase) {
 	if root == "" {
 		return

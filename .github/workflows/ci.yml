@@ -215,6 +215,9 @@ jobs:
           node tools/build-linux-desktop.mjs "$RUNNER_TEMP/linux-desktop"
           cd "$RUNNER_TEMP/linux-desktop"
           sha256sum --check --strict agentb-desktop-SHA256SUMS
+          for package in agentb-desktop-{amd64,arm64}.deb; do
+            dpkg-deb -f "$package" Depends | tr ',' '\n' | grep -Ex '[[:space:]]*pkexec[[:space:]]*'
+          done
           mkdir native
           dpkg-deb --extract agentb-desktop-amd64.deb native
           version=$(sed -n 's/.*Tag[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$GITHUB_WORKSPACE/internal/buildinfo/buildinfo.go")

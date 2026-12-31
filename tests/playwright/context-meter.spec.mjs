@@ -31,13 +31,18 @@ test("the context meter eases only on real changes", async ({}, testInfo) => {
       const next = { ...current, run: { ...(current.run || {}), status: "running" }, ...patch, budget: { ...(current.budget || {}), ...(patch.budget || {}) } };
       bus.reduce({ type: "snapshot", data: { sessions: { ...bus.store.sessions, [id]: next } } });
       const meter = document.querySelector("#chat-budget"), fill = meter.querySelector(".chat-budget-fill");
-      const want = `${Math.min(100, (next.budget.used_est / next.budget.ceiling) * 100)}%`;
-      for (let tries = 0; tries < 60 && fill.style.width !== want; tries++) await new Promise((done) => requestAnimationFrame(done));
-      return { classes: meter.className, width: fill.style.width, transition: getComputedStyle(fill).transitionDuration, track: getComputedStyle(meter).backgroundColor };
+      const extent = next.budget.n_ctx || next.budget.ceiling + next.budget.reserve;
+      const reserved = extent > 0 ? next.budget.reserve / extent : 0;
+      const want = Math.min(1, next.budget.used_est / next.budget.ceiling) * (1 - reserved) * 100;
+      for (let tries = 0; tries < 60 && Math.abs(parseFloat(fill.style.width) - want) > .001; tries++) await new Promise((done) => requestAnimationFrame(done));
+      return { classes: meter.className, width: fill.style.width, transition: getComputedStyle(fill).transitionDuration,
+        animation: getComputedStyle(fill).animationName, track: getComputedStyle(meter).backgroundImage,
+        stripe: meter.querySelector(".chat-budget-reserve").getBoundingClientRect().width / meter.getBoundingClientRect().width };
     }, patch);
 
-    const empty = await set({ budget: { used_est: 0, ceiling: 32000 }, compaction_count: 0 });
-    expect(empty.track).not.toBe("rgba(0, 0, 0, 0)");
+    const empty = await set({ budget: { used_est: 0, ceiling: 32000, reserve: 0, n_ctx: 0 }, compaction_count: 0 });
+    expect(empty.track).toContain("linear-gradient");
+    expect(empty.stripe).toBe(0);
     await page.locator("#chat-budget").screenshot({ path: testInfo.outputPath("meter-empty.png") });
     const first = await set({ budget: { used_est: 4000, ceiling: 32000 } });
     expect(first.classes).toContain("grow");
@@ -57,10 +62,16 @@ test("the context meter eases only on real changes", async ({}, testInfo) => {
     const over = await set({ budget: { used_est: 17000, ceiling: 16000 } });
     expect(over.classes).toContain("over");
     await page.locator("#chat-budget").screenshot({ path: testInfo.outputPath("meter-over.png") });
+    const compacting = await set({ activity: { stage: "compact", stage_state: "enter" },
+      budget: { used_est: 15000, ceiling: 16000, n_ctx: 20000, reserve: 4000 } });
+    expect(compacting.animation).toBe("context-sweep");
+    expect(compacting.stripe).toBeCloseTo(.2, 3);
+    expect(compacting.width).toBe("75%");
     // reduced motion: same end state, no movement
     await page.emulateMedia({ reducedMotion: "reduce" });
-    const still = await set({ budget: { used_est: 18000, ceiling: 32000 } });
+    const still = await set({ budget: { used_est: 18000, ceiling: 32000, n_ctx: 0, reserve: 0 } });
     expect(still.transition).toBe("0s");
+    expect(still.animation).toBe("none");
     expect(still.width).toBe(`${(18000 / 32000) * 100}%`);
     // the tooltip keeps its figures
     await page.locator("#chat-budget").hover();

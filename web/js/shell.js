@@ -43,6 +43,7 @@ function wireTopBar(shell) {
     resolution?.removeEventListener("change",sync);
     const scale = window.devicePixelRatio || 1;
     document.documentElement.style.setProperty("--header-scale",String(initialScale/scale));
+    document.documentElement.style.setProperty("--device-scale", String(scale));
     resolution=matchMedia(`(resolution: ${scale}dppx)`);
     resolution.addEventListener("change",sync,{once:true});
   };

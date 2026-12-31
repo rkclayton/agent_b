@@ -200,7 +200,7 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   --chat-column-width: min(var(--chat-column-max), calc(100vw - var(--chat-pane-start) - 2 * var(--chat-column-gutter)));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 40px 4px minmax(0, 1fr) auto;
+  grid-template-rows: 40px 6px minmax(0, 1fr) auto;
   height: 100dvh;
   overflow: hidden;
   background: var(--well);
@@ -303,48 +303,59 @@ body.chats-window-open #chat-log,body.chats-window-open #chat-composer,body.chat
   outline: 1px solid var(--signal);
   outline-offset: 2px;
 }
-/* the bar above the chat now carries the paperclip at its far right,
- directly above where it used to sit in the composer, so it is a row rather
- than a hairline. The meter itself is unchanged: still a 4px line, now along
- the bottom of that row. */
 .chat-budget {
   position: relative;
-  /* item 34c: a faint track that stays visible when empty */
-  background: color-mix(in srgb, var(--ink) 8%, var(--well));
-  min-height: 4px;
-  display: flex;
-  align-items: flex-end;
+  background: linear-gradient(180deg, rgb(232 238 244 / .10), rgb(232 238 244 / .03));
+  box-shadow: inset 0 -1px 0 rgb(0 0 0 / .5);
+  height: 6px;
+  --rail-color: var(--signal);
 }
+.chat-budget.warn { --rail-color: var(--trace); }
+.chat-budget.over { --rail-color: var(--alarm); }
 .chat-budget-fill {
   display: block;
+  position: relative;
   width: 0;
-  height: 4px;
-  /* muted signal green with a crisp endpoint */
-  background: color-mix(in srgb, var(--signal) 45%, var(--well));
-  box-shadow: inset -2px 0 0 var(--signal);
+  height: 100%;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rail-color) 10%, transparent), color-mix(in srgb, var(--rail-color) 55%, transparent));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .22);
 }
-.chat-budget.easing .chat-budget-fill { transition: width 200ms ease-out, box-shadow 300ms ease-out; }
-.chat-budget.compact .chat-budget-fill { box-shadow: inset -2px 0 0 color-mix(in srgb, var(--signal) 40%, transparent); }
-@media (prefers-reduced-motion: reduce) { .chat-budget.easing .chat-budget-fill { transition: none; } }
-.chat-budget.warn .chat-budget-fill {
-  background: var(--trace);
-  box-shadow: none;
+.chat-budget.has-usage .chat-budget-fill::after {
+  content: "";position:absolute;z-index:1;inset:-2px 0 -2px auto;
+  width:3px;border-radius:2px;background:var(--rail-color);
+  box-shadow:0 0 10px 1px color-mix(in srgb, var(--rail-color) 75%, transparent);
 }
-.chat-budget.over .chat-budget-fill {
-  background: var(--alarm);
-  box-shadow: none;
+.chat-budget-reserve {
+  position:absolute;inset:0 0 0 auto;width:var(--context-reserve,0%);
+  background:repeating-linear-gradient(135deg,rgb(232 238 244 / .16) 0 2px,transparent 2px 5px);
+}
+.chat-budget.easing .chat-budget-fill { transition:width 200ms ease-out; }
+.chat-budget.compact .chat-budget-fill::after { opacity:.65; }
+.chat-budget.compacting.has-usage .chat-budget-fill {
+  --sweep-edge:color-mix(in srgb,var(--rail-color) 15%,transparent);
+  --sweep-body:color-mix(in srgb,var(--rail-color) 60%,transparent);
+  background-image:linear-gradient(90deg,var(--sweep-edge),var(--sweep-body) 45%,rgb(255 255 255 / .75) 50%,var(--sweep-body) 55%,var(--sweep-edge));
+  background-size:200% 100%;animation:context-sweep 1.6s linear infinite;
+}
+@keyframes context-sweep { from {background-position:100% 0} to {background-position:-100% 0} }
+@media (prefers-reduced-motion: reduce) {
+  .chat-budget.easing .chat-budget-fill { transition:none; }
+  .chat-budget.compacting.has-usage .chat-budget-fill { animation:none; }
 }
 .chat-budget-tip {
   display: none;
   position: absolute;
   z-index: 2;
-  top: 6px;
-  right: 6px;
-  padding: 2px 5px;
+  top: calc(100% + 6px);
+  right: 8px;
+  padding: 2px 6px;
   background: var(--well);
   color: var(--ink);
+  border:1px solid rgb(112 125 139 / .28);
+  border-radius:4px;
   font: var(--ct)/var(--lead-tight) var(--mono);
   font-variant-numeric: tabular-nums;
+  white-space:nowrap;
 }
 .chat-budget:hover .chat-budget-tip {
   display: block;
@@ -1224,7 +1235,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 
 /* Compact application frame shared with Console. */
 .chat-page {
-  grid-template-rows: var(--app-header-height) 4px minmax(0, 1fr) auto;
+  grid-template-rows: var(--app-header-height) 6px minmax(0, 1fr) auto;
 }
 .chat-header {
   grid-row: 1;

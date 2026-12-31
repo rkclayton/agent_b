@@ -5,6 +5,7 @@ import { speech } from "./response-actions.js";
 import { createThinkingRenderer } from "./reasoning.js";
 import { formatDuration } from "./duration.js";
 import { isRunning, openSessions } from "./chat-lifecycle.js";
+import { liveActivityLook } from "./chat-activity.js";
 import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { chatShown } from "./page-health.js";
 import { mountFolderChoices } from "./repositories.js";
@@ -405,7 +406,11 @@ function renderBudget(session) {
   const value = session?.budget || {};
   const used = value.used_measured || value.used_est || 0;
   const health = !isRunning(session) && store.connection_health?.[session?.connection_id];
-  const ceiling = health?.effective_window > 0 ? Math.max(0, health.effective_window - Number(health.output_reserve || 0)) : value.ceiling || 0;
+  const effectiveWindow = Number(health?.effective_window || 0);
+  const reserve = Number((effectiveWindow > 0 ? health.output_reserve : value.reserve) || 0);
+  const ceiling = effectiveWindow > 0 ? Math.max(0, effectiveWindow - reserve) : value.ceiling || 0;
+  const total = effectiveWindow || Number(value.n_ctx || 0) || ceiling + reserve;
+  const reserved = total > 0 ? Math.min(1, Math.max(0, reserve / total)) : 0;
   const ratio = ceiling ? used / ceiling : 0;
   // item 34c: the edge eases only on a real change in the same chat — forward
   // when usage grows, back (with a brief soft endpoint) on a confirmed
@@ -417,10 +422,13 @@ function renderBudget(session) {
     : used < previous.used && compactions > previous.compactions ? "compact" : "";
   budgetShown = { id: session?.id, used, ceiling, compactions };
   const state = ratio > 1 ? "over" : ratio > 0.85 ? "warn" : "";
-  setAttribute(budget, "class", `chat-budget ${state} ${motion ? `easing ${motion}` : ""}`.replace(/\s+/g, " ").trim());
-  const width = `${Math.min(100, ratio * 100)}%`;
+  const compacting = liveActivityLook(session) === "compacting";
+  setAttribute(budget, "class", ["chat-budget", state, ratio > 0 && "has-usage", motion && "easing", motion, compacting && "compacting"].filter(Boolean).join(" "));
+  const width = `${Math.min(1, ratio) * (1 - reserved) * 100}%`;
+  const stripe = `${reserved * 100}%`;
   const fill = budget.querySelector(".chat-budget-fill");
   if (fill.style.width !== width) fill.style.width = width;
+  if (budget.style.getPropertyValue("--context-reserve") !== stripe) budget.style.setProperty("--context-reserve", stripe);
   if (motion === "compact") fill.addEventListener("transitionend", () => budget.classList.remove("compact"), { once: true });
   setText(budget.querySelector(".chat-budget-tip"), `${value.estimated ? "estimated · " : ""}${format(used)} / ${format(ceiling)}`);
 }

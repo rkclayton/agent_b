@@ -3,7 +3,7 @@ import { api, reduce, store, subscribe } from "./bus.js";
 import { navigationSurfaceReady, recordViewMount } from "./navigation-telemetry.js";
 import { notePage } from "./page-health.js";
 import { connectionFailureSentence, renderConnectionsPage, updateManagedModelRow, renderImageRouting, savedImageTimeout } from "./settings-connections.js";
-import { renderAboutPage } from "./settings-about.js";
+import { renderAboutPage, renderMergeSummariesRow } from "./settings-about.js";
 import { refreshAccount, renderAccountPage } from "./settings-account.js";
 import { speech } from "./response-actions.js";
 import { renderChatsPage, voiceSetting } from "./settings-chats.js";
@@ -556,7 +556,7 @@ export function render(force = false) {
     storage: () => renderWorkspacePage(settingsPageContext(active)),
     about: () => {
       const context = settingsPageContext(active);
-      return renderAboutPage({...context, effectivePromptEntry: renderEffectivePromptEntry()}) + renderSecurityPage("advanced", active, context) + renderAgentNetwork(context);
+      return renderAboutPage({...context, effectivePromptEntry: renderEffectivePromptEntry()}) + renderSecurityPage("advanced", active, {...context, experimentalRows: renderMergeSummariesRow(context)}) + renderAgentNetwork(context);
     },
     session: () => renderSecurityPage("session", active, settingsPageContext(active)),
   };

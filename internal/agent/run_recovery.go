@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"harness/internal/events"
+	"harness/internal/failure"
 	"harness/internal/llm"
 	"harness/internal/session"
 	"harness/internal/tools"
@@ -672,10 +673,17 @@ func (x *runState) compactionFailure(stage string, err error, empty bool) *event
 	var kind string
 	if err != nil {
 		record.Status, kind = serverRefusal(err)
+		record.Cause = failure.Code(err)
+		if record.Status >= 400 {
+			record.Cause = failure.HTTP(record.Status).Class
+		} else if record.Cause == "unknown" {
+			record.ErrorType = fmt.Sprintf("%T", err)
+		}
 	}
 	switch {
 	case empty:
 		record.Reason = "empty_summary"
+		record.Cause = "empty_summary"
 	case kind == "exceed_context_size_error" || kind == "context_length_exceeded" || tokenWindowRefusal(err):
 		record.Reason = "context_rejected"
 		record.Window, _ = windowLimitError(err)

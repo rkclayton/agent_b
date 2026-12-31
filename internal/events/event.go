@@ -167,6 +167,7 @@ const (
 
 	DirectAttempt = "direct.attempt" // item 34d: one per direct-route attempt
 	Install       = "install"
+	InstallResult = "install.result"
 	Resource      = "resource"
 	FeatureUse    = "feature.use"
 	HeaderState   = "header.state"
@@ -379,6 +380,8 @@ type CompactionResult struct {
 }
 
 type CompactionFailure struct {
+	Cause         string   `json:"cause,omitempty"`
+	ErrorType     string   `json:"error_type,omitempty"`
 	Stage         string   `json:"stage"`
 	Reason        string   `json:"reason"`
 	Status        int      `json:"status,omitempty"`

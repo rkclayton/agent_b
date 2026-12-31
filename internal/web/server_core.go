@@ -144,9 +144,10 @@ type RuntimeRoots struct {
 type operatorTimer = connections.Timer
 
 func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *events.Bus) *Server {
+	var normalizedSaveErr error
 	if count := len(cfg.Shell.TrustedFolders); count > 0 {
 		if _, err := normalizeTrustedFolders(cfg, "settings", cfg.Shell.TrustedFolders); err == nil && len(cfg.Shell.TrustedFolders) < count {
-			_ = cfg.Save(path)
+			normalizedSaveErr = cfg.Save(path)
 		}
 	}
 	server := &Server{
@@ -208,6 +209,9 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 	}
 	_ = removeLegacyPhoneAccess(server.profileRoot())
 	server.initModelInstaller()
+	if normalizedSaveErr != nil {
+		server.configWrite("trusted folders", normalizedSaveErr)
+	}
 	return server
 }
 
@@ -861,7 +865,7 @@ func (s *Server) saveMachineConfig(cfg config.Config) error {
 			}
 		}
 	}
-	return err
+	return s.configWrite("machine", err)
 }
 
 // saveProfileConfig persists a change to a PER-PROFILE section, and writes the
@@ -871,10 +875,10 @@ func (s *Server) saveMachineConfig(cfg config.Config) error {
 // machine write fails the profile's value is already durable rather than lost.
 func (s *Server) saveProfileConfig(cfg config.Config) error {
 	if s.profiles == nil {
-		return cfg.Save(s.configPath)
+		return s.configWrite("profile", cfg.Save(s.configPath))
 	}
 	if err := s.profiles.SaveActive(); err != nil {
-		return err
+		return s.configWrite("profile", err)
 	}
-	return s.profiles.SaveMachine(cfg)
+	return s.configWrite("machine", s.profiles.SaveMachine(cfg))
 }

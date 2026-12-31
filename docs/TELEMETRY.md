@@ -103,7 +103,7 @@ The timing buckets appear as top-level integer millisecond fields in the batch. 
 | `class` | string, optional | present only when `ok` is false: the error's class, from the fixed list below. Never the error text. |
 
 Error classes: `exit_nonzero`, `invalid_args`, `not_found`, `timeout`, `denied`,
-`too_large`, `internal`. `internal` means the harness itself failed; a command
+`too_large`, `network`, `parse`, `cancelled`, `bad_request`, `unavailable`, `internal`. `internal` means the harness itself failed; a command
 that ran and returned a non-zero exit status is `exit_nonzero`.
 
 The released receiver admits a closed set of registered names for `tool.result`.
@@ -355,10 +355,12 @@ First run (3cx, server O180) sends `first_run.step` when leaving a step. `step`:
 
 These schema 1 event types carry the normal type and at fields. No messages, addresses, paths, identifiers, models, request values or server text are allowed. The Windows client sends retained update.stall records when its diagnostics sender starts.
 
-- `install.result` has action install|update|uninstall, stage download|verify|stop-old|copy|register|start, outcome ok|failed|cancelled, failure_class none|access|locked|disk_full|network|timeout|signature|port_busy|settings|process_exit|other, from and to (numeric vN.N.N or unknown), duration_ms (0–86400000).
+### `install.result`
+
+A retained failure has action install|update|uninstall, stage download|verify|stop-old|copy|register|start, outcome ok|failed|cancelled, failure_class none|access|locked|disk_full|network|timeout|signature|port_busy|settings|process_exit|other, from and to (numeric vN.N.N or unknown), duration_ms (0–86400000).
 - `setup.step` has step opened|address_entered|models_listed|model_chosen|test_sent|test_answered|connection_saved|first_chat_sent, outcome ok|failed, server_kind llama.cpp|vLLM|Ollama|OpenAI-compatible|unknown, failure_class none|unreachable|tls|auth|http_4xx|http_5xx|timeout|refused_params|model_missing|other. Only refused_params includes field temperature|top_p|top_k|min_p|seed|max_tokens|max_completion_tokens|presence_penalty|frequency_penalty|repeat_penalty|reasoning_effort|stream_options|tools|tool_choice.
 ### `update.stall`
 
-`from` and `to` carry numeric versions or `unknown`. `reason` is one of `auto_update_off`, `user_postponed`, `run_in_progress`, `download_failed`, or `other`. Auto check is distinct from automatic installation. An unanswered offer does not prove a postponement.
+`from` and `to` carry numeric versions or `unknown`. `reason` is one of `auto_update_off`, `user_postponed`, `run_in_progress`, `download_failed`, or `other`. Auto check is distinct from automatic installation. An unanswered offer does not prove a postponement. Closing or rechecking with an outstanding offer is not evidence of a stall. Only observed blockers emit this event.
 
-At most 64 local entries survive. A data purge removes them. Setup collection requires diagnostics to be on. Delivery requires consent and acknowledgement before clearing an entry. The existing install event reports a retained install or update using only step, class, from and to. An accepted batch clears the corresponding slot. Existing install successes without a phase use step finish.
+At most 64 local entries survive. A data purge removes them. Setup collection requires diagnostics to be on. Delivery requires consent and acknowledgement before clearing an entry. The install event keeps the existing step, class and versions. For a failed install or update with a recorded cause, install.result carries the details of the same attempt at the same time. Its acknowledgement clears that slot. Count attempts once using install. An accepted batch clears the corresponding slot. Existing install successes without a phase use step finish.

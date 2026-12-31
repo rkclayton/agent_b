@@ -17,6 +17,7 @@ import (
 	"harness/internal/connections"
 	"harness/internal/credential"
 	"harness/internal/events"
+	failures "harness/internal/failure"
 	"harness/internal/llm"
 	"harness/internal/probe"
 	"harness/internal/telemetry"
@@ -372,6 +373,10 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 	}
 	if discoverErr != nil {
 		message := discoverErr.Error()
+		if code := failures.Code(discoverErr); code != "unknown" {
+			s.recordCause("request", "Test model", "connect", code, failures.Lookup(code).Class, discoverErr)
+			message = failures.Lookup(code).Message("Connect to model", discoverErr)
+		}
 		if friendly, ok := discoverErr.(interface{ OperatorMessage() string }); ok {
 			message = friendly.OperatorMessage()
 		}
@@ -455,6 +460,11 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, context.DeadlineExceeded) {
 			message = fmt.Sprintf("server answers, but the model was asked and did not answer in %d seconds.", timeoutSeconds)
 		}
+		if code := failures.Code(err); code != "unknown" {
+			cause := failures.Lookup(code)
+			s.recordCause("request", "Test model", "answer", code, cause.Class, err)
+			message += " " + cause.Next
+		}
 		writeConnectionTestFailure(w, id, "model answer", message, tested.APIKey)
 		return
 	}
@@ -484,6 +494,9 @@ func (s *Server) setupConnectionMessage(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		detail := err.Error()
 		failure, field := updater.SetupFailure(detail)
+		if code := failures.Code(err); code != "unknown" {
+			s.recordCause("request", "Test model", "setup", code, failures.Lookup(code).Class, err)
+		}
 		s.noteSetup("test_answered", kind, failure, field)
 		if tested.APIKey != "" {
 			detail = strings.ReplaceAll(detail, tested.APIKey, "<api-key>")
@@ -493,14 +506,14 @@ func (s *Server) setupConnectionMessage(w http.ResponseWriter, r *http.Request, 
 			detail = strings.ToValidUTF8(detail[:2048], "") + "…"
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			detail = fmt.Sprintf("the model did not answer in %d seconds", timeoutSeconds)
+			detail = fmt.Sprintf("the model did not answer in %d seconds. Check the model server and try again.", timeoutSeconds)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"status": "failed", "connection_id": id, "message": detail})
 		return
 	}
 	if strings.TrimSpace(answer.Content) == "" && strings.TrimSpace(answer.Reasoning) == "" && len(answer.ToolCalls) == 0 {
 		s.noteSetup("test_answered", kind, "other", "")
-		writeJSON(w, http.StatusOK, map[string]any{"status": "failed", "connection_id": id, "message": "the model answered with nothing"})
+		writeJSON(w, http.StatusOK, map[string]any{"status": "failed", "connection_id": id, "message": "The model returned an empty answer. Check the selected model and try again."})
 		return
 	}
 	s.noteSetup("test_answered", kind, "none", "")

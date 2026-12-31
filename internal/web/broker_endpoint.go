@@ -94,6 +94,8 @@ func (s *Server) brokerStatus(w http.ResponseWriter, r *http.Request) {
 		if offer.Code != "" {
 			if link, image, err := pairingQR(offer.Code, host.IdentityKey()); err == nil {
 				offer.Link, offer.QR = link, image
+			} else {
+				response.PairingEnded = s.operationFailure("link", "Pair phone", "draw QR code", err)
 			}
 		}
 		response.Offer = &offer
@@ -131,7 +133,7 @@ func (s *Server) brokerAction(w http.ResponseWriter, r *http.Request) {
 	case "pair":
 		offer, err := host.BeginPairing()
 		if err != nil {
-			writeError(w, http.StatusBadGateway, err.Error(), "broker")
+			writeError(w, http.StatusBadGateway, s.operationFailure("link", "Pair phone", "broker", err), "broker")
 			return
 		}
 		writeJSON(w, http.StatusOK, offer)
@@ -144,7 +146,7 @@ func (s *Server) brokerAction(w http.ResponseWriter, r *http.Request) {
 		// things that end a pairing. It is the same control as Pair, which reads Cancel
 		// while one is under way — not a new one.
 		if err := host.CancelPairing(); err != nil {
-			writeError(w, http.StatusBadRequest, err.Error(), "broker")
+			writeError(w, http.StatusBadRequest, s.operationFailure("link", "Cancel pairing", "broker", err), "broker")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -155,13 +157,13 @@ func (s *Server) brokerAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := client.AllowLAN(); err != nil {
-			writeError(w, http.StatusBadGateway, err.Error(), "broker")
+			writeError(w, http.StatusBadGateway, s.operationFailure("link", "Allow local network", "broker", err), "broker")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case "revoke":
 		if err := host.RevokePairing(); err != nil {
-			writeError(w, http.StatusBadGateway, err.Error(), "broker")
+			writeError(w, http.StatusBadGateway, s.operationFailure("link", "Remove phone", "broker", err), "broker")
 			return
 		}
 		s.phone.Access.SetPeer("")

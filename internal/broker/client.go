@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"harness/internal/direct"
 	"log"
 	"runtime"
 	"sort"
@@ -18,6 +17,8 @@ import (
 	"time"
 
 	"harness/internal/buildinfo"
+	"harness/internal/direct"
+	"harness/internal/failure"
 )
 
 // DefaultURL is THE broker address, and this is the one place it is written.
@@ -136,6 +137,8 @@ type Client struct {
 
 	mu               sync.Mutex
 	status           Status
+	clockNotice      string
+	clockReported    bool
 	authConnectionID string
 	session          *Session
 	generation       uint64   // the transport generation this session's frames are queued under
@@ -464,6 +467,9 @@ func (c *Client) Status() Status {
 	defer c.mu.Unlock()
 	status := c.status
 	if status.State == "phone connected" {
+		if status.LastError == "" {
+			status.LastError = c.clockNotice
+		}
 		status.Route = c.routeShownLocked()
 		status.Settling = status.Route == ""
 	}
@@ -596,6 +602,9 @@ func (c *Client) Run(ctx context.Context) error {
 		c.mu.Lock()
 		c.status.State = "broker unreachable"
 		c.status.LastError = err.Error()
+		if code := failure.Code(err); code != "unknown" {
+			c.status.LastError = failure.Lookup(code).Message("Broker connection", err) + " Retrying automatically."
+		}
 		c.status.NextAttemptAt = c.now().Add(backoff).UTC().Format(time.RFC3339)
 		if errors.As(err, &problem) {
 			c.status.EndedReason = formatEndedReason(problem.Code, problem.Detail)

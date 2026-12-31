@@ -106,6 +106,11 @@ export const WELCOME_LINES = [
   "Let's write it down this time.",
   "What's in /tmp stays in /tmp.",
   "Today's forecast: scattered exceptions.",
+  "The bug brought a friend.",
+  "My backup plan has a backup.",
+  "The printer has declined the meeting.",
+  "One more log line should do it.",
+  "That was the staging coffee.",
 ];
 
 const KEY = "agentb.welcome";

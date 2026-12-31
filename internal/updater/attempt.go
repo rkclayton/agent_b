@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"harness/internal/events"
+	"harness/internal/failure"
 )
 
 // A fixed slot ring survives a failed setup, without rewriting older entries.
@@ -38,6 +40,10 @@ func fixed(s, options, fallback string) string {
 	return fallback
 }
 func pendingFile(dir string, i int) string { return filepath.Join(dir, fmt.Sprintf("%02d.json", i)) }
+func pendingFailure(step string, err error) {
+	log.Printf("operation=diagnostic_receipt step=%s reason=%s type=%T", step, failure.Code(err), err)
+}
+
 func savePending(root string, event map[string]any) {
 	if root == "" {
 		return
@@ -45,14 +51,19 @@ func savePending(root string, event map[string]any) {
 	pendingMu.Lock()
 	defer pendingMu.Unlock()
 	dir := filepath.Join(root, "diagnostics", "pending")
-	if os.MkdirAll(dir, 0700) != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		pendingFailure("directory", err)
 		return
 	}
 	cursor := filepath.Join(dir, "next")
 	index := 0
 	if f, e := os.Open(cursor); e == nil {
-		fmt.Fscan(io.LimitReader(f, 3), &index)
+		if _, err := fmt.Fscan(io.LimitReader(f, 3), &index); err != nil {
+			pendingFailure("read_cursor", err)
+		}
 		f.Close()
+	} else if !os.IsNotExist(e) {
+		pendingFailure("open_cursor", e)
 	}
 	if index < 0 || index >= pendingSlots {
 		index = 0
@@ -64,9 +75,17 @@ func savePending(root string, event map[string]any) {
 	}
 	lastAttempt = now
 	event["at"] = now.Format(time.RFC3339Nano)
-	data, _ := json.Marshal(event)
-	if os.WriteFile(pendingFile(dir, index), data, 0600) == nil {
-		_ = os.WriteFile(cursor, []byte(strconv.Itoa((index+1)%pendingSlots)), 0600)
+	data, err := json.Marshal(event)
+	if err != nil {
+		pendingFailure("encode", err)
+		return
+	}
+	if err = os.WriteFile(pendingFile(dir, index), data, 0600); err != nil {
+		pendingFailure("write", err)
+		return
+	}
+	if err = os.WriteFile(cursor, []byte(strconv.Itoa((index+1)%pendingSlots)), 0600); err != nil {
+		pendingFailure("write_cursor", err)
 	}
 }
 
@@ -101,7 +120,7 @@ func RecordAttempt(root, action, phase, from, to, outcome, detail string, starte
 	if outcome == "failed" {
 		failure = FailureClass(detail)
 	}
-	savePending(root, map[string]any{"type": "install.result", "action": fixed(action, "update uninstall", "install"), "stage": stage, "from": resultVersion(from), "to": resultVersion(to), "outcome": outcome, "failure_class": failure, "duration_ms": max(0, min(time.Since(started).Milliseconds(), 86400000))})
+	savePending(root, map[string]any{"type": events.InstallResult, "action": fixed(action, "update uninstall", "install"), "stage": stage, "from": resultVersion(from), "to": resultVersion(to), "outcome": outcome, "failure_class": failure, "duration_ms": max(0, min(time.Since(started).Milliseconds(), 86400000))})
 }
 func RecordStall(root, from, to, reason string) {
 	savePending(root, map[string]any{"type": events.UpdateStall, "from": resultVersion(from), "to": resultVersion(to), "reason": fixed(reason, stallReasons, "other")})
@@ -177,12 +196,22 @@ func ReplayAttempts(root string, offer func(kind, at string, data map[string]any
 		path := pendingFile(dir, i)
 		f, err := os.Open(path)
 		if err != nil {
+			if !os.IsNotExist(err) {
+				pendingFailure("open", err)
+			}
 			continue
 		}
-		var row struct{ Type, At, Action, Stage, Outcome, From, To, Reason string }
+		var row struct {
+			Type, At, Action, Stage, Outcome, From, To, Reason string
+			Failure                                            string `json:"failure_class"`
+			Duration                                           int64  `json:"duration_ms"`
+		}
 		err = json.NewDecoder(io.LimitReader(f, 1024)).Decode(&row)
 		f.Close()
 		if err != nil {
+			if err != io.EOF {
+				pendingFailure("decode", err)
+			}
 			continue
 		}
 		at, err := time.Parse(time.RFC3339Nano, row.At)
@@ -195,10 +224,16 @@ func ReplayAttempts(root string, offer func(kind, at string, data map[string]any
 		case events.UpdateStall:
 			kind = row.Type
 			data["reason"] = fixed(row.Reason, stallReasons, "other")
-		case "install.result":
+		case events.InstallResult:
 			stage := fixed(row.Stage, "download verify stop-old copy register start", "")
 			if stage == "" || (row.Action != "install" && row.Action != "update") || (row.Outcome != "ok" && row.Outcome != "failed") {
 				continue
+			}
+			if row.Outcome == "failed" && fixed(row.Failure, "access locked disk_full network timeout signature port_busy settings process_exit other", "") != "" && row.Duration >= 0 && row.Duration <= 86400000 {
+				kind = events.InstallResult
+				data["action"], data["stage"], data["outcome"] = row.Action, stage, row.Outcome
+				data["failure_class"], data["duration_ms"] = row.Failure, row.Duration
+				break
 			}
 			kind = "install"
 			data["step"], data["class"] = stage, row.Outcome
@@ -218,7 +253,9 @@ func ReplayAttempts(root string, offer func(kind, at string, data map[string]any
 			if err == nil && current.At == row.At {
 				// A scanner may still hold a read handle without delete sharing.
 				if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-					_ = os.Truncate(path, 0)
+					if err := os.Truncate(path, 0); err != nil {
+						pendingFailure("ack", err)
+					}
 				}
 			}
 		}) {

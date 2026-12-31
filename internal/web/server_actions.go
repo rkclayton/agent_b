@@ -123,7 +123,7 @@ func (s *Server) submitMessage(c caller, key string, body messageInput) reply {
 	if requestID != "" && s.registry != nil {
 		found, err := s.registry.SubmittedRequest(body.SessionID, requestID)
 		if err != nil {
-			return errorReply(http.StatusInternalServerError, "could not read submission history", "request_id")
+			return errorReply(http.StatusInternalServerError, s.operationFailure("request", "Send message", "read submission history", err), "request_id")
 		}
 		if found {
 			return jsonReply(http.StatusAccepted, map[string]string{"run_id": ""})
@@ -134,6 +134,7 @@ func (s *Server) submitMessage(c caller, key string, body messageInput) reply {
 		return errorReply(http.StatusBadRequest, err.Error(), "attachments")
 	}
 	if strings.TrimSpace(body.Text) == "" && len(attachments) == 0 {
+		s.recordCause("request", "Send message", "validate", "empty", "invalid_args", nil)
 		return errorReply(http.StatusBadRequest, "text or attachments required", "text")
 	}
 	result, err := s.scheduler.SubmitAttachmentsFromReopening(c.runContext(), body.SessionID, body.Text, attachments, source, requestID)
@@ -142,10 +143,12 @@ func (s *Server) submitMessage(c caller, key string, body messageInput) reply {
 		if strings.Contains(err.Error(), "in progress") || strings.Contains(err.Error(), "queue full") {
 			status = 409
 		}
-		return errorReply(status, err.Error(), "session_id")
+		return errorReply(status, s.operationFailure("request", "Send message", "queue", err), "session_id")
 	}
 	if store := s.chats.Store(); store != nil {
-		_ = store.SetArchived(body.SessionID, false)
+		if err := store.SetArchived(body.SessionID, false); err != nil {
+			s.operationFailure("request", "Send message", "unarchive chat", err)
+		}
 	}
 	s.submissions.remember(key, submittedSession, 202, result)
 	return jsonReply(202, result)

@@ -1148,6 +1148,7 @@ field the allow-list does not keep is dropped in `internal/telemetry` before it 
 | `model.refused` | `status`, `error_type`, `connection_kind`, `count` |
 | `connection.state` | `from`, `to`, `cause` |
 | `update` | `check`, `install`, `from`, `to` |
+| `install.result` | `action`, `stage`, `outcome`, `failure_class`, `from`, `to`, `duration_ms` |
 | `update.stall` | `from`, `to`, `reason` |
 | `settings.shape` | `connections`, `telemetry`, `os_version` |
 | `app.start` | `listen_ms`, `window_ms`, `first_answer_ms`, `previous_exit` |
@@ -1203,6 +1204,10 @@ These schema 1 event types carry the normal type and at fields. No messages, add
 - `first_run.step` carries only the fixed O180 step, outcome, duration and optional way, reason and counts. `first_run.score` carries only the formula revision, score bands, token-count band and load state (see docs/TELEMETRY.md).
 - `setup.step` has step opened|address_entered|models_listed|model_chosen|test_sent|test_answered|connection_saved|first_chat_sent, outcome ok|failed, server_kind llama.cpp|vLLM|Ollama|OpenAI-compatible|unknown, failure_class none|unreachable|tls|auth|http_4xx|http_5xx|timeout|refused_params|model_missing|other. Only refused_params includes field temperature|top_p|top_k|min_p|seed|max_tokens|max_completion_tokens|presence_penalty|frequency_penalty|repeat_penalty|reasoning_effort|stream_options|tools|tool_choice.
 - `update.stall` has from and to as above and reason auto_update_off|user_postponed|run_in_progress|download_failed|other. Auto check is distinct from automatic installation. An unanswered offer does not prove a postponement.
+
+```json vector:install.result
+{"type":"install.result","at":"2026-12-16T03:01:00Z","action":"update","stage":"copy","from":"v1.2.0","to":"v1.2.1","outcome":"failed","failure_class":"access","duration_ms":182}
+```
 
 ```json vector:update.stall
 {"type":"update.stall","at":"2026-12-16T03:02:00Z","from":"v1.62.545","to":"v1.62.546","reason":"download_failed"}

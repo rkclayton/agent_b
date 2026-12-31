@@ -36,20 +36,20 @@ func (s *Server) chatDeps() chats.Deps {
 }
 
 // chatAnswer is a chats operation's answer as a reply.
-func chatAnswer(status int, body any, err error) reply {
+func (s *Server) chatAnswer(status int, body any, err error) reply {
 	var refused *chats.Refusal
 	if errors.As(err, &refused) {
 		return errorReply(refused.Status, refused.Message, refused.Field)
 	}
 	if err != nil {
-		return errorReply(500, err.Error(), "chats")
+		return errorReply(500, s.operationFailure("request", "Chat", "storage", err), "chats")
 	}
 	return jsonReply(status, body)
 }
 
 // chatOp is a chats operation as the page's and a phone's operation.
-func chatOp[T any](op func(context.Context, T, bool) (int, any, error)) func(caller, T) reply {
-	return func(c caller, in T) reply { return chatAnswer(op(c.ctx, in, c.paired)) }
+func chatOp[T any](s *Server, op func(context.Context, T, bool) (int, any, error)) func(caller, T) reply {
+	return func(c caller, in T) reply { return s.chatAnswer(op(c.ctx, in, c.paired)) }
 }
 
 func (s *Server) chatSearch(w http.ResponseWriter, r *http.Request) {
@@ -57,23 +57,23 @@ func (s *Server) chatSearch(w http.ResponseWriter, r *http.Request) {
 		method(w)
 		return
 	}
-	writeReply(w, chatAnswer(s.chats.Search(r.URL.Query().Get("q"), callerOf(r).paired)))
+	writeReply(w, s.chatAnswer(s.chats.Search(r.URL.Query().Get("q"), callerOf(r).paired)))
 }
 
 func (s *Server) chatTree(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		if pairedDeviceAuthenticated(r) {
-			writeReply(w, chatAnswer(s.chats.Archived()))
+			writeReply(w, s.chatAnswer(s.chats.Archived()))
 		} else {
-			writeReply(w, chatAnswer(s.chats.Tree()))
+			writeReply(w, s.chatAnswer(s.chats.Tree()))
 		}
 		return
 	}
-	pageOp(w, r, chatOp(s.chats.Act))
+	pageOp(w, r, chatOp(s, s.chats.Act))
 }
 
 func writePairedChatMoveError(w http.ResponseWriter, err error) {
-	writeReply(w, chatAnswer(0, nil, chats.MoveError(err)))
+	writeReply(w, (&Server{}).chatAnswer(0, nil, chats.MoveError(err)))
 }
 
 func (s *Server) decorateChatList(sessions map[string]projection.Snapshot) []string {
@@ -82,5 +82,5 @@ func (s *Server) decorateChatList(sessions map[string]projection.Snapshot) []str
 }
 
 func (s *Server) deleteAllChats(w http.ResponseWriter, r *http.Request) {
-	pageOp(w, r, chatOp(s.chats.DeleteAll))
+	pageOp(w, r, chatOp(s, s.chats.DeleteAll))
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 	"harness/internal/capture"
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/failure"
 	"harness/internal/ocr"
 	"harness/internal/tools"
 )
@@ -130,6 +132,7 @@ func (s *Server) attach(c caller, sessionID, uploadID, filename string, content 
 	}
 	kind := attachmentfile.ClassifyContent(name, content)
 	if kind == attachmentfile.ZIP {
+		s.recordCause("request", "Attach file", "format", "archive", "invalid_args", nil)
 		return errorReply(http.StatusBadRequest, "zip attachments are refused; extract and attach individual files", "file")
 	}
 	item, err := s.registry.BeginSubmission(sessionID, false)
@@ -148,7 +151,7 @@ func (s *Server) attach(c caller, sessionID, uploadID, filename string, content 
 	}
 	result, resolved, created, err := storeAttachment(snapshot.Workspace, name, content, connection, kind)
 	if err != nil {
-		return errorReply(http.StatusInternalServerError, err.Error(), "file")
+		return errorReply(http.StatusInternalServerError, s.operationFailure("request", "Save attachment", "write file", err), "file")
 	}
 	result.Kind = string(kind)
 	reuseNote := result.Note
@@ -242,6 +245,8 @@ func storeAttachment(workspace, name string, content []byte, connection *config.
 			existing, hashErr := fileSHA256(resolved)
 			if hashErr == nil {
 				recordAttachmentIndex(indexDir, key, existing, candidate)
+			} else {
+				attachmentIndexFailure("hash", hashErr)
 			}
 			if existing == digest {
 				return attachmentResponse{Attachment: events.Attachment{Path: relative, Bytes: int64(len(content)), SHA256: digest}, Reused: true, Note: "identical attachment reused"}, resolved, false, nil
@@ -269,7 +274,9 @@ func storeAttachment(workspace, name string, content []byte, connection *config.
 			return attachmentResponse{}, "", false, writeErr
 		}
 		recordAttachmentIndex(indexDir, key, digest, candidate)
-		_ = os.WriteFile(filepath.Join(indexDir, key+".next"), []byte(strconv.Itoa(index+1)), 0o600)
+		if err := os.WriteFile(filepath.Join(indexDir, key+".next"), []byte(strconv.Itoa(index+1)), 0o600); err != nil {
+			attachmentIndexFailure("cursor", err)
+		}
 		return attachmentResponse{Attachment: events.Attachment{Path: relative, Bytes: int64(len(content)), SHA256: digest}}, resolved, true, nil
 	}
 }
@@ -277,11 +284,18 @@ func storeAttachment(workspace, name string, content []byte, connection *config.
 func attachmentNextIndex(indexDir, key string) int {
 	file, err := os.Open(filepath.Join(indexDir, key+".next"))
 	if err != nil {
+		if !os.IsNotExist(err) {
+			attachmentIndexFailure("open_cursor", err)
+		}
 		return 1
 	}
 	data, readErr := io.ReadAll(io.LimitReader(file, 21))
 	_ = file.Close()
-	if readErr != nil || len(data) > 20 {
+	if readErr != nil {
+		attachmentIndexFailure("read_cursor", readErr)
+		return 1
+	}
+	if len(data) > 20 {
 		return 1
 	}
 	next, err := strconv.Atoi(string(data))
@@ -294,11 +308,18 @@ func attachmentNextIndex(indexDir, key string) int {
 func indexedAttachment(workspace, indexDir, key, digest string) (string, string, bool) {
 	file, err := os.Open(filepath.Join(indexDir, key+"-"+digest+".path"))
 	if err != nil {
+		if !os.IsNotExist(err) {
+			attachmentIndexFailure("open", err)
+		}
 		return "", "", false
 	}
 	data, readErr := io.ReadAll(io.LimitReader(file, 513))
 	_ = file.Close()
-	if readErr != nil || len(data) == 0 || len(data) > 512 {
+	if readErr != nil {
+		attachmentIndexFailure("read", readErr)
+		return "", "", false
+	}
+	if len(data) == 0 || len(data) > 512 {
 		return "", "", false
 	}
 	name := string(data)
@@ -318,10 +339,21 @@ func recordAttachmentIndex(indexDir, key, digest, name string) {
 	path := filepath.Join(indexDir, key+"-"+digest+".path")
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
+		if !os.IsExist(err) {
+			attachmentIndexFailure("create", err)
+		}
 		return
 	}
-	_, _ = io.WriteString(file, name)
-	_ = file.Close()
+	_, err = io.WriteString(file, name)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		attachmentIndexFailure("write", err)
+	}
+}
+func attachmentIndexFailure(step string, err error) {
+	log.Printf("operation=attachment_index step=%s reason=%s type=%T", step, failure.Code(err), err)
 }
 
 func sidecarFree(workspace, relative string) bool {

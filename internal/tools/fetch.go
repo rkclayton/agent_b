@@ -32,6 +32,7 @@ import (
 
 	attachmentfile "harness/internal/attachment"
 	"harness/internal/config"
+	"harness/internal/failure"
 	"harness/internal/quietproc"
 	"harness/internal/session"
 )
@@ -141,7 +142,7 @@ func (f *Fetch) CallDetailed(ctx context.Context, s *session.Session, args map[s
 			detail.Metadata["sources"] = sources
 		}
 		if len(failures) == len(results) {
-			detail.Err = fmt.Errorf("all URL fetches failed: %s", strings.Join(failures, "; "))
+			detail.Err = failuref(causeClass(results[0].Err, FailureInternal), "all URL fetches failed: %s", strings.Join(failures, "; "))
 		}
 		return detail
 	}
@@ -162,12 +163,12 @@ func (f *Fetch) callOneDetailed(ctx context.Context, s *session.Session, args ma
 	cfg := f.config()
 	target, err := parseFetchURL(rawURL)
 	if err != nil {
-		detail.Err = err
+		detail.Err = declareCause(err, FailureInvalidArgs)
 		f.audit(rawURL, 0, 0, false, err)
 		return detail
 	}
 	if err := f.validateTarget(target, cfg); err != nil {
-		detail.Err = err
+		detail.Err = declareCause(err, FailureDenied)
 		f.audit(rawURL, 0, 0, false, err)
 		return detail
 	}
@@ -231,13 +232,14 @@ func (f *Fetch) callOneDetailed(ctx context.Context, s *session.Session, args ma
 	defer client.CloseIdleConnections()
 	request, err := f.newRequest(ctx, target.String())
 	if err != nil {
-		detail.Err = fmt.Errorf("build request: %w", err)
+		detail.Err = failuref(FailureInvalidArgs, "build request: %w. Check the URL.", err)
 		f.audit(rawURL, 0, 0, false, detail.Err)
 		return detail
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		detail.Err = fmt.Errorf("request failed: %w", err)
+		cause := networkCause(err)
+		detail.Err = failuref(cause.Class, "request failed: %s (%w). %s", cause.Reason, err, cause.Next)
 		f.audit(rawURL, 0, 0, false, detail.Err)
 		return detail
 	}
@@ -250,13 +252,14 @@ func (f *Fetch) callOneDetailed(ctx context.Context, s *session.Session, args ma
 
 	body, err := decodedResponseBody(response)
 	if err != nil {
-		detail.Err = err
+		detail.Err = declareCause(err, "parse")
 		return detail
 	}
 	defer body.Close()
 	data, err := io.ReadAll(io.LimitReader(body, cfg.MaxBytes+1))
 	if err != nil {
-		detail.Err = fmt.Errorf("read response: %w", err)
+		cause := networkCause(err)
+		detail.Err = failuref(cause.Class, "read response: %w. %s", err, cause.Next)
 		f.audit(rawURL, status, len(data), false, detail.Err)
 		return detail
 	}
@@ -275,7 +278,8 @@ func (f *Fetch) callOneDetailed(ctx context.Context, s *session.Session, args ma
 		if status == http.StatusForbidden {
 			detail.Content = "HTTP status 403; retry with via: browser" + f.openAccessLine(ctx, s, target, data)
 		}
-		detail.Err = fmt.Errorf("HTTP status %d", status)
+		cause := failure.HTTP(status)
+		detail.Err = failuref(cause.Class, "HTTP status %d: %s. %s", status, cause.Reason, cause.Next)
 		f.audit(rawURL, status, len(data), truncated, detail.Err)
 		return detail
 	}
@@ -326,13 +330,13 @@ func (f *Fetch) callOneDetailed(ctx context.Context, s *session.Session, args ma
 		err = fmt.Errorf("binary or unsupported content type refused: %s", mediaType)
 	}
 	if err != nil {
-		detail.Err = err
+		detail.Err = declareCause(err, "parse")
 		f.audit(rawURL, status, len(data), truncated, err)
 		return detail
 	}
 	if (mediaType == "text/html" || mediaType == "application/xhtml+xml") && strings.TrimSpace(readable) == "" {
 		detail.Content = "page text is empty after extraction; retry with via: browser"
-		detail.Err = fmt.Errorf("page has no readable text")
+		detail.Err = failuref("parse", "page has no readable text. Try a different page or use browser mode.")
 		f.audit(rawURL, status, len(data), truncated, detail.Err)
 		return detail
 	}

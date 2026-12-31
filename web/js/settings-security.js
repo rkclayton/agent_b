@@ -214,7 +214,8 @@ function brokerRows(context) {
 	// items 352, 3ct: the linked phone's route as this PC pinned it, nothing else
 	const route = status.state === "phone connected" && !status.route_settling && ["lan", "direct", "relay"].includes(status.route) ? status.route : "";
 	const connectionEvidence = [
-		status.relay_allowance ? html(status.relay_allowance) : offer.code || status.pairing_ended ? "" : status.last_error ? html(status.last_error) : "",
+		status.relay_allowance ? html(status.relay_allowance) : "",
+  offer.code || status.pairing_ended ? "" : status.last_error ? html(status.last_error) : "",
 		status.next_attempt_at ? `next try ${html(status.next_attempt_at)}` : "",
 		status.last_message_at ? `last phone message ${html(status.last_message_at)}` : "",
 		status.ended_reason ? `ended: ${html(status.ended_reason)}` : "",

@@ -13,6 +13,7 @@ import (
 	"harness/internal/buildinfo"
 	"harness/internal/direct"
 	"harness/internal/events"
+	"harness/internal/failure"
 )
 
 // directState is the agent's direct route for one transport session
@@ -304,12 +305,22 @@ func (c *Client) directDone(state *directState, result direct.Result) {
 	if state.lan {
 		return // not a direct attempt
 	}
-	if result.Class != direct.ClassNone {
+	if result.Class == direct.ClassNone {
+		c.mu.Lock()
+		c.clockNotice = ""
+		c.mu.Unlock()
+	} else {
 		record := fmt.Sprintf("direct fell back stage=%s class=%s elapsed_ms=%d", result.Stage, result.Class, max(0, result.Took.Milliseconds()))
 		if result.RefusalReason != "" {
 			record += " reason=" + result.RefusalReason
 		}
-		if result.ClockSkewS != 0 {
+		if notice := failure.Clock(result.ClockSkewS); notice != "" {
+			c.mu.Lock()
+			if !c.clockReported {
+				c.clockReported = true
+				c.clockNotice = notice
+			}
+			c.mu.Unlock()
 			record += fmt.Sprintf(" clock=clock_off clock_side=agent clock_skew_s=%d", result.ClockSkewS)
 		}
 		c.recordEvent(record)

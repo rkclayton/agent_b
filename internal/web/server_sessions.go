@@ -38,7 +38,7 @@ func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, 200, values)
 	case http.MethodPost:
-		pageOp(w, r, chatOp(s.chats.Create))
+		pageOp(w, r, chatOp(s, s.chats.Create))
 	default:
 		method(w)
 	}
@@ -640,7 +640,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(parts) == 2 && parts[1] == "reopen" && r.Method == http.MethodPost {
-		writeReply(w, chatAnswer(s.chats.Reopen(id)))
+		writeReply(w, s.chatAnswer(s.chats.Reopen(id)))
 		return
 	}
 	if len(parts) == 2 && parts[1] == "report" {
@@ -691,7 +691,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	// the existing inverse above. Permanent deletion remains DELETE below and
 	// refuses an open chat.
 	if len(parts) == 2 && parts[1] == "close" && r.Method == http.MethodPost {
-		writeReply(w, chatAnswer(s.chats.Close(id)))
+		writeReply(w, s.chatAnswer(s.chats.Close(id)))
 		return
 	}
 	if len(parts) != 1 {
@@ -702,7 +702,7 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		pageOp(w, r, func(c caller, body chatChange) reply { return s.changeChat(c, id, body) })
 	case http.MethodDelete:
-		writeReply(w, chatAnswer(s.chats.Remove(id)))
+		writeReply(w, s.chatAnswer(s.chats.Remove(id)))
 	default:
 		method(w)
 	}

@@ -29,6 +29,7 @@ import (
 
 	"harness/internal/broker"
 	"harness/internal/credential"
+	"harness/internal/failure"
 	"harness/internal/hostplatform"
 )
 
@@ -224,7 +225,7 @@ func (c *BrokerClient) accountRequest(ctx context.Context, method, path string, 
 	started := time.Now()
 	a := &c.account
 	if a.base == "" {
-		return errors.New("Account service unavailable.")
+		return accountRequestFailure("configure", "invalid", failure.Lookup("invalid"), nil)
 	}
 	var raw []byte
 	if body != nil {
@@ -244,7 +245,7 @@ func (c *BrokerClient) accountRequest(ctx context.Context, method, path string, 
 	if signed {
 		a.session.Sequence++
 		if err := a.save(); err != nil {
-			return errors.New("Account session could not be saved.")
+			return accountRequestFailure("save session", failure.Code(err), failure.Lookup(failure.Code(err)), err)
 		}
 		sequence := strconv.FormatUint(a.session.Sequence, 10)
 		sum := sha256.Sum256(raw)
@@ -254,8 +255,9 @@ func (c *BrokerClient) accountRequest(ctx context.Context, method, path string, 
 	}
 	response, err := accountHTTP.Do(request)
 	if err != nil {
-		log.Printf("account broker request: step=transport class=connection duration_ms=%d", time.Since(started).Milliseconds())
-		return errors.New("Account service unavailable.")
+		code := failure.Code(err)
+		log.Printf("account broker request: step=transport class=%s type=%T duration_ms=%d", code, err, time.Since(started).Milliseconds())
+		return accountRequestFailure("connect", code, failure.Lookup(code), err)
 	}
 	defer response.Body.Close()
 	limit := int64(64 << 10)
@@ -272,7 +274,9 @@ func (c *BrokerClient) accountRequest(ctx context.Context, method, path string, 
 				if signed {
 					a.session = accountSession{}
 					a.stopPollingLocked()
-					_ = a.save()
+					if saveErr := a.save(); saveErr != nil {
+						log.Printf("operation=account step=clear_session reason=%s type=%T", failure.Code(saveErr), saveErr)
+					}
 				}
 				return problem
 			case "invalid_payload", "invalid_code", "device_pending", "device_missing", "pending_device_missing", "device_already_linked", "device_capacity", "offer_conflict", "rate_limited", "email_unavailable", "not_configured", "identity_conflict":
@@ -281,10 +285,12 @@ func (c *BrokerClient) accountRequest(ctx context.Context, method, path string, 
 				return problem
 			}
 		}
-		return errors.New("Account service unavailable.")
+		return accountRequestFailure(fmt.Sprintf("HTTP %d", response.StatusCode), "http", failure.HTTP(response.StatusCode), nil)
 	}
-	if result != nil && reader.Decode(result) != nil {
-		return errors.New("Account service sent an invalid answer.")
+	if result != nil {
+		if err := reader.Decode(result); err != nil {
+			return accountRequestFailure("read response", "parse", failure.Lookup("parse"), err)
+		}
 	}
 	return nil
 }
@@ -313,6 +319,22 @@ func accountError(err error) string {
 		return "Approve this PC on a device already on the account."
 	case "device_already_linked":
 		return "This PC is already linked to another account."
+	case "device_missing", "pending_device_missing", "install_missing", "not_in_roster":
+		return "The device is no longer on the account. Refresh the device list and sign in again."
+	case "device_capacity", "roster_full":
+		return "The account has no room for another device. Review the devices on your plan."
+	case "offer_conflict", "roster_moved":
+		return "The device list changed. Refresh it and try again."
+	case "join_taken", "join_missing":
+		return "The joining code is no longer available. Request a new one."
+	case "name_taken":
+		return "That device name is taken. Choose another name."
+	case "pro_required":
+		return "This account action requires Pro. Check your plan."
+	case "tombstoned":
+		return "This device was removed. Pair it again."
+	case "invalid_entry":
+		return "The account rejected the device record. Refresh the device list and try again."
 	default:
 		return "The account change could not be applied. Refresh and try again."
 	}
@@ -333,7 +355,7 @@ func (s *Server) accountEndpoint(w http.ResponseWriter, r *http.Request) {
 		// A read never pairs or unpairs: the background sync does, within 15 s.
 		view, err := c.accountState(ctx)
 		if err != nil {
-			writeError(w, 502, accountError(err), "account")
+			writeError(w, 502, s.accountFailure(err), "account")
 			return
 		}
 		writeJSON(w, 200, view)
@@ -425,12 +447,12 @@ func (s *Server) accountEndpoint(w http.ResponseWriter, r *http.Request) {
 		err = errors.New("Unknown account action.")
 	}
 	if err != nil {
-		writeError(w, 400, accountError(err), "account")
+		writeError(w, 400, s.accountFailure(err), "account")
 		return
 	}
 	view, err := c.accountState(ctx)
 	if err != nil {
-		writeError(w, 502, accountError(err), "account")
+		writeError(w, 502, s.accountFailure(err), "account")
 		return
 	}
 	c.reconcileAccountPairing(ctx, &view, true)

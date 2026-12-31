@@ -37,7 +37,7 @@ func (s *Server) updateEndpoint(w http.ResponseWriter, r *http.Request) {
 		switch body.Action {
 		case "check":
 			if err := s.updater.CheckNow(ctx); err != nil {
-				writeError(w, http.StatusBadGateway, err.Error(), "update")
+				writeError(w, http.StatusBadGateway, s.operationFailure("request", "Update", "check", err), "update")
 				return
 			}
 			writeJSON(w, http.StatusOK, s.updater.State())
@@ -67,7 +67,7 @@ func (s *Server) updateEndpoint(w http.ResponseWriter, r *http.Request) {
 			}
 			path, err := s.updater.Install(ctx, body.SessionID)
 			if err != nil {
-				writeError(w, http.StatusBadGateway, err.Error(), "update")
+				writeError(w, http.StatusBadGateway, s.operationFailure("request", "Update", "install", err), "update")
 				return
 			}
 			writeJSON(w, http.StatusAccepted, map[string]any{"started": true, "path": path, "update": s.updater.State()})

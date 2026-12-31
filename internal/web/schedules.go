@@ -124,7 +124,8 @@ func (s *Server) scheduleViews() []scheduleView {
 
 func (s *Server) scheduleRequest(w http.ResponseWriter, r *http.Request) {
 	if s.schedules == nil {
-		writeError(w, http.StatusServiceUnavailable, "Schedules are unavailable", "schedule")
+		s.recordCause("request", "Schedule", "start", "unavailable", "unavailable", nil)
+		writeError(w, http.StatusServiceUnavailable, "Schedules are unavailable. Restart agent_b and try again.", "schedule")
 		return
 	}
 	if r.Method == http.MethodGet {
@@ -174,6 +175,10 @@ func (s *Server) scheduleRequest(w http.ResponseWriter, r *http.Request) {
 			if job.ID == body.ID && job.Owner == nil && job.RetainedChat != nil {
 				if item, ok := s.registry.Get(job.RetainedChat.ID); ok {
 					_, err = s.schedules.AttachLegacy(body.ID, chats.ScheduleOwner(item))
+					if err != nil {
+						writeError(w, http.StatusConflict, s.operationFailure("request", "Attach schedule", "save", err), "schedule")
+						return
+					}
 					if err == nil {
 						writeJSON(w, http.StatusOK, s.schedulePage())
 						return
@@ -188,7 +193,12 @@ func (s *Server) scheduleRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		writeError(w, http.StatusConflict, err.Error(), "schedule")
+		if body.Action == "preview" {
+			s.recordCause("request", "Schedule", "preview", "invalid", "invalid_args", err)
+			writeError(w, http.StatusConflict, "Schedule: "+err.Error()+". Check the schedule expression.", "schedule")
+			return
+		}
+		writeError(w, http.StatusConflict, s.operationFailure("request", "Schedule", body.Action, err), "schedule")
 		return
 	}
 	writeJSON(w, http.StatusOK, s.schedulePage())

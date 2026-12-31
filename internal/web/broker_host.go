@@ -21,6 +21,7 @@ import (
 
 	"harness/internal/broker"
 	"harness/internal/credential"
+	"harness/internal/failure"
 	"harness/internal/projection"
 )
 
@@ -336,7 +337,10 @@ func (c *BrokerClient) writeBrokerPairingState(pairing *broker.Pairing) error {
 		return fmt.Errorf("store broker pairing: %w", err)
 	}
 	readBack, err := c.pairingStore.Read()
-	if err != nil || !bytes.Equal(readBack, encoded) {
+	if err != nil {
+		return fmt.Errorf("read back saved pairing: %w", err)
+	}
+	if !bytes.Equal(readBack, encoded) {
 		return errors.New("the broker pairing did not read back as written")
 	}
 	return nil
@@ -456,23 +460,32 @@ func (c *BrokerClient) recordPairing(message string) {
 	}
 	c.logMu.Lock()
 	defer c.logMu.Unlock()
-	if os.MkdirAll(filepath.Dir(c.pairingLog), 0o700) != nil {
+	if err := os.MkdirAll(filepath.Dir(c.pairingLog), 0o700); err != nil {
+		log.Printf("pairing log directory: %T", err)
 		return
 	}
 	if info, err := os.Stat(c.pairingLog); err == nil && info.Size() >= pairingLogMaxBytes {
 		if err := os.Remove(c.pairingLog + ".1"); err != nil && !os.IsNotExist(err) {
+			log.Printf("pairing log rotation cleanup: %T", err)
 			return
 		}
-		if os.Rename(c.pairingLog, c.pairingLog+".1") != nil {
+		if err := os.Rename(c.pairingLog, c.pairingLog+".1"); err != nil {
+			log.Printf("pairing log rotation: %T", err)
 			return
 		}
 	}
 	file, err := os.OpenFile(c.pairingLog, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
+		log.Printf("pairing log open: %T", err)
 		return
 	}
-	defer file.Close()
-	_, _ = fmt.Fprintf(file, "%s %s\n", time.Now().UTC().Format(time.RFC3339Nano), message)
+	_, err = fmt.Fprintf(file, "%s %s\n", time.Now().UTC().Format(time.RFC3339Nano), message)
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		log.Printf("pairing log append: %T", err)
+	}
 }
 
 const pairingLogMaxBytes = 256 << 10
@@ -577,6 +590,7 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 	go func() {
 		// over closes when the broker ends the attempt, so that nobody is asked to compare
 		// fingerprints for it; finished stops the watch below.
+		var receiveFailure error // published by closing raw
 		raw, over, finished := make(chan []byte, 16), make(chan struct{}), make(chan struct{})
 		go func() {
 			ended := false
@@ -587,10 +601,15 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 					close(over)
 				}
 				if receiveErr != nil {
+					receiveFailure = receiveErr
 					close(raw)
 					return
 				}
-				raw <- message
+				select {
+				case raw <- message:
+				case <-finished:
+					return
+				}
 			}
 		}()
 		confirmed, phoneLeft := make(chan struct{}), make(chan struct{})
@@ -614,7 +633,7 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 		receive := func() (broker.Frame, error) {
 			message, ok := <-raw
 			if !ok {
-				return broker.Frame{}, errPairingEnded
+				return broker.Frame{}, fmt.Errorf("%w: %w", errPairingEnded, receiveFailure)
 			}
 			frame, decodeErr := broker.Decode(message)
 			if decodeErr == nil {
@@ -711,7 +730,7 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 				return
 			}
 			if storeErr := c.savePairing(pairing); storeErr != nil {
-				c.offer, c.ended = nil, endedOther
+				c.offer, c.ended = nil, failure.Lookup(failure.Code(storeErr)).Message("Save pairing", storeErr)
 				c.cancel = nil
 				c.status = broker.Status{State: "not paired", LastError: storeErr.Error()}
 				_ = c.queuePhoneRemovalLocked(pairing.PairingID)
@@ -845,7 +864,7 @@ const (
 	endedPhoneLeft  = "The phone did not finish pairing. Scan the new code."
 	endedExpired    = "The code expired. Scan the new one."
 	endedConnection = "The connection ended before the phone was paired. Try again."
-	endedOther      = "The phone could not be paired. Try again."
+	endedOther      = "Too many pairing attempts. Wait a moment and scan a new code."
 )
 
 // pairingEnd is the fixed word for the record and the sentence for the card. A code that
@@ -856,8 +875,12 @@ func pairingEnd(err error, shown broker.PairingOffer) (string, string) {
 	switch {
 	case errors.As(err, &problem) && problem.Code == "free_plan_limit":
 		return "plan_limit", endedPlanLimit
+	case errors.As(err, &problem) && problem.Code == "rate_limited":
+		return "rate_limited", endedOther
+	case errors.As(err, &problem) && problem.Code == "clock_skew":
+		return "clock_skew", "The device clocks disagree. Turn on automatic time on both devices and scan again."
 	case errors.As(err, &problem):
-		return "refused", endedOther
+		return "refused", refusalText(err) + ". Scan a new code."
 	case errors.Is(err, errPhoneLeft):
 		return "phone_left", endedPhoneLeft
 	case shown.PairingID == "":

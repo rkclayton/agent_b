@@ -108,9 +108,9 @@ type availableRelease struct {
 }
 
 type Manager struct {
-	mu              sync.RWMutex
-	state           State
-	pendingOffer    string
+	mu    sync.RWMutex
+	state State
+
 	applicationRoot string
 	release         availableRelease
 	client          *http.Client
@@ -292,13 +292,6 @@ func (m *Manager) Start(parent context.Context) {
 
 func (m *Manager) Close() {
 	m.mu.Lock()
-	offer, from := m.pendingOffer, m.state.CurrentVersion
-	m.pendingOffer = ""
-	defer func() {
-		if offer != "" {
-			RecordStall(m.dataRoot, from, offer, "other")
-		}
-	}()
 	if m.cancel != nil {
 		m.cancel()
 		m.cancel = nil
@@ -415,7 +408,6 @@ func (m *Manager) finishCheck(ctx context.Context, manual bool) error {
 		m.publish(state)
 		return nil
 	}
-	priorOffer := ""
 	m.state.Checking = false
 	m.state.CheckedAt = m.now().UTC().Format(time.RFC3339)
 	if err != nil {
@@ -427,11 +419,6 @@ func (m *Manager) finishCheck(ctx context.Context, manual bool) error {
 		m.state.Error = ""
 		m.state.Version = release.Version
 		m.state.Notes = release.Notes
-		priorOffer = m.pendingOffer
-		m.pendingOffer = ""
-		if release.Available {
-			m.pendingOffer = release.Version
-		}
 		m.state.Available = release.Available
 		m.state.ReleasesBehind = release.Behind
 		m.release = release.availableRelease
@@ -439,9 +426,6 @@ func (m *Manager) finishCheck(ctx context.Context, manual bool) error {
 	state := m.state
 	m.mu.Unlock()
 	m.publish(state)
-	if priorOffer != "" {
-		RecordStall(m.dataRoot, state.CurrentVersion, priorOffer, "other")
-	}
 	return err
 }
 
@@ -592,7 +576,6 @@ func (m *Manager) Install(ctx context.Context, sessionID string) (string, error)
 		return "", errors.New("no verified update is available")
 	}
 	started := time.Now()
-	m.pendingOffer = ""
 	m.state.Installing, m.state.Error, m.state.Outcome = true, "", nil
 	state := m.state
 	m.mu.Unlock()

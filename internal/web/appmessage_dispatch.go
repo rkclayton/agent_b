@@ -166,6 +166,7 @@ func phoneCreateNamesFolder(request appRequestUnit) bool {
 func (s *Server) dispatchAppMessage(deviceID string, unit []byte, live *phoneStreamState) []byte {
 	var request appRequestUnit
 	if err := json.Unmarshal(unit, &request); err != nil {
+		s.recordCause("request", "Receive message", "decode", "parse", "parse", err)
 		return s.appProblem("", http.StatusBadRequest, "the unit is not valid JSON")
 	}
 	if request.V != 1 || request.Kind != "request" || request.ID == "" {
@@ -391,13 +392,13 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 		}
 		switch request.Route {
 		case "chat.close":
-			return chatAnswer(s.chats.Close(asked.SessionID))
+			return s.chatAnswer(s.chats.Close(asked.SessionID))
 		case "chat.reopen":
-			return chatAnswer(s.chats.Reopen(asked.SessionID))
+			return s.chatAnswer(s.chats.Reopen(asked.SessionID))
 		case "chat.archive":
-			return chatAnswer(s.chats.Act(c.ctx, chats.TreeInput{Action: "archive", ID: asked.SessionID}, c.paired))
+			return s.chatAnswer(s.chats.Act(c.ctx, chats.TreeInput{Action: "archive", ID: asked.SessionID}, c.paired))
 		}
-		return chatAnswer(s.chats.Act(c.ctx, chats.TreeInput{Action: "restore", ID: asked.SessionID}, c.paired))
+		return s.chatAnswer(s.chats.Act(c.ctx, chats.TreeInput{Action: "restore", ID: asked.SessionID}, c.paired))
 	case "chat.folder.add", "chat.folder.remove", "chat.folder.browse":
 		return s.phoneFolderRoute(request)
 	case "chat.move":
@@ -415,12 +416,12 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 		if s.replay != nil {
 			return replayReply()
 		}
-		return chatAnswer(s.chats.Act(c.ctx, chats.TreeInput{Action: "move", ID: asked.SessionID, Folder: *asked.Folder, Confirm: asked.Confirm}, c.paired))
+		return s.chatAnswer(s.chats.Act(c.ctx, chats.TreeInput{Action: "move", ID: asked.SessionID, Folder: *asked.Folder, Confirm: asked.Confirm}, c.paired))
 	case "chat.archived":
 		if !decodePhoneFields(body, &struct{}{}) {
 			return problem(http.StatusBadRequest, "an archived list request carries an empty object")
 		}
-		return chatAnswer(s.chats.Archived())
+		return s.chatAnswer(s.chats.Archived())
 	case "chat.delete.all":
 		var asked chats.DeleteAllInput
 		if !decodePhoneFields(body, &asked) || !asked.Confirm {
@@ -429,7 +430,7 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 		if s.replay != nil {
 			return replayReply()
 		}
-		return chatAnswer(s.chats.DeleteAll(c.ctx, asked, c.paired))
+		return s.chatAnswer(s.chats.DeleteAll(c.ctx, asked, c.paired))
 	case "chat.search":
 		var asked struct {
 			Query string `json:"query"`
@@ -437,7 +438,7 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 		if !decodePhoneFields(body, &asked) {
 			return problem(http.StatusBadRequest, "chat search requires only query")
 		}
-		return chatAnswer(s.chats.Search(asked.Query, c.paired))
+		return s.chatAnswer(s.chats.Search(asked.Query, c.paired))
 	case "notification.target":
 		// item 344: a tapped phone asks which response its last alert for a chat
 		// was for; the push itself stays {kind, chat_id, notice}.
@@ -485,7 +486,7 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 			}
 		}
 		if request.Route == "chat.create" {
-			return phoneOp(s, c, body, chatOp(s.chats.Create))
+			return phoneOp(s, c, body, chatOp(s, s.chats.Create))
 		}
 		start := request.Route == "model.start"
 		return phoneOp(s, c, body, func(_ caller, in modelControlInput) reply { return s.startOrStopModel(start, in) })
@@ -521,7 +522,7 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 		if request.Route == "chat.rename" {
 			return s.changeChat(c, sessionID, chatChange{Label: &label})
 		}
-		return chatAnswer(s.chats.Remove(sessionID))
+		return s.chatAnswer(s.chats.Remove(sessionID))
 	case "chat.history":
 		var history struct {
 			SessionID string `json:"session_id"`

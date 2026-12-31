@@ -667,7 +667,7 @@ func (s *Server) projectionSSE(w http.ResponseWriter, r *http.Request, flusher h
 	defer unsubscribeRaw()
 	sessions, patches, unsubscribeProjection, err := s.projector.SubscribeList(s.projector.Sources())
 	if err != nil {
-		s.writeFrame(w, events.New(events.Error, "", "", map[string]any{"where": "projection", "message": err.Error()}))
+		s.writeFrame(w, events.New(events.Error, "", "", map[string]any{"where": "projection", "message": s.operationFailure("projection", "Receive messages", "read chat", err)}))
 		flusher.Flush()
 		return
 	}
@@ -770,7 +770,7 @@ func (s *Server) dismissSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := os.WriteFile(filepath.Join(s.profileRoot(), ".setup-dismissed"), []byte("1"), 0600); err != nil {
-		writeError(w, 500, "Could not save setup dismissal.", "setup")
+		writeError(w, 500, s.operationFailure("config", "Save setup dismissal", "write", err), "setup")
 		return
 	}
 	writeJSON(w, 200, true)

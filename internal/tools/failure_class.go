@@ -26,7 +26,7 @@ const (
 
 func ValidFailureClass(class string) bool {
 	switch class {
-	case FailureExitNonzero, FailureInvalidArgs, FailureNotFound, FailureTimeout, FailureDenied, FailureTooLarge, FailureInternal:
+	case FailureExitNonzero, FailureInvalidArgs, FailureNotFound, FailureTimeout, FailureDenied, FailureTooLarge, FailureInternal, "network", "cancelled", "parse", "unavailable", "bad_request":
 		return true
 	}
 	return false

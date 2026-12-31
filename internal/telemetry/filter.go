@@ -139,6 +139,7 @@ var allowList = map[string]Classification{
 	"model_retry":      sent("cause", "attempt", "answered"),
 	"run.not_sent":     sent("cause", "waited_seconds"),
 	"credential.setup": sent("kind", "provider", "outcome", "failure_class", "elapsed_seconds"),
+	"install.result":   sent("action", "stage", "from", "to", "outcome", "failure_class", "duration_ms"),
 	"install":          sent("step", "class", "from", "to"),
 	"resource":         sent("memory_peak_bytes", "data_bytes", "chats_bytes", "chats", "ram_bytes", "arch", "os_version"),
 	"feature.use":      sent("chats_created", "messages_sent", "tools", "attachments", "voice", "settings_pages", "approvals"),

@@ -8,6 +8,7 @@ import (
 
 	contextmgr "harness/internal/context"
 	"harness/internal/events"
+	"harness/internal/failure"
 	"harness/internal/llm"
 )
 
@@ -55,6 +56,9 @@ func (x *runState) mergeSummaries(summaries []events.Message, line float64) {
 		// the summaries stay as they were and the run continues
 		if data["fallback_reason"] == nil {
 			data["fallback_reason"] = "error"
+			code := failure.Code(err)
+			data["local_cause"], data["error_type"] = code, fmt.Sprintf("%T", err)
+			data["message"] = failure.Lookup(code).Message("Merge hand-offs", err) + " Previous summaries kept."
 		}
 		data["outcome"] = "kept"
 		x.r.bus.Publish(events.New(events.Compaction, x.s.ID, x.runID, data))

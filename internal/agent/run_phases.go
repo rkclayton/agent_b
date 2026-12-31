@@ -24,6 +24,7 @@ import (
 	"harness/internal/cron"
 	"harness/internal/delivery"
 	"harness/internal/events"
+	failures "harness/internal/failure"
 	"harness/internal/llm"
 	"harness/internal/session"
 	"harness/internal/tools"
@@ -784,6 +785,13 @@ func (x *runState) callModelStep() runOutcome {
 			retryEvent := events.New(events.ModelRetry, x.s.ID, x.runID, retryData)
 			var transport *llm.TransportError
 			if errors.As(x.callErr, &transport) {
+				code := failures.Code(transport.Err)
+				retryData["local_cause"] = code
+				if code == "unknown" {
+					retryData["error_type"] = fmt.Sprintf("%T", transport.Err)
+				} else {
+					detail = fmt.Sprintf("Model connection: %s · retrying (%d/%d)", failures.Lookup(code).Reason, next, tries)
+				}
 				idle := transport.IdleMS
 				retryEvent.RetryIdleMS = &idle
 				retryData["cause"], retryData["waited_ms"], retryData["first_byte_wait_s"] = transport.Cause(), transport.WaitMS, transport.WaitMS/1000
@@ -872,7 +880,11 @@ func (x *runState) callModelStep() runOutcome {
 				x.callErr = fmt.Errorf("%w\nyour message is back in the box", x.callErr)
 			}
 			x.publishFinalBudget = false
-			return x.stop("model_unreachable", x.callErr.Error(), x.turn)
+			detail := x.callErr.Error()
+			if code := failures.Code(x.callErr); code != "unknown" {
+				detail = failures.Lookup(code).Message("Model connection", x.callErr) + "\n" + detail
+			}
+			return x.stop("model_unreachable", detail, x.turn)
 		}
 		if !x.answerBegan && !x.answeredThisRun && r.returnMessage != nil && r.returnMessage(x.s, x.runID) {
 			x.callErr = fmt.Errorf("%w\nyour message is back in the box", x.callErr)

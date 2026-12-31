@@ -269,7 +269,7 @@ func (s *Server) runPocketTask(device, requestID, taskID, eventID, label string)
 		c.ctx = agent.WithPlaceLabel(c.ctx, label)
 	}
 	if receipt.SessionID == "" {
-		created := chatOp(s.chats.Create)(c, chats.CreateInput{AgentID: task.AgentID, Label: task.Name})
+		created := chatOp(s, s.chats.Create)(c, chats.CreateInput{AgentID: task.AgentID, Label: task.Name})
 		if created.status != 201 {
 			return created
 		}

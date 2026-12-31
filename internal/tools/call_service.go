@@ -4,15 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"harness/internal/hostplatform"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"net/http/httptrace"
 	"os"
@@ -26,6 +22,7 @@ import (
 	"harness/internal/attachment"
 	"harness/internal/config"
 	"harness/internal/credential"
+	"harness/internal/failure"
 	mcpproto "harness/internal/mcp"
 	"harness/internal/session"
 )
@@ -271,26 +268,16 @@ func (c *CallService) approvalMethod(name string, service config.Service, regist
 }
 
 func serviceNetworkFailure(err error) (label, class string) {
-	var dns *net.DNSError
-	var timeout net.Error
-	var host x509.HostnameError
-	var authority x509.UnknownAuthorityError
-	var certificate x509.CertificateInvalidError
-	var verification *tls.CertificateVerificationError
-	switch {
-	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
-		return "connection timed out", "timeout"
-	case hostplatform.ConnectionRefused(err):
-		return "connection refused", "not_found"
-	case errors.As(err, &dns):
-		return "name not resolved", "not_found"
-	case errors.As(err, &host):
-		return "certificate not valid for this name", "denied"
-	case errors.As(err, &authority), errors.As(err, &certificate), errors.As(err, &verification):
-		return "certificate not trusted", "denied"
-	default:
-		return "service request failed", "internal"
+	c := networkCause(err)
+	return c.Reason, c.Class
+}
+
+func networkCause(err error) failure.Cause {
+	code := failure.Code(err)
+	if code == "unknown" {
+		code = "network"
 	}
+	return failure.Lookup(code)
 }
 
 func (c *CallService) Call(ctx context.Context, item *session.Session, args map[string]any) (string, error) {
@@ -556,7 +543,7 @@ func (c *CallService) saveServiceFile(body io.Reader, item *session.Session, ope
 		writeErr = closeErr
 	}
 	if writeErr != nil || written != len(content) {
-		return nil, fmt.Errorf("save file response: %v", writeErr)
+		return nil, fmt.Errorf("save file response: %w", writeErr)
 	}
 	path, err := unusedServicePath(item.Workspace, name)
 	if err != nil {

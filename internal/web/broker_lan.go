@@ -14,6 +14,7 @@ import (
 
 	"harness/internal/broker"
 	"harness/internal/credential"
+	"harness/internal/failure"
 )
 
 // The PC's side of item 3ct: the LAN listener for the paired phone, the server's ticket
@@ -248,7 +249,13 @@ func (c *BrokerClient) AllowLAN() error {
 	defer c.mu.Unlock()
 	c.listenLANLocked()
 	if c.lan.listener == nil {
-		return errors.New("Windows Firewall still blocks agent_b")
+		if c.lan.state == lanPortUnavailable {
+			return errors.New("No local port was available. Check local network permissions and try again.")
+		}
+		if c.lan.diagnostic == lanFirewallUnreadable {
+			return errors.New("Could not read Windows Firewall rules. Check firewall access and try again.")
+		}
+		return errors.New("Windows Firewall still blocks agent_b. Allow it on private networks and try again.")
 	}
 	return nil
 }
@@ -352,7 +359,11 @@ func (c *BrokerClient) acceptPairing(pairing broker.Pairing) error {
 	if errors.As(err, &problem) && problem.Code == "free_plan_limit" {
 		return errors.New(endedPlanLimit)
 	}
-	return errors.New("the pairing was not approved by the server; try again")
+	if errors.As(err, &problem) {
+		_, message := pairingEnd(problem, broker.PairingOffer{})
+		return errors.New(message)
+	}
+	return errors.New(failure.Lookup(failure.Code(err)).Message("Check pairing ticket", err))
 }
 
 // renewPlan fetches this PC's plan token when it is missing or a day old.

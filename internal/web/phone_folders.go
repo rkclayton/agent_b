@@ -27,7 +27,7 @@ func (s *Server) phoneFolderRoute(req appRequestUnit) reply {
 		if s.replay != nil {
 			return replayReply()
 		}
-		return chatAnswer(s.chats.PhoneHeading(in.Path, in.Parent, in.Name, ""))
+		return s.chatAnswer(s.chats.PhoneHeading(in.Path, in.Parent, in.Name, ""))
 	default:
 		var in struct{ Folder string }
 		if !decodePhoneFields(req.Body, &in) || in.Folder == "" {
@@ -36,7 +36,7 @@ func (s *Server) phoneFolderRoute(req appRequestUnit) reply {
 		if s.replay != nil {
 			return replayReply()
 		}
-		return chatAnswer(s.chats.PhoneHeading("", "", "", in.Folder))
+		return s.chatAnswer(s.chats.PhoneHeading("", "", "", in.Folder))
 	}
 }
 

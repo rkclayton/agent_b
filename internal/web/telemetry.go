@@ -137,7 +137,12 @@ func (s *Server) applyTelemetry(cfg config.Config) {
 	go func() {
 		defer close(done)
 		if !synthetic && updater.ReplayAttempts(s.roots.Data, func(kind, at string, data map[string]any, ack func()) bool {
-			receipts.Store(at, ack)
+			// Keep the install count and its detailed result separate. Only delivery
+			// of the detailed result can acknowledge a receipt that contains a cause.
+			if kind == events.InstallResult {
+				sender.Observe(events.Install, at, map[string]any{"step": data["stage"], "class": data["outcome"], "from": data["from"], "to": data["to"]})
+			}
+			receipts.Store(kind+"@"+at, ack)
 			return sender.Observe(kind, at, data)
 		}) {
 			sender.Flush()
@@ -588,8 +593,8 @@ func (s *Server) updateTelemetryDelivered(body []byte, receipts *sync.Map) {
 		return
 	}
 	for _, event := range batch.Events {
-		if event.Type == events.Install || event.Type == events.UpdateStall {
-			if ack, ok := receipts.LoadAndDelete(event.At); ok {
+		if event.Type == events.Install || event.Type == events.InstallResult || event.Type == events.UpdateStall {
+			if ack, ok := receipts.LoadAndDelete(event.Type + "@" + event.At); ok {
 				ack.(func())()
 			}
 		}

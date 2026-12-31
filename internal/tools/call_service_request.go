@@ -21,6 +21,7 @@ import (
 
 	"harness/internal/config"
 	"harness/internal/credential"
+	"harness/internal/failure"
 	"harness/internal/session"
 )
 
@@ -371,6 +372,12 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 		} else {
 			detail.Err = fmt.Errorf("%s: %w", reason, err)
 		}
+		if receipt.RedirectWithheld {
+			class = FailureDenied
+			detail.Err = &toolFailure{class, detail.Err}
+		} else {
+			detail.Err = failuref(class, "%w. %s", detail.Err, networkCause(err).Next)
+		}
 		detail.Metadata = map[string]any{"class": class, "service_error": reason, "duration_ms": duration}
 		return detail
 	}
@@ -403,7 +410,7 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 	if !rendered {
 		file, saveErr := c.saveServiceFile(response.Body, item, operationName, contentType, response.Header.Get("Content-Disposition"), service.MaxBodyKB, authorization, token, credentialHeaders)
 		if saveErr != nil {
-			detail.Err = saveErr
+			detail.Err = declareCause(saveErr, FailureInternal)
 			return detail
 		}
 		encoded, _ := json.Marshal(file)
@@ -436,7 +443,8 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 	around := &capturedRange{reader: response.Body, from: max(0, offset-1-pad), to: offset - 1 + limit + utf8.UTFMax + pad}
 	window, err := readServiceWindow(around, offset, limit)
 	if err != nil {
-		detail.Err = err
+		cause := networkCause(err)
+		detail.Err = failuref(cause.Class, "Read service response: %w. %s", err, cause.Next)
 		return detail
 	}
 	_, _ = io.CopyN(io.Discard, around, int64(pad))
@@ -480,6 +488,7 @@ func (c *CallService) CallDetailed(ctx context.Context, item *session.Session, a
 	}
 	if response.StatusCode >= 400 {
 		result["error"] = "HTTP status"
+		result["next_step"] = failure.HTTP(response.StatusCode).Next
 	}
 	encoded, err := json.Marshal(result)
 	if err != nil {

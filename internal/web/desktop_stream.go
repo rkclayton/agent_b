@@ -26,7 +26,7 @@ func desktopRoute(method, target string) (direct, ok bool) {
 		return false, false
 	}
 	switch u.Path {
-	case "/api/events", "/api/state", "/api/stats", "/api/prompt-inspection", "/api/storage-usage", "/api/fonts", "/api/release-history":
+	case "/api/config/permissions", "/api/broker/account", "/api/broker/account/methods", "/api/events", "/api/state", "/api/stats", "/api/prompt-inspection", "/api/storage-usage", "/api/fonts", "/api/release-history":
 		return false, method == "GET"
 	case "/api/message", "/api/message/retry", "/api/message/withdraw", "/api/message/export", "/api/approve", "/api/stop",
 		"/api/sessions", "/api/chats/tree", "/api/chats/search", "/api/schedules", "/api/repositories", "/api/workspaces",

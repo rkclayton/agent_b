@@ -20,6 +20,6 @@ export function windowPath(path) {
   if (!remoteWindow || !path.startsWith("/api/")) return path;
   const route = path.split("?")[0];
   if (["/api/broker/desktop", "/api/broker/desktop/open", "/api/broker/desktop/close",
-    "/api/host-window", "/api/app-close", "/api/header-state"].includes(route)) return path;
-  return "/api/desktop-window/" + remoteWindow.handle + path;
+    "/api/speech", "/api/speech/stream", "/api/speech/stop", "/api/host-window", "/api/app-close", "/api/header-state", "/api/page-health"].includes(route)) return path;
+  return "/api/broker/desktop/window/" + remoteWindow.handle + path;
 }

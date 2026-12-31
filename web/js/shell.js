@@ -20,7 +20,7 @@ import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 import { mountAccountJoin } from "./settings-account.js";
 import { agentNetworkUnseen, onAgentNetwork, refreshAgentNetworkBadge } from "./agent-network.js";
 import { remoteWindow, selectWindow } from "./desktop-window.js";
-import { desktopMachineView, refreshDesktopMachines, showDesktopJoin, startDesktopList } from "./desktop-machines.js";
+import { desktopMachineView, refreshDesktopMachines } from "./desktop-machines.js";
 
 const activeRunStates = new Set(["running", "queued", "stopping"]);
 // a chat had two sides and the shell remembered which one
@@ -291,7 +291,7 @@ function createShell(options = {}) {
         for (const id of ids) void requestAvailability(id).catch(() => {});
       }
       sessionHeading.setAttribute("aria-expanded", "true");
-      if (!store.replay) {
+      if (!store.replay && (remoteWindow || store.config.agent_network?.enabled)) {
         void refreshDesktopMachines().then(() => {
           render(false);
           if (!connectionMenu.hidden) renderConnectionMenu();
@@ -428,19 +428,9 @@ function createShell(options = {}) {
       return value;
     };
     const directory = desktopMachineView();
-    const machines = remoteWindow || store.config.agent_network?.enabled || directory.state === "join" ? directory : {};
-    if (["ready", "create", "join"].includes(machines.state)) {
+    const machines = remoteWindow || store.config.agent_network?.enabled ? directory : {};
+    if (machines.state === "ready") {
       heading("Your machines");
-      const machineAction = (label, detail, run) => {
-        const control = row(label, detail, label, false);
-        control.disabled = false;
-        control.onclick = () => {
-          void run(sessionHeading).then(() => {
-            render(false);
-            if (!connectionMenu.hidden) renderConnectionMenu();
-          }).catch(error => report(error.message));
-        };
-      };
       for (const machine of machines.machines || []) {
         const own = machine.id === machines.current;
         const selected = machine.id === (remoteWindow?.id || machines.current);
@@ -449,9 +439,6 @@ function createShell(options = {}) {
         item.disabled = selected || !own && !machine.online;
         item.onclick = () => switchMachine(own ? null : machine);
       }
-      if (machines.state === "create") machineAction("Set up machine list", "", startDesktopList);
-      if (machines.state === "join") machineAction("Join machine list", "", anchor => showDesktopJoin(anchor));
-      for (const request of machines.joins || []) machineAction(request.name, "Join request", anchor => showDesktopJoin(anchor, request));
     }
     const currentID = session?.agent_id || store.selection.agent_id;
     const shown = shownMachine();

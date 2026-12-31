@@ -101,6 +101,10 @@ func TestDesktopServerAloneCannotOpenAndTrustedPeerChats(t *testing.T) {
 	defer cancel()
 	local, _, _ := twoAgents(t)
 	host, chat, _ := twoAgents(t)
+	host.bus.SetSink(nil)
+ host.bus.SetDurableSink(host.writers.WriteRecord, host.projector.Apply, host.projector.MarkStale)
+	host.bus.SetTransientSink(host.projector.ApplyTransient)
+	_, _, _ = host.openProjectedChat(chat.ID)
 	pub, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -228,10 +232,13 @@ func (c *BrokerClient) installSocketDoneForTest() <-chan struct{} {
 }
 
 func TestDesktopWindowBoundary(t *testing.T) {
-	for _, path := range []string{"/api/browser-session", "/api/broker/desktop", "/api/config/permissions", "/api/credentials", "/api/host-window", "/api/files/../credentials", "/api/files/%2e%2e/credentials", "https://example.org/api/state", "/api/desktop-window/stale/api/events"} {
+	for _, path := range []string{"/api/browser-session", "/api/broker/desktop", "/api/credentials", "/api/host-window", "/api/files/../credentials", "/api/files/%2e%2e/credentials", "https://example.org/api/state", "/api/broker/desktop/window/stale/api/events"} {
 		if _, ok := desktopRoute("GET", path); ok {
 			t.Errorf("unexpected desktop route %s", path)
 		}
+	}
+	if _, ok := desktopRoute("POST", "/api/config/permissions"); ok {
+		t.Fatal("remote change to local permission policy")
 	}
 	if direct, ok := desktopRoute("GET", "/api/files/test"); !direct || !ok {
 		t.Fatal("file transfer escaped direct-only route")

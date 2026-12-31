@@ -206,7 +206,7 @@ You requested a dedicated Azure CLI login for release signing on 2026-12-17 (3ad
 
 ## WHAT IS NOT A RULE
 
-With Agent network enabled on Pro, opening a machine uses the permissions and approvals of the machine running the chat. The window can return home without stopping the remote run. Account membership alone grants no access. Both machines verify the signed list, ticket and peer keys. Files require LAN or direct. (Operator, 2026-12-22 15:54–15:55 and 2026-12-23 10:03, item 3db.)
+With Agent network enabled on Pro, opening a machine uses the permissions and approvals of the machine running the chat. The window can return home without stopping the remote run. Account membership alone grants no access. Both machines verify the signed list, ticket and peer keys. Files require LAN or direct. (Item 3db, 2026-12-22 15:54–15:55 and 2026-12-23 10:03.)
 
 The per-result window pointer tells the model where the saved remainder is; it adds no stop or refusal.
 The engine-benched header reports the dated engine state; it adds no restriction beyond the row above.
@@ -266,6 +266,6 @@ internal/telemetry 156 c00110404a146f40ffcad23a41b2f83fce83a431b6cce29d88b07a6d1
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 4049 289395e5751196d9fafb7a7c7da9c435874e8b38c907b900f41b4f3b821766b4
 internal/updater 357 1b5cd6e5665194ce4b9aab4cfb69b2b96486717357dcabfba7e2772902e591a8
-internal/web 4635 911a7dc24fb03453c5a8b91dffc029888c29d03fd78df9a62cbc6b00bd8ab140
+internal/web 4635 0e17671e29b589a24c9ec7c3d9174a9e8c48c32a9cb48b1ff1f0d0a27c9679ab
 internal/workspace 58 fa48488f588f59b7d1b48d8bf63dae7cd61e3ad3d75fb383337314dd134c80b9
 -->

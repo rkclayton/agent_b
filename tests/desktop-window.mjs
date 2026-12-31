@@ -39,9 +39,9 @@ export async function checkDesktopWindow(exe, fixture, output) {
         return route.fulfill({ json: { state: "ready", current: local.id, machines: [local, remote,
           { id: "4".repeat(32), name: "Offline Mac", online: false }], route: open ? "direct" : "" } });
       });
-      await page.route("**/api/desktop-window/**", async route => {
+      await page.route("**/api/broker/desktop/window/**", async route => {
         const req = route.request();
-        const path = req.url().slice((opener.base + "/api/desktop-window/" + handle).length);
+        const path = req.url().slice((opener.base + "/api/broker/desktop/window/" + handle).length);
         assert.ok(path.startsWith("/api/"));
         if (path.startsWith("/api/events")) {
           // Playwright fulfills whole responses. Each reconnect gets a fresh

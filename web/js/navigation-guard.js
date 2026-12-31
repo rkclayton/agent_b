@@ -13,7 +13,7 @@ export function createNavigationGuard(runtime) {
         return false;
       }
       claimed = true;
-      const navigationID = runtime.begin(details);
+      const navigationID = details.from && details.from === details.to ? null : runtime.begin(details);
       const destination = runtime.decorate(target, navigationID);
       try {
         const result = runtime.assign(destination);
@@ -41,6 +41,7 @@ function browserRuntime() {
     },
     onPageShow: (listener) => window.addEventListener("pageshow", listener),
     suppress(details) {
+      if (details.from && details.from === details.to) return;
       void fetch("/api/navigation-suppressions", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-AgentB-Mutation-Token": details.mutationToken || "" },

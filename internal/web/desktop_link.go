@@ -461,8 +461,8 @@ func (s *Server) desktopWindowEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a := &c.account
-	if strings.HasPrefix(r.URL.Path, "/api/desktop-window/") {
-		handle, target, _ := strings.Cut(strings.TrimPrefix(r.URL.EscapedPath(), "/api/desktop-window/"), "/")
+	if strings.HasPrefix(r.URL.Path, "/api/broker/desktop/window/") {
+		handle, target, _ := strings.Cut(strings.TrimPrefix(r.URL.EscapedPath(), "/api/broker/desktop/window/"), "/")
 		a.Lock()
 		d := a.links.window
 		a.Unlock()

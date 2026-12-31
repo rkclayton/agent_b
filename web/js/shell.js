@@ -1,5 +1,6 @@
 import { api, reduce, setSelection, setSurface, store, subscribe } from "./bus.js";
-import { appRobotActivity, appRobotStatus, chatName, chatRowText, isRunning, isUnstartedChat, sessionTitle } from "./chat-lifecycle.js";
+import { appRobotActivity, appRobotStatus, chatName, chatRowText, chatWaitKind, isRunning, isUnstartedChat, sessionTitle } from "./chat-lifecycle.js";
+import { addAttentionBadge, attentionKind } from "./chat-attention.js";
 import { installUIErrorRelay } from "./ui-error-relay.js";
 import { installPageHealth } from "./page-health.js";
 import { requestNavigation } from "./navigation-guard.js";
@@ -68,6 +69,7 @@ function createShell(options = {}) {
 
   const left = node("div", "shell-left");
   const appRobot = createAgentRobot(document, { place: "shell" });
+  const patchRobotBadge = addAttentionBadge(appRobot);
   const windowTitle = node("span", "shell-window-title");
   // item 36g: the robot head stays first (his ruling, 2026-10-07); File, Edit and Help
   // follow it (34b check 1) where the product name was, then the chat's title
@@ -704,7 +706,9 @@ function createShell(options = {}) {
       const heading = document.createElement("summary"); heading.className = "chat-list-group-name";
       const label = node("span", "chat-list-folder-name"); label.textContent = category.name;
       const arrow = shapeIcon("chevron"); arrow.classList.add("chat-list-group-arrow");
-      heading.append(shapeIcon("pin"), label, arrow);
+      const anchor = node("span", "chat-attention-anchor");
+      anchor.append(shapeIcon("pin"));
+      heading.append(anchor, label, arrow);
       bindGroupToggle(details, heading, null, onOpen);
       details.append(heading); chatList.append(details); return details;
     };
@@ -736,6 +740,8 @@ function createShell(options = {}) {
       };
       const label = node("span", "chat-list-folder-name"); label.textContent = item.label;
       const icon = createFolderIcon(details.open);
+      const anchor = node("span", "chat-attention-anchor");
+      anchor.append(icon);
       bindGroupToggle(details, heading, icon, onOpen);
       const addLabel = `New chat in ${item.label}`;
       const addChat = button("", addLabel, "chat-list-folder-action chat-list-folder-new");
@@ -753,7 +759,7 @@ function createShell(options = {}) {
         renderChatPanel();
       };
       if (item.base) {
-        heading.append(icon, label, addChat);
+        heading.append(anchor, label, addChat);
         details.append(heading);
         parent.append(details);
         return details;
@@ -772,7 +778,7 @@ function createShell(options = {}) {
         remove.onclick = () => { close(); void act({ action: "workspace-heading-remove", workspace: item.key }, false, target); };
         menu.append(explorer, remove);
       });
-      heading.append(icon, label, more, addChat);
+      heading.append(anchor, label, more, addChat);
       details.append(heading, menu); parent.append(details); return details;
     };
     const renderRow = (session, parent, place, standalone = false, before = null, current = null) => {
@@ -901,8 +907,12 @@ function createShell(options = {}) {
       }
     };
     const addGroup = (item, pinned = false) => {
-      const view = { item, pinned, place: pinned ? item.id : "recent", rows: [], mounted: false };
+      const view = { item, pinned, place: pinned ? item.id : "recent", rows: [], mounted: false, waiting: { permission: 0, question: 0 } };
       view.element = pinned ? pinnedSection(item, () => mountRows(view)) : folderRow(item, view.place, chatList, () => mountRows(view));
+      const heading = view.element.firstElementChild;
+      const badge = addAttentionBadge(heading.firstElementChild, heading);
+      view.patchWait = () => badge(pinned && view.element.open ? "" : attentionKind(view.waiting));
+      if (pinned) view.element.addEventListener("toggle", view.patchWait);
       if (pinned) pinnedGroup = view.element;
       else {
         view.path = item.base ? "default" : folderKey(item.path);
@@ -911,12 +921,15 @@ function createShell(options = {}) {
         view.element.classList.toggle("working", liveFolders.has(view.path));
       }
       for (const chat of item.chats) {
-        const entry = { id: chat.id, last_activity: chat.last_activity, live: running(chat), view, node: null };
+        const wait = chatWaitKind(chat);
+        const entry = { id: chat.id, last_activity: chat.last_activity, live: running(chat), wait, view, node: null };
+        if (wait) view.waiting[wait]++;
         view.rows.push(entry);
         if (!entriesByChat.has(entry.id)) entriesByChat.set(entry.id, []);
         entriesByChat.get(entry.id).push(entry);
         if (!pinned && entry.live) setFolderRunning(view.path, 1);
       }
+      view.patchWait();
       if (view.element.open) mountRows(view);
       if (!view.rows.length) { const empty = node("div", "chat-list-empty-folder"); empty.textContent = "No chats yet"; view.element.append(empty); }
     };
@@ -949,8 +962,16 @@ function createShell(options = {}) {
     oldRows.clear();
     updateListChat = (id) => {
       if (page !== "chat") return;
-      if (openListMenu && !openListMenu.hidden) { deferredListRender = true; return; }
       const session = store.sessions[id], entries = entriesByChat.get(id);
+      const wait = chatWaitKind(session);
+      for (const entry of entries || []) {
+        if (entry.wait === wait) continue;
+        if (entry.wait) entry.view.waiting[entry.wait]--;
+        if (wait) entry.view.waiting[wait]++;
+        entry.wait = wait;
+        entry.view.patchWait();
+      }
+      if (openListMenu && !openListMenu.hidden) { deferredListRender = true; return; }
       if (listMode || store.selection.session_id !== listSelection) { renderChatPanel(); return; }
       if (!session) return;
       if (!entries?.some(entry => !entry.view.pinned)) {
@@ -1231,10 +1252,14 @@ function createShell(options = {}) {
   }
 
   const robotActivity = new Map();
-  const robotTotals = { waiting: 0, running: 0 };
+  const robotTotals = { waiting: 0, running: 0, permission: 0, question: 0 };
   const updateRobotActivity = (id) => {
     const previous = robotActivity.get(id);
-    const activity = appRobotActivity(store.sessions[id]);
+    const session = store.sessions[id];
+    const activity = appRobotActivity(session);
+    activity.wait = chatWaitKind(session);
+    if (previous?.wait) robotTotals[previous.wait]--;
+    if (activity.wait) robotTotals[activity.wait]++;
     robotTotals.waiting += activity.waiting - (previous?.waiting || 0);
     robotTotals.running += activity.running - (previous?.running || 0);
     if (activity.waiting || activity.running) robotActivity.set(id, activity);
@@ -1242,7 +1267,7 @@ function createShell(options = {}) {
   };
   const refreshRobotActivity = () => {
     robotActivity.clear();
-    robotTotals.waiting = robotTotals.running = 0;
+    robotTotals.waiting = robotTotals.running = robotTotals.permission = robotTotals.question = 0;
     for (const id of Object.keys(store.sessions)) updateRobotActivity(id);
   };
   refreshRobotActivity();
@@ -1253,7 +1278,8 @@ function createShell(options = {}) {
     const pendingAgent = pendingSessionAgents.get(session?.id);
     if (pendingAgent && session?.agent_id === pendingAgent) pendingSessionAgents.delete(session.id);
     const robot = appRobotStatus(store.sessions, store.selection.session_id, robotTotals);
-    updateAgentRobot(appRobot, { state: robot.state, label: robot.label });
+    const waitLabel = patchRobotBadge(attentionKind(robotTotals));
+    updateAgentRobot(appRobot, { state: robot.state, label: waitLabel ? `${robot.label} · ${waitLabel}` : robot.label });
     // the window's own title. The overlay could not be made
     // to activate - measured on Edge 153 under --app= and with no unattended
     // way to install the app - so the system strip stays, and the least it can

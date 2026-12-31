@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { agentAuthor, appRobotStatus, chatName, chatRowText, openSessions, sessionTitle } from "./chat-lifecycle.js";
+import { agentAuthor, appRobotStatus, chatName, chatRowText, chatWaitKind, openSessions, sessionTitle } from "./chat-lifecycle.js";
 
 const idle = {
   id: "s2",
@@ -40,6 +40,15 @@ test("Whole-app robot state gives waiting priority and reports every true detail
 
 test("Open chat list excludes durable closed sessions", () => {
   assert.deepEqual(openSessions({ s2: idle, s3: { ...idle, id: "s3", closed: true } }).map((session) => session.id), ["s2"]);
+});
+
+test("wait marks distinguish permission from questions, phone requests and setup", () => {
+  const wait = kind => ({ run: { status: "paused" }, pending_approval: { event: { data: { kind } } } });
+  for (const kind of ["shell", "credential", "agent_job"]) assert.equal(chatWaitKind(wait(kind)), "permission");
+  for (const kind of ["question", "photo", "network", "cycle"]) assert.equal(chatWaitKind(wait(kind)), "question");
+  assert.equal(chatWaitKind({ run: { status: "paused" } }), "question");
+  assert.equal(chatWaitKind({ ...wait("shell"), closed: true }), "");
+  assert.equal(chatWaitKind({ run: { status: "idle" } }), "");
 });
 
 test("Assistant labels use only role and the header names the selected agent", () => {

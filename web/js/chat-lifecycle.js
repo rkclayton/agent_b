@@ -31,6 +31,15 @@ export function chatRowText(session) {
   return chatName(session);
 }
 
+export function chatWaitKind(session) {
+  if (!session || session.closed) return "";
+  const pending = session.pending_approval;
+  if (!pending) return session.run?.status === "paused" ? "question" : "";
+  const kind = pending.event?.data?.kind;
+  if (["question", "photo", "network", "cycle"].includes(kind)) return "question";
+  return "permission";
+}
+
 export function appRobotActivity(session) {
   return {
     waiting: Number(!!session && !session.closed && (!!session.pending_approval || session.run?.status === "paused")),

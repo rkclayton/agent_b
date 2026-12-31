@@ -1,0 +1,34 @@
+name: kept-browser-20x
+
+# JOB 0 (ORDER.md Dec 31 08:40): prove the kept-browser test passes twenty times
+# in a row on a hosted Ubuntu runner. Only this test runs with -count=20, so one
+# hosted run proves it without the full suite's forty-five minutes. The workflow
+# file goes away once the check is proven; the runs stay as evidence.
+
+on:
+  push:
+    branches: [kept-browser-20x]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kept-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.12'
+      # Same two steps as the unit workflow's ubuntu job, so the twenty runs see
+      # the same runner state the full suite does.
+      - name: Let the installed browser use its sandbox and start it once
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          timeout 90 google-chrome --headless=new --disable-gpu --user-data-dir="$RUNNER_TEMP/first-start" --dump-dom about:blank
+      - name: Run the kept-browser test twenty times in a row
+        run: |
+          go test ./cmd/harness -run '^TestLinuxKeptBrowserInstalledOrNamesMissingBrowser$' -count=20 -timeout 45m -v

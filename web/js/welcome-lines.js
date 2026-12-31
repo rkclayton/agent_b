@@ -144,7 +144,6 @@ const word = [
   ["70", "M8 22h14l8 8v11H8v3l2 2h20v6H8l-8-8V30zM8 30v4h14v-2l-2-2z"],
   ["105", "M0 52V22h22l8 8v22h-8V30H8v22z"],
   ["140", "M8 12h8v10h10v8H16v14h10v8H14l-6-6V30H2v-8h6z"],
-  ["194", "M0 9h8v13h14l8 8v14l-8 8H0zM8 30v14h10l4-4v-6l-4-4z"],
 ];
 export function welcomeMark(doc) {
   const ns = "http://www.w3.org/2000/svg";
@@ -156,9 +155,14 @@ export function welcomeMark(doc) {
     letter.setAttribute("fill-rule", "evenodd"); letter.setAttribute("class", "chat-welcome-letter");
     svg.append(letter);
   }
-  const signal = doc.createElementNS(ns, "path");
-  signal.setAttribute("d", "M12 48h18v4H12z"); signal.setAttribute("transform", "translate(159)"); signal.setAttribute("class", "chat-welcome-signal");
-  svg.append(signal);
+  // The logo's paths span y=4..17. Align them with the t (y=12..52).
+  for (const [id, className] of [["capital-b", "chat-welcome-letter"], ["underscore", "chat-welcome-signal"]]) {
+    const part = doc.createElementNS(ns, "use");
+    part.setAttribute("href", "/static/assets/mark.svg#" + id);
+    part.setAttribute("transform", "translate(190 12) scale(" + 40 / 13 + ") translate(-6 -4)");
+    part.setAttribute("class", className);
+    svg.append(part);
+  }
   return svg;
 }
 

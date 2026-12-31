@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"os"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -15,6 +16,15 @@ import (
 )
 
 var shellExecuteURL = windows.NewLazySystemDLL("shell32.dll").NewProc("ShellExecuteW")
+
+func init() {
+	hostWindowBrowser = func(address string) error {
+		if !startsHelpers || os.Getenv("AGENTB_TEST_HOST_WINDOW_FAILURE") != "" || os.Getenv("AGENTB_NO_BROWSER") != "" {
+			return fmt.Errorf("external browser disabled for this launch")
+		}
+		return launchDefaultBrowser(0, address)
+	}
+}
 
 func launchDefaultBrowser(window uintptr, address string) error {
 	target, err := syscall.UTF16PtrFromString(address)

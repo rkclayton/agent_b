@@ -236,6 +236,7 @@ type hostWindow struct {
 	url         string
 	userDataDir string
 	ready       chan error
+	opened      bool
 	classAtom   uintptr
 	windowProc  uintptr
 }
@@ -464,7 +465,9 @@ func (w *hostWindow) windowProcedure(hwnd, message, wParam, lParam uintptr) uint
 
 	case wmDestroy:
 		desktopNotificationDismissed(desktopNoticeID)
-		w.savePlacement()
+		if w.opened {
+			w.savePlacement()
+		}
 		procPostQuitMessage.Call(0)
 		return 0
 	}
@@ -695,6 +698,10 @@ func (w *hostWindow) resizeController() {
 func runHostWindow(url, userDataDir, title, applicationRoot string) (err error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	// DestroyWindow posts WM_QUIT even on a failed controller callback.
+	// DispatchMessage can deliver that error before GetMessage takes the quit.
+	// Drain after disposal, still on this attempt's thread.
+	defer discardThreadQuitMessages()
 
 	if detail := strings.TrimSpace(os.Getenv("AGENTB_TEST_HOST_WINDOW_FAILURE")); detail != "" {
 		return fmt.Errorf("test host-window failure: %s", detail)
@@ -728,17 +735,26 @@ func runHostWindow(url, userDataDir, title, applicationRoot string) (err error) 
 	if err := window.startWebView(); err != nil {
 		return err
 	}
+	return window.pump()
+}
 
+func (window *hostWindow) pump() error {
 	var message windowMessage
 	for {
-		result, _, _ := procGetMessage.Call(uintptr(unsafe.Pointer(&message)), 0, 0, 0)
-		if int32(result) <= 0 {
+		result, _, callErr := procGetMessage.Call(uintptr(unsafe.Pointer(&message)), 0, 0, 0)
+		if int32(result) < 0 {
+			return fmt.Errorf("host window message pump: %w", callErr)
+		}
+		if result == 0 {
 			select {
 			case readyErr := <-window.ready:
 				if readyErr != nil {
 					return readyErr
 				}
 			default:
+			}
+			if !window.opened {
+				return errWindowNotReady
 			}
 			return nil
 		}
@@ -869,6 +885,18 @@ func (w *hostWindow) create(title string) error {
 	return nil
 }
 
+func controllerError(step string, code uint32) error {
+	if code == 0x800700AA {
+		return fmt.Errorf("%s failed (0x%X): %w", step, code, errWindowBusy)
+	}
+	return fmt.Errorf("%s failed (0x%X)", step, code)
+}
+
+// The completion is delivered on the host window's STA message pump.
+var createHostController = func(environment unsafe.Pointer, hwnd uintptr, handler *comHandler) uintptr {
+	return comCall(environment, 3, hwnd, handler.pointer())
+}
+
 // startWebView runs the two-step asynchronous creation WebView2 requires: an
 // environment, then a controller parented to our window. Both completions
 // arrive on this thread's message pump, which is why the caller must pump.
@@ -884,7 +912,7 @@ func (w *hostWindow) startWebView() error {
 		}
 		w.controllerHandler = newCOMHandler(func(errorCode uintptr, controller unsafe.Pointer) uintptr {
 			if errorCode != 0 || controller == nil {
-				w.finish(fmt.Errorf("creating the WebView2 controller failed (0x%X)", uint32(errorCode)))
+				w.finish(controllerError("creating the WebView2 controller", uint32(errorCode)))
 				return 0
 			}
 			comCall(controller, 1) // AddRef: the handler's reference is ours to keep
@@ -893,8 +921,8 @@ func (w *hostWindow) startWebView() error {
 			return 0
 		})
 		// ICoreWebView2Environment::CreateCoreWebView2Controller is index 3.
-		if result := comCall(environment, 3, w.hwnd, w.controllerHandler.pointer()); result != 0 {
-			w.finish(fmt.Errorf("CreateCoreWebView2Controller failed (0x%X)", uint32(result)))
+		if result := createHostController(environment, w.hwnd, w.controllerHandler); result != 0 {
+			w.finish(controllerError("CreateCoreWebView2Controller", uint32(result)))
 		}
 		return 0
 	})
@@ -963,6 +991,7 @@ type guid struct {
 }
 
 func (w *hostWindow) finish(err error) {
+	w.opened = err == nil
 	select {
 	case w.ready <- err:
 	default:

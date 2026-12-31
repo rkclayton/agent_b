@@ -1182,6 +1182,9 @@ var (
 	hostWindowRunner       = runHostWindow
 	hostWindowRetryDelays  = []time.Duration{time.Second, 3 * time.Second}
 	hostWindowAvailability = hostWindowAvailable
+	hostWindowBrowser      func(string) error
+	errWindowNotReady      = errors.New("host window closed before the page was ready")
+	errWindowBusy          = errors.New("WebView2 is busy")
 )
 
 func startHostWindow(listen, applicationRoot, browserBootstrap string, closeRequests chan string) {
@@ -1221,11 +1224,33 @@ func superviseHostWindow(url, applicationRoot string, wanted bool, requests <-ch
 	}
 }
 
+func windowFailureClass(err error) string {
+	switch {
+	case errors.Is(err, errWindowBusy):
+		return "busy"
+	case errors.Is(err, errWindowNotReady):
+		return "before_ready"
+	default:
+		return "other"
+	}
+}
+
+func fallbackHostWindow(address string) {
+	if hostWindowBrowser != nil {
+		if err := hostWindowBrowser(address); err != nil {
+			recordWindowFate(fmt.Sprintf("host window: browser fallback failed (%v)", err))
+		} else {
+			recordWindowFate("host window: opened in browser")
+		}
+	}
+}
+
 // openHostWindow reports whether a window opened and was then closed by the
 // operator. Every other outcome is recorded and leaves the server serving.
 func openHostWindow(url, applicationRoot string) bool {
 	if version, err := hostWindowAvailability(); err != nil {
 		recordWindowFate(fmt.Sprintf("host window: unavailable, using the browser instead (%v)", err))
+		fallbackHostWindow(url)
 		return false
 	} else {
 		log.Printf("host window: %s runtime %s", hostplatform.NativeWindowRuntime, version)
@@ -1236,11 +1261,12 @@ func openHostWindow(url, applicationRoot string) bool {
 			return true
 		}
 		if attempt > len(hostWindowRetryDelays) {
-			recordWindowFate(fmt.Sprintf("host window: could not open after %d attempts, using the browser instead (%v); the next launch tries again", attempt, err))
+			recordWindowFate(fmt.Sprintf("host window: could not open after %d attempts, using the browser instead (%v); the next launch tries again; class=%s", attempt, err, windowFailureClass(err)))
+			fallbackHostWindow(url)
 			return false
 		}
 		delay := hostWindowRetryDelays[attempt-1]
-		recordWindowFate(fmt.Sprintf("host window: attempt %d failed (%v); retrying in %s", attempt, err, delay))
+		recordWindowFate(fmt.Sprintf("host window: attempt %d failed (%v); retrying in %s; class=%s", attempt, err, delay, windowFailureClass(err)))
 		time.Sleep(delay)
 	}
 }

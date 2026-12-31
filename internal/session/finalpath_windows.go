@@ -12,6 +12,28 @@ import (
 var procGetFinalPathNameByHandle = syscall.NewLazyDLL("kernel32.dll").NewProc("GetFinalPathNameByHandleW")
 var procGetDriveType = syscall.NewLazyDLL("kernel32.dll").NewProc("GetDriveTypeW")
 
+// NetworkPath recognizes UNC and mapped drives without opening the path.
+func NetworkPath(path string) bool {
+	volume := filepath.VolumeName(path)
+	if strings.HasPrefix(volume, `\\?\UNC\`) {
+		return true
+	}
+	volume = strings.TrimPrefix(volume, `\\?\`)
+	if strings.HasPrefix(volume, `\\`) {
+		return true
+	}
+	if len(volume) != 2 || volume[1] != ':' {
+		return false
+	}
+	root, err := syscall.UTF16PtrFromString(volume + `\`)
+	if err != nil {
+		return false
+	}
+	const driveRemote = 4
+	kind, _, _ := procGetDriveType.Call(uintptr(unsafe.Pointer(root)))
+	return kind == driveRemote
+}
+
 // ExpandWindowsShortPath resolves legacy DOS aliases on a fixed drive for comparisons.
 func ExpandWindowsShortPath(path string) string {
 	volume := filepath.VolumeName(path)

@@ -295,23 +295,33 @@ func missingPathHint(missing string) string {
 }
 
 func trustedPath(path string, entries []config.TrustedFolder) bool {
+	return trustedPathUsing(path, entries, session.RealPath)
+}
+
+func trustedPathUsing(path string, entries []config.TrustedFolder, resolve func(string) (string, error)) bool {
 	if strings.TrimSpace(path) == "" {
 		return false
 	}
 	// a path that does not exist as written (s51's `logs\*.log`) is
 	// judged by the nearest folder above it that does; links resolve on that part.
-	real, err := session.RealPath(path)
+	real, err := resolve(path)
 	for current := filepath.Clean(path); err != nil && filepath.Dir(current) != current; current = filepath.Dir(current) {
-		real, err = session.RealPath(filepath.Dir(current))
+		real, err = resolve(filepath.Dir(current))
 	}
 	if err != nil {
 		return false
 	}
-	for _, entry := range entries {
-		root, err := session.RealPath(entry.Path)
-		if err == nil {
-			rel, relErr := filepath.Rel(root, real)
-			if relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	// Resolve local roots first. A mapped drive or a local link into a share
+	// is identified by the resolved target, not by its spelling in the call.
+	for _, network := range []bool{false, true} {
+		if network && !session.NetworkPath(real) {
+			break
+		}
+		for _, entry := range entries {
+			if session.NetworkPath(entry.Path) != network {
+				continue
+			}
+			if root, err := resolve(entry.Path); err == nil && within(root, real) {
 				return true
 			}
 		}

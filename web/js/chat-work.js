@@ -293,7 +293,7 @@ export function updateWorkDisclosure(view, phrase, time, failed, tooltip = "") {
 export function noticeDisclosure(content, entry) {
   const type = entry.event?.type;
   const data = entry.event?.data || {};
-  if (data.auto_allowed || content.querySelector(".chat-unrun-call") || type === "run.stopped" || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
+  if ((type === "model.retry" && data.reason === "attachment_as_text" && data.notice) || data.auto_allowed || content.querySelector(".chat-unrun-call") || type === "run.stopped" || type === "credential.needed" || type === "project.instructions_loaded" || sizeRefusalNotice(entry.event) || (type === "cycle.detected" && data.stage === "steer")) return content;
   if (!type) {
     content.classList.add("chat-plain-notice");
     if (entry.key?.startsWith("task-nudge:")) content.classList.add("chat-task-nudge");

@@ -290,7 +290,7 @@ function groupResponses(entries, activeID) {
       grouped.push(entry);
       continue;
     }
-		if (entry.type === "notice" && (entry.event?.data?.auto_allowed || ["credential.needed", "project.instructions_loaded", "service.identity_unavailable", "run.stopped", "run.aborted"].includes(entry.event?.type))) {
+		if (entry.type === "notice" && ((entry.event?.type === "model.retry" && entry.event.data?.reason === "attachment_as_text" && entry.event.data.notice) || entry.event?.data?.auto_allowed || ["credential.needed", "project.instructions_loaded", "service.identity_unavailable", "run.stopped", "run.aborted"].includes(entry.event?.type))) {
 			grouped.push(entry);
 			response = null;
 			boundary = entry.key;

@@ -44,12 +44,14 @@ func (r *ReadFile) CallDetailed(ctx context.Context, s *session.Session, args ma
 	if session.IsRetainedResultPath(path) {
 		return r.retained(ctx, s, path, args)
 	}
-	content, err := r.Call(ctx, s, args)
-	var untrusted bool
-	if err == nil {
-		content, untrusted = captureReadContent(s, path, content)
+	var detail CallDetail
+	detail.Content, detail.Err = r.read(ctx, s, args, &detail)
+	if detail.Err == nil {
+		var capture bool
+		detail.Content, capture = captureReadContent(s, path, detail.Content)
+		detail.Untrusted = detail.Untrusted || capture
 	}
-	return CallDetail{Content: content, Err: err, Untrusted: untrusted}
+	return detail
 }
 
 func (r *ReadFile) retained(ctx context.Context, s *session.Session, id string, args map[string]any) CallDetail {

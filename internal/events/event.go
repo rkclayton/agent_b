@@ -243,38 +243,52 @@ type ToolCall struct {
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
 }
+
+// OutsideAttachment returns the latest file without a verified user upload.
+func OutsideAttachment(files []Attachment) string {
+	for i := len(files) - 1; i >= 0; i-- {
+		if !files[i].UserAttached {
+			return AttachedFileSource(files[i].Path)
+		}
+	}
+	return ""
+}
+
 type Attachment struct {
-	Path    string `json:"path"`
-	Bytes   int64  `json:"bytes"`
-	SHA256  string `json:"sha256"`
-	Kind    string `json:"kind,omitempty"`
-	Outcome string `json:"outcome,omitempty"`
+	UserAttached bool   `json:"user_attached,omitempty"`
+	TextSHA256   string `json:"text_sha256,omitempty"`
+	Path         string `json:"path"`
+	Bytes        int64  `json:"bytes"`
+	SHA256       string `json:"sha256"`
+	Kind         string `json:"kind,omitempty"`
+	Outcome      string `json:"outcome,omitempty"`
 }
 type Message struct {
-	RequestID       string       `json:"request_id,omitempty"`
-	ID              string       `json:"id"`
-	Role            string       `json:"role"`
-	Content         string       `json:"content"`
-	PromptCalendar  string       `json:"prompt_calendar,omitempty"`
-	Reasoning       string       `json:"reasoning,omitempty"`
-	ToolCalls       []ToolCall   `json:"tool_calls,omitempty"`
-	ToolCallID      string       `json:"tool_call_id,omitempty"`
-	Name            string       `json:"name,omitempty"`
-	Category        string       `json:"category"`
-	Tokens          int          `json:"tokens"`
-	Estimated       bool         `json:"estimated"`
-	Elided          bool         `json:"elided"`
-	Filed           string       `json:"filed,omitempty"`
-	SavedResult     string       `json:"saved_result,omitempty"`
-	ProtectedResult bool         `json:"protected_result,omitempty"`
-	Turn            int          `json:"turn"`
-	OK              *bool        `json:"ok,omitempty"`
-	Attachments     []Attachment `json:"attachments,omitempty"`
-	ScheduleName    string       `json:"schedule_name,omitempty"`
-	PlaceLabel      string       `json:"place_label,omitempty"`
-	ScheduledDraft  bool         `json:"scheduled_draft,omitempty"`
-	ScheduledReport string       `json:"scheduled_report,omitempty"`
-	AgentMail       *AgentMail   `json:"agent_mail,omitempty"`
+	UserAttachmentRead bool         `json:"user_attachment_read,omitempty"`
+	RequestID          string       `json:"request_id,omitempty"`
+	ID                 string       `json:"id"`
+	Role               string       `json:"role"`
+	Content            string       `json:"content"`
+	PromptCalendar     string       `json:"prompt_calendar,omitempty"`
+	Reasoning          string       `json:"reasoning,omitempty"`
+	ToolCalls          []ToolCall   `json:"tool_calls,omitempty"`
+	ToolCallID         string       `json:"tool_call_id,omitempty"`
+	Name               string       `json:"name,omitempty"`
+	Category           string       `json:"category"`
+	Tokens             int          `json:"tokens"`
+	Estimated          bool         `json:"estimated"`
+	Elided             bool         `json:"elided"`
+	Filed              string       `json:"filed,omitempty"`
+	SavedResult        string       `json:"saved_result,omitempty"`
+	ProtectedResult    bool         `json:"protected_result,omitempty"`
+	Turn               int          `json:"turn"`
+	OK                 *bool        `json:"ok,omitempty"`
+	Attachments        []Attachment `json:"attachments,omitempty"`
+	ScheduleName       string       `json:"schedule_name,omitempty"`
+	PlaceLabel         string       `json:"place_label,omitempty"`
+	ScheduledDraft     bool         `json:"scheduled_draft,omitempty"`
+	ScheduledReport    string       `json:"scheduled_report,omitempty"`
+	AgentMail          *AgentMail   `json:"agent_mail,omitempty"`
 }
 
 // AgentMail marks a user-role message another agent on this install sent (item 3cj).

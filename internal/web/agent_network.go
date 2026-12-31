@@ -221,7 +221,7 @@ func (s *Server) agentMailFiles(ctx context.Context, chat *session.Session, peer
 		if err != nil {
 			return nil, err
 		}
-		answer := s.attach(caller{ctx: ctx}, peer, "", filepath.Base(path), content)
+		answer := s.storeAttachment(caller{ctx: ctx}, peer, "", filepath.Base(path), content, false)
 		stored, ok := answer.body.(attachmentResponse)
 		if !ok {
 			return nil, fmt.Errorf("%s could not be sent", name)

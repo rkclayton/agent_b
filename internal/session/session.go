@@ -117,6 +117,7 @@ type Snapshot struct {
 	Thinking string `json:"thinking,omitempty"`
 }
 type Session struct {
+	AttachmentOwner                                      *Session `json:"-"` // helper reads use the originating chat's upload records
 	deleting                                             bool
 	ID, Label, AgentID, OwnerID, ConnectionID, Workspace string
 	Role, SkillsRoot, SkillStateRoot                     string
@@ -568,7 +569,7 @@ func (s *Session) PromptPreviewCopy() *Session {
 		ID: s.ID, AgentID: s.AgentID, AgentName: s.AgentName, OwnerID: s.OwnerID,
 		ConnectionID: s.ConnectionID, Role: s.Role, Origin: s.Origin,
 		Workspace: s.Workspace, WorkspaceMissing: s.WorkspaceMissing, Scratch: s.Scratch,
-		ParentSessionID: s.ParentSessionID, ReadGrant: s.ReadGrant, Unattended: s.Unattended,
+		AttachmentOwner: s.AttachmentOwner, ParentSessionID: s.ParentSessionID, ReadGrant: s.ReadGrant, Unattended: s.Unattended,
 		ProjectBlock: s.ProjectBlock, PromptAddendum: s.PromptAddendum, ToolsEnabled: enabled,
 		MemoryBlock: s.MemoryBlock, AgentMemoryBlock: s.AgentMemoryBlock,
 		NetworkBoundary: s.NetworkBoundary, MediaCapabilities: s.MediaCapabilities,
@@ -997,9 +998,9 @@ func (s *Session) appendLocked(message events.Message, following ...events.Messa
 		s.credentialActivity(time.Now())
 	}
 	for _, item := range append([]events.Message{message}, following...) {
-		if len(item.Attachments) > 0 {
+		if source := events.OutsideAttachment(item.Attachments); source != "" {
 			s.externalContentSeen = true
-			s.outsideSource = events.AttachedFileSource(item.Attachments[len(item.Attachments)-1].Path)
+			s.outsideSource = source
 		}
 	}
 	s.Messages = append(s.Messages, message)
@@ -1336,6 +1337,41 @@ func (s *Session) ClearScheduledPrompt(id string) {
 		s.ownedSchedule, s.scheduleSilent = false, ""
 		s.scheduleDeferred = nil
 	}
+}
+
+// AttachmentDigest identifies the bytes explicitly supplied in this chat, including
+// extraction output. A same-named replacement does not inherit that permission.
+func (s *Session) AttachmentDigest(resolved string) (string, bool) {
+	if s.AttachmentOwner != nil {
+		return s.AttachmentOwner.AttachmentDigest(resolved)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rel, err := filepath.Rel(s.Workspace, resolved)
+	if err != nil {
+		return "", false
+	}
+	rel = filepath.ToSlash(rel)
+	if !strings.HasPrefix(strings.ToLower(rel), "attachments/") {
+		return "", false
+	}
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		if s.Messages[i].Role != "user" {
+			continue
+		}
+		for _, file := range s.Messages[i].Attachments {
+			if file.Path == rel || file.Path+".txt" == rel {
+				if !file.UserAttached {
+					return "", true
+				}
+				if file.Path == rel {
+					return file.SHA256, true
+				}
+				return file.TextSHA256, true
+			}
+		}
+	}
+	return "", true
 }
 
 func (s *Session) MessagesCopy() []events.Message {

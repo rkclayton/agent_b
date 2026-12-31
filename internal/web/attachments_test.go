@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"harness/internal/capture"
 	"harness/internal/config"
@@ -21,6 +23,47 @@ import (
 	"harness/internal/ocr"
 	"harness/internal/session"
 )
+
+func TestPendingUploadProvenance(t *testing.T) {
+	server, _ := attachmentTestServer(t, nil)
+	first := postAttachment(t, server, "a.txt", []byte("example")).Attachment
+	for i := 1; i < len(server.attachmentState.uploads); i++ {
+		postAttachment(t, server, fmt.Sprintf("copy%d.txt", i), []byte(fmt.Sprintf("content%d", i)))
+	}
+	state := &server.attachmentState
+	state.identifyUpload("another", &first)
+	if first.UserAttached {
+		t.Fatal("trusted in a different chat")
+	}
+	start := time.Now()
+	for i := 0; i < 1000; i++ {
+		f := first
+		state.identifyUpload("main", &f)
+		if !f.UserAttached {
+			t.Fatal("oldest pending upload missing")
+		}
+	}
+	t.Logf("1000 lookups at %d pending uploads: %v", len(state.uploads), time.Since(start))
+	resp := server.storeAttachment(caller{ctx: t.Context()}, "main", "", "mail.txt", []byte("mail"), false)
+	if resp.status != 200 {
+		t.Fatal(resp.status)
+	}
+	mail := resp.body.(attachmentResponse).Attachment
+	state.identifyUpload("main", &mail)
+	if mail.UserAttached {
+		t.Fatal("mail treated as user upload")
+	}
+	reply := server.attach(phoneCaller("test", ""), "main", "", "phone.txt", []byte("phone"))
+	if reply.status != 200 {
+		t.Fatal(reply.status)
+	}
+	phone := reply.body.(attachmentResponse).Attachment
+	state.identifyUpload("main", &phone)
+	state.identifyUpload("main", &first)
+	if !phone.UserAttached || first.UserAttached {
+		t.Fatal("phone or eviction")
+	}
+}
 
 func TestAttachmentsCollisionNumericSuffixAndSHA256Dedupe(t *testing.T) {
 	server, workspace := attachmentTestServer(t, nil)

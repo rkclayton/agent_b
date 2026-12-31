@@ -77,16 +77,16 @@ func (s *Session) FileResult(m events.Message, path, line string, tokens int) bo
 	return false
 }
 
-func (s *Session) FiledPath(id, name string) string {
+func (s *Session) FiledResult(id, name string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := len(s.Messages) - 1; i >= 0; i-- {
 		m := &s.Messages[i]
 		if m.ID == id && m.Name == name && m.Role == "tool" {
-			return m.Filed
+			return m.Filed, m.UserAttachmentRead && m.Name == "read_file"
 		}
 	}
-	return ""
+	return "", false
 }
 
 func (s *Session) resultNamespace() string {

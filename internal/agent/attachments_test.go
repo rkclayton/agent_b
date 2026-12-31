@@ -510,6 +510,9 @@ func TestARefusedAttachmentPartIsRetriedOnceAsText2wb(t *testing.T) {
 			for _, event := range bus.Recent(item.ID) {
 				if data, ok := event.Data.(map[string]any); ok && event.Type == events.ModelRetry && data["reason"] == "attachment_as_text" {
 					lines = append(lines, fmt.Sprint(data["kind"]))
+					if tc.kind == "image" && (data["notice"] != "fixture can't see pictures here. It got the text found in pixel.png." || !strings.Contains(fmt.Sprint(data["server_reason"]), "content part is not supported") || !strings.Contains(bodies[len(bodies)-1], "THE TEXT")) {
+						t.Errorf("missing fallback: %v", data)
+					}
 				}
 			}
 			if !tc.refuse {

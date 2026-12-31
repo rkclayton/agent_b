@@ -793,16 +793,16 @@ func (w *Writers) SessionCursors() map[string]LogCursor {
 	return result
 }
 
-func (w *Writers) FiledPath(sessionID, id, name string) string {
+func (w *Writers) FiledResult(sessionID, id, name string) (string, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if h := w.history[sessionID]; h != nil {
 		m := h.records[id].meta
 		if m.Name == name && m.Role == "tool" {
-			return m.Filed
+			return m.Filed, m.UserAttachmentRead && m.Name == "read_file"
 		}
 	}
-	return ""
+	return "", false
 }
 
 func (w *Writers) ResolveHistory(sessionID, ref string) (HistoryLookup, error) {

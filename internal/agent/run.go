@@ -481,6 +481,7 @@ func (r *Runner) runDelegate(ctx context.Context, parent *session.Session, reque
 		ToolCalls: map[string]int{}, LastSeen: map[string]time.Time{}, SchemaTokens: map[string]int{}, MarginalTokens: map[string]int{},
 		ReadGrant: plan.Grant,
 	}
+	child.AttachmentOwner = parent
 	child.SetPermissions(parent.Permissions())
 	for _, name := range plan.Tools {
 		child.ToolsEnabled[name] = true

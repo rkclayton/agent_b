@@ -249,10 +249,16 @@ func historyInteger(args map[string]any, name string, fallback int) (int, error)
 
 func (r *Recall) CallDetailed(ctx context.Context, s *session.Session, args map[string]any) CallDetail {
 	content, err := r.Call(ctx, s, args)
-	var page struct{ Entries []struct{ Untrusted bool } }
+	var page struct {
+		Entries            []struct{ Untrusted bool }
+		UserAttachmentRead bool `json:"user_attachment_read,omitempty"`
+	}
 	_, result := args["id"]
 	detail := CallDetail{Content: content, Err: err, Untrusted: result}
 	if err == nil && json.Unmarshal([]byte(content), &page) == nil {
+		if result && page.UserAttachmentRead {
+			detail.Untrusted = false
+		}
 		for _, entry := range page.Entries {
 			if entry.Untrusted {
 				detail.Untrusted = true

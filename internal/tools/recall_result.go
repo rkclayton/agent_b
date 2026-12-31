@@ -16,12 +16,13 @@ import (
 )
 
 type resultPage struct {
-	ID      string   `json:"id"`
-	Outline string   `json:"outline,omitempty"`
-	Page    string   `json:"page,omitempty"`
-	Next    int      `json:"next_offset,omitempty"`
-	Lines   []string `json:"matching_lines,omitempty"`
-	Missing []string `json:"missing_words,omitempty"`
+	UserAttachmentRead bool     `json:"user_attachment_read,omitempty"`
+	ID                 string   `json:"id"`
+	Outline            string   `json:"outline,omitempty"`
+	Page               string   `json:"page,omitempty"`
+	Next               int      `json:"next_offset,omitempty"`
+	Lines              []string `json:"matching_lines,omitempty"`
+	Missing            []string `json:"missing_words,omitempty"`
 }
 
 // The public reference contains no filesystem path. Only this chat can resolve it.
@@ -34,23 +35,25 @@ func (r *Recall) openResult(ctx context.Context, s *session.Session, id string, 
 	if err != nil || offset < 0 {
 		return "", fmt.Errorf("offset must be a nonnegative integer")
 	}
-	path := s.FiledPath(ref, name)
+	path, fromUpload := s.FiledResult(ref, name)
 	var reader ChatHistoryReader
 	if r.record != nil {
 		reader = r.record()
 	}
 	if w, ok := reader.(interface {
-		FiledPath(string, string, string) string
+		FiledResult(string, string, string) (string, bool)
 	}); ok && path == "" {
-		path = w.FiledPath(s.ID, ref, name)
+		path, fromUpload = w.FiledResult(s.ID, ref, name)
 	}
 	var content string
+	var ownRead bool
 	var readErr error
 	if path != "" {
 		var data []byte
 		data, readErr = s.ReadRetainedResult(path)
 		if readErr == nil {
 			content = string(data)
+			ownRead = fromUpload && session.IsImmutableResultID(path)
 		}
 	}
 	if w, ok := reader.(*events.Writers); content == "" && ok && w != nil {
@@ -58,6 +61,7 @@ func (r *Recall) openResult(ctx context.Context, s *session.Session, id string, 
 		accept := func(m events.Message, _ time.Time) {
 			if m.ID == ref && m.Role == "tool" && m.Name == name {
 				content = r.RetainedContent(ctx, s, m)
+				ownRead = m.UserAttachmentRead && m.Name == "read_file"
 			}
 		}
 		if saved, err := w.ResolveHistory(s.ID, ref); err == nil && saved.Found {
@@ -83,6 +87,7 @@ func (r *Recall) openResult(ctx context.Context, s *session.Session, id string, 
 			for _, m := range page.Entries {
 				if m.ID == ref && m.Role == "tool" && m.Name == name {
 					content = r.RetainedContent(ctx, s, m)
+					ownRead = m.UserAttachmentRead && m.Name == "read_file"
 					break
 				}
 			}
@@ -98,7 +103,7 @@ func (r *Recall) openResult(ctx context.Context, s *session.Session, id string, 
 		}
 		return "", fmt.Errorf("saved result and chat copy unavailable for %s, repeat %s: %w", id, name, readErr)
 	}
-	p := resultPage{ID: id}
+	p := resultPage{ID: id, UserAttachmentRead: ownRead}
 	if query := strings.TrimSpace(stringValue(args["query"], "")); query != "" {
 		q := recallquery.New(query)
 		p.Lines = q.Evidence(content)

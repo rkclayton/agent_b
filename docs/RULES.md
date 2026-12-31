@@ -57,7 +57,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Agent instructions proposal | An agent proposes new instructions for itself. The card shows the old and proposed text. Apply saves that agent's instructions. Dismiss leaves them as they were. A proposal expires if the original instructions change before it is applied. | Apply · Dismiss | each instruction proposal, including in boundary-only mode | planner, item 3aj |
 | Choice the card does not offer | An answer names a choice the card does not show; it is refused and the card stays open. What each choice grants: Allow once — this one call. For this chat — on a tool's card, later calls of that tool in this chat; on a service call, that service and method (or operation, or connector tool) only; on a folder access card, later outside-folder calls in this chat; on a credential, that credential. Always — that exact command invocation, credential revision at its destination, or tool on that path, host, repository or connector, in every chat, for that kind of card only (a tool's card or a folder access card), until you revoke it in Permissions → Always allowed; one saved before 2026-12-06 keeps covering every tool on its target. Always (outside the folder) — that folder and everything under it until you remove it. Chat answers end when the chat closes, when you press Revoke, or at restart. | `this card does not offer` | each card; Permissions → Always allowed | planner, item 34w |
 | Helper connection declined | A helper would use another connection and you answer No. Only Yes, for this chat is remembered, until the chat closes, you press Revoke, or restart; Just once covers one helper and No is not remembered. | `was not approved` | the card, per chat | planner, item 34w |
-| Confirm running as you after untrusted content | Shell or script execution would run as you after the chat received untrusted content. The one-time review is on by default in Permissions. The card offers Run once, Don't ask again in this chat, or No; Don't ask again in this chat ends this review for that chat and its helpers and for no other chat, until you press Revoke on the chat or reset it. A reply from a service saved in your Settings is yours and does not count as untrusted content; web pages, search results, fetched addresses, attachments and saved tool results still do. | `your confirmation is required to run this after reading untrusted content` | Permissions; the card, per chat | planner, item 340, 359 |
+| Confirm running as you after untrusted content | Shell or script execution would run as you after the chat received untrusted content. The one-time review is on by default in Permissions. The card offers Run once, Don't ask again in this chat, or No; Don't ask again in this chat ends this review for that chat and its helpers and for no other chat, until you press Revoke on the chat or reset it. A reply from a service saved in your Settings is yours and does not count as untrusted content; web pages, search results, fetched addresses, files of unknown origin and other saved tool results still do. Files you attach here from this PC or a paired phone, their extracted text and OCR, and recall of just those and your messages do not count, including for helpers. | `your confirmation is required to run this after reading untrusted content` | Permissions; the card, per chat | planner, item 340, 359 and operator 2026-12-31 “i attached it myself so ofc i authorize” |
 | Contained runner unavailable | A Contained chat needs its Windows service and an authenticated, matching protocol. If it cannot connect or grant the folder, the call returns the runner error. | `Contained unavailable` | Settings → Permissions | you 2026-12-19 “the safest of the 3 methods”, item 3bn |
 | Run as you in Contained | A tool may explicitly request the current user identity. The user must approve once or for the chat; the organisation can disable this action or lock the mode. No identity retry is offered after a runner denial. | `Run as you was denied` | Contained | you 2026-12-19 “pass the identity through with a prompt safeguarding it”, item 3bn |
 | Chat permission mode | From the chat bar choose Permissions · Ask (default) or Skip. Skip answers permission cards For this chat (Just once if the card offers no chat scope), never Always; a pending permission is answered at once. A question, photo, cycle decision and unattended scheduled boundary keep their existing handling. The transcript records each auto-answer. | ⚡ allowed for this chat | chat bottom bar → Permissions | you 2026-12-19 “lets make a chat able to go in its own yolo or dangerously skip permissions mode”, item 3bm |
@@ -219,7 +219,7 @@ cmd/harness 2107 2bc6c76aee4c869d7498b852acccdbc0a5db11de024ae870f657161e36be5c0
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1931 7ed46611c9ffcdb0eb7181a961007a69a5031335086175aae7ba171e845353d1
+internal/agent 1945 71c4e3906672d4eb96ae5d69372d15287e01dfa4f099c58656592642cc334ffe
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1517 d579e9f936575dbcb39472b506c0c5d38e22a4aa713dbee3e4deb703ea1d9bc4
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -237,7 +237,7 @@ internal/delivery 55 f89a66b1c416b3db429b988e238201c481183d637ddf5dd27b988035f7c
 internal/detection 7 e7c2e41758898ae3032dfe954173e2263e65db625bbf517c0c56199865721d3e
 internal/direct 245 7d7fdd8eefa18a9cb095458afa97373d4174338e7f0a8bab352f3b84445de622
 internal/entra 65 40d9cc9e322cf13fc30a313035102b9100bc970f1f4da46832399729608e922b
-internal/events 478 4a6710a2564ee604fd5ce47ecff99f83cd0e5870e64e9dbc046c093c7b1ef04b
+internal/events 480 a220d0a0f325b5459a8c1ea2917a5713497d073999a1dc5cc3dcea6add5cff03
 internal/failure 37 354b70159b5fe59643370ee710d3f6bc02389acb853553a7a9d7081de9b12064
 internal/frame 217 d949b801b8069467f0e1008bcbec812ed529b36f59ee90bba3ed21d0bb3876a0
 internal/google 76 89183382ec5aff817f541d98c54e2656fb87493d1723fd6e032e0cf1fc9f92af
@@ -253,19 +253,19 @@ internal/permissionpolicy 16 e428529c4d97ff1d3c88d702bd1e6a9fa3467304aeb8568839a
 internal/phoneaccess 231 acb84461c451ccd5161cfd6cd90c38cdaef643b70e355048fedccae8b37c0de1
 internal/probe 166 a15a73b65b71cc64f717ce2bc18910cd43c79b2a715eaa0373830e80e46549e2
 internal/profiles 140 e1fcd9138f8d87a85917ee2a855e742502d46c9940cbe2c822ba744c8874226e
-internal/projection 555 0d9662a0014357650b342a3abc84114df5cd23fe6bb20866d8147fd42c17ffb2
+internal/projection 555 1dfe7afad3c96c3aa8da449c35fc95d6c5c7cf5d81a09d19e0b94e24e0f48d7e
 internal/projectorpins 147 2bcb3de2c55df558ec4c2fb752681b66f96f269db19d0c01d00effb3e02ac822
 internal/quietproc 11 c2346112392b5bec3dcaec831af3b8a2d19ceb3a41b3760dbbbedb6a7483de6f
 internal/recallquery 43 d5df239e3b18e95a74e419fdfa47f41f97f8e9a71ac00b637e544c0f0f7553e7
 internal/recorder 121 e2914cbb3dd0c58c368d969a902ed723752a3eb110f91b714df756412061d899
 internal/runner 610 90c5f2ae2af0eed534af828b74a6205f2a0a870ef98c4603fc3a2c97368e0c1e
-internal/session 729 fed8327ed057608c8baede3632cff1241b6735a9a8e3f38a88f278a56ebfb4a9
+internal/session 738 e6ff91301c29a0c5c63cf7eb99c80c6c3276255ddb2dce2badb2930516eb785a
 internal/skills 211 9c71cff9f9e245f47726bb37735fc429c07f5c108c3a9e98351091a117e56509
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 157 bc5dc2e481e26a17c2b5cd02afd76a30451ea5023c8fd426ca481a9f54221030
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 4059 83da6f4c7445f7960a46aa01a6f313aee11bfa4f98cf9d950c9c22658de35d2d
+internal/tools 4063 a0fe529c0345cc875eaf27728316f0551b2de2c886b7039844df081bd4ece423
 internal/updater 358 49b214e396624ea71211071ddc9dcdaba409556286bd2a22827fe667d7ada15e
-internal/web 4792 ad110797e2ead8198f14af883a397f89fc2b9c7884f1fac7be0f8f3411765fcc
+internal/web 4796 1ac5186f89d53264f462e9334f18b2b2a8bba7e20d471d303645d09382beecd2
 internal/workspace 58 fa48488f588f59b7d1b48d8bf63dae7cd61e3ad3d75fb383337314dd134c80b9
 -->

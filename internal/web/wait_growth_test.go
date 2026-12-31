@@ -45,7 +45,7 @@ func TestAttachmentStorageSearchDoesNotGrowWithStoredAttachments2pt(t *testing.T
 	smallRecords, largeRecords := directoryEntries(t, smallIndex), directoryEntries(t, largeIndex)
 	server := new(Server)
 	extractText := func() {
-		if _, _, _, err := server.extractAttachment(context.Background(), config.Connection{}, "", "", attachmentfile.Text, nil); err != nil {
+		if _, _, _, err := server.extractAttachment(context.Background(), config.Connection{}, "", "", attachmentfile.Text, nil, new(string)); err != nil {
 			t.Fatal(err)
 		}
 	}

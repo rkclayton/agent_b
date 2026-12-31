@@ -49,6 +49,8 @@ type runState struct {
 	lastNudgedOpenTasks                       []events.TaskItem
 	startTasks                                []events.TaskItem // item 3c9: the list as the run found it; carried-over tasks are not reminded
 	attachmentsAsTextTurn                     int
+	sentImages                                []events.Attachment
+	refusedImages                             map[pictureKey]string
 	accountingRepairTried, templateRetryTried bool
 
 	compacted, recheckSummary bool
@@ -422,6 +424,7 @@ func (x *runState) buildRequest() runOutcome {
 		}
 		messages := []llm.Message{}
 		requestRecords := make([]events.Message, 0, len(records))
+		x.sentImages = x.sentImages[:0]
 		current := runningTurnIDs(records, x.s.RunPin())
 		// item 35b: an abort record is sent where it was journaled, after what the
 		// stopped request had already sent, never ahead of it
@@ -440,7 +443,15 @@ func (x *runState) buildRequest() runOutcome {
 				message = abortRequestSummary(message)
 			}
 			message = r.revalidateRecall(x.ctx, x.s, message)
-			converted := requestMessageAt(x.connection, x.s, message, current[message.ID])
+			if current[message.ID] && len(x.refusedImages) > 0 {
+				message.Attachments = append([]events.Attachment(nil), message.Attachments...)
+				for i, file := range message.Attachments {
+					if fallback := x.refusedImages[x.pictureKey(file)]; fallback != "" {
+						message.Attachments[i].Outcome = fallback
+					}
+				}
+			}
+			converted := requestMessageAt(x.connection, x.s, message, current[message.ID], &x.sentImages)
 			if message.Category == contextmgr.RefreshedRead {
 				message.Category = "history"
 				if message.Role == "tool" {
@@ -851,8 +862,12 @@ func (x *runState) callModelStep() runOutcome {
 			return x.stop("model_error", detail, x.turn)
 		}
 		if kind := attachedPartKind(x.request); kind != "" && x.attachmentsAsTextTurn != x.turn && attachedPartRefusal(x.callErr) {
-			x.attachmentsAsTextTurn = x.turn
-			r.bus.Publish(events.New(events.ModelRetry, x.s.ID, x.runID, map[string]any{"turn": x.turn, "reason": "attachment_as_text", "kind": kind, "attempt": 1, "max_attempts": 1}))
+			if kind == "image" && len(x.sentImages) > 0 {
+				x.recordRefusedImages(r)
+			} else {
+				x.attachmentsAsTextTurn = x.turn
+				r.bus.Publish(events.New(events.ModelRetry, x.s.ID, x.runID, map[string]any{"turn": x.turn, "reason": "attachment_as_text", "kind": kind, "attempt": 1, "max_attempts": 1}))
+			}
 			x.turn--
 			return runAgainOutcome
 		}
@@ -1238,7 +1253,8 @@ func (x *runState) runRawTool(item *runToolResult) {
 				}
 				item.metadata["own_service"] = true
 			}
-			if !own && (item.untrusted || item.call.Name == "call_service" && item.metadata["status"] != nil) {
+			ownRead := item.call.Name == "read_file" && item.metadata["user_attachment_read"] == true
+			if !own && !ownRead && (item.untrusted || item.call.Name == "call_service" && item.metadata["status"] != nil) {
 				// the command confirmation names this source; reading an
 				// attachment keeps the attachment's own name, recorded when it
 				// arrived, rather than its extracted text's file.
@@ -1465,6 +1481,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 			message, _ := r.makeMessage(x.ctx, x.connection, "tool", item.content, category, x.turn)
 			message.ToolCallID = item.call.ID
 			message.Name = item.call.Name
+			message.UserAttachmentRead = item.ok && item.call.Name == "read_file" && item.metadata["user_attachment_read"] == true && item.afterContent == ""
 			message.SavedResult, _ = item.metadata["saved_path"].(string)
 			message.ProtectedResult = item.operatorContext || len(item.attachments) > 0 || item.metadata["picture"] != nil
 			message.OK = boolPointer(item.ok)
@@ -1479,7 +1496,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 			if picture, ok := item.metadata["picture"].(map[string]any); ok {
 				path, _ := picture["path"].(string)
 				bytes, _ := picture["bytes"].(int64)
-				message.Attachments = []events.Attachment{{Path: path, Bytes: bytes}}
+				message.Attachments = []events.Attachment{{Path: path, Bytes: bytes, UserAttached: message.UserAttachmentRead}}
 			}
 			x.s.Append(message)
 			r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, map[string]any{"message": message}))

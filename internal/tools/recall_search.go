@@ -120,7 +120,7 @@ func (r *Recall) search(ctx context.Context, s *session.Session, owner, query st
 			}
 			if message.Role == "tool" {
 				entry.Reference = message.Name + ":" + message.ID
-				entry.Untrusted = true
+				entry.Untrusted = !message.UserAttachmentRead
 			}
 			message.Content = ""
 			message.Reasoning = ""

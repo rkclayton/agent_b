@@ -809,9 +809,9 @@ func (r *Registry) ApplyMirrored(event events.Event) error {
 		if data.Message.Role == "user" {
 			item.initialAgentPending = false
 		}
-		if attached := data.Message.Attachments; len(attached) > 0 {
+		if source := events.OutsideAttachment(data.Message.Attachments); source != "" {
 			item.externalContentSeen = true
-			item.outsideSource = events.AttachedFileSource(attached[len(attached)-1].Path)
+			item.outsideSource = source
 		}
 		item.Messages = append(item.Messages, data.Message)
 		if data.Reply != nil {

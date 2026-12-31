@@ -1245,6 +1245,30 @@ test("an opened work row stays in place while the live line scrolls with chat 2z
   await fixture.context.close();
 });
 
+test("refused picture notice stays visible outside folded work", async ({browser}, testInfo) => {
+  const notice = "fixture can't see pictures here. It got the text found in image.png.";
+  for (const width of [304, 768, 1280]) {
+    const fixture = await thinkingFixture(browser, width);
+    const { page } = fixture;
+    try {
+      await fixture.emit([
+        { ...fixtureThought, done: true },
+        { type: "notice", key: "picture", run_id: "run", event: { type: "model.retry", data: { reason: "attachment_as_text", kind: "image", notice } } },
+        { type: "agent", key: "complete", run_id: "run", text: "The screenshot text says April.", done: true },
+      ], true);
+      const line = page.getByText(notice, { exact: true });
+      await expect(line).toHaveCount(1);
+      await expect(line).toBeVisible();
+      expect(await line.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await line.scrollIntoViewIfNeeded();
+      await expect(line).toBeInViewport();
+      await page.screenshot({ path: testInfo.outputPath(`picture-${width}.png`) });
+    } finally {
+      await fixture.context.close();
+    }
+  }
+});
+
 test("work rows stay flat and readable at the required scales 2zg", async ({ browser }, testInfo) => {
   test.setTimeout(45000);
   const makeTool = (name, args, ok = true) => ({ type: "tool", key: name, run_id: "run", name, args, content: "Fixture result", result: { ok, ms: 20, ...(name === "shell" ? { harness_note: "Fixture path was checked." } : {}) } });

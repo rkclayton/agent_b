@@ -137,6 +137,9 @@ func (s *Server) submitMessage(c caller, key string, body messageInput) reply {
 		s.recordCause("request", "Send message", "validate", "empty", "invalid_args", nil)
 		return errorReply(http.StatusBadRequest, "text or attachments required", "text")
 	}
+	for i := range attachments {
+		s.attachmentState.identifyUpload(body.SessionID, &attachments[i])
+	}
 	result, err := s.scheduler.SubmitAttachmentsFromReopening(c.runContext(), body.SessionID, body.Text, attachments, source, requestID)
 	if err != nil {
 		status := 400

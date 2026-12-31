@@ -463,7 +463,7 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 	}
 	if !next.ExternalContentSeen {
 		for _, entry := range next.Chat {
-			if len(entry.Attachments) > 0 || exposedToolResult(entry.Result) {
+			if events.OutsideAttachment(entry.Attachments) != "" || exposedToolResult(entry.Result) {
 				next.ExternalContentSeen = true
 				break
 			}
@@ -926,7 +926,7 @@ func projectToolResult(next Snapshot, record Record, data map[string]any, live b
 
 func exposedToolResult(data map[string]any) bool {
 	// item 359: a reply from a service saved in his settings is not outside content
-	if boolValue(data["own_service"]) {
+	if boolValue(data["own_service"]) || (stringValue(data["name"]) == "read_file" && boolValue(data["user_attachment_read"])) {
 		return false
 	}
 	return boolValue(data["ok"]) &&
@@ -961,9 +961,9 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 	if wrapper.Message.Role == "user" {
 		next.InitialAgentPending = false
 	}
-	if attached := wrapper.Message.Attachments; len(attached) > 0 {
+	if source := events.OutsideAttachment(wrapper.Message.Attachments); source != "" {
 		next.ExternalContentSeen = true
-		next.OutsideSource = events.AttachedFileSource(attached[len(attached)-1].Path)
+		next.OutsideSource = source
 	}
 	if wrapper.Message.Role == "assistant" && wrapper.Message.ScheduledReport != "" {
 		next.Messages = append(next.mutableMessages(), wrapper.Message)

@@ -1,5 +1,6 @@
 import { api, store } from "./bus.js";
 import { folderKey, folderLabel } from "./folder-path.js";
+import { createFolderIcon } from "./folder-icon.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { registerMenu } from "./menu-behavior.js";
 
@@ -32,17 +33,6 @@ export function agentThinkingLevel(session, connection, levels) {
 }
 const workingPath = session => session?.scratch ? "" : session?.workspace_dir || session?.workspace || "";
 
-function folderIcon() {
-  const namespace = "http://www.w3.org/2000/svg";
-  const icon = document.createElementNS(namespace, "svg");
-  icon.setAttribute("viewBox", "0 0 24 24");
-  icon.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(namespace, "path");
-  path.setAttribute("d", "M3.5 6.5h6l2 2h9v10h-17z");
-  icon.append(path);
-  return icon;
-}
-
 export function mountFolderChoices(composer, actions = {}) {
   const choices = composer.querySelector(".chat-folder-choices"), fixedFolder = element("button"), permissions=element("button"), thinking = element("button");
   const status = element("span"), menu = element("div");
@@ -61,7 +51,7 @@ export function mountFolderChoices(composer, actions = {}) {
   const displayFolder = (session, node) => {
     const path = session?.workspace_dir || session?.workspace || "";
     const name = folderLabel(session?.scratch ? "" : path);
-    node.replaceChildren(folderIcon(),element("b",name),element("span"," ▾"));
+    node.replaceChildren(createFolderIcon(),element("b",name),element("span"," ▾"));
     node.setAttribute("aria-label", `Folder: ${name}`);
     node.title = path || name;
   };
@@ -184,6 +174,7 @@ export function mountFolderChoices(composer, actions = {}) {
     menu.append(element("span", "Work in"));
     for (const folder of actions.workspaceFolders?.() || []) {
       const row = option(folder.label, folder.path, () => { controller.close(); void pick(folder); });
+      row.prepend(createFolderIcon());
       if (folder.issue) row.title = folder.issue;
       const path = workingPath(session);
       if (folderKey(folder.path) === folderKey(path)) row.setAttribute("aria-current", "true");

@@ -7,6 +7,7 @@ import { surfaceForPage } from "./surfaces.js";
 import { connectionHealth } from "./settings-connections.js";
 import { beginNavigation } from "./navigation-telemetry.js";
 import { arrangeChats, chatFolder, hasChatActivity, locationAction, menuLabels, panelDrag, positionByActivity, recentFirst } from "./chat-list.js";
+import { createFolderIcon, setFolderIconOpen } from "./folder-icon.js";
 import { DEFAULT_FOLDER, folderKey, folderLabel } from "./folder-path.js";
 import { registerMenu } from "./menu-behavior.js";
 import { openCard, requestConfirmation } from "./card.js";
@@ -658,12 +659,10 @@ function createShell(options = {}) {
         renderChatPanel();
       } catch (error) { listError = { ...target, message: error.message }; renderChatPanel(); }
     };
-    const bindGroupToggle = (details, heading, tile, onOpen) => {
+    const bindGroupToggle = (details, heading, icon, onOpen) => {
       const update = () => {
         setAttr(heading, "aria-expanded", String(details.open));
-        if (!tile) return;
-        const kind = details.open ? "folder-open" : "folder";
-        if (!tile.firstElementChild?.classList.contains("icon-" + kind)) tile.replaceChildren(shapeIcon(kind));
+        if (icon) setFolderIconOpen(icon, details.open);
       };
       update();
       details.addEventListener("toggle", () => {
@@ -728,8 +727,8 @@ function createShell(options = {}) {
         void moveChatWorkspace(session, item, heading);
       };
       const label = node("span", "chat-list-folder-name"); label.textContent = item.label;
-      const tile = node("span", "chat-list-icon-tile");
-      bindGroupToggle(details, heading, tile, onOpen);
+      const icon = createFolderIcon(details.open);
+      bindGroupToggle(details, heading, icon, onOpen);
       const addChat = iconButton("plus", `New chat in ${item.label}`, "chat-list-folder-action chat-list-folder-new");
       addChat.disabled = newChatButton.disabled;
       if (item.issue) {
@@ -743,7 +742,7 @@ function createShell(options = {}) {
         renderChatPanel();
       };
       if (item.base) {
-        heading.append(tile, label, addChat);
+        heading.append(icon, label, addChat);
         details.append(heading);
         parent.append(details);
         return details;
@@ -752,7 +751,7 @@ function createShell(options = {}) {
         const close = () => menuControllers.get(menu)?.close();
         const target = { kind: "folder", path: item.key };
         const explorer = button("Open in Explorer", "Open in Explorer", "chat-list-menu-action");
-        explorer.prepend(shapeIcon("folder-open"));
+        explorer.prepend(createFolderIcon(true));
         explorer.onclick = async () => {
           close();
           try { await api("/api/open-folder/heading", { workspace: item.key }); }
@@ -762,7 +761,7 @@ function createShell(options = {}) {
         remove.onclick = () => { close(); void act({ action: "workspace-heading-remove", workspace: item.key }, false, target); };
         menu.append(explorer, remove);
       });
-       heading.append(tile, label, more, addChat);
+      heading.append(icon, label, more, addChat);
       details.append(heading, menu); parent.append(details); return details;
     };
     const renderRow = (session, parent, place, standalone = false, before = null, current = null) => {
@@ -1427,7 +1426,6 @@ const iconPaths = {
   tag: ["M3.5 4h8.5l8.5 8.5-8 8-9-9z", "M8 7.5h.01"],
   "tag-plus": ["M3.5 4h7l8 8-7 7-8-8z", "M7.5 7.5h.01", "M19 2.5v5M16.5 5h5"],
   folder: ["M3.5 6.5h6l2 2h9v10h-17z"],
-  "folder-open": ["M3.5 18.5v-12h6l2 2h7v2.5", "M3.5 18.5l2.5-8h15l-2.5 8z"],
   bubble: ["M4.5 5.5h15v10h-9l-4 3.5v-3.5h-2z"],
 };
 function shapeIcon(kind) {

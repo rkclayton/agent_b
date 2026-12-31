@@ -946,8 +946,8 @@ if (args.journey && !["scheduled-work", "skills", "chat-management"].includes(ar
     await mkdir(repo, { recursive: true });
     await writeFile(join(repo, "AGENT_B.md"), "Use the fixture convention.\n");
     await page.route("**/api/folder-picker", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ path: repo }) }));
-    // a chat takes its project folder when it is made: the folder button above the list
-    await page.getByRole("button", { name: "Choose folder…", exact: true }).click();
+    await page.locator(".chat-folder-fixed").click();
+    await page.locator(".chat-folder-menu").getByRole("button", { name: "Choose folder…", exact: true }).click();
     await page.locator(".chat-folder-choices").getByRole("button", { name: /Folder.*fixture-repo/ }).waitFor({ state: "visible" });
     await browser.wait(`Boolean(new URLSearchParams(location.search).get('session'))`, "repository chat selected");
     const selected = new URL(page.url()).searchParams.get("session");

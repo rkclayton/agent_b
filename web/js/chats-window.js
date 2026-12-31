@@ -1,5 +1,6 @@
 import { locationAction, chatFolder, recentFirst } from "./chat-list.js";
 import { folderLabel } from "./folder-path.js";
+import { createFolderIcon } from "./folder-icon.js";
 import { chatName } from "./chat-lifecycle.js";
 import { registerMenu } from "./menu-behavior.js";
 import { requestConfirmation, requestText } from "./card.js";
@@ -152,6 +153,8 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
     name.type = "button";
     name.onclick = () => { closeWindow(); onOpen(id); };
     const folder = element("span", "chats-window-folder");
+    const folderName = element("span", "chats-window-folder-label");
+    folder.append(createFolderIcon(), folderName);
     const activity = element("span", "chats-window-activity");
     const more = element("button", "chats-window-more", "⋮");
     more.type = "button";
@@ -159,7 +162,7 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
     more.onclick = () => rowMenu(view.row, more, line);
     const title = element("div", "chat-list-title");
     title.append(name);
-    const view = { line, check, name, title, folder, activity, more, row: null };
+    const view = { line, check, name, title, folder, folderName, activity, more, row: null };
     line.append(check, title, folder, activity, more);
     return view;
   }
@@ -196,7 +199,7 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
       const view = rowViews.get(row.id) || createRow(row.id);
       rowViews.set(row.id, view);
       view.row = row;
-      const { line, check, name, folder, activity, more } = view;
+      const { line, check, name, folder, folderName, activity, more } = view;
       check.checked = selected.has(row.id);
       check.setAttribute("aria-label", `Select ${row.name}`);
       if (name.textContent !== row.name) name.textContent = row.name;
@@ -206,7 +209,8 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
         closeWindow();
         onOpen(row.id, entry?.key || "");
       });
-      folder.textContent = row.folder || ""; folder.title = row.folder_path || "";
+      if (folderName.textContent !== row.folder) folderName.textContent = row.folder || "";
+      folder.title = row.folder_path || "";
       activity.textContent = activityLabel(row.last_activity);
       more.setAttribute("aria-label", `${row.name} menu`);
       line.title = errors.get(row.id) || "";

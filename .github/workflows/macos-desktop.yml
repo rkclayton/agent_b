@@ -24,6 +24,8 @@ jobs:
           ditto -x -k agentb-macos-desktop-arm64-unsigned.zip extracted
           plutil -extract NSMicrophoneUsageDescription raw extracted/Agent_b.app/Contents/Info.plist
           plutil -extract NSSpeechRecognitionUsageDescription raw extracted/Agent_b.app/Contents/Info.plist
+          plutil -extract CFBundleIconFile raw extracted/Agent_b.app/Contents/Info.plist
+          test -s extracted/Agent_b.app/Contents/Resources/Agent_b.icns
           extracted/Agent_b.app/Contents/MacOS/agentb --version
       - name: Packaged native window
         run: |

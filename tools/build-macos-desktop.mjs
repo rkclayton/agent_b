@@ -28,6 +28,7 @@ fs.writeFileSync(path.join(contents, "Info.plist"), `<?xml version="1.0" encodin
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>app.agentb.desktop</string>
 <key>CFBundleExecutable</key><string>agentb</string>
+<key>CFBundleIconFile</key><string>Agent_b</string>
 <key>CFBundleName</key><string>agent_b</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>${version}</string>
@@ -38,6 +39,19 @@ fs.writeFileSync(path.join(contents, "Info.plist"), `<?xml version="1.0" encodin
 <key>NSSpeechRecognitionUsageDescription</key><string>Turn your dictation into text.</string>
 </dict></plist>\n`);
 execFileSync("plutil", ["-lint", path.join(contents, "Info.plist")], { stdio: "inherit" });
+// The app icon is the B tile in web/assets/mark.svg, rendered at build time into the bundle; no
+// copy is committed, so it cannot drift from the drawing (block 777's rule for every mark).
+const resources = path.join(contents, "Resources");
+fs.mkdirSync(resources, { recursive: true });
+const iconset = path.join(output, "Agent_b.iconset");
+fs.mkdirSync(iconset);
+try {
+  for (const [name, size] of [["icon_16x16", 16], ["icon_16x16@2x", 32], ["icon_32x32", 32], ["icon_32x32@2x", 64], ["icon_128x128", 128], ["icon_128x128@2x", 256], ["icon_256x256", 256], ["icon_256x256@2x", 512], ["icon_512x512", 512], ["icon_512x512@2x", 1024]])
+    execFileSync("sips", ["-s", "format", "png", "-z", String(size), String(size), path.join(root, "web", "assets", "mark.svg"), "--out", path.join(iconset, `${name}.png`)], { stdio: "ignore" });
+  execFileSync("iconutil", ["-c", "icns", iconset, "-o", path.join(resources, "Agent_b.icns")], { stdio: "inherit" });
+} finally {
+  fs.rmSync(iconset, { recursive: true, force: true });
+}
 const name = "agentb-macos-desktop-arm64-unsigned.zip";
 const archive = path.join(output, name);
 execFileSync("ditto", ["-c", "-k", "--keepParent", app, archive], { stdio: "inherit" });

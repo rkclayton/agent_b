@@ -59,6 +59,7 @@
 
 | Trigger | Local value or file | Setting or where to see it |
 | --- | --- | --- |
+| A paired phone changes something | The pairing log records the chat ID, action, response status, fixed error word and time taken. A phone that opts in can also send connection records to a separate local log with route addresses, chat IDs and cursor offsets. It rotates at 4 MiB and keeps one older file. | Phone connection log switch and Storage log retention. |
 | First launch or an older installation | Creates the missing configuration and supported defaults, or preserves an obsolete configuration and creates a replacement. | Startup notices and Settings. |
 | You save Contained mode on | An elevated installation copies the signed runner into Program Files, registers its service, service account, event source and restricted access control, and records the local enablement preference. A contained run grants its working and approved folders to the service SID and releases those grants when the run ends. It also keeps exact Git safe.directory entries for the approved folder during use, preserving entries already present. | Settings → Permissions; Windows Application event log. |
 | A supported migration runs | Updates older preference formats, agent model assignments, profile locations, credential references and supported tool names. Credentials stay in their protected local store. | Agents Overview and credential Settings. |
@@ -312,6 +313,7 @@ write internal/web/chat_mirror.go 2
 write internal/web/folder_windows.go 2
 write internal/web/kokoro.go 8
 write internal/web/measure.go 2
+write internal/web/phone_journal.go 4
 write internal/web/phone_photo.go 1
 write internal/web/pocket_switches.go 1
 write internal/web/pocket_tasks.go 5

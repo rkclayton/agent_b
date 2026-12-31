@@ -88,3 +88,17 @@ func (a *Attempt) PhoneNetwork() (near, local bool) {
 	defer e.mu.Unlock()
 	return e.here.matches(e.there, networks), false
 }
+
+// LogAddresses returns only numeric candidates for the opt-in local log.
+// The caller must not publish this data on the event bus.
+func (a *Attempt) LogAddresses() (local, remote []netip.Addr) {
+	if a == nil || a.endpoint == nil {
+		return
+	}
+	e := a.endpoint
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	local = append(append(local, e.here.host...), e.here.public...)
+	remote = append(append(remote, e.there.host...), e.there.public...)
+	return
+}

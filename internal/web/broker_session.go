@@ -82,6 +82,7 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 	var client *broker.Client
 	live := newPhoneStreamState()
 	live.device = device
+	live.journal = newPhoneJournal(c, pairing.PairingID)
 	live.trace = func(line string) { c.recordSession(pairing, line) }
 	live.pocketPaid = c.pocketPaidPlan
 	client = broker.NewClient(c.identity, pairing, c.dialPairedPhone, func(_ []byte, plaintext []byte) []byte {
@@ -91,9 +92,18 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		if c.deliverMirrorResponse(plaintext) {
 			return nil
 		}
-		answer := server.dispatchAppMessage(device, plaintext, live)
+		started := time.Now()
 		var request appRequestUnit
 		_ = json.Unmarshal(plaintext, &request)
+		if request.Kind == "phone.log" {
+			if live.journal.receive(plaintext, started) {
+				live.journal.route(client)
+				live.journal.detail("lan state=%s", c.lanStatus())
+			}
+			return nil
+		}
+		answer := server.dispatchAppMessage(device, plaintext, live)
+		live.journal.request(request, answer, started)
 		if request.Route == "capture.review.photo" {
 			var reply appResponseUnit
 			if json.Unmarshal(answer, &reply) == nil && reply.Status == http.StatusOK {
@@ -130,6 +140,7 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 			return
 		}
 		live.reset()
+		live.journal.route(client)
 		c.mu.Lock()
 		c.lastRefusal = ""
 		c.mu.Unlock()
@@ -177,6 +188,12 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		}
 		if ctx.Err() != nil {
 			return
+		}
+		if live.journal != nil {
+			writer, cancel := context.WithCancel(context.Background())
+			finished := make(chan struct{})
+			go func() { defer close(finished); live.journal.run(writer) }()
+			defer func() { cancel(); <-finished }()
 		}
 		if err := client.Run(ctx); err != nil && ctx.Err() == nil {
 			log.Printf("broker: the paired session ended: %v", err)
@@ -628,6 +645,7 @@ func deliverPhoneAnswer(client deviceSink, server *Server, requestID string, ans
 }
 
 type phoneStreamState struct {
+	journal    *phoneJournal
 	mu         sync.Mutex
 	units      sync.Mutex // held across one unit's parts
 	epoch      uint64
@@ -827,6 +845,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 			return false
 		}
 		if live != nil && live.trace != nil {
+			live.journal.detail("gap action=rejoin reason=%s", reason)
 			live.trace("stream restart same_link " + reason)
 		}
 		return true
@@ -855,6 +874,14 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 			}
 			log.Printf("broker: a %v unit was not sent: %v", unit["kind"], err)
 		} else if joining {
+			if live != nil && live.journal.active() {
+				switch data := unit["data"].(type) {
+				case projection.Snapshot:
+					live.journal.join("snapshot", data.ID, data.Cursor)
+				case projection.Patch:
+					live.journal.join("patch", data.SessionID, data.Cursor)
+				}
+			}
 			size := int64(len(encoded))
 			sent += size
 			switch unit["kind"] {
@@ -978,6 +1005,9 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 			}
 			if open != "" && reconnect {
 				if previous.Cursor != bounded.Cursor {
+					if live != nil {
+						live.journal.join("row", id, bounded.Cursor)
+					}
 					row := phoneChatListPatch(bounded, projection.Patch{}, true)
 					send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", row)})
 				}
@@ -997,12 +1027,18 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 			if !reconnect {
 				send(map[string]any{"v": 1, "kind": "snapshot", "session_id": id, "data": withPhoneLastSaid(phoneaccess.StatusSnapshot(bounded))})
 			} else if previous.LastSaid != bounded.LastSaid {
+				if live != nil {
+					live.journal.join("row", id, bounded.Cursor)
+				}
 				row := phoneChatListPatch(bounded, projection.Patch{}, true)
 				send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", row)})
 			}
 			if resume != nil {
 				receipts.remember(bounded)
 			}
+		}
+		if live != nil {
+			live.journal.detail("join bytes=%d list=%d snapshots=%d patches=%d", sent, list, snapshots, joinPatches)
 		}
 		// what one phone join sent (2pv measured 35.1 MB).
 		if s.app != nil {

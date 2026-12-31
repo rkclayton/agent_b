@@ -66,6 +66,7 @@ type BrokerClient struct {
 	pairingStore      *credential.Store
 	removals          pairingRemovals
 	pairingLog        string
+	phoneBudget       phoneLogBudget
 	logMu             sync.Mutex
 
 	mu             sync.Mutex

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -713,4 +714,33 @@ func (a *absentBroker) Receive(ctx context.Context) ([]byte, error) {
 	case <-ctx.Done():
 	}
 	return nil, errBrokerAbsent
+}
+
+// PhoneLogAddresses is read only by the paired PC's private writer.
+func (c *Client) PhoneLogAddresses() (local, remote []netip.Addr) {
+	c.mu.Lock()
+	s := c.directNow
+	if s == nil {
+		c.mu.Unlock()
+		return
+	}
+	a, route, lan := s.attempt, s.route, s.lan
+	c.mu.Unlock()
+	if !lan {
+		return a.LogAddresses()
+	}
+	if route == nil {
+		return
+	}
+	route.mu.Lock()
+	defer route.mu.Unlock()
+	if ch, ok := route.endpoint.(*lanChannel); ok {
+		if v, ok := ch.connection.LocalAddr().(*net.TCPAddr); ok {
+			local = append(local, v.AddrPort().Addr().Unmap())
+		}
+		if v, ok := ch.connection.RemoteAddr().(*net.TCPAddr); ok {
+			remote = append(remote, v.AddrPort().Addr().Unmap())
+		}
+	}
+	return
 }

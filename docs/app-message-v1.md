@@ -198,6 +198,27 @@ JSON — no insignificant whitespace — with object keys sorted by Unicode code
 Go's `encoding/json` produces for a map. The examples above are written in reading order for a human;
 the bytes on the wire are the canonical form. A receiver MUST NOT depend on key order.
 
+## Paired phone connection log
+
+An opted-in phone sends a standalone encrypted unit on any route. No response unit is expected.
+Only the authenticated phone session accepts it. The switch starts off and says "Save connection
+details on my PC, including network addresses and chat IDs." Send an empty batch on connection
+when enabled and send `{"v":1,"kind":"phone.log","enabled":false,"lines":[]}` when disabled.
+
+```json
+{"v":1,"kind":"phone.log","lines":[{"at":"2026-12-31T04:00:01.456Z","event":"gap","route":"direct","session":"s17","address":"192.0.2.1","offset":41318,"ms":43}]}
+```
+
+`lines` is mandatory. A batch enables local logging unless disabled explicitly. Each line requires
+RFC3339 `at` and `event` from try, connected, lost, join, snapshot, patch, gap, resync, timeout,
+refused, blocked or unreachable. Optional fields are `route` (lan, direct, relay), `session` (main
+or s followed by decimal digits), numeric IP address without a zone, and nonnegative integer
+`offset` and `ms`. Never include free text, keys, tokens, paths, filenames or message bodies.
+Extra line fields invalidate the line. Send up to 32 KiB per encoded unit and 1 MiB per rolling hour.
+The PC can drop excess or invalid records and keeps only a 4 MiB file and its previous generation.
+The local log pairs the device time with the PC receipt time. A connection reset does not grant
+a fresh allowance. No detail goes into feedback, diagnostics or telemetry.
+
 ## Upstream: device → desktop
 
 One shape, keyed by the route it stands for:

@@ -217,6 +217,8 @@ func (m *Manager) Adopt(dir string, cleanup bool) (string, []string, error) {
 	return destination, removed, nil
 }
 
+var privatePhoneLog = regexp.MustCompile(`^phone-[a-f0-9]{8}\.log(\.1)?$`)
+
 func (m *Manager) ApplyRetention() ([]string, error) {
 	days := m.cfg().OperatorFiles.LogRetentionDays
 	if days <= 0 {
@@ -239,7 +241,7 @@ func (m *Manager) ApplyRetention() ([]string, error) {
 	candidates := []string{}
 	for _, entry := range entries {
 		// Type() is the Lstat mode: a link named *.jsonl is never followed.
-		if !entry.Type().IsRegular() || strings.EqualFold(entry.Name(), "evidence") || !strings.HasSuffix(strings.ToLower(entry.Name()), ".jsonl") {
+		if !entry.Type().IsRegular() || strings.EqualFold(entry.Name(), "evidence") || (!strings.HasSuffix(strings.ToLower(entry.Name()), ".jsonl") && !privatePhoneLog.MatchString(entry.Name())) {
 			continue
 		}
 		info, infoErr := entry.Info()
@@ -251,11 +253,13 @@ func (m *Manager) ApplyRetention() ([]string, error) {
 	sort.Strings(candidates)
 	removed, removeErr := events.DeleteOperationalPaths(candidates)
 	if len(removed) > 0 && m.publish != nil {
-		files := make([]string, len(removed))
-		for index, path := range removed {
-			files[index] = filepath.Base(path)
+		files := make([]string, 0, len(removed))
+		for _, path := range removed {
+			if !privatePhoneLog.MatchString(filepath.Base(path)) {
+				files = append(files, filepath.Base(path))
+			}
 		}
-		m.publish(events.New(events.LogRetention, "", "", map[string]any{"days": days, "files": files, "count": len(files)}))
+		m.publish(events.New(events.LogRetention, "", "", map[string]any{"days": days, "files": files, "count": len(removed)}))
 	}
 	return removed, removeErr
 }

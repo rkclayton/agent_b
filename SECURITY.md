@@ -411,6 +411,7 @@ Domain allowlists are application guards, not a network sandbox;
 ## Stored model content
 
 `logs/*.jsonl` and retained `chats/*.jsonl` contain complete prompts and responses, including file contents and command output, and are ignored for that reason.
+An authenticated phone can opt into a PC-only connection log. Structured records may contain numeric network addresses and chat IDs. A cursor generation is represented by a short digest because its raw value can name a file. No connection log is included in diagnostics, feedback or telemetry. The ordinary pairing log records mutation outcomes without bodies, labels or paths.
 Operational logs may rotate; retained chat journals remain until the operator explicitly confirms deletion of that chat.
 Recent tool-result spills live under the protected data root. A virtual result ID resolves only within its originating profile and chat. The store verifies the original bytes before reporting a saved window or a Visualization source.
 

@@ -124,6 +124,11 @@ func (c *BrokerClient) watchLAN(ctx context.Context, client *broker.Client) {
 		case <-changes:
 			probe = true
 		case <-decisions:
+			c.mu.Lock()
+			if c.client == client && c.openChat != nil {
+				c.openChat.journal.route(client)
+			}
+			c.mu.Unlock()
 		case <-tick.C:
 			// Poll addresses only as a fallback for systems without notifications.
 			if changes == nil && c.lan.rules != nil {
@@ -253,6 +258,9 @@ func (c *BrokerClient) applyLANLocked(started time.Time, diagnostic string) {
 		}
 	}
 	l.state = state
+	if c.openChat != nil && (previous != state || !slices.Equal(l.addresses, addresses)) {
+		c.openChat.journal.detail("lan state=%s addresses=%v", state, addresses)
+	}
 	if wasNear != word || !slices.Equal(addresses, l.addresses) {
 		l.addresses, l.blockWord = addresses, word
 		c.client.SetLANOffer(addresses, word)

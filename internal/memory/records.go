@@ -16,6 +16,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"harness/internal/failure"
 	"harness/internal/recallquery"
 )
 
@@ -30,11 +31,11 @@ type RecordInfo struct {
 
 func recordFile(dir, name string) (string, error) {
 	if dir == "" {
-		return "", fmt.Errorf("%w: record owner unavailable", ErrInvalidWrite)
+		return "", failure.Refuse("record_owner", fmt.Errorf("%w: record owner unavailable", ErrInvalidWrite))
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || !utf8.ValidString(name) || len(name) > 480 || strings.IndexFunc(name, unicode.IsControl) >= 0 {
-		return "", fmt.Errorf("%w: record name must be one line of 1 to 480 bytes", ErrInvalidWrite)
+		return "", failure.Refuse("record_name", fmt.Errorf("%w: record name must be one line of 1 to 480 bytes", ErrInvalidWrite))
 	}
 	sum := sha256.Sum256([]byte(strings.ToLower(name)))
 	return filepath.Join(dir, fmt.Sprintf("%x.txt", sum)), nil
@@ -58,7 +59,7 @@ func writeRecord(dir, name, body, operation string, untrusted bool, requested *b
 		return "", err
 	}
 	if operation != "" && operation != "append" && operation != "replace" {
-		return "", fmt.Errorf("%w: record operation must be append or replace", ErrInvalidWrite)
+		return "", failure.Refuse("record_operation", fmt.Errorf("%w: record operation must be append or replace", ErrInvalidWrite))
 	}
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return "", err
@@ -75,7 +76,7 @@ func writeRecord(dir, name, body, operation string, untrusted bool, requested *b
 			return "", err
 		}
 		if operation == "" {
-			return "", fmt.Errorf("%w: record already exists; choose append or replace", ErrInvalidWrite)
+			return "", failure.Refuse("record_exists", fmt.Errorf("%w: record already exists; choose append or replace", ErrInvalidWrite))
 		}
 		if operation == "append" {
 			info.Untrusted = info.Untrusted || previous.Untrusted

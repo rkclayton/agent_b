@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"harness/internal/failure"
 	"harness/internal/session"
 )
 
@@ -97,17 +98,17 @@ func ProcessAction(args map[string]any) string {
 func (p *Process) call(ctx context.Context, s *session.Session, args map[string]any, operator bool) CallDetail {
 	action := ProcessAction(args)
 	if action == "" {
-		return CallDetail{Err: failuref(FailureInvalidArgs, "pass an action or a command to start")}
+		return CallDetail{Err: failure.Refuse("action_missing", failuref(FailureInvalidArgs, "pass an action or a command to start"))}
 	}
 	switch action {
 	case "start", "list", "read", "write", "wait", "kill":
 	default:
-		return CallDetail{Err: failuref(FailureInvalidArgs, "action must be start, list, read, write, wait, or kill")}
+		return CallDetail{Err: failure.Refuse("action_invalid", failuref(FailureInvalidArgs, "action must be start, list, read, write, wait, or kill"))}
 	}
 	if action != "start" {
 		for _, key := range []string{"executable", "arguments", "working_directory", "environment"} {
 			if _, present := args[key]; present {
-				return CallDetail{Err: failuref(FailureInvalidArgs, "%s requires action start; use id for an existing process", key)}
+				return CallDetail{Err: failure.Refuse("start_only", failuref(FailureInvalidArgs, "%s requires action start; use id for an existing process", key))}
 			}
 		}
 		return p.control(ctx, s, args, action)
@@ -120,7 +121,7 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 	if launch != nil {
 		command = DirectCommandText(args)
 	} else if strings.TrimSpace(command) == "" {
-		return CallDetail{Err: errors.New("command is required")}
+		return CallDetail{Err: failure.Refuse("command_missing", errors.New("command is required"))}
 	}
 	cfg := p.shell.config()
 	workspace, _ := s.WorkspaceLocation()
@@ -136,18 +137,18 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 		}
 		workspace = launch.directory
 		if err := confirmOperatorExecution(ctx, cfg, s, OperatorInvocation{Tool: "process", Workspace: workspace, Executable: launch.resolved, Arguments: launch.arguments, Args: args}); err != nil {
-			return CallDetail{Err: declareCause(err, FailureDenied)}
+			return CallDetail{Err: failure.Refuse("operator_denied", declareCause(err, FailureDenied))}
 		}
 	} else {
 		if denied := deniedCommand(command, cfg.Deny); denied != "" {
-			return CallDetail{Err: fmt.Errorf("command blocked by deny list entry %q", denied)}
+			return CallDetail{Err: failure.Refuse("command_denied", fmt.Errorf("command blocked by deny list entry %q", denied))}
 		}
 		outside := outsideCommandDecision(command, s, cfg.TrustedFolders)
 		if !operator && outside.card != "" {
 			return CallDetail{Content: "command was not started: " + outside.card, OperatorOverrideReason: outside.card, Metadata: outsideMetadata(outside.folders, true)}
 		}
 		if err := confirmOperatorExecution(ctx, cfg, s, OperatorInvocation{Tool: "process", Workspace: workspace, Args: args}); err != nil {
-			return CallDetail{Err: declareCause(err, FailureDenied)}
+			return CallDetail{Err: failure.Refuse("operator_denied", declareCause(err, FailureDenied))}
 		}
 	}
 	p.mu.Lock()
@@ -170,7 +171,7 @@ func (p *Process) call(ctx context.Context, s *session.Session, args map[string]
 	}
 	if running >= 4 {
 		p.mu.Unlock()
-		return CallDetail{Err: errors.New("at most 4 processes may run in one chat")}
+		return CallDetail{Err: failure.Refuse("process_limit", errors.New("at most 4 processes may run in one chat"))}
 	}
 	if len(ended) >= retainedProcessesPerRun {
 		sort.Slice(ended, func(i, j int) bool { return ended[i].started.Before(ended[j].started) })
@@ -332,13 +333,13 @@ func (p *Process) control(ctx context.Context, s *session.Session, args map[stri
 	}
 	id, _ := args["id"].(string)
 	if id == "" {
-		return CallDetail{Err: failuref(FailureInvalidArgs, "id is required for %s", action)}
+		return CallDetail{Err: failure.Refuse("id_missing", failuref(FailureInvalidArgs, "id is required for %s", action))}
 	}
 	p.mu.Lock()
 	item := p.items[id]
 	p.mu.Unlock()
 	if item == nil || item.sessionID != s.ID || item.runID != runID {
-		return CallDetail{Err: errors.New("process not found in this run")}
+		return CallDetail{Err: failure.Refuse("id_unknown", errors.New("process not found in this run"))}
 	}
 	switch action {
 	case "read":
@@ -352,11 +353,11 @@ func (p *Process) control(ctx context.Context, s *session.Session, args map[stri
 	case "write":
 		input, ok := args["input"].(string)
 		if !ok {
-			return CallDetail{Err: failuref(FailureInvalidArgs, "input is required for write")}
+			return CallDetail{Err: failure.Refuse("input_missing", failuref(FailureInvalidArgs, "input is required for write"))}
 		}
 		interactive, ok := item.process.(interactiveShellProcess)
 		if !ok {
-			return CallDetail{Err: errors.New("process input is closed")}
+			return CallDetail{Err: failure.Refuse("input_closed", errors.New("process input is closed"))}
 		}
 		if err := interactive.WriteInput([]byte(input)); err != nil {
 			return CallDetail{Err: err}
@@ -398,7 +399,7 @@ func (p *Process) control(ctx context.Context, s *session.Session, args map[stri
 			}
 		}
 	default:
-		return CallDetail{Err: errors.New("action must be start, list, read, write, wait, or kill")}
+		return CallDetail{Err: failure.Refuse("action_invalid", errors.New("action must be start, list, read, write, wait, or kill"))}
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"harness/internal/failure"
 	"harness/internal/hostplatform"
 	"os"
 	"path/filepath"
@@ -61,33 +62,33 @@ func parseDirectLaunch(args map[string]any) (*directLaunch, error) {
 	if !direct {
 		for _, name := range []string{"arguments", "working_directory", "environment"} {
 			if _, exists := args[name]; exists {
-				return nil, failuref(FailureInvalidArgs, "%s requires executable; for shell syntax pass command alone", name)
+				return nil, failure.Refuse("executable_required", failuref(FailureInvalidArgs, "%s requires executable; for shell syntax pass command alone", name))
 			}
 		}
 		return nil, nil
 	}
 	if _, command := args["command"]; command {
-		return nil, failuref(FailureInvalidArgs, "executable and command are mutually exclusive; keep executable with arguments or keep command")
+		return nil, failure.Refuse("launch_conflict", failuref(FailureInvalidArgs, "executable and command are mutually exclusive; keep executable with arguments or keep command"))
 	}
 	program, ok := executable.(string)
 	if !ok || strings.TrimSpace(program) == "" || len(program) > 2048 || strings.ContainsAny(program, "\x00\r\n") {
-		return nil, failuref(FailureInvalidArgs, "executable must be a program name or path")
+		return nil, failure.Refuse("executable_invalid", failuref(FailureInvalidArgs, "executable must be a program name or path"))
 	}
 	launch := &directLaunch{program: program}
 	if value, set := args["arguments"]; set {
 		values, ok := value.([]any)
 		if !ok || len(values) > 256 {
-			return nil, failuref(FailureInvalidArgs, "arguments must be an array of up to 256 strings")
+			return nil, failure.Refuse("arguments_invalid", failuref(FailureInvalidArgs, "arguments must be an array of up to 256 strings"))
 		}
 		size := len(program)
 		for index, value := range values {
 			arg, ok := value.(string)
 			if !ok || strings.ContainsRune(arg, 0) {
-				return nil, failuref(FailureInvalidArgs, "arguments[%d] must be a string without a NUL character", index)
+				return nil, failure.Refuse("argument_invalid", failuref(FailureInvalidArgs, "arguments[%d] must be a string without a NUL character", index))
 			}
 			size += len(arg) + 3
 			if size > 12<<10 {
-				return nil, failuref(FailureInvalidArgs, "executable and arguments exceed 12 KiB; shorten the argument list")
+				return nil, failure.Refuse("launch_size", failuref(FailureInvalidArgs, "executable and arguments exceed 12 KiB; shorten the argument list"))
 			}
 			launch.arguments = append(launch.arguments, arg)
 		}
@@ -95,14 +96,14 @@ func parseDirectLaunch(args map[string]any) (*directLaunch, error) {
 	if raw, set := args["working_directory"]; set {
 		directory, ok := raw.(string)
 		if !ok || strings.TrimSpace(directory) == "" || len(directory) > 2048 || strings.ContainsAny(directory, "\x00\r\n") {
-			return nil, failuref(FailureInvalidArgs, "working_directory must be a directory path")
+			return nil, failure.Refuse("directory_invalid", failuref(FailureInvalidArgs, "working_directory must be a directory path"))
 		}
 		launch.directory = directory
 	}
 	if raw, set := args["environment"]; set {
 		values, ok := raw.(map[string]any)
 		if !ok || len(values) > 5 {
-			return nil, failuref(FailureInvalidArgs, "environment must be an object with up to five supported overrides")
+			return nil, failure.Refuse("environment_invalid", failuref(FailureInvalidArgs, "environment must be an object with up to five supported overrides"))
 		}
 		launch.environment = make(map[string]string, len(values))
 		for name, raw := range values {
@@ -110,17 +111,17 @@ func parseDirectLaunch(args map[string]any) (*directLaunch, error) {
 			switch key {
 			case "PATH", "LANG", "LC_ALL", "LC_CTYPE", "NO_COLOR":
 			default:
-				return nil, failuref(FailureInvalidArgs, "environment accepts PATH, LANG, LC_ALL, LC_CTYPE and NO_COLOR")
+				return nil, failure.Refuse("environment_key", failuref(FailureInvalidArgs, "environment accepts PATH, LANG, LC_ALL, LC_CTYPE and NO_COLOR"))
 			}
 			value, ok := raw.(string)
 			if !ok || len(value) > 4096 || strings.ContainsAny(value, "\x00\r\n") {
-				return nil, failuref(FailureInvalidArgs, "environment.%s must be a single-line string within 4096 bytes", key)
+				return nil, failure.Refuse("environment_value", failuref(FailureInvalidArgs, "environment.%s must be a single-line string within 4096 bytes", key))
 			}
 			if _, duplicate := launch.environment[key]; duplicate {
-				return nil, failuref(FailureInvalidArgs, "environment has duplicate %s keys", key)
+				return nil, failure.Refuse("environment_duplicate", failuref(FailureInvalidArgs, "environment has duplicate %s keys", key))
 			}
 			if key != "PATH" && !simpleLocaleValue(value) {
-				return nil, failuref(FailureInvalidArgs, "environment.%s must be a locale or simple option value", key)
+				return nil, failure.Refuse("environment_option", failuref(FailureInvalidArgs, "environment.%s must be a locale or simple option value", key))
 			}
 			launch.environment[key] = value
 		}
@@ -187,11 +188,11 @@ func directProgramPath(value string) bool {
 
 func (l *directLaunch) checkFolders(s *session.Session, cfg config.Shell, workspace string) (outsideDecision, error) {
 	if workspace == "" {
-		return outsideDecision{}, failuref(FailureInvalidArgs, "open a chat folder before starting an executable")
+		return outsideDecision{}, failure.Refuse("folder_missing", failuref(FailureInvalidArgs, "open a chat folder before starting an executable"))
 	}
 	if ambiguousDrivePath(l.directory) || ambiguousDrivePath(l.program) ||
 		hostplatform.RootRelativePath(l.directory) || hostplatform.RootRelativePath(l.program) {
-		return outsideDecision{}, failuref(FailureInvalidArgs, "executable or working_directory uses a drive-relative path; supply a full path or a path relative to the chat folder")
+		return outsideDecision{}, failure.Refuse("launch_relative", failuref(FailureInvalidArgs, "executable or working_directory uses a drive-relative path; supply a full path or a path relative to the chat folder"))
 	}
 	if l.directory == "" {
 		l.directory = workspace
@@ -210,7 +211,7 @@ func (l *directLaunch) checkFolders(s *session.Session, cfg config.Shell, worksp
 			continue
 		}
 		if ambiguousDrivePath(arg) {
-			return outsideDecision{}, failuref(FailureInvalidArgs, "an argument uses a drive-relative path; supply a full path or a path relative to the working directory")
+			return outsideDecision{}, failure.Refuse("argument_relative", failuref(FailureInvalidArgs, "an argument uses a drive-relative path; supply a full path or a path relative to the working directory"))
 		}
 		if directPathArgument(arg) {
 			paths = append(paths, resolveDirectPath(l.directory, arg))
@@ -219,11 +220,11 @@ func (l *directLaunch) checkFolders(s *session.Session, cfg config.Shell, worksp
 	if value, set := l.environment["PATH"]; set {
 		directories := filepath.SplitList(value)
 		if len(directories) > 32 {
-			return outsideDecision{}, failuref(FailureInvalidArgs, "environment.PATH allows up to 32 directories")
+			return outsideDecision{}, failure.Refuse("path_count", failuref(FailureInvalidArgs, "environment.PATH allows up to 32 directories"))
 		}
 		for _, directory := range directories {
 			if directory == "" || !filepath.IsAbs(directory) {
-				return outsideDecision{}, failuref(FailureInvalidArgs, "environment.PATH entries must be absolute approved directories")
+				return outsideDecision{}, failure.Refuse("path_relative", failuref(FailureInvalidArgs, "environment.PATH entries must be absolute approved directories"))
 			}
 			paths = append(paths, directory)
 		}
@@ -250,12 +251,12 @@ func (l *directLaunch) checkFolders(s *session.Session, cfg config.Shell, worksp
 
 func (l *directLaunch) resolve(cfg config.Shell, operator bool) (string, error) {
 	if info, err := os.Stat(l.directory); err != nil || !info.IsDir() {
-		return "", failuref(FailureNotFound, "working_directory is unavailable; choose an existing permitted directory")
+		return "", failure.Refuse("directory_missing", failuref(FailureNotFound, "working_directory is unavailable; choose an existing permitted directory"))
 	}
 	if value, set := l.environment["PATH"]; set {
 		for _, directory := range filepath.SplitList(value) {
 			if info, err := os.Stat(directory); err != nil || !info.IsDir() {
-				return "", failuref(FailureNotFound, "environment.PATH names a missing directory; verify the PATH entries")
+				return "", failure.Refuse("path_missing", failuref(FailureNotFound, "environment.PATH names a missing directory; verify the PATH entries"))
 			}
 		}
 	}
@@ -265,9 +266,9 @@ func (l *directLaunch) resolve(cfg config.Shell, operator bool) (string, error) 
 			return resolved, nil
 		}
 		if _, err := os.Stat(file); err != nil {
-			return "", declareCause(err, FailureNotFound)
+			return "", failure.Refuse("program_missing", declareCause(err, FailureNotFound))
 		}
-		return "", failuref(FailureInvalidArgs, "the specified path is not a native executable")
+		return "", failure.Refuse("program_invalid", failuref(FailureInvalidArgs, "the specified path is not a native executable"))
 	} else {
 		environment := os.Environ()
 		paths := l.environment["PATH"]
@@ -282,7 +283,7 @@ func (l *directLaunch) resolve(cfg config.Shell, operator bool) (string, error) 
 			}
 		}
 	}
-	return "", failuref(FailureNotFound, "command was not found on the effective PATH; use its approved absolute executable path if installed")
+	return "", failure.Refuse("program_missing", failuref(FailureNotFound, "command was not found on the effective PATH; use its approved absolute executable path if installed"))
 }
 
 func (l *directLaunch) prepare(ctx context.Context, s *session.Session, cfg config.Shell, args map[string]any, operator bool) (bool, outsideDecision, error) {
@@ -309,7 +310,7 @@ func (l *directLaunch) prepare(ctx context.Context, s *session.Session, cfg conf
 	l.resolved = program
 	l.directory, err = session.RealPath(l.directory)
 	if err != nil {
-		return operator, outsideDecision{}, failuref(FailureNotFound, "working_directory is unavailable; choose an existing permitted directory")
+		return operator, outsideDecision{}, failure.Refuse("directory_missing", failuref(FailureNotFound, "working_directory is unavailable; choose an existing permitted directory"))
 	}
 	return operator, outsideDecision{}, nil
 }
@@ -321,7 +322,7 @@ func directProgramPolicy(executable string, arguments, entries []string) error {
 	name := strings.TrimSuffix(strings.TrimSuffix(shellCommandName(executable), ".exe"), ".com")
 	switch name {
 	case "cmd", "powershell", "pwsh", "sh", "bash", "dash", "ash", "zsh", "ksh", "fish", "wsl":
-		return failuref(FailureInvalidArgs, "use command for a shell interpreter, or executable for the program it would launch")
+		return failure.Refuse("interpreter", failuref(FailureInvalidArgs, "use command for a shell interpreter, or executable for the program it would launch"))
 	}
 	forms := [][]string{arguments}
 	if name == "git" && len(arguments) > len(gitReadOptions) && slices.Equal(arguments[:len(gitReadOptions)], gitReadOptions) {
@@ -335,7 +336,7 @@ func directProgramPolicy(executable string, arguments, entries []string) error {
 		words := prefix[1:]
 		for _, form := range forms {
 			if len(form) >= len(words) && slices.EqualFunc(words, form[:len(words)], strings.EqualFold) {
-				return failuref(FailureDenied, "executable blocked by deny list entry %q", entry)
+				return failure.Refuse("program_denied", failuref(FailureDenied, "executable blocked by deny list entry %q", entry))
 			}
 		}
 	}

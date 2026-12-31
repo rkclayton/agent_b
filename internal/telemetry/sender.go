@@ -233,6 +233,8 @@ func (s *Sender) Observe(eventType, at string, data map[string]any) bool {
 			picked["class"] = "internal"
 		}
 	case "tool.result":
+		// Keep the local reason until the receiver admits tool.result.refusal.
+		delete(picked, "refusal")
 		name, _ := data["name"].(string)
 		if !wireToolName(name) {
 			picked = nil

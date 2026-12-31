@@ -18,6 +18,7 @@ import (
 
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/failure"
 )
 
 type Counter func(context.Context, string, string) (int, error)
@@ -696,7 +697,7 @@ func (m *Manager) WriteNote(path string, write Write) (bool, error) {
 func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 	note := strings.TrimSpace(write.Note)
 	if note == "" {
-		return false, 0, fmt.Errorf("%w: note is empty", ErrInvalidWrite)
+		return false, 0, failure.Refuse("note_empty", fmt.Errorf("%w: note is empty", ErrInvalidWrite))
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -713,7 +714,7 @@ func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 	}
 	if write.Reference != "" || write.Subject != "" || write.Fact != "" {
 		if write.Replaces != "" {
-			return false, 0, fmt.Errorf("%w: use a fact reference or replaces, not both", ErrInvalidWrite)
+			return false, 0, failure.Refuse("fact_conflict", fmt.Errorf("%w: use a fact reference or replaces, not both", ErrInvalidWrite))
 		}
 		updated, duplicate, err := saveFactInLines(path, lines, write)
 		if errors.Is(err, ErrMemoryFull) && write.Moved != nil && write.Reference == "" {
@@ -764,27 +765,29 @@ func (m *Manager) WriteNoteResult(path string, write Write) (bool, int, error) {
 		}
 		if len(matches) != 1 {
 			shown := matches
+			word := "replacement_ambiguous"
 			kind := "matched more than one note"
 			if len(matches) == 0 {
 				shown = make([]int, len(lines))
 				for index := range lines {
 					shown[index] = index
 				}
+				word = "replacement_missing"
 				kind = "matched no note"
 			}
 			previews := make([]string, 0, len(shown))
 			for _, index := range shown {
 				previews = append(previews, firstNoteWords(noteTextOf(lines[index]), 8))
 			}
-			return false, 0, fmt.Errorf("%w: %q %s; notes: %s", ErrNoteNotFound, replaced, kind, strings.Join(previews, "; "))
+			return false, 0, failure.Refuse(word, fmt.Errorf("%w: %q %s; notes: %s", ErrNoteNotFound, replaced, kind, strings.Join(previews, "; ")))
 		}
 		matched := matches[0]
 		if _, fact := splitFact(lines[matched]); fact.ID != "" {
-			return false, 0, errors.New("use its reference to update a saved fact")
+			return false, 0, failure.Refuse("fact_reference", errors.New("use its reference to update a saved fact"))
 		}
 		oldScope := parseNote(lines[matched]).Scope
 		if oldScope != write.Scope {
-			return false, 0, fmt.Errorf("%w: existing note is %s; new note is %s", ErrScopeMismatch, scopeName(oldScope), scopeName(write.Scope))
+			return false, 0, failure.Refuse("replacement_scope", fmt.Errorf("%w: existing note is %s; new note is %s", ErrScopeMismatch, scopeName(oldScope), scopeName(write.Scope)))
 		}
 		archived = lines[matched]
 		kept := append([]string(nil), lines[:matched]...)

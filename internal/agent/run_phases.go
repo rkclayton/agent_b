@@ -1172,9 +1172,11 @@ func (x *runState) runRawTool(item *runToolResult) {
 	if item.argErr != nil {
 		item.content = "error: " + item.argErr.Error()
 		item.failureClass = ClassInvalidArgs
+		item.metadata = map[string]any{"refusal": failures.Refusal(item.argErr)}
 	} else if referenceOnly {
 		if len(item.args) != 1 {
 			item.content = "error: send reference_only by itself to read the tool's arguments"
+			item.metadata = map[string]any{"refusal": "reference_only"}
 			item.failureClass = ClassInvalidArgs
 		} else {
 			item.content = r.tools.CompactReference(item.call.Name, x.schemaReferences[item.call.Name], x.s.ReadGrant != "" || item.call.Name == "image", x.connection.Context.NCtx)

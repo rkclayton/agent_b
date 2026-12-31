@@ -9,6 +9,7 @@ import (
 
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/failure"
 	"harness/internal/memory"
 	"harness/internal/session"
 )
@@ -76,10 +77,31 @@ func layerFor(scope string) string {
 }
 
 func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
+	result, err := r.save(s, args)
+	// Legacy replay callers receive scope and project errors as display lines.
+	switch failure.Refusal(err) {
+	case "scope_missing", "scope_invalid", "project_missing", "project_ambiguous":
+		return "error: " + err.Error(), nil
+	}
+	return result, err
+}
+
+func (r *Remember) CallDetailed(_ context.Context, s *session.Session, args map[string]any) CallDetail {
+	result, err := r.save(s, args)
+	switch {
+	case errors.Is(err, memory.ErrScopeMismatch) && failure.Refusal(err) == "":
+		err = failure.Refuse("reference_scope", err)
+	case errors.Is(err, memory.ErrInvalidWrite):
+		err = &toolFailure{FailureInvalidArgs, err}
+	}
+	return CallDetail{Content: result, Err: err}
+}
+
+func (r *Remember) save(s *session.Session, args map[string]any) (string, error) {
 	owner := s.OwnerIDCopy()
 	ownerTarget, ok := r.memory.OwnerTarget(owner)
 	if !ok {
-		return "", fmt.Errorf("%w: select an agent for this chat before saving memory", memory.ErrInvalidWrite)
+		return "", failure.Refuse("owner_missing", fmt.Errorf("%w: select an agent for this chat before saving memory", memory.ErrInvalidWrite))
 	}
 	note, _ := args["note"].(string)
 	var requested *bool
@@ -89,19 +111,19 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 	reference := strings.TrimSpace(stringValue(args["reference"], ""))
 	if evidence := strings.TrimSpace(stringValue(args["verified_evidence"], "")); evidence != "" {
 		if strings.TrimSpace(note) != "" || reference != "" {
-			return "", fmt.Errorf("%w: save a verified prerequisite with an empty note and no replacement reference", memory.ErrInvalidWrite)
+			return "", failure.Refuse("evidence_mixed", fmt.Errorf("%w: save a verified prerequisite with an empty note and no replacement reference", memory.ErrInvalidWrite))
 		}
 		return r.saveProjectVerification(s, evidence)
 	}
 	if strings.TrimSpace(note) == "" && reference == "" {
-		return "", fmt.Errorf("%w: note is empty; to remove a saved note, pass its reference from recall with an empty note", memory.ErrInvalidWrite)
+		return "", failure.Refuse("note_empty", fmt.Errorf("%w: note is empty; to remove a saved note, pass its reference from recall with an empty note", memory.ErrInvalidWrite))
 	}
 	// Replayed calls retain their original layer. New calls select memory or
 	// records; an unspecified destination keeps the material outside the prompt.
 	scope := strings.ToLower(strings.TrimSpace(stringValue(args["scope"], "")))
 	destination := stringValue(args["destination"], "")
 	if destination != "" && destination != "memory" && destination != "record" {
-		return "", fmt.Errorf("%w: destination must be memory or record", memory.ErrInvalidWrite)
+		return "", failure.Refuse("destination", fmt.Errorf("%w: destination must be memory or record", memory.ErrInvalidWrite))
 	}
 	if scope == "" && (destination != "" || reference != "") {
 		scope = "user"
@@ -113,9 +135,9 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 	switch scope {
 	case "user", "repository", "environment":
 	case "":
-		return "error: scope is required: user, repository, or environment", nil
+		return "", failure.Refuse("scope_missing", failuref(FailureInvalidArgs, "scope is required: user, repository, or environment"))
 	default:
-		return fmt.Sprintf("error: scope %q is not one of user, repository or environment", scope), nil
+		return "", failure.Refuse("scope_invalid", failuref(FailureInvalidArgs, "scope %q is not one of user, repository or environment", scope))
 	}
 	if strings.TrimSpace(note) == "" {
 		return r.remove(s, owner, scope, reference)
@@ -139,9 +161,9 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 		folder, choices := s.MemoryProject(stringValue(args["project"], ""))
 		if folder == "" {
 			if len(choices) == 0 {
-				return "error: repository note refused: no project is in scope", nil
+				return "", failure.Refuse("project_missing", failuref(FailureInvalidArgs, "repository note refused: no project is in scope"))
 			}
-			return "error: repository note refused: name one project: " + strings.Join(choices, ", "), nil
+			return "", failure.Refuse("project_ambiguous", failuref(FailureInvalidArgs, "repository note refused: name one project: %s", strings.Join(choices, ", ")))
 		}
 		resolved, err := r.memory.FolderPath(folder)
 		if err != nil {
@@ -259,13 +281,13 @@ func (r *Remember) Call(ctx context.Context, s *session.Session, args map[string
 
 func (r *Remember) saveProjectVerification(s *session.Session, evidence string) (string, error) {
 	if s.UntrustedInTurn() {
-		return "", fmt.Errorf("%w: save project verification after reviewing external content", memory.ErrInvalidWrite)
+		return "", failure.Refuse("evidence_untrusted", fmt.Errorf("%w: save project verification after reviewing external content", memory.ErrInvalidWrite))
 	}
 	proof, ok := s.ProjectVerification(evidence)
 	workspace, _ := s.WorkspaceLocation()
 	if !ok || workspace == "" || proof.Workspace != retryDigest(filepath.Clean(workspace)) ||
 		retryFileStamp(workspace, proof.Target) != proof.Stamp {
-		return "", fmt.Errorf("%w: run a current verification of an explicit project-local command first", memory.ErrInvalidWrite)
+		return "", failure.Refuse("evidence_missing", fmt.Errorf("%w: run a current verification of an explicit project-local command first", memory.ErrInvalidWrite))
 	}
 	layer, err := r.memory.FolderPath(workspace)
 	if err != nil {
@@ -309,7 +331,7 @@ func (r *Remember) withUsage(agentID, result string) (string, error) {
 }
 
 func unknownReference(reference string, cause error) error {
-	return referenceError{fmt.Errorf("%w: no saved note has reference %q; use one recall returned. A new note leaves reference out, and fact is a short key such as Address", memory.ErrInvalidWrite, reference), cause}
+	return failure.Refuse("reference_unknown", referenceError{fmt.Errorf("%w: no saved note has reference %q; use one recall returned. A new note leaves reference out, and fact is a short key such as Address", memory.ErrInvalidWrite, reference), cause})
 }
 
 type referenceError struct{ refusal, cause error }
@@ -338,7 +360,7 @@ func (r *Remember) remove(s *session.Session, owner, scope, reference string) (s
 		scope = "repository"
 	}
 	if found.Scope != "" && found.Scope != scope {
-		return "", fmt.Errorf("%w: the note %q is a %s note, not %s", memory.ErrInvalidWrite, reference, found.Scope, scope)
+		return "", failure.Refuse("reference_scope", fmt.Errorf("%w: the note %q is a %s note, not %s", memory.ErrInvalidWrite, reference, found.Scope, scope))
 	}
 	removed, err := r.memory.RemoveFact(owner, s.Workspace, reference)
 	if errors.Is(err, memory.ErrNoteNotFound) || err == nil && !removed {

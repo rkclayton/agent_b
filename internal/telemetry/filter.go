@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"harness/internal/failure"
 )
 
 // SchemaVersion is docs/TELEMETRY.md's version. The receiver rejects what it
@@ -99,7 +101,7 @@ var allowList = map[string]Classification{
 		"model_calls", "tool_calls",
 		"model_class",
 	),
-	"tool.result": sent("name", "ok", "ms", "class"),
+	"tool.result": sent("name", "ok", "ms", "class", "refusal"),
 	// the flight recorder's two events, whose shape is
 	// docs/telemetry-trace.md. A qualifying failed run emits its own `trace`.
 	"trace": sent("report_id", "runs"),
@@ -281,6 +283,14 @@ func Pick(class Classification, data map[string]any) map[string]any {
 			continue
 		}
 		if field == "prompt" && !firstRunWord(value, "under_1k", "1k_4k", "4k_16k", "over_16k") {
+			continue
+		}
+		if field == "refusal" {
+			word, _ := value.(string)
+			tool, _ := data["name"].(string)
+			if data["ok"] == false && failure.ValidRefusal(tool, word) {
+				out[field] = word
+			}
 			continue
 		}
 		if field == "stack_tree" {

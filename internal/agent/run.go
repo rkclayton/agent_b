@@ -26,6 +26,7 @@ import (
 	"harness/internal/credential"
 	"harness/internal/delivery"
 	"harness/internal/events"
+	"harness/internal/failure"
 	"harness/internal/llm"
 	"harness/internal/permissionpolicy"
 	"harness/internal/runner"
@@ -859,9 +860,15 @@ func toolResultEventData(turn int, callID, name, content, failureClass string, o
 			failureClass = ToolErrorClass(content)
 		}
 		data["class"] = failureClass
+		word, _ := metadata["refusal"].(string)
+		if failure.ValidRefusal(name, word) {
+			data["refusal"] = word
+		} else if failureClass == ClassInvalidArgs {
+			data["refusal"] = "other"
+		}
 	}
 	for key, value := range metadata {
-		if key != "class" {
+		if key != "class" && key != "refusal" {
 			data[key] = value
 		}
 	}

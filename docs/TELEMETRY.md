@@ -101,6 +101,15 @@ The timing buckets appear as top-level integer millisecond fields in the batch. 
 | `ok` | bool | |
 | `ms` | int | |
 | `class` | string, optional | present only when `ok` is false: the error's class, from the fixed list below. Never the error text. |
+| `refusal` | string, optional | Fixed reason for a failed argument check. Omitted on success. Older clients send only the class. |
+
+Accepted refusal words by tool
+
+- Any tool supports `arguments_json`, `arguments_object`, `reference_only`, `other`.
+- `remember` supports `owner_missing`, `note_empty`, `evidence_mixed`, `destination`, `scope_missing`, `scope_invalid`, `project_missing`, `project_ambiguous`, `evidence_untrusted`, `evidence_missing`, `reference_unknown`, `reference_scope`, `record_owner`, `record_name`, `record_operation`, `record_exists`, `fact_bytes`, `fact_line`, `fact_label`, `fact_pair`, `fact_ambiguous`, `fact_full`, `fact_revision`, `fact_reference`, `fact_conflict`, `replacement_missing`, `replacement_ambiguous`, `replacement_scope`.
+- `process` supports `action_missing`, `action_invalid`, `start_only`, `command_missing`, `command_denied`, `outside_folder`, `operator_denied`, `process_limit`, `id_missing`, `id_unknown`, `input_missing`, `input_closed`, `executable_required`, `launch_conflict`, `executable_invalid`, `arguments_invalid`, `argument_invalid`, `launch_size`, `directory_invalid`, `environment_invalid`, `environment_key`, `environment_value`, `environment_duplicate`, `environment_option`, `folder_missing`, `launch_relative`, `argument_relative`, `path_count`, `path_relative`, `directory_missing`, `path_missing`, `program_invalid`, `program_missing`, `interpreter`, `program_denied`.
+
+Use `other` for an unclassified invalid argument. A reason never includes argument values, names, references, paths or error text. The receiver must admit these words before clients include this field in uploads.
 
 Error classes: `exit_nonzero`, `invalid_args`, `not_found`, `timeout`, `denied`,
 `too_large`, `network`, `parse`, `cancelled`, `bad_request`, `unavailable`, `internal`. `internal` means the harness itself failed; a command

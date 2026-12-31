@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"harness/internal/failure"
 )
 
 const (
@@ -270,16 +272,16 @@ func sameFactKey(left, right string) bool {
 func saveFactInLines(path string, lines []string, write Write) ([]string, bool, error) {
 	text, subject, key := strings.TrimSpace(write.Note), strings.TrimSpace(write.Subject), strings.TrimSpace(write.Fact)
 	if len(text) > maxFactBytes {
-		return nil, false, fmt.Errorf("%w: a fact must fit in one line of at most %d bytes; this one is %d bytes", ErrInvalidWrite, maxFactBytes, len(text))
+		return nil, false, failure.Refuse("fact_bytes", fmt.Errorf("%w: a fact must fit in one line of at most %d bytes; this one is %d bytes", ErrInvalidWrite, maxFactBytes, len(text)))
 	}
 	if strings.IndexFunc(text, unicode.IsControl) >= 0 || strings.Contains(text, factMarker) {
-		return nil, false, fmt.Errorf("%w: a fact must fit in one line of at most %d bytes; this one has a line break", ErrInvalidWrite, maxFactBytes)
+		return nil, false, failure.Refuse("fact_line", fmt.Errorf("%w: a fact must fit in one line of at most %d bytes; this one has a line break", ErrInvalidWrite, maxFactBytes))
 	}
 	if len(subject) > maxFactLabel || len(key) > maxFactLabel || strings.IndexFunc(subject+key, unicode.IsControl) >= 0 {
-		return nil, false, fmt.Errorf("%w: fact labels must fit in one line of at most %d bytes", ErrInvalidWrite, maxFactLabel)
+		return nil, false, failure.Refuse("fact_label", fmt.Errorf("%w: fact labels must fit in one line of at most %d bytes", ErrInvalidWrite, maxFactLabel))
 	}
 	if (subject == "") != (key == "") || (write.Reference == "" && key == "") {
-		return nil, false, fmt.Errorf("%w: give both subject and fact, or an existing reference", ErrInvalidWrite)
+		return nil, false, failure.Refuse("fact_pair", fmt.Errorf("%w: give both subject and fact, or an existing reference", ErrInvalidWrite))
 	}
 	found, structured := -1, 0
 	adopting := false
@@ -298,7 +300,7 @@ func saveFactInLines(path string, lines []string, write Write) ([]string, bool, 
 			continue
 		}
 		if found >= 0 {
-			return nil, false, fmt.Errorf("%w: the target is ambiguous", ErrNoteNotFound)
+			return nil, false, failure.Refuse("fact_ambiguous", fmt.Errorf("%w: the target is ambiguous", ErrNoteNotFound))
 		}
 		found, record = index, existing
 		adopting = existing.ID == ""
@@ -308,7 +310,7 @@ func saveFactInLines(path string, lines []string, write Write) ([]string, bool, 
 		}
 	}
 	if (found < 0 || adopting) && structured >= maxFactsPerLayer {
-		return nil, false, fmt.Errorf("%w: this memory store holds %d of %d facts; remove one (remember with its reference and an empty note) to make room", ErrMemoryFull, structured, maxFactsPerLayer)
+		return nil, false, failure.Refuse("fact_full", fmt.Errorf("%w: this memory store holds %d of %d facts; remove one (remember with its reference and an empty note) to make room", ErrMemoryFull, structured, maxFactsPerLayer))
 	}
 	if found < 0 {
 		if write.Reference != "" {
@@ -325,7 +327,7 @@ func saveFactInLines(path string, lines []string, write Write) ([]string, bool, 
 		}
 		prior := old.Text
 		if len(prior) > maxFactBytes || strings.IndexFunc(prior, unicode.IsControl) >= 0 {
-			return nil, false, fmt.Errorf("the prior value exceeds the %d-byte revision limit", maxFactBytes)
+			return nil, false, failure.Refuse("fact_revision", fmt.Errorf("the prior value exceeds the %d-byte revision limit", maxFactBytes))
 		}
 		record.History = append(record.History, Revision{Date: time.Now().UTC().Format(time.RFC3339Nano), Text: prior})
 		if len(record.History) > maxFactRevisions {

@@ -8,6 +8,7 @@ import (
 
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/failure"
 	"harness/internal/session"
 )
 
@@ -301,6 +302,9 @@ func (r *Registry) CallDetailed(ctx context.Context, s *session.Session, name st
 		}
 		untrusted, metadata = detail.Untrusted || untrusted, detail.Metadata
 		if err == nil && overrideReason != "" {
+			if name == "process" && metadata["outside_folder_card"] == true {
+				metadata["refusal"] = "outside_folder"
+			}
 			return CallOutcome{Content: result, FailureClass: FailureDenied, UserContext: detail.UserContext, OperatorOverrideAvailable: true, OperatorOverrideReason: overrideReason, Category: category, Untrusted: untrusted, Metadata: metadata}
 		}
 		if err == nil {
@@ -310,6 +314,7 @@ func (r *Registry) CallDetailed(ctx context.Context, s *session.Session, name st
 		result, err = tool.Call(ctx, s, args)
 	}
 	if err != nil {
+		metadata = withRefusal(metadata, err)
 		if strings.HasPrefix(err.Error(), "note:") {
 			return CallOutcome{Content: aliasNotice + err.Error(), FailureClass: declaredClass(err), Category: category, Untrusted: untrusted, Metadata: metadata}
 		}
@@ -355,6 +360,7 @@ func (r *Registry) CallAsOperatorOutcome(ctx context.Context, s *session.Session
 			Content: detail.Content, Category: detail.Category, Untrusted: detail.Untrusted, Metadata: detail.Metadata}
 		if detail.Err != nil {
 			outcome.Content, outcome.FailureClass = "error: "+detail.Err.Error(), declaredClass(detail.Err)
+			outcome.Metadata = withRefusal(outcome.Metadata, detail.Err)
 		}
 		return outcome
 	}
@@ -367,6 +373,16 @@ func (r *Registry) CallAsOperatorOutcome(ctx context.Context, s *session.Session
 	path, _ := args["path"].(string)
 	detail = captureReadDetail(s, path, CallDetail{Content: result, Metadata: detail.Metadata})
 	return CallOutcome{Content: detail.Content, OK: true, Untrusted: detail.Untrusted, Metadata: detail.Metadata}
+}
+
+func withRefusal(metadata map[string]any, err error) map[string]any {
+	if word := failure.Refusal(err); word != "" {
+		if metadata == nil {
+			metadata = map[string]any{}
+		}
+		metadata["refusal"] = word
+	}
+	return metadata
 }
 
 func DecodeArgs(raw string) (map[string]any, error) {
@@ -390,10 +406,16 @@ func DecodeArgs(raw string) (map[string]any, error) {
 // The tool's declared schema determines which strings are decoded.
 func (r *Registry) DecodeModelArgs(name, raw string) (map[string]any, error) {
 	args, err := DecodeArgs(raw)
-	if err != nil || r.byName[name] == nil {
-		return args, err
+	if err != nil {
+		return args, failure.Refuse("arguments_json", err)
+	}
+	if r.byName[name] == nil {
+		return args, nil
 	}
 	_, err = decodeObjectArguments(args, r.byName[name].Schema(), "")
+	if err != nil {
+		return args, failure.Refuse("arguments_object", err)
+	}
 	return args, err
 }
 

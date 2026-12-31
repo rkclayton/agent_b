@@ -13,26 +13,29 @@ import (
 )
 
 // Item 3c0 (operator 2026-12-20: "take the last 10 summaries, read them all and make it 1
-// summary, read back in chat to fill gaps as needed. use recall tool"). With the experiment
-// now standard, compaction keeps the newest four as written. For older ones the model
+// summary, read back in chat to fill gaps as needed. use recall tool"). When enabled,
+// compaction keeps the newest four as written. For six older ones the model
 // is given them together, may read back into this chat with recall, and writes one summary
 // that replaces them. A failed merge keeps the summaries and the run goes on.
 
-const mergeInstruction = "These are this chat's summaries, oldest first. Write ONE hand-off that replaces them all, using exactly these headings:\nDONE:\nNEXT:\nFILES CHANGED:\nOPEN QUESTIONS:\nWhere they leave a gap, disagree, or name something without its detail (a path, a decision, an error text), read it from this chat with recall and put what you find in the hand-off."
+const mergeInstruction = "These are this chat's older summaries, oldest first. Write ONE hand-off of the historical record, with these headings:\nDONE:\nFILES CHANGED:\nOPEN QUESTIONS:\nOmit NEXT lists. Describe past blockers, waits and running work only as historical facts. The four newer summaries carry current status. Preserve decisions, paths, names, numbers and exact error texts. Use recall to recover missing detail when needed."
 
 // Keep the current hand-off and the three preceding it intact.
-const recentHandOffs = 4
+const (
+	mergeSummaryCount  = 10
+	mergedOldSummaries = 6
+)
 
 // maybeMergeSummaries runs after a compaction that wrote a summary.
 func (x *runState) maybeMergeSummaries(result contextmgr.OneRuleResult, line float64) {
-	if !result.Changed || result.HandOffTokens == 0 || result.Stop != "" || x.ctx.Err() != nil {
+	if x.r.cfg().Context.MergeSummariesAfter == 0 || !result.Changed || result.HandOffTokens == 0 || result.Stop != "" || x.ctx.Err() != nil {
 		return
 	}
 	summaries, _ := contextmgr.CarriedSummaries(x.s.RunMessages())
-	if len(summaries) < recentHandOffs+2 {
+	if len(summaries) < mergeSummaryCount {
 		return
 	}
-	x.mergeSummaries(summaries[recentHandOffs:], line)
+	x.mergeSummaries(summaries[len(summaries)-mergedOldSummaries:], line)
 }
 
 func (x *runState) mergeSummaries(summaries []events.Message, line float64) {
@@ -109,6 +112,7 @@ func (x *runState) mergeConversation(summaries []events.Message, line float64) (
 		schemas = x.r.tools.Schemas(map[string]bool{"recall": true})
 	}
 	recalls := 0
+	retried := false
 	for {
 		request := llm.Request{Messages: messages, MaxTokens: maxTokens}
 		if len(schemas) > 0 && fixed+mergeTokens(messages) < limit {
@@ -120,7 +124,13 @@ func (x *runState) mergeConversation(summaries []events.Message, line float64) (
 		}
 		x.s.RecordCompactionModel(response.Usage.PromptTokens, response.Usage.CompletionTokens)
 		if len(response.ToolCalls) == 0 || request.Tools == nil {
-			if issue := contextmgr.HandOffIssue(response.Content, response.FinishReason, len(response.ToolCalls)); issue != "" {
+			issue := contextmgr.ArchiveHandOffIssue(response.Content, response.FinishReason, len(response.ToolCalls))
+			if issue == "cut" && !retried && x.ctx.Err() == nil {
+				retried = true
+				maxTokens *= 2
+				continue
+			}
+			if issue != "" {
 				return "", recalls, contextmgr.SummaryIssue(issue)
 			}
 			return strings.TrimSpace(response.Content), recalls, nil

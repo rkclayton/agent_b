@@ -126,6 +126,9 @@ func (x *runState) compactContext(line float64, trigger string, used int, interr
 		KeepSummaries: true, Instructions: x.s.ProjectBlock, Interrupted: interrupted,
 		MessageID: func() string { return x.r.id("m") },
 	}
+	if x.r.cfg().Context.MergeSummariesAfter == 0 {
+		input.CarriedSummaryLimit = mergeSummaryCount
+	}
 	if x.canRefreshCompactionReads() {
 		input.RefreshRead = x.refreshCompactionRead
 	}
@@ -200,6 +203,9 @@ func (x *runState) compactContext(line float64, trigger string, used int, interr
 		return text, nil
 	}
 	result := x.r.compact.Compact(x.ctx, x.s, x.runID, input)
+	if result.Changed {
+		x.guards.RetainContext(x.s.RunMessages())
+	}
 	if source.Recovery != nil {
 		x.recovery.Compact = source.Recovery
 	} else if result.Triggered && result.Stop != "" {
@@ -250,6 +256,7 @@ func (x *runState) trimAfterSummary() bool {
 		return false
 	}
 	x.s.ReplaceRunMessages(messages)
+	x.guards.RetainContext(messages)
 	x.s.RecordCompaction(-freed)
 	files, count := contextmgr.FileReadGaps(originalMessages, messages)
 	x.r.bus.Publish(events.New(events.Compaction, x.s.ID, x.runID, map[string]any{

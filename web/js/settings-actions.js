@@ -490,7 +490,8 @@ export async function runAction(event, button, action, id) {
   }
   if (action === "config-toggle" || action === "config-choice") {
     const path = button.dataset.path;
-    const value = action === "config-toggle" ? button.dataset.value === "true" : button.dataset.value;
+    const kind = action === "config-choice" ? "text" : button.dataset.kind === "number" ? "number" : "boolean";
+    const value = kind === "boolean" ? button.dataset.value === "true" : button.dataset.value;
     if (path === "chat.read_aloud_voice" && value === "kokoro:download") {
       settingsState.kokoroRequested = true;
       render();
@@ -499,7 +500,7 @@ export async function runAction(event, button, action, id) {
     if (path === "chat.read_aloud_voice") speech.speak("voice-preview", "This is how I will read your answers.", value);
     proposedFields.delete(path);
     drafts.set(path, value);
-    draftKinds.set(path, action === "config-toggle" ? "boolean" : "text");
+    draftKinds.set(path, kind);
     settingsState.settingsSaveAlarm = false;
     if (button.closest(".connection-editor")) return render();
     return void applySetting(path);

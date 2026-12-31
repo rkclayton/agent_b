@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"harness/internal/config"
 	contextmgr "harness/internal/context"
 	"harness/internal/events"
+	"harness/internal/memory"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
@@ -42,6 +44,9 @@ type merge3c0 struct {
 	inputs    []string // each ordinary compaction's request
 	merges    []string // each merge request
 	failMerge bool
+	cutsLeft  int
+	limits    []int
+	record    *events.Writers
 }
 
 func (m *merge3c0) handler(t *testing.T) http.HandlerFunc {
@@ -55,9 +60,15 @@ func (m *merge3c0) handler(t *testing.T) http.HandlerFunc {
 			return
 		}
 		message := map[string]any{"role": "assistant"}
+		finish := "stop"
 		switch {
 		case strings.Contains(body, "Write ONE hand-off"):
 			m.merges = append(m.merges, body)
+			var limit struct {
+				MaxTokens int `json:"max_tokens"`
+			}
+			_ = json.Unmarshal(raw, &limit)
+			m.limits = append(m.limits, limit.MaxTokens)
 			if m.failMerge {
 				http.Error(w, `{"error":{"message":"merge refused by the stand-in"}}`, http.StatusBadRequest)
 				return
@@ -71,27 +82,46 @@ func (m *merge3c0) handler(t *testing.T) http.HandlerFunc {
 				if strings.Contains(body, "ZEBRA-41") {
 					fact = "the launch word is ZEBRA-41"
 				}
-				message["content"] = "DONE: merged summaries; " + fact + "\nNEXT:\nFILES CHANGED:\nOPEN QUESTIONS:"
+				message["content"] = "DONE: merged summaries; " + fact + "\nFILES CHANGED:\nOPEN QUESTIONS:"
+				if m.cutsLeft > 0 {
+					m.cutsLeft--
+					finish = "length"
+				}
 			}
 		case strings.Contains(body, "Write a compact hand-off"):
 			m.inputs = append(m.inputs, body)
 			m.summaries++
-			message["content"] = fmt.Sprintf("DONE: summary %d (the launch word was set in the first message)\nNEXT:\nFILES CHANGED:\nOPEN QUESTIONS:", m.summaries)
+			message["content"] = fmt.Sprintf("DONE: summary %d (the launch word was set in the first message). Decided to keep fixture/path.\nNEXT: BLOCKED on the old server\nFILES CHANGED:\nOPEN QUESTIONS:\nRULES:", m.summaries)
 		default:
 			http.Error(w, "unexpected", http.StatusBadRequest)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": message, "finish_reason": "stop"}}, "usage": map[string]any{"prompt_tokens": 100, "completion_tokens": 20}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": message, "finish_reason": finish}}, "usage": map[string]any{"prompt_tokens": 100, "completion_tokens": 20}})
 	}
 }
 
 // drive3c0 takes the chat through count compactions, one per run.
 func drive3c0(t *testing.T, mergeAfter, count int, failMerge bool) (*merge3c0, *compactions36n, *session.Session) {
+	return driveMerge(t, mergeAfter, count, &merge3c0{failMerge: failMerge})
+}
+
+func driveMerge(t *testing.T, mergeAfter, count int, model *merge3c0) (*merge3c0, *compactions36n, *session.Session) {
 	t.Helper()
-	model := &merge3c0{failMerge: failMerge}
 	runner, item, closeServer := backstopFixture(t, model.handler(t), func(cfg *config.Config) { cfg.Context.MergeSummariesAfter = mergeAfter })
 	t.Cleanup(closeServer)
+	if mergeAfter == 0 {
+		record, err := events.NewWriters(filepath.Join(t.TempDir(), "logs"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = record.Close() })
+		if err := record.Write(events.New(events.SessionCreated, item.ID, "", nil)); err != nil {
+			t.Fatal(err)
+		}
+		model.record = record
+		runner.bus.SetSink(record.Write)
+	}
 	first := events.Message{ID: "u1", Role: "user", Category: "history", Content: "Remember: the launch word is ZEBRA-41. Then work."}
 	runner.tools = tools.New(&retryWriteTool{}, &recallStandIn{record: []events.Message{first}})
 	item.ToolsEnabled["recall"] = true
@@ -135,24 +165,25 @@ func TestTenSummariesBecomeOneWithRecall3c0(t *testing.T) {
 			}
 		}
 		merges := merges3c0(seen)
-		if len(merges) != 7 {
+		if len(merges) != 1 {
 			t.Fatalf("got %d merges", len(merges))
 		}
 		for _, m := range merges {
-			if m["outcome"] != "merged" || m["merged"] != 2 || m["recalls"] != 1 {
+			if m["outcome"] != "merged" || m["merged"] != 6 || m["recalls"] != 1 {
 				t.Fatalf("merge %v", m)
 			}
 		}
-		if len(model.merges) != 14 {
+		if len(model.merges) != 2 {
 			t.Fatalf("merges %v", merges)
 		}
-		// The two oldest are merged first.
+		// The six oldest are merged first.
 		merge := model.merges[0]
-		if !strings.Contains(merge, "summary 1 ") || strings.Index(merge, "summary 1 ") > strings.Index(merge, "summary 2 ") || strings.Contains(merge, "summary 3 ") {
+		if !strings.Contains(merge, "summary 1 ") || strings.Index(merge, "summary 1 ") > strings.Index(merge, "summary 6 ") || strings.Contains(merge, "summary 7 ") ||
+			!strings.Contains(merge, "Omit NEXT lists") || !strings.Contains(merge, "past blockers") || !strings.Contains(merge, "Preserve decisions, paths") {
 			t.Fatal("the merge did not read the summaries oldest first")
 		}
 		summaries, _ := contextmgr.CarriedSummaries(item.RunMessages())
-		if len(summaries) != 5 || !strings.Contains(summaries[4].Content, "ZEBRA-41") {
+		if len(summaries) != 7 || !strings.Contains(summaries[6].Content, "ZEBRA-41") || strings.Contains(summaries[6].Content, "NEXT:") {
 			t.Fatal("missing recalled fact")
 		}
 		for i, m := range summaries[:4] {
@@ -167,7 +198,7 @@ func TestTenSummariesBecomeOneWithRecall3c0(t *testing.T) {
 	t.Run("a failed merge keeps the summaries and the run goes on", func(t *testing.T) {
 		model, seen, item := drive3c0(t, 10, 11, true)
 		merges := merges3c0(seen)
-		if len(merges) != 6 || merges[0]["outcome"] != "kept" || merges[0]["fallback_reason"] != "error" || len(model.merges) != 6 {
+		if len(merges) != 2 || merges[0]["outcome"] != "kept" || merges[0]["fallback_reason"] != "error" || len(model.merges) != 2 {
 			t.Fatalf("merges %v", merges)
 		}
 		if summaries, _ := contextmgr.CarriedSummaries(item.RunMessages()); len(summaries) != 11 {
@@ -175,7 +206,7 @@ func TestTenSummariesBecomeOneWithRecall3c0(t *testing.T) {
 		}
 	})
 	t.Run("legacy zero preserves the latest summaries too", func(t *testing.T) {
-		model, seen, item := drive3c0(t, 0, 3, false)
+		model, seen, item := drive3c0(t, 0, 12, false)
 		if len(merges3c0(seen)) != 0 || len(model.merges) != 0 {
 			t.Fatal("a merge ran with the setting off")
 		}
@@ -183,8 +214,25 @@ func TestTenSummariesBecomeOneWithRecall3c0(t *testing.T) {
 		if strings.Contains(model.inputs[1], "DONE: summary 1") || strings.Contains(model.inputs[2], "DONE: summary 2") {
 			t.Fatal("an earlier hand-off entered the next summary request")
 		}
-		if summaries, _ := contextmgr.CarriedSummaries(item.RunMessages()); len(summaries) != 3 || !strings.Contains(summaries[0].Content, "summary 3") {
+		if summaries, _ := contextmgr.CarriedSummaries(item.RunMessages()); len(summaries) != 10 || !strings.Contains(summaries[0].Content, "summary 12") {
 			t.Fatalf("off, carried %v", summaries)
 		}
+		cfg := config.Defaults(item.Workspace)
+		recall := tools.NewRecall(memory.New(t.TempDir(), func() config.Config { return cfg }, nil), func() tools.ChatHistoryReader { return model.record })
+		found, err := recall.Call(t.Context(), item, map[string]any{"query": "summary 1 (the launch word"})
+		if err != nil || !strings.Contains(found, "DONE: summary 1 (") {
+			t.Fatalf("first summary was not found by recall: %v", err)
+		}
 	})
+	for _, test := range []struct{ cuts, carried int }{{1, 5}, {2, 10}} {
+		t.Run(fmt.Sprint("cut answers ", test.cuts), func(t *testing.T) {
+			model, seen, item := driveMerge(t, 1, 10, &merge3c0{cutsLeft: test.cuts})
+			if len(model.limits) != 3 || model.limits[2] != 2*model.limits[1] || len(merges3c0(seen)) != 1 {
+				t.Fatalf("merge limits %v", model.limits)
+			}
+			if got, _ := contextmgr.CarriedSummaries(item.RunMessages()); len(got) != test.carried {
+				t.Fatalf("carried %d summaries, want %d", len(got), test.carried)
+			}
+		})
+	}
 }

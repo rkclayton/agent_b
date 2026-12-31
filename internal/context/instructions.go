@@ -208,6 +208,14 @@ func handOffRecords(in OneRuleInput, older, kept []events.Message) []events.Mess
 // Classify only the structured hand-off response. This never decides whether
 // a chat runs or whether any tool may be called.
 func HandOffIssue(text, finish string, tools int) string {
+	return handOffIssue(text, finish, tools, []string{"DONE:", "NEXT:", "FILES CHANGED:", "OPEN QUESTIONS:"})
+}
+
+func ArchiveHandOffIssue(text, finish string, tools int) string {
+	return handOffIssue(text, finish, tools, []string{"DONE:", "FILES CHANGED:", "OPEN QUESTIONS:"})
+}
+
+func handOffIssue(text, finish string, tools int, headings []string) string {
 	switch {
 	case finish == "length" || finish == "max_tokens":
 		return "cut"
@@ -219,7 +227,7 @@ func HandOffIssue(text, finish string, tools int) string {
 		return "empty"
 	}
 	remaining := "\n" + strings.TrimSpace(text)
-	for _, heading := range []string{"DONE:", "NEXT:", "FILES CHANGED:", "OPEN QUESTIONS:"} {
+	for _, heading := range headings {
 		_, tail, ok := strings.Cut(remaining, "\n"+heading)
 		if !ok {
 			return "headings"

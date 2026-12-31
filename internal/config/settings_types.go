@@ -277,9 +277,9 @@ type GlobalContext struct {
 	SoftPct    float64 `json:"soft_pct"`
 	SummaryPct float64 `json:"summary_pct"`
 	Accounting string  `json:"accounting"`
-	// MergeSummariesAfter is item 3c0's experiment: with it above 0 a compaction keeps the
-	// earlier summaries as written and, once this many are carried, the model merges them
-	// into one. 0 is off, and compaction is as before.
+	// MergeSummariesAfter is item 3c0's legacy numeric field. A positive value enables
+	// merging the six oldest summaries once ten are carried. Zero keeps the
+	// latest ten as written.
 	MergeSummariesAfter int `json:"merge_summaries_after,omitempty"`
 }
 type Memory struct {

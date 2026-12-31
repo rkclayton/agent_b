@@ -29,6 +29,9 @@ type OneRuleInput struct {
 	// first, where a restored chat puts a summary), and none is sent to be summarised again.
 	// False is the rule as it was.
 	KeepSummaries bool
+	// CarriedSummaryLimit limits unchanged summaries, including the new one.
+	// A zero limit leaves the retained set available to the merge attempt.
+	CarriedSummaryLimit int
 }
 
 type OneRuleResult struct {
@@ -166,6 +169,13 @@ func (c *Compactor) Compact(ctx context.Context, s *session.Session, runID strin
 		handoff.Category = "compaction_notice"
 	} else {
 		result.HandOffTokens = handoff.Tokens
+	}
+	if in.CarriedSummaryLimit > 0 {
+		limit := in.CarriedSummaryLimit
+		if IsSummary(handoff) {
+			limit--
+		}
+		carried = carried[:min(len(carried), limit)]
 	}
 	front := carried
 	if text != "" {

@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
+	"harness/internal/events"
 	"harness/internal/tools"
 )
 
@@ -26,6 +28,7 @@ type loopStreak struct {
 	resultHash, firstCallID string
 	count                   int
 	steered                 bool
+	calls                   []string
 }
 
 type runGuards struct {
@@ -82,7 +85,13 @@ func (g *runGuards) Observe(callID, name string, args map[string]any, result str
 	streak := g.streak(name + "\x00" + value)
 	if streak.resultHash != resultHash {
 		streak.resultHash, streak.firstCallID, streak.count = resultHash, callID, 0
+		streak.calls = streak.calls[:0]
 	}
+	if len(streak.calls) == loopCycleAt {
+		copy(streak.calls, streak.calls[1:])
+		streak.calls = streak.calls[:loopCycleAt-1]
+	}
+	streak.calls = append(streak.calls, callID)
 	streak.count++
 	switch {
 	case streak.count >= loopCycleAt:
@@ -165,6 +174,34 @@ func (g *runGuards) ResetCycle() {
 	g.recent = nil
 	for _, streak := range g.streaks {
 		streak.count = 0
+		streak.calls = streak.calls[:0]
+	}
+}
+
+// RetainContext drops observations whose tool result was removed or replaced
+// by a stub. Command outcomes have their own evidence and no context call list.
+func (g *runGuards) RetainContext(messages []events.Message) {
+	if g == nil || g.window <= 0 {
+		return
+	}
+	live := make(map[string]bool)
+	for _, message := range messages {
+		if message.Role == "tool" && !message.Elided && message.ToolCallID != "" {
+			live[message.ToolCallID] = true
+		}
+	}
+	g.recent = slices.DeleteFunc(g.recent, func(pair guardPair) bool { return !live[pair.callID] })
+	for _, streak := range g.streaks {
+		if len(streak.calls) == 0 {
+			continue
+		}
+		streak.calls = slices.DeleteFunc(streak.calls, func(call string) bool { return !live[call] })
+		streak.count = len(streak.calls)
+		if streak.count == 0 {
+			*streak = loopStreak{}
+		} else {
+			streak.firstCallID = streak.calls[0]
+		}
 	}
 }
 

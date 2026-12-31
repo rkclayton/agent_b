@@ -146,6 +146,8 @@ and the closing budget measurement after a stop runs on its own bounded context 
 A generation request carries model-visible tools or a structured-output schema, never both. The current transport has no structured-output field:
 agent-loop and reliability-probe requests may carry tools, and a summary merge carries `recall` only (item 3c0), while compaction and all other probe requests carry neither.
 
+The experimental Merge old summaries switch defaults to off. The legacy profile key `context.merge_summaries_after` enables it with any positive value. Compaction carries up to ten unchanged summaries while off. When enabled, at ten carried summaries the merge requests a historical hand-off of the six oldest and preserves the four newest. A cut merge answer is retried once with double the output allowance. A failed merge leaves the carried summaries in place.
+
 Capability probing runs only as the first part of Eval and uses `GET /props` (falling back to `GET /v1/models`), `POST /tokenize`, `POST /apply-template`,
 and bounded chat-completion checks. Save, Test, health checks and background work never start or retry it.
 A connection with no Eval findings runs normally with the documented `probe_mode:off` assumptions.

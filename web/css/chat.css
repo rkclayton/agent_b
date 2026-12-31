@@ -1245,7 +1245,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 }
 .chat-budget { grid-row: 2; }
 .chat-log { grid-row: 3; }
-.chat-composer { grid-row: 4; }
+.chat-composer { grid-row: 4; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .release-note-copy ul{margin:0;padding-inline-start:var(--s6)}
 .release-note-copy li + li{margin-block-start:var(--s1)}
 .chat-page.chat-start > #chat-log{grid-column:1;visibility:hidden}

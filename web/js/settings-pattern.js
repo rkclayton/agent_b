@@ -11,3 +11,13 @@ export function patternHeader(name, line, disabled) {
 export function patternListRow(name, detail, controls, attributes = "") {
   return `<div class="settings-pattern-list-row" ${attributes}><div><strong>${name}</strong>${detail ? `<small>${detail}</small>` : ""}</div><div class="settings-pattern-list-actions">${controls}</div></div>`;
 }
+
+export function capabilitySwitch(name, on, attributes, attr, disabled = false) {
+  return `<button type="button" role="switch" aria-label="${attr(name)}" aria-checked="${on}" class="switch ${on ? "on" : ""}" ${attributes} ${disabled ? "disabled" : ""}></button>`;
+}
+
+export function capabilityRow({ name, description = "", control, actions = "", attributes = "", labelFor = "" }, { html, attr }) {
+  const detail = description ? `<small class="setting-skill-detail" title="${attr(description)}">${html(description)}</small>` : "";
+  const label = labelFor ? `<label for="${attr(labelFor)}">${html(name)}</label>` : `<span title="${attr(name)}">${html(name)}</span>`;
+  return `<div class="settings-capability-row" ${attributes}><span class="settings-capability-label">${label}${detail}</span><span class="settings-capability-actions">${actions}</span>${control}</div>`;
+}

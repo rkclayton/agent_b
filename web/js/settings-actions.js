@@ -328,6 +328,16 @@ export async function runAction(event, button, action, id) {
     catch (error) { errors.set("profiles", error.message); }
     return render();
   }
+  if (action === "agent-tool-toggle") {
+    if (button.disabled) return;
+    const controls = [...button.closest(".agent-tool-menu").querySelectorAll("[data-agent-tool]")];
+    const selected = controls.filter(control => {
+      const enabled = control.getAttribute("aria-checked") === "true";
+      return control === button ? !enabled : enabled;
+    });
+    stageAgentField(button.dataset.agentId, "tools", selected.map(control => control.dataset.agentTool));
+    return render();
+  }
   if (action === "skill-toggle" || action === "capture-pause") {
     const agent_id = button.dataset.agentId, pause = action === "capture-pause", key = `${agent_id}:${pause ? action : "skill"}:${id}`;
     if (button.disabled || capabilityWrites.has(key)) return;

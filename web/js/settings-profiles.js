@@ -1,5 +1,5 @@
 import { agentKey, modelChoice } from "./panel-lifetime.js";
-import { patternGroup } from "./settings-pattern.js";
+import { capabilityRow, capabilitySwitch, patternGroup } from "./settings-pattern.js";
 import { renderAgentSkillMenu } from "./settings-skills.js";
 
 let html, attr, store, errors;
@@ -23,7 +23,9 @@ export function renderProfilesPage(context) {
     const tools = (Array.isArray(store.tools) ? store.tools : Object.values(store.tools || {})).map(tool => tool.name).filter(Boolean);
     const names = [...new Set([...tools, ...(agent.toolset || [])])];
     const selectedTools = value("tools",agent.toolset || []);
-    const toolMenu = `<button type="button" data-action="setting-menu-toggle" data-id="${attr(id)}-tools" data-agent-field="tools" data-agent-id="${attr(id)}" aria-label="Tools" aria-expanded="false">${selectedTools.length===names.length?"all ":""}${selectedTools.length} ▾</button><div class="setting-menu shell-menu agent-capability-menu" hidden>${names.map(name=>`<label><input type="checkbox" data-agent-tool="${attr(name)}" data-agent-id="${attr(id)}" ${selectedTools.includes(name)?"checked":""} ${disabled?"disabled":""}>${html(name)}</label>`).join("")}</div>`;
+    const toolRows = names.map((name, index) => capabilityRow({ name, labelFor: `tool-${id}-${index}`, control: capabilitySwitch(name, selectedTools.includes(name),
+      `id="tool-${attr(id)}-${index}" data-action="agent-tool-toggle" data-agent-tool="${attr(name)}" data-agent-id="${attr(id)}"`, attr, disabled) }, context)).join("");
+    const toolMenu = `<button type="button" data-action="setting-menu-toggle" data-id="${attr(id)}-tools" data-agent-field="tools" data-agent-id="${attr(id)}" aria-label="Tools" aria-expanded="false">${selectedTools.length===names.length?"all ":""}${selectedTools.length} ▾</button><div class="setting-menu shell-menu agent-capability-menu agent-tool-menu" hidden>${toolRows}</div>`;
     const skillMenu = renderAgentSkillMenu({ id, agent, cardData, context, master: toggle("skills_disabled", "Disable skills", agent.skills_disabled), html, attr });
     const row = context.row;
     const name = builtIn ? `<strong>${html(agent.name)}</strong>` : `<input aria-label="Name" class="setting-input" ${data("name")} value="${attr(value("name",agent.name))}" ${disabled ? "disabled" : ""}>`;
@@ -119,6 +121,6 @@ function groupedFacts(facts, moveIndex, agent) {
 import { actionTable } from "./settings-action-table.js";
 
 export const profileActions = actionTable([
-  "settings-discard", "agent-tab", "agent-add", "agent-add-cancel", "agent-add-confirm", "agent-table-memory", "agent-card-duplicate", "agent-card-delete", "agent-card-toggle", "agent-card-choice", "profile-memory-note-toggle", "create-profile",
+  "settings-discard", "agent-tab", "agent-add", "agent-add-cancel", "agent-add-confirm", "agent-table-memory", "agent-card-duplicate", "agent-card-delete", "agent-card-toggle", "agent-card-choice", "agent-tool-toggle", "profile-memory-note-toggle", "create-profile",
   "switch-profile", "rename-profile", "remove-agent-memory", "move-agent-memory",
 ]);

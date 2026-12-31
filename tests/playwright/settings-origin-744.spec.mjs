@@ -21,7 +21,7 @@ test("skill and memory origins are shown once, above their entries", async ({ br
         },
         { name: "debug", description: "Check a calculation", valid: true, enabled: true, included: true },
         ...["Invoice", "Receipt", "Label", "Vehicle"].map(name => ({
-          name: `capture-${name.toLowerCase()}`, valid: true, enabled: false, included: true,
+          name: `capture-${name.toLowerCase()}`, description: `File the ${name.toLowerCase()} from a photo`, valid: true, enabled: false, included: true,
           capture_kind: { name, destination: { name } },
         })),
       ],
@@ -85,8 +85,8 @@ test("skill and memory origins are shown once, above their entries", async ({ br
         for (const label of ["server-deploy", "invoice-check", "debug"]) {
           await expect(menu.getByRole("switch", { name: label })).toHaveCount(1);
         }
-        await expect(menu.getByText("Sends to Captures/Invoice", { exact: true })).toHaveCount(1);
-        await expect(menu.getByText("Sends to Stockroom (stockroom.example)", { exact: true })).toHaveCount(1);
+        await expect(menu.getByText("Sends to Captures/Invoice · File the invoice from a photo", { exact: true })).toHaveCount(1);
+        await expect(menu.getByText("Sends to Stockroom (stockroom.example) · Match a supplier invoice to its order", { exact: true })).toHaveCount(1);
         const box = await menu.boundingBox();
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(width + 1);

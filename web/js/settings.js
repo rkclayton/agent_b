@@ -254,13 +254,6 @@ export function initSettings(entry = {}) {
     }
   });
   sheet.addEventListener("input", (event) => {
-    if (event.target.dataset.agentTool) {
-      const menu=event.target.closest(".agent-capability-menu");
-      const boxes=[...menu.querySelectorAll("[data-agent-tool]")], selected=boxes.filter(box=>box.checked).map(box=>box.dataset.agentTool);
-      stageAgentField(event.target.dataset.agentId,"tools",selected);
-      menu.previousElementSibling.textContent=`${selected.length===boxes.length?"all ":""}${selected.length} ▾`;
-      return;
-    }
     if(settingsState.newAgent && event.target.closest("[data-add-agent]") && event.target.name) {
       settingsState.newAgent[event.target.name] = event.target.multiple ? [...event.target.selectedOptions].map(option=>option.value) : ["private","skills"].includes(event.target.name) ? event.target.value==="true" : event.target.value; return;
     }
@@ -599,7 +592,10 @@ export function render(force = false) {
     if (input) input.value = value;
   }
   for (const node of sheet.querySelectorAll("[data-setting-face]")) node.style.fontFamily = `"${node.dataset.settingFace}", sans-serif`;
-  for (const node of sheet.querySelectorAll("[data-setting-colour]")) node.style.color = node.dataset.settingColour;
+  for (const node of sheet.querySelectorAll("[data-setting-colour]")) {
+    if (node.closest('[data-path="background_color"]')) node.style.backgroundColor = node.dataset.settingColour;
+    else node.style.color = node.dataset.settingColour;
+  }
   let focusNode = [...sheet.querySelectorAll("button, input, textarea, select, summary")]
     .find((node) => focusKey && controlKey(node) === focusKey);
   if (!focusNode && focusKey && priorView !== renderedSettingsView && settingsState.activeSection === "agents") {

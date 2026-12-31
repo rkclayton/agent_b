@@ -1,6 +1,6 @@
 import { actionTable } from "./settings-action-table.js";
 import { agentKey } from "./panel-lifetime.js";
-import { patternGroup, patternListRow } from "./settings-pattern.js";
+import { capabilityRow, capabilitySwitch, patternGroup, patternListRow } from "./settings-pattern.js";
 
 export const skillActions = actionTable([
   "skill-toggle", "capture-pause", "skill-add-pick", "skill-add-confirm", "skill-add-cancel", "skill-remove", "owned-delete", "owned-share",
@@ -21,6 +21,26 @@ function captureDestination(skill) {
   return kind?.destination ? `Sends to ${kind.destination.folder || `Captures/${kind.destination.name}`}` : "";
 }
 
+function skillEnabled(skill, agent, context) {
+  return context.pendingValue(`${agentKey(agent)}:skill:${skill.key}`, agent.skills?.[skill.key]?.enabled ?? skill.enabled !== false);
+}
+
+function renderSkillRow(skill, agent, context, actions = "", attributes = "") {
+  const { attr, store } = context;
+  const id = agentKey(agent);
+  const on = skillEnabled(skill, agent, context);
+  const setting = agent.skills?.[skill.key];
+  const paused = context.pendingValue(`${id}:capture-pause:${skill.key}`, !!(setting?.capture_paused ?? skill.capture_paused));
+  const data = `data-agent-id="${attr(id)}" data-id="${attr(skill.key)}"`;
+  const unavailable = store.replay || skill.valid === false;
+  const watch = !skill.owned && skill.capture && skill.capture_folder;
+  const pause = watch ? `<button type="button" data-action="capture-pause" ${data} data-value="${!paused}" title="${attr(skill.capture_folder)}" ${unavailable ? "disabled" : ""}>${paused ? "Resume watching" : "Pause watching"}</button>` : "";
+  const description = [captureDestination(skill), skill.description, skill.capture_error, skill.valid === false && skill.reason, ...(skill.warnings || [])].filter(Boolean).join(" · ");
+  const name = skill.name || "Invalid skill";
+  const control = capabilitySwitch(name, on, `data-action="skill-toggle" ${data} data-value="${!on}" ${skill.owned ? 'data-owned="true"' : ""}`, attr, unavailable);
+  return capabilityRow({ name, description, control, actions: pause + actions, attributes }, context);
+}
+
 export function renderAgentSkillMenu({ id, agent, cardData, context, master, html, attr }) {
   const catalog = new Map((context.store.skills || []).map(skill => [skill.name, skill]));
   for (const [name, setting] of Object.entries(agent.skills || {})) {
@@ -29,37 +49,33 @@ export function renderAgentSkillMenu({ id, agent, cardData, context, master, htm
   const own = (cardData.owned || []).map(skill => ({ ...skill, key: ownedPrefix + skill.name, owned: true }));
   const user = [], included = [];
   for (const skill of catalog.values()) (skill.included ? included : user).push({ ...skill, key: skill.name });
-  const selected = skill => context.pendingValue(`${id}:skill:${skill.key}`, agent.skills?.[skill.key]?.enabled ?? skill.enabled !== false);
-  const rows = group => group.map(skill => {
-    const on = selected(skill);
-    const paused = context.pendingValue(`${id}:capture-pause:${skill.key}`, !!skill.capture_paused);
-    const data = `data-agent-id="${attr(id)}" data-id="${attr(skill.key)}"`;
-    const pause = skill.owned || skill.capture_kind ? "" : `<button type="button" data-action="capture-pause" ${data} data-value="${!paused}">${paused ? "Resume learning" : "Pause learning"}</button>`;
-    const detail = [captureDestination(skill), skill.capture_error, skill.valid === false && skill.reason].filter(Boolean).join(" · ");
-    return `<div class="setting-origin-skill"><span>${html(skill.name)}${detail ? `<small class="setting-skill-detail">${html(detail)}</small>` : ""}</span><button type="button" role="switch" aria-label="${attr(skill.name)}" aria-checked="${on}" class="switch ${on ? "on" : ""}" data-action="skill-toggle" ${data} data-value="${!on}" ${skill.owned ? 'data-owned="true"' : ""} ${context.store.replay || skill.valid === false ? "disabled" : ""}></button>${pause}</div>`;
-  }).join("");
-  const group = (label, items) => items.length ? originHeading(label, html) + rows(items) : "";
+  const group = (label, items) => items.length ? originHeading(label, html) + items.map(skill => renderSkillRow(skill, agent, context)).join("") : "";
   const issue = cardData.ownedError ? `<p class="alarm" role="alert">${html(cardData.ownedError)}</p>` : "";
   const contents = group(`Written by ${agent.name}`, own) + issue + group("Added by you", user) + group("Included", included);
-  const total = [...own, ...user, ...included].filter(selected).length;
+  const total = [...own, ...user, ...included].filter(skill => skillEnabled(skill, agent, context)).length;
   const off = context.pendingValue(`${id}:agent:skills_disabled`, agent.skills_disabled);
-  return `<button type="button" data-action="setting-menu-toggle" data-id="${attr(id)}-skills" data-agent-skills="${attr(id)}" data-agent-field="skills_disabled" data-agent-id="${attr(id)}" aria-label="Skills" aria-expanded="false">${off ? "off" : `on · ${total}`} ▾</button><div class="setting-menu shell-menu agent-capability-menu agent-skill-menu" hidden><div>Disable skills ${master}</div>${contents}</div>`;
+  return `<button type="button" data-action="setting-menu-toggle" data-id="${attr(id)}-skills" data-agent-skills="${attr(id)}" data-agent-field="skills_disabled" data-agent-id="${attr(id)}" aria-label="Skills" aria-expanded="false">${off ? "off" : `on · ${total}`} ▾</button><div class="setting-menu shell-menu agent-capability-menu agent-skill-menu" hidden>${capabilityRow({ name: "Disable skills", control: master }, context)}${contents}</div>`;
 }
 
 // Skills a person added, the skills an agent wrote for itself, and adding a folder of them.
 // Shipped skills are switched on and off in each agent's Skills menu and cannot be removed.
-export function renderSkillsGroup({ html, attr, store, errors, errorMarkup, agentData, skillPreview }) {
+export function renderSkillsGroup(context) {
+  const { html, attr, store, errors, errorMarkup, agentData, skillPreview } = context;
   const off = store.replay ? "disabled" : "";
-  const added = (store.skills || []).filter(skill => !skill.included).map(skill => {
+  const agents = store.config?.agents || [];
+  const selected = agents.find(agent => agentKey(agent) === context.selectedAgent) || agents[0];
+  const added = (store.skills || []).filter(skill => selected && !skill.included).map(skill => {
     const flow = skill.capture ? `Workflow · ${skill.capture_folder || "phone only"}` : "";
-    const detail = [skill.description || skill.reason, flow, captureDestination(skill), skill.capture_error, ...(skill.warnings || [])].filter(Boolean).map(html).join(" · ");
-    return patternListRow(html(skill.name || "Invalid skill"), detail, skill.included ? "" : `<button type="button" data-action="skill-remove" data-id="${attr(skill.name)}" data-confirm="skill ${attr(skill.name)}" ${off}>Remove</button>`, `data-skill="${attr(skill.name)}"`);
+    const description = [skill.description, flow].filter(Boolean).join(" · ");
+    const remove = `<button type="button" data-action="skill-remove" data-id="${attr(skill.name)}" data-confirm="skill ${attr(skill.name)}" ${off}>Remove</button>`;
+    return renderSkillRow({ ...skill, key: skill.name, description }, selected, context, remove, `data-skill="${attr(skill.name)}"`);
   }).join("");
-  const owned = (store.config?.agents || []).map(agent => {
+  const owned = agents.map(agent => {
     const id = agentKey(agent), saved = agentData?.get(id);
     const rows = (saved?.owned || []).map(skill => {
       const data = `data-agent-id="${attr(id)}" data-id="${attr(skill.name)}" ${off}`;
-      return patternListRow(html(skill.name), html(skill.description || ""), `<button type="button" data-action="owned-share" ${data}>Move to shared</button><button type="button" data-action="owned-delete" data-confirm="skill ${attr(skill.name)}" ${data}>Delete</button>`, `data-owned-skill="${attr(skill.name)}"`);
+      const actions = `<button type="button" data-action="owned-share" ${data}>Move to shared</button><button type="button" data-action="owned-delete" data-confirm="skill ${attr(skill.name)}" ${data}>Delete</button>`;
+      return renderSkillRow({ ...skill, key: ownedPrefix + skill.name, owned: true }, agent, context, actions, `data-owned-skill="${attr(skill.name)}"`);
     }).join("");
     const issue = saved?.ownedError ? errorMarkup(saved.ownedError, "owned-skills") : "";
     return (rows ? originHeading(`Written by ${agent.name}`, html) + rows : "") + issue;

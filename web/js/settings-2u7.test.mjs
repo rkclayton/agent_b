@@ -27,7 +27,7 @@ const store = {
   ],
   tools: [{ name: "visualization", description: "Plot recorded data" }],
 };
-const row = (page, name) => page.split('class="settings-pattern-list-row"').find(part => part.includes(`-skill="${name}"`)) || "";
+const row = (page, name) => page.split('class="settings-capability-row"').find(part => part.includes(`-skill="${name}"`)) || "";
 
 test("an added skill can be removed and a shipped one cannot", () => {
   const page = renderSkillsGroup({ ...helpers, store });

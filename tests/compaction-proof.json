@@ -1,11 +1,11 @@
 {
-  "date": "2026-12-30",
+  "date": "2026-12-31",
   "build": {
-    "tag": "v1.97.0",
-    "commit": "29afe916d7067f388090450a9a59b7b30f22bed7",
-    "dirty": true
+    "tag": "v1.102.2",
+    "commit": "bef9e271fe43df1b9d87b6bba666c7d2c6fd6343",
+    "dirty": false
   },
-  "source_hash": "23324cfef861be8936196dc0ba19c1fec1859aa784ef2bed2766390b2827d75b",
+  "source_hash": "203a60eafe1a3fb83b41cfaabd19c1fefaa133152e85d7e60b271184e674217b",
   "runs": [
     {
       "connection": "stand-in model",
@@ -14,22 +14,22 @@
       "run": "fresh",
       "compactions": [
         {
-          "before": 25319,
-          "fixed_prompt_before": 2772,
-          "after": 15971,
-          "fixed_prompt_after": 2772
+          "before": 25366,
+          "fixed_prompt_before": 2819,
+          "after": 16013,
+          "fixed_prompt_after": 2819
         },
         {
-          "before": 20083,
-          "fixed_prompt_before": 2775,
-          "after": 13892,
-          "fixed_prompt_after": 2770
+          "before": 20125,
+          "fixed_prompt_before": 2822,
+          "after": 13934,
+          "fixed_prompt_after": 2817
         },
         {
-          "before": 26272,
-          "fixed_prompt_before": 2777,
-          "after": 13917,
-          "fixed_prompt_after": 2746
+          "before": 26314,
+          "fixed_prompt_before": 2824,
+          "after": 13961,
+          "fixed_prompt_after": 2793
         }
       ],
       "excluded_budget_rows": 6,
@@ -50,22 +50,22 @@
       "run": "typed-continue",
       "compactions": [
         {
-          "before": 25362,
-          "fixed_prompt_before": 2774,
-          "after": 15378,
-          "fixed_prompt_after": 2775
+          "before": 25409,
+          "fixed_prompt_before": 2820,
+          "after": 15425,
+          "fixed_prompt_after": 2822
         },
         {
-          "before": 19490,
-          "fixed_prompt_before": 2778,
-          "after": 14090,
-          "fixed_prompt_after": 2779
+          "before": 19537,
+          "fixed_prompt_before": 2825,
+          "after": 14132,
+          "fixed_prompt_after": 2825
         },
         {
-          "before": 26470,
-          "fixed_prompt_before": 2785,
-          "after": 13869,
-          "fixed_prompt_after": 2748
+          "before": 26512,
+          "fixed_prompt_before": 2832,
+          "after": 13911,
+          "fixed_prompt_after": 2795
         }
       ],
       "excluded_budget_rows": 6,
@@ -86,22 +86,22 @@
       "run": "Continue",
       "compactions": [
         {
-          "before": 25362,
-          "fixed_prompt_before": 2774,
-          "after": 15378,
-          "fixed_prompt_after": 2775
+          "before": 25409,
+          "fixed_prompt_before": 2820,
+          "after": 15425,
+          "fixed_prompt_after": 2822
         },
         {
-          "before": 19490,
-          "fixed_prompt_before": 2778,
-          "after": 14090,
-          "fixed_prompt_after": 2779
+          "before": 19537,
+          "fixed_prompt_before": 2825,
+          "after": 14132,
+          "fixed_prompt_after": 2825
         },
         {
-          "before": 26470,
-          "fixed_prompt_before": 2785,
-          "after": 13869,
-          "fixed_prompt_after": 2748
+          "before": 26512,
+          "fixed_prompt_before": 2832,
+          "after": 13911,
+          "fixed_prompt_after": 2795
         }
       ],
       "excluded_budget_rows": 6,
@@ -122,22 +122,22 @@
       "run": "queued-message",
       "compactions": [
         {
-          "before": 21117,
-          "fixed_prompt_before": 2766,
-          "after": 15211,
-          "fixed_prompt_after": 2769
+          "before": 21164,
+          "fixed_prompt_before": 2813,
+          "after": 15258,
+          "fixed_prompt_after": 2815
         },
         {
-          "before": 19323,
-          "fixed_prompt_before": 2772,
-          "after": 15909,
-          "fixed_prompt_after": 2770
+          "before": 19370,
+          "fixed_prompt_before": 2819,
+          "after": 15951,
+          "fixed_prompt_after": 2817
         },
         {
-          "before": 20021,
-          "fixed_prompt_before": 2772,
-          "after": 11901,
-          "fixed_prompt_after": 2769
+          "before": 20063,
+          "fixed_prompt_before": 2819,
+          "after": 11943,
+          "fixed_prompt_after": 2815
         }
       ],
       "excluded_budget_rows": 4,
@@ -158,16 +158,16 @@
       "run": "prune+summary",
       "compactions": [
         {
-          "before": 18951,
-          "fixed_prompt_before": 2761,
-          "after": 7708,
-          "fixed_prompt_after": 2727
+          "before": 18998,
+          "fixed_prompt_before": 2808,
+          "after": 7750,
+          "fixed_prompt_after": 2773
         },
         {
-          "before": 18951,
-          "fixed_prompt_before": 2761,
-          "after": 7708,
-          "fixed_prompt_after": 2727
+          "before": 18998,
+          "fixed_prompt_before": 2808,
+          "after": 7750,
+          "fixed_prompt_after": 2773
         }
       ],
       "excluded_budget_rows": 3,

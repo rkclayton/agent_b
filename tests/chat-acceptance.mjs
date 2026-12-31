@@ -855,9 +855,9 @@ const treeAction = (body) => page.evaluate(async (value) => {
 }, body);
 
 async function verifyChatFolders(sessionID) {
-  const recent = page.locator(".chat-list-group.recent");
-  const row = recent.locator(`.chat-list-row[data-session="${sessionID}"]`);
-  await recent.locator(`.chat-list-folder[data-folder="default"] .chat-list-row[data-session="${sessionID}"]`).waitFor({ state: "visible" });
+  const folders = page.locator(".chat-list > .chat-list-folder");
+  const row = folders.locator(`.chat-list-row[data-session="${sessionID}"]`);
+  await page.locator(`.chat-list > .chat-list-folder[data-folder="default"] .chat-list-row[data-session="${sessionID}"]`).waitFor({ state: "visible" });
   await page.getByRole("button", { name: "File", exact: true }).click();
   assert.equal(await page.getByRole("menuitem", { name: "New category", exact: true }).count(), 0);
   await page.keyboard.press("Escape");
@@ -1374,7 +1374,7 @@ if (realModel) {
     await page.goto(`http://127.0.0.1:${appPort}/chat?session=${migrated.id}`);
     // item 346: the sidebar groups by working folder and category, not by where
     // the chat is stored; a chat moved in Explorer keeps its row and identity
-    const explorerRow = page.locator(`.chat-list-group.recent .chat-list-row[data-session="${migrated.id}"]`);
+    const explorerRow = page.locator(`.chat-list > .chat-list-folder .chat-list-row[data-session="${migrated.id}"]`);
     await explorerRow.waitFor({ state: "visible" });
     await openSettings();
     assert.equal(await clickText(".settings-nav button", "Storage"), true);
@@ -1841,7 +1841,7 @@ if (realModel) {
   await page.locator(`.chat-list-row[data-session="${sessionID}"]`).hover();
   await page.locator(`.chat-list-row[data-session="${sessionID}"] .chat-list-more`).click();
   await page.locator(`.chat-list-row[data-session="${sessionID}"] .chat-list-row-menu`).waitFor({ state: "visible" });
-  assert.deepEqual(await page.locator('.chat-list-group.recent .chat-list-row.selected .chat-list-row-menu > button').allInnerTexts(), ["Rename", "Pin", "Open file location", "Archive", "Delete"]);
+  assert.deepEqual(await page.locator('.chat-list > .chat-list-folder .chat-list-row.selected .chat-list-row-menu > button').allInnerTexts(), ["Rename", "Pin", "Open file location", "Archive", "Delete"]);
   await captureWithMasks(page, join(baselineDirectory, "tab-menu-open.png"));
   await openPanel("activity", sessionID);
   const finished = (await state()).sessions[sessionID].run;

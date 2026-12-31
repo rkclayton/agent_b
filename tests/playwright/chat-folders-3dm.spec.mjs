@@ -118,10 +118,10 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
   await expect(folderMenu.getByRole("button", { name: /Beta/ })).toBeVisible();
   await expect(folderMenu.getByRole("button", { name: /Legacy category/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  const folders = page.locator(".chat-list-group.recent .chat-list-folder");
+  const folders = page.locator(".chat-list > .chat-list-folder");
   await expect(folders).toHaveCount(5);
   expect(await folders.evaluateAll(rows => rows.map(row => row.dataset.folder))).toEqual([defaultKey, ...headings.keys()]);
-  await expect(page.locator('.recent [data-session="alpha"] .chat-list-working > i')).toHaveCount(3);
+  await expect(page.locator('.chat-list > .chat-list-folder [data-session="alpha"] .chat-list-working > i')).toHaveCount(3);
   await expect(page.locator('[data-session="beta"] .chat-list-needs')).toHaveText("needs you");
   await expect(page.locator('[data-session="beta"] .chat-list-working')).toHaveCount(0);
   for (const width of [390, 1280]) {
@@ -154,8 +154,8 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
     await page.screenshot({ path: info.outputPath(`folders-${width}.png`) });
   }
 
-  const newIn = key => page.locator(`.chat-list-group.recent .chat-list-folder[data-folder="${key}"] > summary .chat-list-folder-new`);
-  const selectChat = id => page.locator(`.chat-list-group.recent [data-session="${id}"] .chat-list-name`).click();
+  const newIn = key => page.locator(`.chat-list > .chat-list-folder[data-folder="${key}"] > summary .chat-list-folder-new`);
+  const selectChat = id => page.locator(`.chat-list > .chat-list-folder [data-session="${id}"] .chat-list-name`).click();
   await expect(page.locator('.chat-list-group[data-category="pinned"]')).toBeVisible();
   await expect(page.getByText("Legacy category", { exact: true })).toHaveCount(0);
   await expect(folders.filter({ hasText: "Empty" })).toContainText("No chats yet");

@@ -10,7 +10,7 @@ const evidence = process.env.AGENTB_EVIDENCE_DIR || "test-results/2qz-evidence";
 const chatsEvidence = process.env.AGENTB_2XS_EVIDENCE_DIR || "logs/evidence/rel-1.62.199/captures";
 const searchEvidence = process.env.AGENTB_2XU_EVIDENCE_DIR || "logs/evidence/rel-1.62.200/captures";
 
-test("Recent and the virtualized Chats window open search and act on several chats 2xs", async ({ browser }) => {
+test("The folder list and the virtualized Chats window open search and act on several chats 2xs", async ({ browser }) => {
   test.setTimeout(90000);
   await mkdir(chatsEvidence, { recursive: true });
   await mkdir(searchEvidence, { recursive: true });
@@ -21,7 +21,7 @@ test("Recent and the virtualized Chats window open search and act on several cha
   const context=await browser.newContext({viewport:{width:1280,height:860}}); await context.addInitScript(({data})=>{ sessionStorage.setItem("agentb.selection",JSON.stringify({agent_id:"agent_b",session_id:"chat-0",surface:{kind:"chat",key:"chat-0"}})); class Events{constructor(){this.listeners=new Map;setTimeout(()=>{const e={data:JSON.stringify({type:"snapshot",data})};for(const f of this.listeners.get("snapshot")||[])f(e)})}addEventListener(t,f){this.listeners.set(t,[...(this.listeners.get(t)||[]),f])}close(){}} globalThis.EventSource=Events;globalThis.chrome={webview:{}};},{data:snapshot()});
   const page=await context.newPage(); await page.route("**/*",async(route)=>{const req=route.request(),url=new URL(req.url());if(url.pathname==="/chat")return route.fulfill({contentType:"text/html",body:indexHTML});if(url.pathname==="/api/state")return route.fulfill({contentType:"application/json",body:JSON.stringify(snapshot())});if(url.pathname==="/api/chats/tree"){if(req.method()==="POST"){const body=req.postDataJSON();if(body.action==="move")tree.chats.find((row)=>row.id===body.id).folder=body.folder;if(body.action==="category-assign"){const row=tree.chats.find((item)=>item.id===body.id);row.categories=[...new Set([...(row.categories||[]).filter((id)=>id!==body.from),...(body.to?[body.to]:[])])];}}return route.fulfill({contentType:"application/json",body:JSON.stringify(tree)});}if(url.pathname==="/api/chats/search"){const q=url.searchParams.get("q");if(q==="stale-one")await new Promise((resolve)=>setTimeout(resolve,450));if(q==="stale-two")await new Promise((resolve)=>setTimeout(resolve,10));const matches=q==="alp"?[{id:"chat-0",name:"Alpha 0",line:"duplicate alpha line",message_id:"m0",archived:false},{id:"chat-10",name:"Chat 10",line:"the alpha phrase inside this chat",message_id:"m10",archived:true}]:q==="stale-one"?[{id:"chat-11",name:"Old answer",line:"stale-one",message_id:"old",archived:false}]:q==="stale-two"?[{id:"chat-12",name:"New answer",line:"stale-two",message_id:"new",archived:false}]:[];return route.fulfill({contentType:"application/json",body:JSON.stringify({matches})});}const match=url.pathname.match(/^\/api\/sessions\/([^/]+)$/);if(match&&req.method()==="DELETE"){delete sessions[match[1]];tree.chats=tree.chats.filter((row)=>row.id!==match[1]);return route.fulfill({contentType:"application/json",body:"{}"});}if(url.pathname.startsWith("/api/"))return route.fulfill({contentType:"application/json",body:"{}"});return route.fulfill({path:webRoot+url.pathname.replace(/^\/static\//,"")});});
   await page.goto("http://localhost:59999/chat?setup=skip&session=chat-0",{waitUntil:"domcontentloaded"});
-  await expect(page.locator(".chat-list-group.recent .chat-list-row")).toHaveCount(20); await expect(page.getByRole("button",{name:"View all",exact:true})).toBeVisible();
+  await expect(page.locator(".chat-list > .chat-list-folder .chat-list-row")).toHaveCount(20); await expect(page.getByRole("button",{name:"View all",exact:true})).toBeVisible();
   for (const [name,width,height] of [["wide",1280,860],["medium",800,620],["narrow",390,700]]) { await page.setViewportSize({width,height}); await page.screenshot({path:join(chatsEvidence,`2xs-list-${name}.png`)}); }
   await page.setViewportSize({width:1280,height:860});
   const opened=await page.evaluate(()=>{performance.mark("chats-open-start");document.querySelector(".chat-list-search").click();return new Promise((resolve)=>requestAnimationFrame(()=>resolve(performance.now()-performance.getEntriesByName("chats-open-start").at(-1).startTime)));}); console.log(`2xs Chats open ${opened.toFixed(1)} ms`); expect(opened).toBeLessThan(200);
@@ -278,8 +278,6 @@ test("39d sidebar folder disclosures and 736 workspace moves", async ({ browser 
   try {
     const invoices = heading("Invoices");
     const garden = heading("Garden");
-    const recent = page.locator(".chat-list-group.recent > summary");
-    await expect(recent.locator(".chat-list-icon-tile > .icon-clock")).toBeVisible();
     await expect(invoices).toHaveAttribute("aria-expanded", "true");
     await invoices.locator(".chat-list-folder-name").click();
     await expect(invoices).toHaveAttribute("aria-expanded", "false");

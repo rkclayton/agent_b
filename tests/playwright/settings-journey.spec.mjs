@@ -2633,11 +2633,11 @@ test("3di New chat opens its own folder and folder-row buttons open projects (3d
     for (const folder of projects) {
       picked = folder;
       const project = await create(picker, folder);
-      await expect(page.locator(`.chat-list-group.recent [data-session="${project}"].selected`)).toBeVisible();
+      await expect(page.locator(`.chat-list > .chat-list-folder [data-session="${project}"].selected`)).toBeVisible();
     }
     const first = await create(newChat, own);
     await sendTurn(first);
-    const folders = page.locator(".chat-list-group.recent .chat-list-folder");
+    const folders = page.locator(".chat-list > .chat-list-folder");
     for (const [width, height] of [[390, 720], [1280, 860]]) {
       await page.setViewportSize({ width, height });
       for (const label of ["Studio", "Workshop", "Default"]) {
@@ -2651,7 +2651,7 @@ test("3di New chat opens its own folder and folder-row buttons open projects (3d
     }
     await folders.locator("summary").filter({ hasText: "Studio" }).hover();
     const project = await create(folders.getByRole("button", { name: "New chat in Studio", exact: true }), projects[0]);
-    await expect(page.locator(`.chat-list-group.recent [data-session="${project}"].selected`)).toBeVisible();
+    await expect(page.locator(`.chat-list > .chat-list-folder [data-session="${project}"].selected`)).toBeVisible();
     await page.reload();
     expect(await create(newChat, own)).not.toBe(first);
   } finally {

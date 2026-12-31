@@ -182,6 +182,10 @@ function createShell(options = {}) {
   try { panel = { ...panel, ...JSON.parse(localStorage.getItem(panelKey) || "{}") }; } catch {}
   if (!Array.isArray(panel.closedGroups)) panel.closedGroups = [];
   const savePanel = () => { try { localStorage.setItem(panelKey, JSON.stringify(panel)); } catch {} };
+  if (panel.closedGroups.includes("recent")) {
+    panel.closedGroups = panel.closedGroups.filter(key => key !== "recent");
+    savePanel();
+  }
   const applyPanel = () => {
     document.documentElement.style.setProperty("--chat-list-width", `${panel.width}px`);
     document.body.classList.toggle("chat-list-hidden", panel.hidden);
@@ -673,17 +677,16 @@ function createShell(options = {}) {
       };
       return [more, menu];
     };
-    const section = (key, name, icon, place, extra = []) => {
-      const details = document.createElement("details"); details.className = `chat-list-group ${place === "recent" ? "root recent" : "category"}`; details.dataset.group = key; details.open = !closedGroups.has(key);
-      if (place !== "recent") details.dataset.category = place;
+    const pinnedSection = (category) => {
+      const key = `category:${category.id}`;
+      const details = document.createElement("details"); details.className = "chat-list-group category";
+      details.dataset.group = key; details.dataset.category = category.id; details.open = !closedGroups.has(key);
       const heading = document.createElement("summary"); heading.className = "chat-list-group-name";
-      const label = node("span", "chat-list-folder-name"); label.textContent = name;
-      const glyph = shapeIcon(icon);
-      const tile = place === "recent" ? node("span", "chat-list-icon-tile") : null;
-      if (tile) tile.append(glyph);
-      heading.append(tile || glyph, label);
+      const label = node("span", "chat-list-folder-name"); label.textContent = category.name;
+      const arrow = shapeIcon("chevron"); arrow.classList.add("chat-list-group-arrow");
+      heading.append(shapeIcon("pin"), label, arrow);
       bindGroupToggle(details, heading);
-      details.append(heading, ...extra.filter((item) => item.classList.contains("shell-menu"))); chatList.append(details); return details;
+      details.append(heading); chatList.append(details); return details;
     };
     const folderRow = (item, place, parent) => {
       const key = `${place}:${item.key}`;
@@ -870,11 +873,10 @@ function createShell(options = {}) {
           !archived.has(chat.id) && (chat.origin === "scheduled" || scheduleSummary(chat.id).count)) renderRow(chat, chatList, "recent", true);
       }
     } else {
-      const recent = section("recent", "Recent", "clock", "recent");
-      fill(recent, arranged.recentGroups, "recent");
+      fill(chatList, arranged.recentGroups, "recent");
     }
     for (const category of listMode ? [] : arranged.categories) {
-      const group = section(`category:${category.id}`, category.name, "pin", category.id);
+      const group = pinnedSection(category);
       for (const chat of category.chats) renderRow(chat, group, category.id, true);
     }
      chatList.append(viewAll);
@@ -1100,8 +1102,8 @@ function createShell(options = {}) {
       chosenModel = "";
       newRecentChatID = result.session.id;
       const folderGroup = `recent:${folder ? folderKey(folder) : "default"}`;
-      if (panel.closedGroups.includes(folderGroup) || panel.closedGroups.includes("recent")) {
-        panel.closedGroups = panel.closedGroups.filter(key => key !== folderGroup && key !== "recent");
+      if (panel.closedGroups.includes(folderGroup)) {
+        panel.closedGroups = panel.closedGroups.filter(key => key !== folderGroup);
         savePanel();
       }
       setSelection(agentID, result.session.id);
@@ -1261,7 +1263,6 @@ function iconButton(kind, title, className) {
 	: kind === "page-plus" ? ["M5 3.5h9l5 5v12H5zM14 3.5v5h5", "M12 11v6M9 14h6"]
 	: kind === "menu" ? ["M4 6h16M4 12h16M4 18h16"]
 	: kind === "plus" ? ["M12 5v14M5 12h14"]
-    : kind === "chevron" ? ["M7 10l5 5 5-5"]
     : kind === "search" ? ["M17 17l3 3", "M15.5 15.5a6 6 0 1 1 0-9 6 6 0 0 1 0 9"]
     : ["M5 19l3.5-.8L19 6.7 16.3 4 5.8 15.5z", "M14.8 5.5l2.7 2.7"]);
   for (const shape of paths) {
@@ -1279,6 +1280,7 @@ const iconPaths = {
   archive: ["M4 5h16v4H4zM6 9v10h12V9M10 13h4"],
   camera: ["M4 7h4l2-3h4l2 3h4v12H4z", "M15.5 13a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0z"],
   pin: ["M9 3.5h6M10 3.5v6l-3 3.5h10l-3-3.5v-6", "M12 13v7.5"],
+  chevron: ["M7 10l5 5 5-5"],
   tag: ["M3.5 4h8.5l8.5 8.5-8 8-9-9z", "M8 7.5h.01"],
   "tag-plus": ["M3.5 4h7l8 8-7 7-8-8z", "M7.5 7.5h.01", "M19 2.5v5M16.5 5h5"],
   folder: ["M3.5 6.5h6l2 2h9v10h-17z"],

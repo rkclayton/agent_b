@@ -38,9 +38,8 @@ export function folderGroups(chats, metadata = new Map(), includeBase = false) {
   return items;
 }
 
-// The sidebar: Recent (automatic, by turn activity), then each category —
-// Pinned only while it holds chats. Category membership never removes a chat
-// from Recent.
+// The sidebar shows folders by turn activity, then Pinned while it holds chats.
+// Pinning a chat keeps it in its folder.
 export function arrangeChats(sessions = {}, tree = {}, newRecentChatID = "") {
   const metadata = new Map((tree.chats || []).map((chat) => [chat.id, chat]));
   const chats = Object.values(sessions).filter((chat) => chat && chat.role === "b" && !metadata.get(chat.id)?.archived).sort(recentFirst);
@@ -77,8 +76,7 @@ export function arrangeChats(sessions = {}, tree = {}, newRecentChatID = "") {
   return { recent, recentGroups, categories };
 }
 
-// A row's menu: from Recent a chat is added to a category; inside one it is
-// moved or removed. Rename, Archive and Delete stay.
+// A row's menu can pin or unpin a chat from either location.
 export const menuLabels = (pinned = false) => [
   "Rename", pinned ? "Unpin" : "Pin",
   "Open file location", "Archive", "Delete",

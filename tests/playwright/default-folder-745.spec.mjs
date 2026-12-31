@@ -60,7 +60,7 @@ test("Default names the built-in folder and distinguishes a project named Defaul
     await expect(move).toContainText("Default · Projects");
     await expect(move).not.toContainText("Files stay in the original project folder.");
     await page.keyboard.press("Escape");
-    await page.locator('.recent [data-session="project-chat"] .chat-list-name').click();
+    await page.locator('.chat-list > .chat-list-folder [data-session="project-chat"] .chat-list-name').click();
     await expect(line).toHaveAccessibleName("Folder: Default · Projects");
     await line.click();
     await menu.getByRole("button", { name: "Default", exact: true }).click();
@@ -73,8 +73,9 @@ test("Default names the built-in folder and distinguishes a project named Defaul
     if (process.env.AGENTB_DEFAULT_SITE_CAPTURE) {
       const website = await open({ width: 1920, height: 1200 }, 2);
       await expect(website.locator(".chat-list-folder > summary .chat-list-folder-name").first()).toHaveText("Default");
-      await website.locator('.recent [data-session="default-chat"]').hover();
-      await website.locator('.recent [data-session="default-chat"] .chat-list-more').click();
+      const row = website.locator('.chat-list > .chat-list-folder [data-session="default-chat"]');
+      await row.hover();
+      await row.locator(".chat-list-more").click();
       await expect(website.locator(".chat-list-row-menu:not([hidden])")).toBeVisible();
       await website.screenshot({ path: `${process.env.AGENTB_DEFAULT_SITE_CAPTURE}/help-chat-menu-1920-2x.png` });
     }

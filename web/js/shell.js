@@ -1329,6 +1329,24 @@ function createShell(options = {}) {
     if (event.type === "snapshot" || event.type === "chat.list.loaded") refreshRobotActivity();
     render(["snapshot", "chat.list.loaded", "selection.changed", "config.changed"].includes(event.type));
   });
+  async function chooseChatWorkspace(session, folder, anchor, showIssue, picked) {
+    if (creatingChat) {
+      const created = await creatingChat;
+      if (created?.id && created.id === store.selection.session_id) session = created;
+    }
+    if (!session) return createChat("agent_b", null, folder.path, showIssue);
+    if (session.id !== store.selection.session_id) return;
+    const reportIssue = reason => showIssue(reason, session.id);
+    if (picked) {
+      try {
+        const registered = await api("/api/repositories", { path: folder.path });
+        const path = registered.repo || folder.path;
+        folder = { path, key: folderKey(path), label: folderLabel(path) };
+      } catch (error) { reportIssue(error.message); return; }
+    }
+    if (session.id === store.selection.session_id) await moveChatWorkspace(session, folder, anchor, true, reportIssue);
+  }
+
   return {
     render,
     report,
@@ -1348,23 +1366,7 @@ function createShell(options = {}) {
     },
     refreshChats: refreshChatTree,
     workspaceFolders: () => arrangeChats(store.sessions, chatTree, newRecentChatID).recentGroups,
-    async chooseChatWorkspace(session, folder, anchor, showIssue, picked) {
-      if (creatingChat) {
-        const created = await creatingChat;
-        if (created?.id && created.id === store.selection.session_id) session = created;
-      }
-      if (!session) return createChat("agent_b", null, folder.path, showIssue);
-      if (session.id !== store.selection.session_id) return;
-      const reportIssue = reason => showIssue(reason, session.id);
-      if (picked) {
-        try {
-          const registered = await api("/api/repositories", { path: folder.path });
-          const path = registered.repo || folder.path;
-          folder = { path, key: folderKey(path), label: folderLabel(path) };
-        } catch (error) { reportIssue(error.message); return; }
-      }
-      if (session.id === store.selection.session_id) await moveChatWorkspace(session, folder, anchor, true, reportIssue);
-    },
+    chooseChatWorkspace,
   };
 }
 

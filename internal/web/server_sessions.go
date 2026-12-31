@@ -25,6 +25,17 @@ import (
 func (s *Server) sessions(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
+		if before := r.URL.Query().Get("before"); before != "" {
+			rows := s.currentChatList("-", "")
+			page, next, valid := deviceChatPage(rows, "", before, desktopSessionPage)
+			if !valid {
+				writeError(w, http.StatusBadRequest, "Invalid chat list cursor.", "before")
+				return
+			}
+			s.decorateChatList(page)
+			writeJSON(w, http.StatusOK, map[string]any{"sessions": s.desktopFirstScreenSessions(page, "-"), "next": next})
+			return
+		}
 		values := []projection.Snapshot{}
 		if s.projector != nil && s.writers != nil {
 			projected, err := s.projector.Snapshot(s.writers.SessionCursors())

@@ -190,9 +190,22 @@ func withPhoneLastSaid(value projection.Snapshot) projection.Snapshot {
 }
 
 func (s *Server) openingSnapshot(sessions map[string]projection.Snapshot, replay bool) map[string]any {
+	return s.openingSnapshotFor(sessions, replay, "")
+}
+
+const desktopSessionPage = 32
+
+func (s *Server) openingSnapshotFor(sessions map[string]projection.Snapshot, replay bool, selected string) map[string]any {
 	s.decorateChatList(sessions)
-	result := s.snapshotWithSessions(s.firstScreenSessions(sessions, "-"), replay)
+	next := ""
+	if !replay {
+		sessions, next, _ = deviceChatPage(sessions, selected, "", desktopSessionPage)
+	}
+	result := s.snapshotWithSessions(s.desktopFirstScreenSessions(sessions, "-"), replay)
 	result["incremental"] = true
+	if next != "" {
+		result["sessions_next"] = next
+	}
 	return result
 }
 
@@ -501,7 +514,15 @@ func (s *Server) stateReply(c caller, selected string) reply {
 			snapshot["folders"] = folders.Names
 			snapshot["folder_paths"] = folders.Paths
 		} else {
-			snapshot = s.snapshotWithSessions(s.desktopFirstScreenSessions(sessions, selected), false)
+			if selected == "" {
+				selected = projector.DefaultChatID()
+			}
+			page, cursor, _ := deviceChatPage(sessions, selected, "", desktopSessionPage)
+			snapshot = s.snapshotWithSessions(s.desktopFirstScreenSessions(page, selected), false)
+			if cursor != "" {
+				snapshot["sessions_next"] = cursor
+				snapshot["incremental"] = true
+			}
 		}
 	} else {
 		snapshot = s.snapshotWithSessions(map[string]projection.Snapshot{}, false)
@@ -672,7 +693,7 @@ func (s *Server) projectionSSE(w http.ResponseWriter, r *http.Request, flusher h
 		return
 	}
 	defer unsubscribeProjection()
-	opening := s.openingSnapshot(sessions, false)
+	opening := s.openingSnapshotFor(sessions, false, r.URL.Query().Get("session"))
 	activities := make(map[string]string, len(sessions))
 	for id, snapshot := range sessions {
 		activities[id] = snapshot.LastActivity

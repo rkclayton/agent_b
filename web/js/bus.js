@@ -27,6 +27,7 @@ const chatIndexes = new WeakMap();
 const historyLoads = new Map();
 const historyReplacements = new Map();
 const projectionLoads = new Map();
+let sessionPages;
 export const historyWindowEntries = 350;
 function indexChat(session) {
   const index = new Map((session?.chat || []).map((entry, at) => [entry.key || entry.id || entry.name, at]));
@@ -100,6 +101,7 @@ export function reduce(event) {
     applyBackground(store.config.background_color);
     notify(event);
     loadSelectedHistory(store.sessions[store.selection.session_id]);
+    loadSessionPages(data.sessions_next, data.incremental);
     return;
   }
   if (event.type === "projection.patch") {
@@ -171,6 +173,38 @@ export function reduce(event) {
     applyBackground(store.config.background_color);
   }
   notify(event);
+}
+
+// Older list rows arrive after the opening view. Existing rows may have
+// received live patches or a history page while this request was in flight.
+function loadSessionPages(next, incremental) {
+  if (!next) {
+    if (!incremental) sessionPages?.abort();
+    return;
+  }
+  sessionPages?.abort();
+  const controller = new AbortController();
+  sessionPages = controller;
+  void (async () => {
+    let added = false;
+    while (next && !controller.signal.aborted) {
+      const cursor = next;
+      const page = await api(`/api/sessions?before=${encodeURIComponent(cursor)}`, undefined, "GET", { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      for (const [id, row] of Object.entries(page.sessions || {})) {
+        if (store.sessions[id]) continue;
+        store.sessions[id] = row;
+        added = true;
+      }
+      next = page.next === cursor ? "" : page.next;
+    }
+    if (added && !controller.signal.aborted) notify({ type: "chat.list.loaded" });
+  })().catch(error => {
+    if (!controller.signal.aborted) {
+      notify({ type: "chat.list.loaded" });
+      console.error("Could not load the rest of the chat list.", error);
+    }
+  });
 }
 
 function applyProjectionPatch(patch) {
@@ -522,7 +556,10 @@ export async function api(path, body, method = "POST", requestOptions = {}) {
 
 let reconnected = false;
 const eventSearch = typeof location === "undefined" ? "" : location.search;
-const eventURL = new URLSearchParams(eventSearch).get("instant") === "1" ? "/api/events?instant=1" : "/api/events";
+const eventQuery = new URLSearchParams();
+if (new URLSearchParams(eventSearch).get("instant") === "1") eventQuery.set("instant", "1");
+if (store.selection.session_id) eventQuery.set("session", store.selection.session_id);
+const eventURL = eventQuery.size ? `/api/events?${eventQuery}` : "/api/events";
 navigationEventSourceConstructed();
 const source = new EventSource(windowPath(eventURL));
 source.onopen = () => {

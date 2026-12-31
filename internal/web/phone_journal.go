@@ -304,7 +304,7 @@ func (j *phoneJournal) request(req appRequestUnit, answer []byte, started time.T
 			return
 		}
 		read = true
-	case "chat.create", "chat.move", "chat.rename", "chat.delete", "chat.delete.all", "chat.archive", "chat.unarchive", "chat.permissions", "chat.close", "chat.reopen", "chat.retry", "message", "approve", "stop", "chat.folder.add", "chat.folder.remove", "chat.folder.browse", "phone.folder.list", "phone.file.send", "phone.setting.set", "chat.attachment.upload", "chat.mirror", "chat.mirror.take", "capture.remove", "capture.send", "capture.batch.deliver", "capture.review", "task.save", "task.remove", "task.run", "place.event", "network.answer", "model.start", "model.stop", "skill.author", "clipboard.set", "photo.answer", "tool":
+	case "chat.create", "chat.move", "chat.rename", "chat.delete", "chat.delete.all", "chat.archive", "chat.unarchive", "chat.permissions", "chat.agent", "chat.close", "chat.reopen", "chat.retry", "message", "approve", "stop", "chat.folder.add", "chat.folder.remove", "chat.folder.browse", "phone.folder.list", "phone.file.send", "phone.setting.set", "chat.attachment.upload", "chat.mirror", "chat.mirror.take", "capture.remove", "capture.send", "capture.batch.deliver", "capture.review", "task.save", "task.remove", "task.run", "place.event", "network.answer", "model.start", "model.stop", "skill.author", "clipboard.set", "photo.answer", "tool":
 	default:
 		return
 	}

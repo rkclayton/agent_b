@@ -923,6 +923,8 @@ app-message state includes safe `connections` plus compatibility `agents:[{id,na
 and `chat.create` accepts `{label?,agent_id?,connection_id?}`. `agent_id` selects the chat's agent and that agent's current connection.
 The legacy `connection_id` maps to the agent named by that connection; an unnamed connection uses `agent_b`.
 An unknown id is refused without creating a chat; `role` and `source_session_id` remain refused.
+A paired phone that receives `chat.agent/1` from `chat.open` can select a listed agent with `chat.agent {session_id,agent_id}`. The same chat update applies now (200) or at idle (202 pending). No local snapshot is returned.
+
 Item 2ws: each agents row also carries `tools:[{name,enabled}]` and, on `agent_b`, `read_only:true`; `tool` takes `{name,enabled}` with `agent_id` or `session_id`, and a toolset change publishes the session-less event `agent.tools` `{agent:<row>}`. Per-chat `tool.toggled` reports the effective state and whether the profile change is deferred for that chat. An HTTP response to a session-scoped tool change also reports `effective_enabled` and `deferred`.
 
 Item 2qk additively extends the chat list and paired-phone surface. Top-level state carries `folders:[path...]`.

@@ -52,7 +52,8 @@
     "capture.routes",
     "capture.batch.deliver",
     "capture.batch.status",
-    "chat.permissions"
+    "chat.permissions",
+    "chat.agent"
   ],
   "vectors": [
     {
@@ -2224,6 +2225,117 @@
       "bytes": "{\"body\":{\"permissions\":\"skip\",\"session_id\":\"s1\"},\"id\":\"perm-1\",\"kind\":\"response\",\"status\":200,\"v\":1}",
       "byte_length": 100,
       "sha256": "4c92bc7b8f1e69299f6502a403c8194e568a68919e6642b347e2007001b5efc2"
+    },
+    {
+      "name": "chat-agent-open",
+      "note": "Request support when opening an existing chat.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "open-agent",
+        "route": "chat.open",
+        "body": {
+          "session_id": "s1",
+          "accepts": [
+            "chat.agent/1"
+          ]
+        }
+      },
+      "bytes": "{\"body\":{\"accepts\":[\"chat.agent/1\"],\"session_id\":\"s1\"},\"id\":\"open-agent\",\"kind\":\"request\",\"route\":\"chat.open\",\"v\":1}",
+      "byte_length": 116,
+      "sha256": "9f684b4cd8745f5d7a59b4bda45026e2eb737662e62cb0ed8f1a468b00210782"
+    },
+    {
+      "name": "chat-agent-capability",
+      "note": "An older PC omits capabilities.",
+      "decoded": {
+        "v": 1,
+        "kind": "response",
+        "id": "open-agent",
+        "status": 200,
+        "body": {
+          "session_id": "s1",
+          "capabilities": [
+            "chat.agent/1"
+          ],
+          "patches": [],
+          "cursor": {
+            "generation": "g1",
+            "offset": 19
+          }
+        }
+      },
+      "bytes": "{\"body\":{\"capabilities\":[\"chat.agent/1\"],\"cursor\":{\"generation\":\"g1\",\"offset\":19},\"patches\":[],\"session_id\":\"s1\"},\"id\":\"open-agent\",\"kind\":\"response\",\"status\":200,\"v\":1}",
+      "byte_length": 169,
+      "sha256": "db02f000bb88b8d7374f19594e16c7b5eb8f3079b200cd9640d996e0c7cb8b21"
+    },
+    {
+      "name": "chat-agent",
+      "note": "Select a listed agent.",
+      "decoded": {
+        "v": 1,
+        "kind": "request",
+        "id": "agent-1",
+        "route": "chat.agent",
+        "body": {
+          "session_id": "s1",
+          "agent_id": "research"
+        }
+      },
+      "bytes": "{\"body\":{\"agent_id\":\"research\",\"session_id\":\"s1\"},\"id\":\"agent-1\",\"kind\":\"request\",\"route\":\"chat.agent\",\"v\":1}",
+      "byte_length": 109,
+      "sha256": "c9709ee413f7d1d427766e8d398cbc544ee86d4030c72e01f0f207b59ec2d469"
+    },
+    {
+      "name": "chat-agent-answer",
+      "note": "Agent changed now.",
+      "decoded": {
+        "v": 1,
+        "kind": "response",
+        "id": "agent-1",
+        "status": 200,
+        "body": {
+          "session_id": "s1",
+          "agent_id": "research"
+        }
+      },
+      "bytes": "{\"body\":{\"agent_id\":\"research\",\"session_id\":\"s1\"},\"id\":\"agent-1\",\"kind\":\"response\",\"status\":200,\"v\":1}",
+      "byte_length": 102,
+      "sha256": "683bcc750f057bfc44a552334a647826b209652f3489820dca37c9fb53f1523d"
+    },
+    {
+      "name": "chat-agent-pending",
+      "note": "The current run keeps its agent.",
+      "decoded": {
+        "v": 1,
+        "kind": "response",
+        "id": "agent-1",
+        "status": 202,
+        "body": {
+          "session_id": "s1",
+          "agent_id": "research",
+          "status": "pending"
+        }
+      },
+      "bytes": "{\"body\":{\"agent_id\":\"research\",\"session_id\":\"s1\",\"status\":\"pending\"},\"id\":\"agent-1\",\"kind\":\"response\",\"status\":202,\"v\":1}",
+      "byte_length": 121,
+      "sha256": "f602e7ba276c9876644add78de00cccd7759fc69da8ed91edf93e9b768be4d89"
+    },
+    {
+      "name": "chat-agent-refusal",
+      "note": "Closed chat.",
+      "decoded": {
+        "v": 1,
+        "kind": "response",
+        "id": "agent-1",
+        "status": 409,
+        "body": {
+          "error": "session is closed"
+        }
+      },
+      "bytes": "{\"body\":{\"error\":\"session is closed\"},\"id\":\"agent-1\",\"kind\":\"response\",\"status\":409,\"v\":1}",
+      "byte_length": 90,
+      "sha256": "a8de3697c0b4cbca938b40c69e918001a87b0aedbaadb7b6e772b30bee9224fc"
     },
     {
       "name": "chat-open-accepts-permissions",

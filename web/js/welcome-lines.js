@@ -116,6 +116,11 @@ export const WELCOME_LINES = [
   "The status page is down for maintenance.",
   "That cable was load-bearing.",
   "The build passed while you were looking away.",
+  "The USB plug took three tries again.",
+  "I named the branch before I knew the problem.",
+  "That fan just joined the meeting.",
+  "The printer has requested a paper trail.",
+  "A clean desk is a suspiciously large drawer.",
 ];
 
 const KEY = "agentb.welcome";

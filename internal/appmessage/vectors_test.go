@@ -386,6 +386,7 @@ func TestOnlyPublishedChatRoutesWereAddedAndTheRestStayRefused2my(t *testing.T) 
 	want = append(want, "phone.access", "phone.setting.set", "phone.folder.list", "phone.file.pull", "phone.file.send")
 	want = append(want, "capture.routes", "capture.batch.deliver", "capture.batch.status")
 	want = append(want, "chat.permissions" /* item 3bq */)
+	want = append(want, "chat.agent")
 	if len(file.Routes) != len(want) {
 		t.Fatalf("the route set is %v, want %v", file.Routes, want)
 	}

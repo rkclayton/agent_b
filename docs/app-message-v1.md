@@ -248,6 +248,7 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `chat.folder.add` | paired | `{path}` or `{parent,name}` — 200 `{folder,path}` |
 | `chat.folder.remove` | paired | `{folder}` — 200 `{folder}` |
 | `chat.open` | open one chat's phone stream | `{session_id,have?,accepts?}` — added 2026-10-13; `accepts` 2026-12-21 |
+| `chat.agent` | change one open chat’s agent | `{session_id,agent_id}` from the supplied agent list. Returns 200 with those two fields or 202 with `status:"pending"` added. |
 | `chat.permissions` | set one chat to ask or skip | `{session_id,permissions}` with `permissions` `ask` or `skip` — 200 `{session_id,permissions}`; 400 for any other mode (Contained is never set from a phone) or when policy locks it; 404 for no such chat. Only that chat; no standing grant. Added 2026-12-21 (item 3bq) |
 | `chat.history` | `GET /api/sessions/{session_id}/history` | `{session_id,before?}` — 50 older entries at a time |
 | `chat.list.page` | the next chats of the device's list | `{before,n?}` — added 2026-10-26 |
@@ -455,6 +456,9 @@ cursor or `null` after the last. Running and waiting chats are never in a page �
 `state` already sent them. A cursor this desktop did not give is `400`.
 
 The optional session `permissions` value is `ask` or `skip` (absent means ask). The desktop's permission choice is stored per chat; the local projection patch path is `/permissions`. Until phone clients admit that path, the PC omits it from their patch operations while continuing the cursor. The phone mutation route requires its own admitted contract.
+
+To discover agent selection, include `chat.agent/1` in the chat.open accepts list. Only an opening request with this word gets `capabilities:["chat.agent/1"]` in the answer body. If absent, hide the control. If an old PC refuses accepts, retry chat.open without it and omit agent selection. No other capability is implied.
+Use chat.agent only after seeing the word. The PC keeps the running agent and applies a pending choice at idle. The same change line appears as on the PC after a chat has started. Before the first message the initial choice stays quiet. Refusals have body.error, with 404 for a missing chat, 400 for an unknown agent or malformed request and 409 for a closed chat or a run starting during the change. See the six chat-agent vectors in [vectors-v1.json](../internal/appmessage/testdata/vectors-v1.json).
 
 `chat.open` takes `accepts:["permissions"]` from a phone whose reducer knows the `/permissions` patch path (the chat's `ask`, `skip` or `contained`); until a phone's latest `chat.open` lists it, that patch is left out of its stream, and an older PC answers the field with 400 (item 3bq). `chat.open` accepts `have:{generation,offset}` when the phone holds that chat. It answers `200` with either `{session_id,snapshot}` (the newest page) or `{session_id,patches:[…],cursor}` (every change after `have`). Patches are used only for the current generation, a cursor not ahead, and a smaller encoding than the snapshot; otherwise it snapshots. From the answer cursor onward only the newest opened chat's content patches are live; `{session_id:""}` makes none live. Other chats still send list activity, run state, rename, move, delete and creation. A device that never sends `chat.open` keeps the join, resume and all-chat patch stream unchanged.
 

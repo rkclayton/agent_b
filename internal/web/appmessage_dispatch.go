@@ -59,7 +59,7 @@ var appMessageRoutes = map[string]struct{}{
 	"capture.flows": {}, "capture.status": {}, "capture.routes": {}, "capture.batch.deliver": {},
 	"capture.batch.status": {}, "photo.answer": {}, "chat.attachment.upload": {}, "chat.history": {},
 	"capture.review": {}, "capture.review.photo": {},
-	"chat.list.page": {}, "chat.permissions": {}, "chat.mirror": {}, "chat.mirror.since": {},
+	"chat.list.page": {}, "chat.permissions": {}, "chat.agent": {}, "chat.mirror": {}, "chat.mirror.since": {},
 	"chat.mirror.take": {}, "skill.author": {}, "model.start": {}, "model.stop": {},
 	"phone.access": {}, "phone.setting.set": {}, "phone.folder.list": {}, "phone.file.pull": {},
 	"phone.file.send": {},
@@ -349,6 +349,8 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 	c := phoneCaller(deviceID, "")
 	body := request.Body
 	switch request.Route {
+	case "chat.agent":
+		return s.phoneChatAgent(c, body)
 	case "pocket.state":
 		if !decodePhoneFields(body, &struct{}{}) {
 			return problem(400, "invalid_body")
@@ -546,6 +548,54 @@ func (s *Server) phoneRoute(deviceID string, request appRequestUnit) reply {
 	return problem(http.StatusNotImplemented, "this desktop does not publish the route "+request.Route)
 }
 
+const chatAgentCapability = "chat.agent/1"
+
+// A paired phone can select an advertised agent, but cannot use the
+// general session update endpoint or obtain its full local snapshot.
+func (s *Server) phoneChatAgent(c caller, body json.RawMessage) reply {
+	var asked struct {
+		SessionID string `json:"session_id"`
+		AgentID   string `json:"agent_id"`
+	}
+	if !decodePhoneFields(body, &asked) || !phoneChatID(asked.SessionID) || strings.TrimSpace(asked.AgentID) == "" {
+		return problem(http.StatusBadRequest, "chat.agent needs session_id and agent_id")
+	}
+	if s.replay != nil {
+		return replayReply()
+	}
+	s.agentChangeMu.Lock()
+	defer s.agentChangeMu.Unlock()
+	item, ok := s.registry.Get(asked.SessionID)
+	if !ok {
+		return problem(http.StatusNotFound, "session not found")
+	}
+	// The PC also accepts historical aliases. Phones receive only stable IDs.
+	// Validate before a running chat can queue an invalid replacement.
+	agent, ok := s.ConfigSnapshot().Agent(asked.AgentID)
+	if !ok || agent.StableID() != asked.AgentID {
+		return problem(http.StatusBadRequest, "agent_id: unknown agent "+asked.AgentID)
+	}
+	if item.IsClosed() {
+		return problem(http.StatusConflict, "session is closed")
+	}
+	out := s.changeChat(c, asked.SessionID, chatChange{AgentID: &asked.AgentID})
+	response := map[string]string{"session_id": asked.SessionID, "agent_id": asked.AgentID}
+	switch out.status {
+	case http.StatusAccepted:
+		response["status"] = "pending"
+	case http.StatusOK:
+	default:
+		if message, ok := out.body.(map[string]string); ok {
+			switch reason := message["error"]; reason {
+			case "session not found", "session is running", "session is closed", "read-only history", "chat changed while selecting its agent or connection. Try again.":
+				return problem(out.status, reason)
+			}
+		}
+		return problem(out.status, "The agent could not be selected. Check its connection on the PC.")
+	}
+	return jsonReply(out.status, response)
+}
+
 // phoneState is the page's state read, for a phone: its list, or the one chat it names.
 func (s *Server) phoneState(c caller, selected string) reply {
 	started := time.Now()
@@ -590,6 +640,9 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 		}
 	}
 	answer := map[string]any{"session_id": sessionID}
+	if sessionID != "" && slices.Contains(accepts, chatAgentCapability) {
+		answer["capabilities"] = []string{chatAgentCapability}
+	}
 	if sessionID == "" {
 		answer["patches"], answer["cursor"] = []projection.Patch{}, projection.Cursor{}
 		if live != nil {

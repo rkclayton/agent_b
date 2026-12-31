@@ -98,8 +98,8 @@ export async function watchCredentialSignIn(name) {
 	}
 }
 
-export async function refreshBrokerStatus() {
-	try { settingsState.brokerStatus = await api("/api/broker/status", undefined, "GET"); }
+export async function refreshBrokerStatus(openNetwork = false) {
+	try { settingsState.brokerStatus = await api("/api/broker/status", undefined, "GET", openNetwork ? { headers: { "X-AgentB-Network": "open" } } : {}); }
 	catch { settingsState.brokerStatus = { state: "unknown" }; }
 	if (settingsState.open && settingsState.brokerStatus.offer) watchBrokerPairing();
 	if (settingsState.activeSection === "devices") await refreshPhoneAccess();

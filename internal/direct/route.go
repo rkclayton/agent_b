@@ -61,15 +61,16 @@ type Endpoint struct {
 	candidates func(string)
 	cancelNAT  context.CancelFunc
 
-	mu        sync.Mutex
-	gathered  int
-	counts    map[string]int
-	session   *webrtc.DataChannel
-	keepalive *webrtc.DataChannel
-	lastHeard time.Time
-	receive   func([]byte)
-	closed    bool
-	open      chan struct{}
+	mu          sync.Mutex
+	here, there observations
+	gathered    int
+	counts      map[string]int
+	session     *webrtc.DataChannel
+	keepalive   *webrtc.DataChannel
+	lastHeard   time.Time
+	receive     func([]byte)
+	closed      bool
+	open        chan struct{}
 	// drained is signalled when the session channel's buffered bytes fall low
 	drained chan struct{}
 	// peerMax is the largest message the other end accepts; nothing larger is sent (item 35s)
@@ -166,6 +167,7 @@ func (e *Endpoint) localCandidate(candidate *webrtc.ICECandidate) {
 		return
 	}
 	e.gathered++
+	e.here.add(candidate)
 	e.counts[candidate.Typ.String()]++
 	e.mu.Unlock()
 	e.candidates(candidate.ToJSON().Candidate)
@@ -222,7 +224,13 @@ func (e *Endpoint) AddRemote(raw string) error {
 	if related := parsed.RelatedAddress(); related != nil {
 		candidate.RelatedAddress, candidate.RelatedPort = related.Address, uint16(related.Port)
 	}
-	return e.ice.AddRemoteCandidate(&candidate)
+	if err := e.ice.AddRemoteCandidate(&candidate); err != nil {
+		return err
+	}
+	e.mu.Lock()
+	e.there.add(&candidate)
+	e.mu.Unlock()
+	return nil
 }
 
 // ErrFingerprint is a remote description whose fingerprint is malformed.

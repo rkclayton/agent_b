@@ -596,3 +596,83 @@ func TestAnExpiredTokenIsRenewedByConnect3ct(t *testing.T) {
 		t.Fatalf("asked %d times", asks.Load())
 	}
 }
+
+func TestEightIdleOpeningsDoNotExcludePhone801(t *testing.T) {
+	p := newLANPair(t, unreachable)
+	for range lanOpening {
+		conn, err := net.DialTimeout("tcp", p.address, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+		if _, err = io.ReadFull(conn, make([]byte, len(lanMagic)+32)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started := time.Now()
+	p.device.SetLAN([]string{p.address}, nil)
+	p.connect(t, unreachable)
+	waitRoute(t, p.agent, p.device, RouteLAN, 2*time.Second)
+	if time.Since(started) >= lanHelloLimit {
+		t.Fatal("phone waited for an idle proof to expire")
+	}
+	t.Logf("paired phone admitted with eight idle openings in %v", time.Since(started))
+}
+
+func TestUnreachableRequiresTheOfferedSession801(t *testing.T) {
+	c := &Client{session: &Session{}}
+	report := []byte(`{"v":1,"kind":"lan.unreachable"}`)
+	if !c.lanReport(c.session, report) || c.lanFailed != nil {
+		t.Fatal("report accepted without offer")
+	}
+	c.lanOffered = c.session
+	c.lanReport(&Session{}, report)
+	if c.lanFailed != nil {
+		t.Fatal("wrong session")
+	}
+	c.lanReport(c.session, report)
+	if c.lanFailed == nil {
+		t.Fatal("missing report")
+	}
+	c.SetLANOffer(nil, "firewall")
+	if c.lanFailed != nil || c.lanBlocked != "firewall" || len(c.lanAddresses()) != 0 {
+		t.Fatal("blocked notice")
+	}
+	c.SetLANOffer([]string{"127.0.0.1:1234"}, "")
+	if c.lanBlocked != "" || len(c.lanAddresses()) != 1 {
+		t.Fatal("old word survived Allow")
+	}
+}
+
+// A phone already on a pinned channel must get the next offer in its new
+// authenticated session even if the original hello was sent over the relay.
+func TestDirectPhoneGetsBlockThenAddress801(t *testing.T) {
+	b := newStandIn(t)
+	p := newLANPair(t, Dial(b.address))
+	p.agent.SetLANOffer(nil, "public_network")
+	learned := make(chan []string, 8)
+	p.device.SetLAN(nil, func(a []string) { learned <- a })
+	p.connect(t, Dial(b.address))
+	waitRoute(t, p.agent, p.device, RouteDirect, 10*time.Second)
+	select {
+	case list := <-learned:
+		if len(list) != 0 {
+			t.Fatal("blocked phone was given an address")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing block notice")
+	}
+	p.agent.SetLANOffer([]string{p.address}, "")
+	timeout := time.After(3 * time.Second)
+	for {
+		select {
+		case list := <-learned:
+			if slices.Equal(list, []string{p.address}) {
+				return
+			}
+		case <-timeout:
+			t.Fatal("Allow did not update the pinned phone")
+		}
+	}
+}

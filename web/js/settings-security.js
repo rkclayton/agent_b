@@ -214,7 +214,7 @@ function brokerRows(context) {
 	}[status.state === "phone connected" && status.route_settling ? "connecting" : status.state] || String(status.state || "Not paired");
 	const lamp = status.state === "phone connected" && !status.route_settling ? "live" : status.state === "broker unreachable" || status.state === "paused" ? "alarm" : "";
 	// items 352, 3ct: the linked phone's route as this PC pinned it, nothing else
-	const route = status.state === "phone connected" && !status.route_settling && ["lan", "direct", "relay"].includes(status.route) ? status.route : "";
+	const route = status.state === "phone connected" && !status.route_settling && ["local", "lan", "direct", "relay"].includes(status.route) ? status.route : "";
 	const connectionEvidence = [
 		status.relay_allowance ? html(status.relay_allowance) : "",
   offer.code || status.pairing_ended ? "" : status.last_error ? html(status.last_error) : "",
@@ -229,6 +229,11 @@ function brokerRows(context) {
 	const lanLabel = {
 		on: "On",
 		blocked: "Blocked by Windows",
+    policy: "Your organisation’s policy blocks local connections.",
+    shielded: "Windows is set to block all incoming connections.",
+    waiting: "Waiting for your phone on this Public network",
+    firewall_unreadable: "Could not read Windows Firewall rules. Check firewall access.",
+    unreachable: "Your phone is on this network but can't reach this PC. Another firewall or the Wi-Fi's guest setting may be blocking it.",
 		public_network: "Blocked: this Wi-Fi is set to Public in Windows",
 		port_unavailable: "Local network port unavailable",
 	}[status.lan];
@@ -246,7 +251,7 @@ function brokerRows(context) {
 	${status.pairing_ended ? row("Last try", `<span class="account-status">${html(status.pairing_ended)}</span>`) : ""}
 	${offer.fingerprint ? row("Fingerprint", `<span class="account-status mono">${html(offer.fingerprint)}</span>${offer.confirmed ? '<span class="account-status">Waiting for the phone</span>' : `<button type="button" data-action="broker-confirm" data-id="${attr(offer.pairing_id)}">They match</button>`}`) : ""}
 	${row("Device", `<span class="account-status">${paired}</span>`)}
-	${lanLabel ? row("Local network", `<span class="account-status">${lanLabel}</span>${status.lan === "blocked" ? '<button type="button" data-action="broker-lan-allow">Allow</button>' : ""}`) : ""}
+	${lanLabel ? row("Local network", `<span class="account-status">${lanLabel}</span>${status.lan === "blocked" || status.lan_upgrade ? '<button type="button" data-action="broker-lan-allow">Allow</button>' : ""}`) : ""}
 	${status.log_path ? `<details class="account-status pairing-log"><summary>Pairing log</summary><a href="${attr(pairingLogHref)}">Open pairing log</a> · ${html(status.log_path)}</details>` : ""}
 	${pocketRows(context)}${phoneAccessRows(context)}${feedback(brokerMessage, brokerAlarm)}`, offer.code ? "" : '<button type="button" data-action="broker-pair">Pair a phone</button>');
 }

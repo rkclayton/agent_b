@@ -431,7 +431,7 @@ export function openSettings(section = "") {
 	refreshNotificationStatus(); refreshSignInStart();
   if (settingsState.activeSection === "permissions") void refreshPermissionLists();
   if (agentMemoryVisible()) void refreshAgentMemory();
-  void refreshBrokerStatus().then(() => { if (settingsState.open && settingsState.activeSection === "devices") render(); });
+  void refreshBrokerStatus(settingsState.activeSection === "devices").then(() => { if (settingsState.open && settingsState.activeSection === "devices") render(); });
   watchBrokerPairing();
   void refreshCredentials().then(() => { if (settingsState.open && ["agents", "credentials"].includes(settingsState.activeSection)) render(); });
   if (settingsState.activeSection === "storage") void refreshStorage();

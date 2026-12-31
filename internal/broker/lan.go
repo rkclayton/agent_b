@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"harness/internal/direct"
@@ -343,7 +344,20 @@ func (c *Client) ServeLAN(ctx context.Context, listener net.Listener) {
 			_ = waiting.Close()
 		}
 	}()
-	opening := make(chan struct{}, lanOpening)
+	type pending struct {
+		net.Conn
+		done    chan struct{}
+		claimed atomic.Bool
+	}
+	var opening []*pending
+	defer func() {
+		for _, p := range opening {
+			if !p.claimed.Swap(true) {
+				_ = p.Close()
+			}
+			<-p.done
+		}
+	}()
 	for {
 		connection, err := listener.Accept()
 		if err != nil {
@@ -357,21 +371,37 @@ func (c *Client) ServeLAN(ctx context.Context, listener net.Listener) {
 			}
 			continue
 		}
-		select {
-		case opening <- struct{}{}:
-		default:
+		if !lanPeer(connection.RemoteAddr()) {
 			_ = connection.Close()
 			continue
 		}
-		go func() {
-			defer func() { <-opening }()
-			if !lanPeer(connection.RemoteAddr()) {
-				_ = connection.Close()
-				return
+		// Make room for a genuine phone even if all eight challenges went idle.
+		// Wait for teardown before handing out a new challenge. A verified socket
+		// is already owned by the session and cannot be displaced here.
+		active := opening[:0]
+		for _, p := range opening {
+			select {
+			case <-p.done:
+			default:
+				active = append(active, p)
 			}
+		}
+		opening = active
+		if len(opening) == lanOpening {
+			oldest := opening[0]
+			if !oldest.claimed.Swap(true) {
+				_ = oldest.Close()
+			}
+			<-oldest.done
+			opening = opening[1:]
+		}
+		p := &pending{Conn: connection, done: make(chan struct{})}
+		opening = append(opening, p)
+		go func() {
+			defer close(p.done)
 			_ = connection.SetDeadline(time.Now().Add(lanHelloLimit))
 			accept, err := c.admitLAN(connection)
-			if err != nil || ctx.Err() != nil {
+			if err != nil || ctx.Err() != nil || p.claimed.Swap(true) {
 				_ = connection.Close()
 				return
 			}
@@ -498,6 +528,7 @@ func (c *Client) pinLAN(route *routeTransport) {
 	c.mu.Lock()
 	state := c.directNow
 	c.lanPeer = c.session
+	c.signalLANLocked()
 	c.directMax = route.peerMax()
 	took := c.now().Sub(state.started)
 	c.routes.add(RouteLAN, took)
@@ -506,11 +537,94 @@ func (c *Client) pinLAN(route *routeTransport) {
 	c.recordEvent("lan route pinned in " + took.Round(time.Millisecond).String())
 }
 
+// LANChanges wakes the owner after a route decision or a phone report.
+func (c *Client) LANChanges() <-chan struct{} {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.lanChanges == nil {
+		c.lanChanges = make(chan struct{}, 1)
+	}
+	return c.lanChanges
+}
+
+func (c *Client) signalLANLocked() {
+	select {
+	case c.lanChanges <- struct{}{}:
+	default:
+	}
+}
+
+func (c *Client) PhoneNetwork() (near, local, unreachable bool) {
+	c.mu.Lock()
+	s := c.directNow
+	if s == nil || c.session == nil {
+		c.mu.Unlock()
+		return
+	}
+	pinned := s.route != nil && s.route.Pinned()
+	attempt := s.attempt
+	lan := s.lan
+	recent := c.now().Sub(s.started) < 45*time.Second
+	c.mu.Unlock()
+	if lan {
+		return pinned, pinned, false
+	}
+	if !pinned && !recent {
+		return
+	}
+	near, local = attempt.PhoneNetwork()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.directNow != s || c.session == nil {
+		return false, false, false
+	}
+	return near, pinned && local, near && c.lanFailed == c.session
+}
+
+// SetLANOffer updates the connected phone, including withdrawal of a
+// previous block. The caller supplies a fixed word or an address list.
+func (c *Client) SetLANOffer(list []string, blocked string) {
+	if blocked != "firewall" && blocked != "public_network" {
+		blocked = ""
+	}
+	if blocked != "" {
+		list = nil
+	}
+	c.mu.Lock()
+	c.lanAddresses = func() []string { return list }
+	c.lanBlocked = blocked
+	c.lanFailed = nil
+	c.lanOffered = nil
+	c.mu.Unlock()
+	c.tellLAN()
+}
+
+func (c *Client) lanReport(session *Session, unit []byte) bool {
+	if len(unit) > 128 || !bytes.Contains(unit, []byte("lan.unreachable")) {
+		return false
+	}
+	var report struct {
+		V    int
+		Kind string
+	}
+	if json.Unmarshal(unit, &report) != nil || report.V != 1 || report.Kind != "lan.unreachable" {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if session != nil && session == c.session && session == c.lanOffered && c.lanFailed != session {
+		c.lanFailed = session
+		c.signalLANLocked()
+	}
+	return true
+}
+
 // SetLANAddresses supplies the addresses for the current and future phone sessions.
 // Replacing the supplier wakes the sender even when the phone is already connected.
 func (c *Client) SetLANAddresses(addresses func() []string) {
 	c.mu.Lock()
 	c.lanAddresses = addresses
+	c.lanBlocked = ""
 	c.mu.Unlock()
 	c.tellLAN()
 }
@@ -519,6 +633,7 @@ type lanNotice struct {
 	Version   int      `json:"v"`
 	Kind      string   `json:"kind"`
 	Addresses []string `json:"addresses"`
+	Blocked   string   `json:"blocked,omitempty"`
 }
 
 const lanNoticePrefix = `{"v":1,"kind":"lan.address",`
@@ -543,7 +658,7 @@ func (c *Client) sendLANNotices(ctx context.Context) {
 
 func (c *Client) sendLANNotice() {
 	c.mu.Lock()
-	addresses, session := c.lanAddresses, c.lanPeer
+	addresses, session, blocked := c.lanAddresses, c.lanPeer, c.lanBlocked
 	active := session != nil && session == c.session
 	c.mu.Unlock()
 	if !active || addresses == nil {
@@ -553,7 +668,7 @@ func (c *Client) sendLANNotice() {
 	if len(list) > lanMaxAddresses {
 		list = list[:lanMaxAddresses]
 	}
-	unit, err := json.Marshal(lanNotice{Version: 1, Kind: "lan.address", Addresses: append([]string{}, list...)})
+	unit, err := json.Marshal(lanNotice{Version: 1, Kind: "lan.address", Blocked: blocked, Addresses: append([]string{}, list...)})
 	if err != nil {
 		return
 	}
@@ -561,6 +676,13 @@ func (c *Client) sendLANNotice() {
 	transport, id, err := c.live()
 	if err == nil {
 		err = c.send(id, unit, transport, deliverySend{session: session})
+		if err == nil && len(list) > 0 {
+			c.mu.Lock()
+			if session == c.session && c.lanBlocked == "" {
+				c.lanOffered = session
+			}
+			c.mu.Unlock()
+		}
 	}
 	if err != nil {
 		c.recordEvent(fmt.Sprintf("LAN notice failed step=dispatch class=delivery addresses=%d elapsed_ms=%d", len(list), max(0, c.now().Sub(started).Milliseconds())))

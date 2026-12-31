@@ -39,6 +39,7 @@ type storedBrokerIdentity struct {
 }
 
 type storedBrokerPairing struct {
+	LANAdvice       string   `json:"lan_advice,omitempty"`
 	AccountLinked   bool     `json:"account_linked,omitempty"`
 	Version         int      `json:"version"`
 	PairingID       []byte   `json:"pairing_id,omitempty"`
@@ -309,7 +310,7 @@ func readBrokerPairingState(store *credential.Store) (*broker.Pairing, []string,
 	if len(record.PairingID) != 16 || len(record.DeviceKeyID) != 16 || len(record.DeviceSigning) != 32 || len(record.DeviceAgreement) != 32 {
 		return nil, nil, errors.New("the stored broker pairing is invalid")
 	}
-	return &broker.Pairing{PairingID: record.PairingID, DeviceKeyID: record.DeviceKeyID, DeviceSigning: record.DeviceSigning, DeviceAgreement: record.DeviceAgreement, AccountLinked: record.AccountLinked}, record.PendingRemovals, nil
+	return &broker.Pairing{PairingID: record.PairingID, DeviceKeyID: record.DeviceKeyID, DeviceSigning: record.DeviceSigning, DeviceAgreement: record.DeviceAgreement, AccountLinked: record.AccountLinked, LANAdvice: record.LANAdvice}, record.PendingRemovals, nil
 }
 
 func (c *BrokerClient) savePairing(pairing broker.Pairing) error {
@@ -325,6 +326,7 @@ func (c *BrokerClient) writeBrokerPairingState(pairing *broker.Pairing) error {
 	}
 	record := storedBrokerPairing{Version: brokerBlobVersion, PendingRemovals: c.removals.pending}
 	if pairing != nil {
+		record.LANAdvice = pairing.LANAdvice
 		record.PairingID, record.DeviceKeyID, record.DeviceSigning, record.DeviceAgreement, record.AccountLinked =
 			pairing.PairingID, pairing.DeviceKeyID, pairing.DeviceSigning, pairing.DeviceAgreement, pairing.AccountLinked
 	}
@@ -727,6 +729,9 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 				c.mu.Unlock()
 				c.recordPairing("outcome cancelled")
 				return
+			}
+			if c.lan.rules != nil {
+				pairing.LANAdvice = "new"
 			}
 			if storeErr := c.savePairing(pairing); storeErr != nil {
 				c.offer, c.ended = nil, failure.Lookup(failure.Code(storeErr)).Message("Save pairing", storeErr)

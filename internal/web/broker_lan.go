@@ -14,6 +14,7 @@ import (
 
 	"harness/internal/broker"
 	"harness/internal/credential"
+	"harness/internal/events"
 	"harness/internal/failure"
 )
 
@@ -45,21 +46,28 @@ const (
 )
 
 type brokerLAN struct {
-	allowed    func() (bool, error)
-	allow      func() error
-	changes    func(context.Context) (<-chan struct{}, error)
-	profile    func(context.Context) (string, error)
-	listen     func(string, string) (net.Listener, error)
-	state      string
-	diagnostic string
-	listener   net.Listener
-	session    context.Context
-	ticketURL  string // empty: this broker signs no tickets
-	ticketKey  string
-	planStore  *credential.Store
-	plan       broker.PlanToken
-	asking     sync.Mutex // one question to the server at a time
-	asked      time.Time
+	rules                      func(string) (string, error)
+	evidence                   func() (bool, bool, bool)
+	grant                      sync.Mutex
+	cancel                     context.CancelFunc
+	networks, addresses        []string
+	category, scope, blockWord string
+	near, local, failed        bool
+	allowed                    func() (bool, error)
+	allow                      func() error
+	changes                    func(context.Context) (<-chan struct{}, error)
+	profile                    func(context.Context) (string, error)
+	listen                     func(string, string) (net.Listener, error)
+	state                      string
+	diagnostic                 string
+	listener                   net.Listener
+	session                    context.Context
+	ticketURL                  string // empty: this broker signs no tickets
+	ticketKey                  string
+	planStore                  *credential.Store
+	plan                       broker.PlanToken
+	asking                     sync.Mutex // one question to the server at a time
+	asked                      time.Time
 }
 
 // EnableLAN lets the paired phone connect on the local network. allowed says whether this
@@ -67,6 +75,8 @@ type brokerLAN struct {
 func (c *BrokerClient) EnableLAN(allowed func() (bool, error), allow func() error, changes func(context.Context) (<-chan struct{}, error), profile func(context.Context) (string, error)) {
 	c.lan.allowed, c.lan.allow, c.lan.changes, c.lan.profile = allowed, allow, changes, profile
 }
+
+func (c *BrokerClient) EnableLANRules(rules func(string) (string, error)) { c.lan.rules = rules }
 
 // EnableTickets turns on the server's signed pairing tickets and plan tokens.
 func (c *BrokerClient) EnableTickets(dataRoot string) {
@@ -83,56 +93,18 @@ func (c *BrokerClient) EnableTickets(dataRoot string) {
 	}
 }
 
-// listenLANLocked serves the current session's phone on the local network; the caller holds c.mu.
+// The session watches for route and address changes even while the port is closed.
 func (c *BrokerClient) listenLANLocked() {
-	if c.lan.allowed == nil || c.client == nil || c.lan.listener != nil {
+	if c.client == nil || c.lan.allowed == nil {
 		return
 	}
-	started := time.Now()
-	allowed, firewallErr := c.lan.allowed()
-	if firewallErr != nil {
-		c.recordLANStateLocked(lanFirewallUnreadable, "firewall", started)
+	c.refreshLANLocked(true)
+	if c.lan.session != nil {
+		go c.watchLAN(c.lan.session, c.client)
 	}
-	if !allowed {
-		c.lan.state = lanBlocked
-		if firewallErr == nil {
-			c.recordLANStateLocked(lanBlocked, "firewall", started)
-		}
-		return
-	}
-	listen := c.lan.listen
-	if listen == nil {
-		listen = net.Listen
-	}
-	started = time.Now()
-	listener, err := listen("tcp4", ":"+strconv.Itoa(lanPort))
-	if err != nil {
-		listener, err = listen("tcp4", ":0")
-	}
-	if err != nil {
-		c.lan.state = lanPortUnavailable
-		c.recordLANStateLocked(lanPortUnavailable, "bind", started)
-		return
-	}
-	port := listener.Addr().(*net.TCPAddr).Port
-	c.lan.state, c.lan.listener = lanOn, listener
-	if c.lan.profile == nil {
-		c.recordLANStateLocked(lanOn, "bind", started)
-	}
-	ctx, client := c.lan.session, c.client
-	go client.ServeLAN(ctx, listener)
-	go c.watchLAN(ctx, client, port)
 }
 
-func (c *BrokerClient) recordLANStateLocked(state, step string, started time.Time) {
-	if c.lan.diagnostic == state {
-		return
-	}
-	c.lan.diagnostic = state
-	c.recordPairing("LAN state=" + state + " step=" + step + " elapsed_ms=" + strconv.FormatInt(time.Since(started).Milliseconds(), 10))
-}
-
-func (c *BrokerClient) watchLAN(ctx context.Context, client *broker.Client, port int) {
+func (c *BrokerClient) watchLAN(ctx context.Context, client *broker.Client) {
 	var changes <-chan struct{}
 	if c.lan.changes != nil {
 		var err error
@@ -141,72 +113,201 @@ func (c *BrokerClient) watchLAN(ctx context.Context, client *broker.Client, port
 			c.recordPairing("LAN address watch failed step=subscribe class=os; checking periodically")
 		}
 	}
-	probe := make(chan struct{}, 1)
-	requestProfile := func() {
-		select {
-		case probe <- struct{}{}:
-		default:
-		}
-	}
-	if c.lan.profile != nil {
-		go c.watchLANProfile(ctx, client, probe)
-		requestProfile()
-	}
-	interval := time.Second
-	if changes != nil {
-		interval = 30 * time.Second
-	}
-	tick := time.NewTicker(interval)
+	decisions := client.LANChanges()
+	tick := time.NewTicker(10 * time.Second)
 	defer tick.Stop()
-	var previous []string
 	for {
-		current := localAddresses(port)
-		if !slices.Equal(previous, current) || previous == nil {
-			// The callback is also read for later sessions. Each value is an
-			// immutable snapshot, and the broker coalesces pending notices.
-			client.SetLANAddresses(func() []string { return current })
-			previous = current
-		}
+		probe, fallback := false, false
 		select {
 		case <-ctx.Done():
 			return
 		case <-changes:
-			requestProfile()
+			probe = true
+		case <-decisions:
 		case <-tick.C:
+			// Poll addresses only as a fallback for systems without notifications.
+			if changes == nil && c.lan.rules != nil {
+				fallback = true
+			}
 		}
+		c.mu.Lock()
+		if ctx.Err() != nil || c.client != client {
+			c.mu.Unlock()
+			return
+		}
+		if fallback {
+			probe = !slices.Equal(c.lan.networks, localAddresses(0))
+		}
+		c.refreshLANLocked(probe)
+		c.mu.Unlock()
 	}
 }
 
-func (c *BrokerClient) watchLANProfile(ctx context.Context, client *broker.Client, requested <-chan struct{}) {
-	tick := time.NewTicker(30 * time.Second)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-requested:
-		case <-tick.C:
-		}
-		started := time.Now()
-		category, err := c.lan.profile(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-		state := lanOn
-		if err == nil && category == "Public" {
-			state = lanPublicNetwork
-		}
-		c.mu.Lock()
-		if c.client == client {
-			c.lan.state = state
-			diagnostic := state
+func (c *BrokerClient) refreshLANLocked(probe bool) {
+	l := &c.lan
+	if c.client == nil || l.allowed == nil {
+		return
+	}
+	started := time.Now()
+	diagnostic := ""
+	if probe {
+		if l.profile != nil {
+			category, err := l.profile(l.session)
 			if err != nil {
 				diagnostic = lanProfileUnreadable
+			} else {
+				l.category = category
 			}
-			c.recordLANStateLocked(diagnostic, "profile", started)
 		}
-		c.mu.Unlock()
+		var err error
+		if l.rules != nil {
+			l.networks = localAddresses(0)
+			l.scope, err = l.rules(l.category)
+		} else {
+			var ok bool
+			ok, err = l.allowed()
+			l.scope = "blocked"
+			if ok {
+				l.scope = "any"
+			}
+		}
+		if err != nil {
+			l.scope = lanFirewallUnreadable
+			if diagnostic == "" {
+				diagnostic = lanFirewallUnreadable
+			}
+		}
 	}
+	if l.evidence != nil {
+		l.near, l.local, l.failed = l.evidence()
+	} else {
+		l.near, l.local, l.failed = c.client.PhoneNetwork()
+	}
+	c.applyLANLocked(started, diagnostic)
+}
+
+func (c *BrokerClient) closeLANLocked() {
+	if c.lan.cancel != nil {
+		c.lan.cancel()
+		c.lan.cancel = nil
+	}
+	if c.lan.listener != nil {
+		_ = c.lan.listener.Close()
+		c.lan.listener = nil
+	}
+}
+
+func (c *BrokerClient) applyLANLocked(started time.Time, diagnostic string) {
+	l := &c.lan
+	previous, wasNear := l.state, l.blockWord
+	state, step := lanOn, "firewall"
+	switch l.scope {
+	case "any", "private_domain":
+		if l.category == "Public" {
+			switch {
+			case l.rules == nil || l.scope == "private_domain":
+				state = lanPublicNetwork
+			case !l.near:
+				state = "waiting"
+			}
+		}
+	case "policy", "shielded", lanFirewallUnreadable:
+		state = l.scope
+	default:
+		state = lanBlocked
+	}
+	if state != lanOn {
+		c.closeLANLocked()
+	} else if l.listener == nil {
+		step = "bind"
+		listen := l.listen
+		if listen == nil {
+			listen = net.Listen
+		}
+		listener, err := listen("tcp4", ":"+strconv.Itoa(lanPort))
+		if err != nil {
+			listener, err = listen("tcp4", ":0")
+		}
+		if err != nil {
+			state = lanPortUnavailable
+		} else {
+			ctx, cancel := context.WithCancel(l.session)
+			l.listener, l.cancel = listener, cancel
+			go c.client.ServeLAN(ctx, listener)
+		}
+	}
+	var addresses []string
+	word := ""
+	if l.listener != nil {
+		addresses = localAddresses(l.listener.Addr().(*net.TCPAddr).Port)
+		if l.failed && l.near {
+			state = "unreachable"
+			step = "phone"
+		}
+	} else if l.near && l.rules != nil {
+		switch state {
+		case lanBlocked, "policy", "shielded":
+			word = "firewall"
+		case lanPublicNetwork:
+			word = "public_network"
+		}
+	}
+	l.state = state
+	if wasNear != word || !slices.Equal(addresses, l.addresses) {
+		l.addresses, l.blockWord = addresses, word
+		c.client.SetLANOffer(addresses, word)
+		if word != "" {
+			c.recordPairing("LAN state=nearby_blocked step=firewall reason=" + word + " count=1")
+		}
+	}
+	if diagnostic != "" {
+		c.recordLANStateLocked(diagnostic, "profile", started)
+	} else if previous != state || l.diagnostic == "" || l.diagnostic == "off" {
+		c.recordLANStateLocked(state, step, started)
+	}
+	if (previous != state || wasNear != word) && l.rules != nil && c.server != nil && c.server.bus != nil {
+		c.server.bus.PublishTransient(events.New("lan.changed", "", "", map[string]any{"available": c.lanAdviceLocked() != ""}))
+	}
+}
+
+func (c *BrokerClient) lanAdviceLocked() string {
+	if c.lan.rules == nil || c.lan.blockWord == "" || c.pairing == nil || c.pairing.LANAdvice == "seen" {
+		return ""
+	}
+	switch c.lan.state {
+	case lanBlocked, lanPublicNetwork:
+		if c.pairing.LANAdvice == "new" {
+			return "new"
+		}
+		return "existing"
+	}
+	return ""
+}
+
+// Claiming is serialized across local windows. Save the answer with this
+// pairing so dismissing the card never affects a replacement phone.
+func (c *BrokerClient) claimLANAdvice() (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	kind := c.lanAdviceLocked()
+	if kind == "" {
+		return "", nil
+	}
+	next := *c.pairing
+	next.LANAdvice = "seen"
+	if err := c.savePairing(next); err != nil {
+		return "", err
+	}
+	c.pairing.LANAdvice = next.LANAdvice
+	return kind, nil
+}
+
+func (c *BrokerClient) recordLANStateLocked(state, step string, started time.Time) {
+	if c.lan.diagnostic == state {
+		return
+	}
+	c.lan.diagnostic = state
+	c.recordPairing("LAN state=" + state + " step=" + step + " elapsed_ms=" + strconv.FormatInt(time.Since(started).Milliseconds(), 10))
 }
 
 // localAddresses are this PC's private IPv4 addresses with the port, the one that reaches
@@ -237,27 +338,45 @@ func localAddresses(port int) []string {
 	return list
 }
 
-// AllowLAN is his Allow button: Windows asks for permission once.
+// AllowLAN runs only on the person's explicit Allow press.
 func (c *BrokerClient) AllowLAN() error {
 	if c.lan.allow == nil {
 		return errors.New("the local network is not used by this build")
 	}
-	if err := c.lan.allow(); err != nil {
-		return err
-	}
+	c.lan.grant.Lock()
+	defer c.lan.grant.Unlock()
+	c.mu.Lock()
+	prior := c.lan.blockWord
+	c.mu.Unlock()
+	err := c.lan.allow()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.listenLANLocked()
-	if c.lan.listener == nil {
-		if c.lan.state == lanPortUnavailable {
-			return errors.New("No local port was available. Check local network permissions and try again.")
-		}
-		if c.lan.diagnostic == lanFirewallUnreadable {
-			return errors.New("Could not read Windows Firewall rules. Check firewall access and try again.")
-		}
-		return errors.New("Windows Firewall still blocks agent_b. Allow it on private networks and try again.")
+	c.refreshLANLocked(true)
+	switch c.lan.state {
+	case "policy":
+		return errors.New("Your organisation’s policy blocks local connections.")
+	case "shielded":
+		return errors.New("Windows is set to block all incoming connections.")
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+	switch c.lan.state {
+	case lanPortUnavailable:
+		return errors.New("No local port was available. Check local network permissions and try again.")
+	case lanFirewallUnreadable:
+		return errors.New("Could not read Windows Firewall rules. Check firewall access and try again.")
+	case lanOn, "waiting", "unreachable":
+		if prior != "" {
+			c.recordPairing("LAN state=resolved step=allow reason=" + prior + " count=1")
+		}
+		return nil
+	case lanPublicNetwork:
+		if c.lan.rules == nil {
+			return nil
+		}
+	}
+	return errors.New("Windows Firewall still blocks agent_b. Check local network permissions and try again.")
 }
 
 // askTicket tells the server of the new pair before PAIR_CONFIRM, so that on the Free plan
@@ -293,6 +412,9 @@ func (c *BrokerClient) replacesPhone() bool {
 func (c *BrokerClient) shownRoute(status broker.Status) broker.Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if status.Route == broker.RouteLAN || status.Route == broker.RouteDirect && c.lan.local {
+		status.Route = "local"
+	}
 	if status.Route == broker.RouteRelay && c.lan.plan.Plan != "paid" {
 		status.Route = ""
 	}

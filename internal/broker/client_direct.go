@@ -280,6 +280,10 @@ func (c *Client) directOpened(ctx context.Context, transport Transport) error {
 	state.route.pin()
 	limit := state.route.peerMax()
 	c.mu.Lock()
+	if c.lanPeer != nil && c.lanPeer == state.session {
+		c.lanPeer = c.session
+		c.tellLAN()
+	}
 	c.directMax = limit
 	c.routes.add(RouteDirect, c.now().Sub(state.started))
 	c.mu.Unlock()
@@ -301,6 +305,9 @@ func (c *Client) directDone(state *directState, result direct.Result) {
 		return
 	default:
 		close(state.decided)
+		c.mu.Lock()
+		c.signalLANLocked()
+		c.mu.Unlock()
 	}
 	if state.lan {
 		return // not a direct attempt

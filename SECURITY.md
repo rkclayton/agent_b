@@ -336,9 +336,11 @@ and another process already running as the operator can still exercise the opera
 Agent_b does not widen the loopback listener. While a phone is paired a second TCP listener takes that phone's connection on the local network (item 3ct).
 It is not HTTP and reaches no page or API: it closes any connection that is not from a private address or does not sign a fresh nonce with the paired phone's key within five seconds,
 holds at most eight unproven connections, and then carries only the end-to-end encrypted session the broker would carry. On Windows it is not opened until a firewall rule
-allows it; Allow in Settings adds one, after the Windows permission question, for this program, TCP, private and domain networks and the local subnet. Removing the runner removes the rule.
-The Local network row identifies a Public Windows profile even if the application has a rule.
-Agent_b reads the profile and never sets it. The allowed host sends address updates only through the
+allows it. After explicit Allow and Windows consent, the local rule covers this program, TCP and LocalSubnet on all profiles.
+The same step clears local inbound blocks for this exact executable only. Group policy still applies.
+Removing the runner removes the rule. A Public profile also requires a proven local phone or current
+same-network evidence from the paired session (direct transport section 13). The oldest idle opening
+yields when all eight challenges are pending. Agent_b reads the profile and never sets it. The allowed host sends address updates only through the
 authenticated session to the paired phone.
 On other systems it opens while a phone is paired. Someone on the same network can see that a paired phone connects and the two key IDs, and nothing it carries. Cross-origin browser mutations are rejected, framing is denied,
 and a restrictive Content Security Policy is sent. The native frameless window's minimize,

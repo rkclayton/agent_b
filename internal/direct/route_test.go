@@ -88,6 +88,12 @@ func TestTwoEndsOpenARouteAndCarryMessages(t *testing.T) {
 			t.Fatalf("the route did not open within the setup budget: %v", err)
 		}
 	}
+	for _, end := range []*Endpoint{agent, device} {
+		pair, err := end.ice.GetSelectedCandidatePair()
+		if err != nil || pair == nil || pair.Local.Address == "" || pair.Remote.Address == "" {
+			t.Fatal("selected pair missing")
+		}
+	}
 	for index := range 20 {
 		if err := agent.Send([]byte{byte(index)}); err != nil {
 			t.Fatal(err)

@@ -1,3 +1,4 @@
+import { updateLANAdvice } from "./lan-advice.js";
 import { api, reduce, setActive, store, subscribe } from "./bus.js";
 import { renderRail } from "./rail.js";
 import { renderFlow } from "./flow.js";
@@ -111,6 +112,9 @@ panelRunLabel.addEventListener("click", (event) => {
 });
 
 subscribe((_state, event) => {
+  if (event.type === "lan.changed" || (event.type === "snapshot" && event.data?.lan_advice)) {
+    void updateLANAdvice(document, api, event.type === "snapshot" || event.data?.available).catch((error) => console.error("Local network advice", error.message));
+  }
   if (event.type === "snapshot" && initialSession && store.sessions[initialSession]) {
     const id = initialSession; initialSession = ""; setActive(id);
     // on a direct load this is the first snapshot; the ledger is asked

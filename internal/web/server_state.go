@@ -203,6 +203,13 @@ func (s *Server) openingSnapshotFor(sessions map[string]projection.Snapshot, rep
 	}
 	result := s.snapshotWithSessions(s.desktopFirstScreenSessions(sessions, "-"), replay)
 	result["incremental"] = true
+	if host, ok := s.brokerHost().(*BrokerClient); ok && !replay {
+		host.mu.Lock()
+		if host.lanAdviceLocked() != "" {
+			result["lan_advice"] = true
+		}
+		host.mu.Unlock()
+	}
 	if next != "" {
 		result["sessions_next"] = next
 	}

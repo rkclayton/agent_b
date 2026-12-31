@@ -148,6 +148,9 @@ func (a *harnessApp) wireServices() {
 			log.Printf("broker: %v", brokerErr)
 		} else {
 			brokerClient.EnableLAN(runner.LANAllowed, runner.AllowLAN, runner.LANAddressChanges, runner.LANNetworkProfile)
+			if runtime.GOOS == "windows" {
+				brokerClient.EnableLANRules(runner.LANRuleProfile)
+			}
 			if address == broker.DefaultURL {
 				brokerClient.EnableTickets(a.paths.Data)
 			}

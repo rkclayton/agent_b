@@ -397,6 +397,21 @@ PC sends the same notice in the connected phone's current session. The device ke
 list with the pairing and tries it when the app next connects. No new connection is required
 to receive an address update.
 
+An optional `blocked` word accompanies an empty list only on evidence that the paired phone is
+on this network. The two vectors are
+`{"v":1,"kind":"lan.address","addresses":[],"blocked":"firewall"}` and
+`{"v":1,"kind":"lan.address","addresses":[],"blocked":"public_network"}`.
+Each notice replaces the previous one. Omission clears the word. After Allow the PC sends the
+current list immediately. Try it without waiting for a user action. If the offered addresses all
+fail to answer, send one encrypted unit `{"v":1,"kind":"lan.unreachable"}` for that offer.
+The PC attributes this only to the current session with a nonempty offer and same-network evidence.
+
+The evidence is a selected pair of private IPv4 addresses in one local interface subnet or a
+matching public server-reflexive IPv4 address plus private host candidates in one such subnet.
+A shared private range by itself and carrier-grade NAT addresses do not qualify. Comparisons
+stay in memory. On Windows a Public network requires this evidence or the proven LAN connection
+and an all-profile grant. With eight unfinished challenges the next arrival replaces the oldest.
+
 1. The device connects. The PC sends the 12 bytes `agentb-lan/1` and a 32-byte random nonce.
 2. The device answers with a four-byte big-endian length and
    `{"v":1,"pairing_id","key_id","accept","signature"}`, at most 1,024 bytes: its own key ID, the
@@ -416,7 +431,7 @@ back: a broker connection that is missing or lost never ends a LAN session. A br
 reports the other end gone or connected again makes the PC ping, and the route ends only if nothing
 comes back in 3 seconds. A lost LAN route is recovered as a lost direct one is (section 8).
 
-Every kind of section 7.1's waiting list travels on the LAN. `lan` is the route word a client shows.
+Every kind of section 7.1's waiting list travels on the LAN. The UI shows `local` for LAN and a direct route whose selected private pair shares the local subnet. Wire and telemetry words remain `lan` and `direct`.
 
 ## 14 Pairing tickets and plan tokens
 

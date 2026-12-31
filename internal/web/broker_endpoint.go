@@ -55,6 +55,7 @@ func (s *Server) brokerHost() BrokerHost {
 // NO ADDRESS LEAVES THE PROCESS. The page cannot show, edit or leak what it
 // is never sent, so the status says what the connection is doing and nothing about where.
 type brokerStatusResponse struct {
+	LANUpgrade bool `json:"lan_upgrade,omitempty"`
 	broker.Status
 	Pocket          pocketSwitches       `json:"pocket"`
 	PocketClipboard bool                 `json:"pocket_clipboard"`
@@ -82,7 +83,13 @@ func (s *Server) brokerStatus(w http.ResponseWriter, r *http.Request) {
 	if client, ok := host.(*BrokerClient); ok {
 		response.Status = client.shownRoute(response.Status)
 		response.RelayAllowance = client.relayAllowance()
-		response.LAN = client.lanStatus()
+		client.mu.Lock()
+		if r.Header.Get("X-AgentB-Network") == "open" && client.lan.rules != nil {
+			client.refreshLANLocked(true)
+		}
+		response.LAN = client.lan.state
+		response.LANUpgrade = client.lan.rules != nil && client.lan.state == lanPublicNetwork
+		client.mu.Unlock()
 		response.Replaces = client.replacesPhone()
 		response.PairingEnded = client.pairingEnded()
 	}
@@ -150,14 +157,27 @@ func (s *Server) brokerAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-	case "lan-allow":
+	case "lan-allow", "lan-advice":
+		if pairedDeviceAuthenticated(r) || !s.operatorRequestAvailable() || s.operatorOwnedRequest(r) != nil {
+			writeReply(w, problem(403, "local_settings_required"))
+			return
+		}
 		client, ok := host.(*BrokerClient)
 		if !ok {
 			writeError(w, http.StatusBadRequest, "the local network is not used by this build", "action")
 			return
 		}
+		if body.Action == "lan-advice" {
+			kind, err := client.claimLANAdvice()
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, s.operationFailure("link", "Save local network choice", "broker", err), "broker")
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"advice": kind})
+			return
+		}
 		if err := client.AllowLAN(); err != nil {
-			writeError(w, http.StatusBadGateway, s.operationFailure("link", "Allow local network", "broker", err), "broker")
+			writeError(w, http.StatusBadGateway, err.Error(), "broker")
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})

@@ -732,6 +732,9 @@ func (c *BrokerClient) joinAccountPhone(code, peer []byte, offerID, token string
 		c.mu.Unlock()
 		return
 	}
+	if c.lan.rules != nil {
+		pairing.LANAdvice = "new"
+	}
 	if c.savePairing(pairing) != nil {
 		_ = c.queuePhoneRemovalLocked(pairing.PairingID)
 		c.mu.Unlock()

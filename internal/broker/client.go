@@ -72,6 +72,7 @@ type generational interface {
 // keys. It is what the client needs to establish a session, and it is stored by the
 // caller, never by this package.
 type Pairing struct {
+	LANAdvice       string `json:"-"`
 	AccountLinked   bool
 	PairingID       []byte
 	DeviceKeyID     []byte
@@ -200,11 +201,14 @@ type Client struct {
 	// direct route; zero until one is pinned (item 35s)
 	directMax int
 	// item 3ct (lan.go): a proven LAN connection the reader has not taken yet
-	lanNext      *lanChannel
-	lanSignal    chan struct{}
-	lanAddresses func() []string
-	lanPeer      *Session
-	lanNotice    chan struct{}
+	lanNext               *lanChannel
+	lanSignal             chan struct{}
+	lanAddresses          func() []string
+	lanPeer               *Session
+	lanChanges            chan struct{}
+	lanFailed, lanOffered *Session
+	lanBlocked            string
+	lanNotice             chan struct{}
 
 	// item 350: the reader's own handshake state for one broker connection. A handshake
 	// that runs out of its bound ends alone: its id is kept so its late frames are
@@ -1081,7 +1085,8 @@ func (c *Client) dropSession(reason, code string) {
 	}
 	c.link = nil
 	c.session = nil
-	c.lanPeer = nil
+	c.lanPeer, c.lanFailed, c.lanOffered = nil, nil, nil
+	c.signalLANLocked()
 	c.status.SessionID = ""
 	c.room.Broadcast()
 	transport := c.transport
@@ -1536,6 +1541,9 @@ func (c *Client) deliver(frame Frame, transport Transport, work chan<- func()) e
 	}
 	if err := transport.Send(ack); err != nil {
 		return err
+	}
+	if c.lanReport(session, plaintext) {
+		return nil
 	}
 	if hello, ok := isDirectHello(plaintext); ok {
 		c.mu.Lock()

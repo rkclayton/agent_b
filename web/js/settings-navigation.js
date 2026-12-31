@@ -166,7 +166,7 @@ export async function showSettingsDestination(action, id, agentID) {
   if (settingsState.activeSection === "permissions") void refreshPermissionLists();
   if (agentMemoryVisible()) void refreshAgentMemory();
   if (settingsState.activeSection === "about") { refreshAbout(); showAgentNetwork(); }
-  if (settingsState.activeSection === "devices") { void refreshAccount(renderActiveAccount); void refreshBrokerStatus().then(renderActiveAccount); }
+  if (settingsState.activeSection === "devices") { void refreshAccount(renderActiveAccount); void refreshBrokerStatus(true).then(renderActiveAccount); }
   if (imageSkillsVisible()) void refreshImageReadiness();
   if (imageTimingVisible()) void refreshImageTiming();
   notePage(settingsState.activeSection);

@@ -190,9 +190,10 @@ func (c *BrokerClient) stopSessionLocked() {
 	if c.stopSession != nil {
 		c.stopSession()
 	}
-	if c.lan.listener != nil {
-		_ = c.lan.listener.Close()
-	}
+	c.closeLANLocked()
+	c.lan.addresses, c.lan.networks = nil, nil
+	c.lan.blockWord, c.lan.scope = "", ""
+	c.lan.near, c.lan.local, c.lan.failed = false, false, false
 	c.lan.listener, c.lan.state = nil, lanOff
 	if c.lan.diagnostic != "" {
 		c.recordLANStateLocked("off", "session", time.Now())

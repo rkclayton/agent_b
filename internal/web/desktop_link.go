@@ -399,16 +399,58 @@ func (c *BrokerClient) startDesktopHost(l *desktopLease, pair broker.Pairing) {
 	})
 	client.OnTelemetry(l.server.queueRunTelemetry)
 	if c.lan.allowed != nil {
-		if allowed, err := c.lan.allowed(); allowed && err == nil {
-			if listener, err := net.Listen("tcp4", ":0"); err == nil {
-				port := listener.Addr().(*net.TCPAddr).Port
-				client.SetLANAddresses(func() []string { return localAddresses(port) })
-				go client.ServeLAN(l.ctx, listener)
-				go func() { <-l.ctx.Done(); _ = listener.Close() }()
-			}
-		}
+		go c.serveDesktopLAN(l.ctx, client)
 	}
 	go func() { defer l.cancel(); _ = client.Run(l.ctx) }()
+}
+
+// Phone consent covers this executable. A desktop link has no phone
+// evidence, so close its port when the preferred network becomes Public.
+func (c *BrokerClient) serveDesktopLAN(ctx context.Context, client *broker.Client) {
+	var changes <-chan struct{}
+	if c.lan.rules != nil && c.lan.changes != nil {
+		var err error
+		changes, err = c.lan.changes(ctx)
+		if err != nil {
+			c.recordPairing("LAN state=desktop_off step=subscribe class=os")
+			return
+		}
+	}
+	var listener net.Listener
+	defer func() {
+		if listener != nil {
+			_ = listener.Close()
+		}
+	}()
+	for ctx.Err() == nil {
+		allowed, err := c.lan.allowed()
+		if err != nil {
+			c.recordPairing("LAN state=desktop_off step=firewall class=os")
+		}
+		if allowed && err == nil {
+			if listener == nil {
+				listener, err = net.Listen("tcp4", ":0")
+				if err != nil {
+					c.recordPairing("LAN state=desktop_off step=bind class=os")
+				} else {
+					go client.ServeLAN(ctx, listener)
+				}
+			}
+			if listener != nil {
+				port := listener.Addr().(*net.TCPAddr).Port
+				client.SetLANAddresses(func() []string { return localAddresses(port) })
+			}
+		} else if listener != nil {
+			_ = listener.Close()
+			listener = nil
+			client.SetLANOffer(nil, "")
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-changes:
+		}
+	}
 }
 
 func (s *Server) openDesktopLocked(ctx context.Context, c *BrokerClient, id string) (*desktopWindow, error) {

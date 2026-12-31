@@ -3066,6 +3066,12 @@
 .settings-pattern-card > .setting-row + .setting-row { border-top: 1px solid color-mix(in srgb, var(--hairline) 55%, transparent); }
 .settings-pattern-card > .setting-row > label { color: var(--ink); font: 400 13px/20px var(--sans); }
 .settings-pattern-card > .setting-row > div { justify-content: flex-end; min-width: 0; flex-wrap: wrap; }
+.settings-content .settings-pattern-card > .setting-row.merge-summaries-row {
+  grid-template-columns: fit-content(12rem) max-content minmax(0, 1fr);
+  gap: 4px 8px;
+}
+.merge-summaries-row > div { display: contents; }
+.merge-summaries-row .control-note { grid-column: 1 / -1; }
 .settings-pattern-card .setting-value { font: 13px/20px var(--sans); }
 .settings-pattern-card .choice-row { display: flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--hairline); border-radius: 4px; overflow: hidden; }
 .settings-pattern-card .choice-row button { border: 0; border-radius: 0; background: transparent; font: 12px/18px var(--sans); padding: 5px 10px; white-space: normal; }

@@ -486,7 +486,7 @@ test("jump to latest only changes when the reader leaves or reaches the bottom 3
       await chunk(width);
       const offsets = await arrow.evaluate(button => {
         const card = button.getBoundingClientRect();
-        const input = document.querySelector("#chat-task").getBoundingClientRect();
+        const input = document.querySelector(".chat-input-wrap").getBoundingClientRect();
         const range = document.createRange();
         range.selectNodeContents(button);
         const glyph = (button.querySelector("svg") || range).getBoundingClientRect();
@@ -1748,7 +1748,9 @@ test("composer controls stay inside at every four pixels and live status stays i
     composer.dataset.composerLayout = window.composerLayoutForHeight(44);
     // item 36f: Send alone; the text keeps clear of what the actions occupy from the right edge
     const wrap = document.querySelector(".chat-input-wrap").getBoundingClientRect(), actions = document.querySelector(".chat-input-actions").getBoundingClientRect();
-    return { padding: Number.parseFloat(getComputedStyle(document.getElementById("chat-input")).paddingRight), occupied: wrap.right - actions.left };
+    const field = document.getElementById("chat-input");
+    const textRight = field.getBoundingClientRect().right - parseFloat(getComputedStyle(field).paddingRight);
+    return { padding: wrap.right - textRight, occupied: wrap.right - actions.left };
   });
   expect(padding.padding, "a long line can run beneath row controls").toBeGreaterThanOrEqual(padding.occupied);
   expect(padding.padding, "the text takes the width the removed controls gave up").toBeLessThan(90);

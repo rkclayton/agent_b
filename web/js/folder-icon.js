@@ -5,31 +5,25 @@ const openFront = "M6.2 12.5c.3-1 1.3-1.7 2.4-1.7h15c1.3 0 2.2 1.2 1.9 2.4l-1.6 
 
 const listShapes = {
   new: [
-    ["back", "path", { d: "M8 2.5h11A2.5 2.5 0 0 1 21.5 5v8a2.5 2.5 0 0 1-2.5 2.5H8z" }],
-    ["front", "path", { d: "M5 6h11a2.5 2.5 0 0 1 2.5 2.5v7A2.5 2.5 0 0 1 16 18H9.5L6 21.2V18H5a2.5 2.5 0 0 1-2.5-2.5v-7A2.5 2.5 0 0 1 5 6z" }],
-    ["line", "path", { d: "M10.5 9v6M7.5 12h6" }],
+    ["front", "path", { d: "M5 3.5h10a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1-2.5 2.5H9.5L6 17.5V14.5H5A2.5 2.5 0 0 1 2.5 12V6A2.5 2.5 0 0 1 5 3.5z" }],
+    ["line", "path", { d: "M10 6.5v5M7.5 9h5" }],
   ],
   search: [
-    ["back", "circle", { cx: "12.5", cy: "8.8", r: "6.8" }],
-    ["front", "circle", { cx: "10", cy: "10.8", r: "6.8" }],
-    ["line", "path", { d: "M15.2 16l5 5" }],
+    ["front", "circle", { cx: "8.5", cy: "8.5", r: "6" }],
+    ["line", "path", { d: "M13 13l4 4" }],
   ],
   scheduled: [
-    ["back", "circle", { cx: "14", cy: "9.8", r: "8" }],
-    ["front", "circle", { cx: "11", cy: "12.8", r: "8.3" }],
-    ["line", "path", { d: "M11 8.3v4.7l3 1.9" }],
+    ["front", "circle", { cx: "10", cy: "10", r: "7.5" }],
+    ["line", "path", { d: "M10 5.75V10l2.75 1.75" }],
   ],
   archived: [
-    ["back", "path", { d: "M4.5 3h15A1.5 1.5 0 0 1 21 4.5V12H3V4.5A1.5 1.5 0 0 1 4.5 3z" }],
-    ["front", "path", { d: "M2.5 8.5h19v9.7a2.3 2.3 0 0 1-2.3 2.3H4.8a2.3 2.3 0 0 1-2.3-2.3z" }],
-    ["line", "path", { d: "M9.5 13h5" }],
+    ["front", "path", { d: "M3.5 7.5h13v7a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2z" }],
+    ["front", "rect", { x: "2.5", y: "3.5", width: "15", height: "4", rx: "1.2" }],
+    ["line", "path", { d: "M8 11h4" }],
   ],
   workflows: [
-    ["line", "path", { d: "M10 12h3M15 6h-.5A1.5 1.5 0 0 0 13 7.5v9a1.5 1.5 0 0 0 1.5 1.5h.5" }],
-    ["back", "rect", { x: "4", y: "5.5", width: "8", height: "10", rx: "2.2" }],
-    ["front", "rect", { x: "1.5", y: "7.5", width: "8.5", height: "9", rx: "2.2" }],
-    ["front", "rect", { x: "15", y: "2.5", width: "7.5", height: "7", rx: "2" }],
-    ["front", "rect", { x: "15", y: "14.5", width: "7.5", height: "7", rx: "2" }],
+    ["line", "path", { d: "M8 10h2.5M12.5 5.5H12A1.5 1.5 0 0 0 10.5 7v6a1.5 1.5 0 0 0 1.5 1.5h.5" }],
+    ...[[2.5, 7.5], [12.5, 3.5], [12.5, 11.5]].map(([x,y]) => ["front", "rect", { x, y, width:5, height:5, rx:1.5 }]),
   ],
 };
 
@@ -62,7 +56,7 @@ export function createFolderIcon(open = false) {
 
 export function createListIcon(kind) {
   ensureFolderGradients();
-  const icon = svgNode("svg", { viewBox: "0 0 24 24", class: "folder-icon chat-list-action-icon", "aria-hidden": "true" });
+  const icon = svgNode("svg", { viewBox: "0 0 20 20", class: "folder-icon chat-list-action-icon", "aria-hidden": "true" });
   for (const [layer, element, attributes] of listShapes[kind]) {
     icon.append(svgNode(element, { ...attributes, class: "folder-icon-" + layer }));
   }

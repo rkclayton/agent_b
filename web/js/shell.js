@@ -169,13 +169,25 @@ function createShell(options = {}) {
   chatPanel.append(chatList, panelEdge);
   if (page === "chat") {
     root.after(chatPanel); document.body.append(panelHandle); mountAccountJoin(chatPanel);
-    const updateEtching = new ResizeObserver(() => {
-      const { bottom, right } = chatList.getBoundingClientRect();
-      document.body.style.setProperty("--chat-list-bottom", `${bottom}px`);
-      document.body.style.setProperty("--chat-list-edge", `${right}px`);
-    });
-    updateEtching.observe(chatList);
-    updateEtching.observe(chatPanel);
+    const box = document.querySelector(".chat-input-wrap");
+    const composer = document.getElementById("chat-composer");
+    const updateEtching = () => {
+      const rect = box?.getBoundingClientRect();
+      let cut = "none";
+      if (rect?.height && box.checkVisibility({ visibilityProperty: true })) {
+        const { left, right, top, bottom } = rect;
+        const r = Math.min(parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0, rect.height / 2, rect.width / 2);
+        cut = `path(evenodd, "M0 0H${innerWidth}V${innerHeight}H0Z M${left+r} ${top}H${right-r}Q${right} ${top} ${right} ${top+r}V${bottom-r}Q${right} ${bottom} ${right-r} ${bottom}H${left+r}Q${left} ${bottom} ${left} ${bottom-r}V${top+r}Q${left} ${top} ${left+r} ${top}Z")`;
+      }
+      document.body.style.setProperty("--etch-cut", cut);
+    };
+    new ResizeObserver(() => {
+      chatPanel.classList.toggle("has-scrollbar", chatList.offsetWidth > chatList.clientWidth);
+    }).observe(chatList);
+    const observer = new ResizeObserver(updateEtching);
+    for (const target of [box, composer, chatPanel, document.body]) if (target) observer.observe(target);
+    window.addEventListener("resize", updateEtching);
+    new MutationObserver(updateEtching).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   }
 
   const panelKey = "agentb.chat-list";
@@ -194,10 +206,11 @@ function createShell(options = {}) {
     chatPanel.hidden = panel.hidden || page !== "chat";
     panelHandle.hidden = !panel.hidden || page !== "chat";
     if (panel.hidden && page === "chat") menubar.after(listActions);
-    else if (listTop?.isConnected) listTop.prepend(listActions);
+    else if (listTop?.isConnected && listActions.parentNode !== listTop) listTop.prepend(listActions);
   };
   const resizePanel = (handle) => handle.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
+    event.preventDefault();
     const start = { ...panel }, x = event.clientX;
     chatPanel.classList.add("resizing");
     handle.setPointerCapture?.(event.pointerId);
@@ -690,7 +703,7 @@ function createShell(options = {}) {
     const sectionMenu = (anchorLabel, fill) => {
       const more = button("⋮", anchorLabel, "chat-list-more chat-list-group-more"); more.setAttribute("aria-label", anchorLabel); more.removeAttribute("title");
       const menu = node("div", "shell-menu chat-list-row-menu"); menu.hidden = true; menu._anchor = more;
-      menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => listMenuClosed(menu) }));
+      menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => { menu.replaceChildren(); listMenuClosed(menu); } }));
       more.onclick = (event) => {
         event.preventDefault(); event.stopPropagation();
         if (openListMenu !== menu) menuControllers.get(openListMenu)?.close();
@@ -778,8 +791,8 @@ function createShell(options = {}) {
         remove.onclick = () => { close(); void act({ action: "workspace-heading-remove", workspace: item.key }, false, target); };
         menu.append(explorer, remove);
       });
-      heading.append(anchor, label, more, addChat);
-      details.append(heading, menu); parent.append(details); return details;
+      heading.append(anchor, label, more, addChat, menu);
+      details.append(heading); parent.append(details); return details;
     };
     const renderRow = (session, parent, place, standalone = false, before = null, current = null) => {
       const meta = metadata.get(session.id) || {};
@@ -807,8 +820,13 @@ function createShell(options = {}) {
       const row = node("div", `chat-list-row ${session.id === store.selection.session_id ? "selected" : ""}${standalone ? " standalone" : ""}`); row.dataset.session = session.id; row.dataset.place = place;
       row.dataset.renderSignature = signature; row._session = session; row._meta = meta;
       row.draggable = !renaming && !store.replay;
+      let dragFromLeft = true;
+      row.onpointerdown = event => {
+        const box = row.getBoundingClientRect();
+        dragFromLeft = event.clientX - box.left < Math.max(64, box.width / 3);
+      };
       row.ondragstart = (event) => {
-        if (!row.draggable) return;
+        if (!row.draggable || !dragFromLeft) return event.preventDefault();
         draggedChat = row._session.id;
         event.dataTransfer.effectAllowed = "move";
         event.dataTransfer.setData("application/x-agentb-chat", draggedChat);
@@ -860,7 +878,7 @@ function createShell(options = {}) {
         const title = node("div", "chat-list-title");
         if(session.permissions==="contained"){const icon=createAgentRobot(document,{place:"chat"});updateAgentRobot(icon,{state:"running",contained:true});title.append(icon);}
         if (status === "running") {
-          const pulse = node("span", "chat-list-working chat-queued-state");
+          const pulse = node("span", "chat-list-working");
           pulse.setAttribute("aria-hidden", "true");
           pulse.append(node("i"), node("i"), node("i"));
           title.append(pulse);

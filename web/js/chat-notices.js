@@ -64,6 +64,7 @@ export function renderNotice(session, entry) {
   if (!view || view.fingerprint !== fingerprint) {
     const row = document.createElement("div");
     row.className = "chat-entry chat-notice-row";
+    if (entry.event?.type === "run.stopped") row.classList.add("chat-stop");
 	  const content = noticeContent(session, entry, false);
     if (content.classList.contains("alarm")) row.classList.add("alarm");
     const disclosure = noticeDisclosure(content, entry);

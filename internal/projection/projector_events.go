@@ -50,8 +50,16 @@ func finishProjection(next Snapshot, record Record, data map[string]any, live bo
 		next.Run.PausedFor = ""
 	}
 	appendNotice := chatNotice(record.Event.Type) || (record.Event.Type == events.CycleDetected && stringValue(data["stage"]) == "steer")
-	if record.Event.Type == events.ProjectInstructions && len(stringSlice(data["files"])) == 0 {
-		appendNotice = false
+	if record.Event.Type == events.ProjectInstructions {
+		files := stringSlice(data["files"])
+		appendNotice = len(files) != 0
+		// A window refresh can reread the same files. Retain both timeline events.
+		if n := len(next.Chat); n > 0 {
+			prior := next.Chat[n-1].Event
+			if prior != nil && prior.Type == events.ProjectInstructions && slices.Equal(files, stringSlice(eventMap(prior.Data)["files"])) {
+				appendNotice = false
+			}
+		}
 	}
 	if record.Event.Type == events.ModelRetry && stringValue(data["reason"]) == "model_connection" {
 		appendNotice = false

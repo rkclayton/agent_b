@@ -496,7 +496,7 @@ test("the live status is transcript text and the composer edge is a four-pixel h
 test("the etched green current follows only a live run and reduced motion removes it 2qe", () => {
   assert.match(html, /class="etch-current" aria-hidden="true"/);
   assert.match(chat, /document\.body\.classList\.toggle\("run-active", isRunning\(session\)\)/);
-  assert.match(tokens, /\.run-active \.etch-current\s*\{[^}]*opacity:\.0[1-6][^}]*animation:[^}]*6s/s);
+  assert.match(tokens, /\.run-active \.etch-current\s*\{[^}]*opacity:\.4[^}]*animation:[^}]*6s/s);
   assert.match(tokens, /mask(?:-image)?:url\("\.\.\/assets\/etching\.png"\)/);
   assert.match(tokens, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*\.etch-current\s*\{display:none/);
 });

@@ -1011,3 +1011,22 @@ func TestMergedSummaryFollowsRecentOnReopen759(t *testing.T) {
 		}
 	}
 }
+
+func TestAdjacentInstructionLoadsKeepBothEventsAndOneNotice(t *testing.T) {
+	state := seeded(t)
+	n, before := len(state.Chat), len(state.Timeline)
+	for i, file := range []string{"one.md", "one.md", "two.md"} {
+		record := Record{Cursor: Cursor{Generation: "main-a.jsonl", Offset: int64(30 + i)}, Event: events.Event{
+			Seq: int64(9 + i), SessionID: "main", RunID: "r1", Type: events.ProjectInstructions,
+			Data: map[string]any{"files": []string{file}, "refreshed": i > 0},
+		}}
+		next, _, err := Next(state, record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state = next
+	}
+	if len(state.Chat) != n+2 || len(state.Timeline) != before+3 {
+		t.Fatalf("notices %d, timeline events %d", len(state.Chat)-n, len(state.Timeline)-before)
+	}
+}

@@ -313,7 +313,8 @@ test("39d sidebar folder disclosures and 736 workspace moves", async ({ browser 
     await setRun("running");
     await expect(page.locator(".chat-list-folder.working")).toHaveCount(1);
     await expect(page.locator(".chat-list-icon-tile")).toHaveCount(0);
-    await expect(page.locator(".chat-list")).toHaveCSS("background-image", /etching\.png/);
+    await expect(page.locator(".chat-list")).toHaveCSS("background-image", "none");
+    expect(await page.evaluate(() => getComputedStyle(document.body, "::before").backgroundImage)).toContain("etching.png");
     await expect(heading("Invoices").locator(".folder-icon")).toHaveCSS("color", "rgb(60, 240, 138)");
     for (const [width, height] of [[304,254],[1280,860],[1920,1080]]) {
       await page.setViewportSize({ width, height });
@@ -348,7 +349,7 @@ test("39d sidebar folder disclosures and 736 workspace moves", async ({ browser 
     await page.screenshot({ path: testInfo.outputPath("workspace-move-confirm-1280.png") });
     await card.getByRole("button", { name: "Cancel" }).click();
     expect(writes).toBe(0);
-    await draft.dragTo(heading("Invoices"));
+    await draft.dragTo(heading("Invoices"), { sourcePosition: { x: 24, y: 8 } });
     await card.getByRole("button", { name: "Move", exact: true }).click();
     await expect(heading("Invoices").locator("..").locator(draft)).toBeVisible();
 

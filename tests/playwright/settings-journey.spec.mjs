@@ -987,25 +987,28 @@ test("the confirmation popover stays with its control on a scrolled sheet", asyn
   const page = await harness.context.newPage();
   await page.goto(`${harness.base}/chat`);
   await toggleSettings(page);
-  await page.locator('.settings-nav [data-id="models"]').click();
+  const agents = page.locator('.settings-nav [data-id="agents"]');
+  await agents.click();
   // Enough rows that the sheet scrolls.
   await page.setViewportSize({ width: 1250, height: 600 });
+  let last;
+  const models = page.locator(".model-list-item");
   for (let index = 0; index < 10; index++) {
-    const before = await page.locator(".model-row").count();
-    await addServerFixture(page, { name: `Fixture ${index}` });
-    await expect(page.locator(".model-row")).toHaveCount(before + 1);
+    const before = await models.count();
+    last = await addServerFixture(page, { name: `Fixture ${index}` });
+    await expect(models).toHaveCount(before + 1);
   }
-  const picker = page.locator("#settings-section-picker");
-  const lastRow = page.locator(".model-row").last();
+  const lastRow = models.and(page.locator(`[data-id="${last}"]`));
+  const remove = page.locator(`[data-action="remove-connection"][data-id="${last}"]`);
   const openConfirm = async () => {
-    await lastRow.locator('[data-action="setting-menu-toggle"]').click();
-    await lastRow.locator('[data-action="remove-connection"]').click();
+    await lastRow.click();
+    await remove.click();
   };
   // Scrolled by the control the operator would be reaching for, and read back in the
   // same evaluation, because a render restores this scroller's position.
   const scrolled = await page.evaluate(() => {
     const content = document.querySelector(".settings-content");
-    const last = [...document.querySelectorAll('.model-row [data-action="setting-menu-toggle"]')].pop();
+    const last = [...document.querySelectorAll(".model-list-item")].pop();
     last.scrollIntoView({ block: "end" });
     content.scrollTop = content.scrollHeight;
     return content.scrollTop;
@@ -1027,7 +1030,7 @@ test("the confirmation popover stays with its control on a scrolled sheet", asyn
   await expect(page.locator(".shell-connection-menu")).toBeVisible();
   await page.keyboard.press("Escape");
   await toggleSettings(page);
-  await picker.selectOption("models");
+  await agents.click();
   await openConfirm();
   await page.locator('[data-card=confirm] button:text-is("Cancel")').click();
   await expect(popover).toHaveCount(0);

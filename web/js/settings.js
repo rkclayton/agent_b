@@ -442,6 +442,7 @@ export function openSettings(section = "") {
   requestAnimationFrame(() => {
     const rail = sheet.querySelector(".settings-nav");
     const selected = rail?.offsetWidth ? rail.querySelector("button.selected") : sheet.querySelector("#settings-section-picker");
+    if (selected && rail?.contains(selected)) selected.scrollIntoView({ block: "nearest" });
     selected?.focus({ preventScroll: true });
   });
   recordViewMount("settings", performance.now() - started);
@@ -512,6 +513,7 @@ export function render(force = false) {
   settingsState.deferredSettingsRender = false;
   const active = store.sessions[store.active];
   const priorView = renderedSettingsView;
+  const navScroll = sheet.querySelector(".settings-nav")?.scrollTop || 0;
   const openCapabilityAnchor = sheet.querySelector(".agent-capability-menu:not([hidden])")?.previousElementSibling;
   const openCapability = openCapabilityAnchor?.dataset.id;
   if (priorView) settingsScroll.set(priorView, sheet.querySelector(".settings-content")?.scrollTop || 0);
@@ -583,6 +585,11 @@ export function render(force = false) {
   layOutSettings();
   const contentNode = sheet.querySelector(".settings-content");
   contentNode.scrollTop = settingsScroll.get(renderedSettingsView) || 0;
+  const navigation = sheet.querySelector(".settings-nav");
+  navigation.scrollTop = navScroll;
+  if (navigation.offsetWidth && priorView?.split("/")[0] !== settingsState.activeSection) {
+    navigation.querySelector("button.selected")?.scrollIntoView({ block: "nearest" });
+  }
   for (const input of sheet.querySelectorAll('input[type="password"]')) {
     const value = input.id === "discord-webhook-url" ? settingsState.webhookDraft : input.dataset.newField ? settingsState.newModel?.api_key : secretValues.get(controlKey(input));
     if (value) input.value = value;

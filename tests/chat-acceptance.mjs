@@ -1045,7 +1045,10 @@ if (journeyName === "scheduled-work") {
   assert.equal(jobs[0].owner, owner);
   const ownerRow = page.locator(`.chat-list-row[data-session="${owner}"]`);
   const robot = ownerRow.getByRole("button", {name:/^1 schedule,/}), more=ownerRow.locator(".chat-list-more");
-  assert.equal(await robot.locator("svg path").getAttribute("d"), await page.getByRole("button", { name: "Scheduled chats" }).locator("svg path").getAttribute("d"));
+  assert.equal(await robot.locator("svg path").getAttribute("d"), "M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM12 7.5V12l3 2");
+  const scheduledIcon = page.getByRole("button", { name: "Scheduled chats" }).locator(".chat-list-action-icon");
+  assert.equal(await scheduledIcon.locator("circle").count(), 2);
+  assert.equal(await scheduledIcon.locator(".folder-icon-line").getAttribute("d"), "M11 8.3v4.7l3 1.9");
   const previous=page.viewportSize();
   for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
     await page.setViewportSize({width,height});

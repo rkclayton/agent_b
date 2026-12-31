@@ -13,7 +13,8 @@ test("Settings uses a wide content pane, a compact navigator, and values beside 
   assert.match(css, /\.settings-page\s*\{[^}]*inset:\s*calc\(var\(--app-header-height\) \+ 24px\) 32px 24px;[^}]*max-inline-size:\s*1280px;[^}]*max-block-size:\s*900px;[^}]*margin:\s*auto;/s);
   assert.match(css, /\.setting-row\s*>\s*div\s*\{[^}]*justify-content:\s*flex-start;/s);
   assert.match(css, /@media \(max-width:\s*800px\), \(max-height:\s*680px\)[\s\S]*?\.settings-page\s*\{[^}]*inset:/);
-  assert.match(css, /\.settings-compact-nav\s*\{\s*display: block/);
+  assert.match(css, /@media \(max-width:\s*640px\)\s*\{\s*\.settings-layout[^}]+}\s*\.settings-nav\s*\{\s*display: none/);
+  assert.match(css, /\.settings-nav\s*\{[^}]*overflow-y:\s*auto/);
 });
 
 test("About renders anonymous diagnostics as an ordinary labelled row 2tx", () => {

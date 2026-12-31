@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strings"
 
-	"harness/internal/config"
 	"harness/internal/session"
 )
 
@@ -47,20 +46,6 @@ func codeLanguage(extension string) string {
 	default:
 		return strings.ToLower(extension)
 	}
-}
-
-func codeTrustedRoot(target string, folders []config.TrustedFolder) string {
-	real, err := session.RealPath(target)
-	if err != nil {
-		return ""
-	}
-	best := ""
-	for _, folder := range folders {
-		if root, err := session.RealPath(folder.Path); err == nil && within(root, real) && len(root) > len(best) {
-			best = root
-		}
-	}
-	return best
 }
 
 func withLSPIdentity(ctx context.Context, mode, root string) context.Context {

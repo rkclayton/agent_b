@@ -70,9 +70,11 @@ func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session,
 	}
 	trusted := t.identity.snapshot()
 	target := outsideTarget(s, t.tool.Name(), args)
+	isCode := t.tool.Name() == "code"
+	trustedRoot := trustedRootUsing(target, trusted, session.RealPath, isCode)
 	callContext := func(ctx context.Context, name, mode string) context.Context {
-		if t.tool.Name() == "code" {
-			root := codeTrustedRoot(target, trusted)
+		if isCode {
+			root := trustedRoot
 			if root == "" && mode == "operator" && target != "" {
 				root, _ = session.RealPath(holdingFolder(target))
 			}
@@ -80,7 +82,7 @@ func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session,
 		}
 		return withSearchIdentity(ctx, name)
 	}
-	if trustedPath(target, trusted) {
+	if trustedRoot != "" {
 
 		result, err := t.tool.Call(callContext(withOSPathPolicy(ctx), "trusted", "trusted"), s, args)
 		return CallDetail{Content: result, Err: err}

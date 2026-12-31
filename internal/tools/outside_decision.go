@@ -299,20 +299,25 @@ func trustedPath(path string, entries []config.TrustedFolder) bool {
 }
 
 func trustedPathUsing(path string, entries []config.TrustedFolder, resolve func(string) (string, error)) bool {
+	return trustedRootUsing(path, entries, resolve, false) != ""
+}
+
+func trustedRootUsing(path string, entries []config.TrustedFolder, resolve func(string) (string, error), mostSpecific bool) string {
 	if strings.TrimSpace(path) == "" {
-		return false
+		return ""
 	}
-	// a path that does not exist as written (s51's `logs\*.log`) is
-	// judged by the nearest folder above it that does; links resolve on that part.
+	// File operations may ask for a glob such as logs\*.log. Judge it by
+	// the nearest resolvable ancestor. Code needs the actual project path.
 	real, err := resolve(path)
-	for current := filepath.Clean(path); err != nil && filepath.Dir(current) != current; current = filepath.Dir(current) {
+	for current := filepath.Clean(path); !mostSpecific && err != nil && filepath.Dir(current) != current; current = filepath.Dir(current) {
 		real, err = resolve(filepath.Dir(current))
 	}
 	if err != nil {
-		return false
+		return ""
 	}
 	// Resolve local roots first. A mapped drive or a local link into a share
 	// is identified by the resolved target, not by its spelling in the call.
+	best := ""
 	for _, network := range []bool{false, true} {
 		if network && !session.NetworkPath(real) {
 			break
@@ -322,11 +327,16 @@ func trustedPathUsing(path string, entries []config.TrustedFolder, resolve func(
 				continue
 			}
 			if root, err := resolve(entry.Path); err == nil && within(root, real) {
-				return true
+				if !mostSpecific {
+					return root
+				}
+				if len(root) > len(best) {
+					best = root
+				}
 			}
 		}
 	}
-	return false
+	return best
 }
 
 func holdingFolder(path string) string {

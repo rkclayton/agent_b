@@ -33,6 +33,9 @@ func TestTrustedLocalPathSkipsUnreachableShare(t *testing.T) {
 	if trustedPathUsing(target, []config.TrustedFolder{{Path: share}}, resolve) || calls != 0 {
 		t.Fatal("an untrusted local target consulted the share or was allowed")
 	}
+	if root := trustedRootUsing(target, []config.TrustedFolder{{Path: share}, {Path: filepath.Dir(local)}, {Path: local}}, resolve, true); root != local || calls != 0 {
+		t.Fatalf("code project root = %q, queried %d shares", root, calls)
+	}
 }
 
 func TestTrustedNetworkDriveAndLinkTargets(t *testing.T) {

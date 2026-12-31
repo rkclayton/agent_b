@@ -72,19 +72,29 @@ export async function servePage({ state = {}, tree = { folders: [], chats: [] },
 }
 
 // measurePage returns what `measure(argument)` resolves to in that page, in an installed browser.
-export async function measurePage({ width = 1280, height = 860, scale = 1, timeout = 15000, reducedMotion, ...options }) {
+export async function measurePage({ width = 1280, height = 860, scale = 1, timeout = 15000, reducedMotion, viewport = false, screenshot, ...options }) {
   const browser = browsers.find((file) => fs.existsSync(file));
   if (!browser) throw new Error("no Edge or Chrome is installed for the page fixture");
   await bindTestProcesses();
   const page = await servePage(options);
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "agentb-page-"));
-  const child = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--disable-component-update", ...windowsTestBrowserArgs, ...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${profile}`, `--window-size=${width},${height}`, `--force-device-scale-factor=${scale}`, ...(reducedMotion ? ["--remote-debugging-port=0", "about:blank"] : [page.url])], { windowsHide: true, stdio: "ignore" });
+  const needsDebugger = reducedMotion || viewport || screenshot;
+  const child = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--disable-component-update", ...windowsTestBrowserArgs, ...(process.platform === "linux" ? ["--no-sandbox"] : []), `--user-data-dir=${profile}`, `--window-size=${width},${height}`, `--force-device-scale-factor=${scale}`, ...(needsDebugger ? ["--remote-debugging-port=0", "about:blank"] : [page.url])], { windowsHide: true, stdio: "ignore" });
   const exited = new Promise((done) => child.once("close", done));
   child.once("error", page.fail);
   const timer = setTimeout(() => page.fail(new Error(`the page gave no measurement in ${timeout} ms; it asked for ${page.asked.join(", ") || "nothing"}`)), timeout);
   let mediaSocket;
   try {
-    if (reducedMotion) mediaSocket = await Promise.race([page.answer, emulateMotion(profile, page.url, reducedMotion, timeout)]);
+    if (needsDebugger) {
+      const debuggerSession = await Promise.race([page.answer, navigateWithDebugger(profile, page.url, reducedMotion, viewport ? { width, height, deviceScaleFactor: scale, mobile: false } : null, timeout)]);
+      mediaSocket = debuggerSession.socket;
+      const answer = await page.answer;
+      if (screenshot) {
+        const { data } = await debuggerSession.call(4, "Page.captureScreenshot", { format: "png" });
+        fs.writeFileSync(screenshot, Buffer.from(data, "base64"));
+      }
+      return answer;
+    }
     return await page.answer;
   }
   finally {
@@ -102,7 +112,7 @@ export async function measurePage({ width = 1280, height = 860, scale = 1, timeo
 
 // Pin media preferences in tests that explicitly measure motion. The product
 // still responds to the user's real OS preference in an ordinary browser.
-async function emulateMotion(profile, address, value, timeout) {
+async function navigateWithDebugger(profile, address, value, viewport, timeout) {
   const deadline = Date.now() + timeout;
   let target;
   while (!target && Date.now() < deadline) {
@@ -130,8 +140,9 @@ async function emulateMotion(profile, address, value, timeout) {
       socket.addEventListener("message", receive);
       socket.send(JSON.stringify({ id, method, params }));
     });
-    await call(1, "Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
-    await call(2, "Page.navigate", { url: address });
-    return socket;
+    if (value) await call(1, "Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value }] });
+    if (viewport) await call(2, "Emulation.setDeviceMetricsOverride", viewport);
+    await call(3, "Page.navigate", { url: address });
+    return { socket, call };
   } catch (error) { socket.close(); throw error; }
 }

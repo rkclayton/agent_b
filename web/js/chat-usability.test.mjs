@@ -187,7 +187,8 @@ test("the message box holds Send alone and the microphone sits left of the agent
   assert.doesNotMatch(actions, /id="chat-mic"/);
   assert.match(actions, /class="chat-submit-actions"[\s\S]*id="chat-send"/);
   assert.match(html, /class="chat-folder-choices" hidden><button id="chat-mic"[^>]*title="Dictate"[\s\S]*?<\/button><button id="chat-agent-choice"/);
-  assert.match(css, /\.chat-composer\[data-composer-layout="row"\] textarea \{ padding-right:42px; \}/);
+  assert.match(css, /\.chat-input-wrap > textarea \{ grid-area:2\/1; \}/);
+  assert.match(css, /\.chat-input-actions \{ grid-area:2\/2;/);
   assert.doesNotMatch(html, /id="chat-stop"/);
   assert.match(css, /\.chat-pending-attachments:empty\s*\{\s*display:\s*none/);
 });
@@ -279,8 +280,8 @@ test("Composer is five lines with no placeholder and expands upward", () => {
 	assert.match(css, /grid-template-columns:\s*minmax\(0, 1fr\)/);
 	assert.match(html, /class="chat-input-wrap">\s*<div id="chat-attachments"[\s\S]*?<textarea id="chat-task"/);
 	assert.match(tokens, /\.chat-input-wrap[^}]*\{[^}]*background:var\(--raised-fill\)!important[^}]*border:1px solid var\(--raised-edge\)!important/);
-	assert.match(css, /\.chat-composer textarea \{[\s\S]*?padding:\s*7px 42px 7px 9px;[\s\S]*?background:\s*transparent;[\s\S]*?border:\s*0;/);
-	assert.match(css, /\.chat-input-actions \{[^}]*right:6px;[^}]*bottom:6px;[^}]*flex-direction:column/);
+	assert.match(css, /\.chat-composer textarea \{[\s\S]*?padding:\s*7px 9px;[\s\S]*?background:\s*transparent;[\s\S]*?border:\s*0;/);
+	assert.match(css, /\.chat-input-actions \{[^}]*align-self:end;[^}]*margin:0 6px 6px 0;[^}]*flex-direction:column/);
 	assert.doesNotMatch(css, /#chat-expand/);
 	assert.doesNotMatch(html, /id="chat-expand"/);
   assert.match(html, /id="chat-send"[^>]+aria-label="Send"[^>]*>[\s\S]{0,40}composer-glyph/);

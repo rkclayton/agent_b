@@ -435,8 +435,9 @@ export async function editAgent(action, value = "", agentID = "") {
       const inventory = await api("/api/agents", { action: "delete-preview", id });
       const kept = (inventory.chats || []).filter(chat => chat.kept).map(chat => `${chat.title || chat.id} stays (${chat.kept}).`);
       const summary = `${inventory.notes} notes, ${inventory.records} stored records, ${inventory.own} agent-only chats, ${inventory.shared} shared chats. ${inventory.skills} skill settings, ${inventory.stats ? 1 : 0} statistics files. Scheduled jobs stay.`;
+      const running = inventory.running?.length ? [`Delete will stop ${inventory.running.length} running chat(s).`] : [];
       const decision = await requestConfirmation(`Delete ${agent.name}?`, {
-        detail: [summary, "Delete agent keeps these notes, records and chats.", ...kept].join("\n"), also: "Delete agent", confirmLabel: "Delete agent and its data", danger: true,
+        detail: [...running, summary, "Delete agent keeps these notes, records and chats.", ...(inventory.dependencies || []), ...kept].join("\n"), also: "Delete agent", confirmLabel: "Delete agent and its data", danger: true,
         checkLabel: inventory.shared ? `Also delete ${inventory.shared} chats shared with other agents` : "",
       });
       if (!decision) return;

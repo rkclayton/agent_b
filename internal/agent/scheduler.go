@@ -28,6 +28,7 @@ type queuedRun struct {
 	source               string
 	phonePairing         string
 	owned                *ownedSubmission
+	agentMail            bool
 }
 
 type activeRun struct {
@@ -311,7 +312,7 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 		s.startLocked(queuedRun{s: item, runID: runID, userMessageID: message.ID, source: source, phonePairing: phonePairing})
 		return SubmitResult{RunID: runID, ScheduledText: scheduledText}, nil
 	}
-	entry := queuedRun{s: item, runID: runID, userMessageID: message.ID, source: source, phonePairing: phonePairing}
+	entry := queuedRun{s: item, runID: runID, userMessageID: message.ID, source: source, phonePairing: phonePairing, agentMail: message.AgentMail != nil}
 	s.queue = append(s.queue, entry)
 	position := len(s.queue)
 	queueRunState(item, runID, position)
@@ -713,8 +714,8 @@ func (s *Scheduler) admitLocked(item *session.Session) bool {
 	return count < s.connectionLimit(item.ConnectionID)
 }
 
-// drainLocked starts every queued run that can be admitted, in queue order; a
-// run waiting on a busy connection does not hold back one for a free connection.
+// drainLocked starts eligible queued runs in order. A person's message can
+// take the slot ahead of queued mail on the same connection.
 func (s *Scheduler) drainLocked() {
 	if s.helperCapacity != nil {
 		close(s.helperCapacity)
@@ -758,7 +759,19 @@ func (s *Scheduler) drainLocked() {
 			index++
 			continue
 		}
-		s.queue = append(s.queue[:index], s.queue[index+1:]...)
+		chosen := index
+		if next.agentMail {
+			for i := index + 1; i < len(s.queue); i++ {
+				candidate := s.queue[i]
+				if candidate.s.ConnectionID == next.s.ConnectionID && !candidate.agentMail &&
+					candidate.source != "scheduled" && candidate.owned == nil &&
+					s.active[candidate.s.ID] == nil && s.admitLocked(candidate.s) {
+					chosen, next = i, candidate
+					break
+				}
+			}
+		}
+		s.queue = slices.Delete(s.queue, chosen, chosen+1)
 		s.startLocked(next)
 	}
 }

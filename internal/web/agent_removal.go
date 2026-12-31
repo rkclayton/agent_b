@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,6 +20,7 @@ import (
 	"harness/internal/cron"
 	"harness/internal/events"
 	"harness/internal/memory"
+	"harness/internal/skills"
 )
 
 type removalChat struct {
@@ -43,16 +47,18 @@ func removalRevision(path string) (chatRevision, error) {
 }
 
 type agentRemoval struct {
-	Notes   int           `json:"notes"`
-	Records int           `json:"records"`
-	Own     int           `json:"own"`
-	Shared  int           `json:"shared"`
-	Skills  int           `json:"skills"`
-	Stats   bool          `json:"stats"`
-	Chats   []removalChat `json:"chats"`
-	Token   string        `json:"token"`
-	ownerID string
-	files   memory.OwnedAgentFiles
+	Notes        int           `json:"notes"`
+	Records      int           `json:"records"`
+	Own          int           `json:"own"`
+	Shared       int           `json:"shared"`
+	Skills       int           `json:"skills"`
+	Stats        bool          `json:"stats"`
+	Chats        []removalChat `json:"chats"`
+	Token        string        `json:"token"`
+	Running      []string      `json:"running,omitempty"`
+	Dependencies []string      `json:"dependencies,omitempty"`
+	ownerID      string
+	files        memory.OwnedAgentFiles
 }
 
 func (s *Server) phoneHasChat(id string) bool {
@@ -157,6 +163,7 @@ func (s *Server) removalInventory(ctx context.Context, id string) (agentRemoval,
 		}
 	}
 	sort.Slice(data.Chats, func(i, j int) bool { return data.Chats[i].ID < data.Chats[j].ID })
+	data.Running, data.Dependencies = s.agentRemovalDependencies(cfg, *a, data.Chats)
 	revisions := make([]chatRevision, len(data.Chats))
 	for i, row := range data.Chats {
 		revisions[i] = row.revision
@@ -167,6 +174,119 @@ func (s *Server) removalInventory(ctx context.Context, id string) (agentRemoval,
 	}
 	data.Token = fmt.Sprintf("%x", sha256.Sum256(raw))
 	return data, nil
+}
+
+func (s *Server) agentRemovalDependencies(cfg config.Config, target config.Agent, chats []removalChat) ([]string, []string) {
+	id := target.StableID()
+	assigned := map[string]string{}
+	var running, dependencies []string
+	for _, chat := range chats {
+		if !chat.Shared {
+			assigned[chat.ID] = chat.Title
+		}
+	}
+	if s.registry != nil {
+		for _, chat := range s.registry.ListEntries() {
+			if chat.AgentID == id {
+				assigned[chat.ID] = chat.Label
+				if chat.IsRunning() {
+					running = append(running, chat.ID)
+				}
+			} else {
+				delete(assigned, chat.ID)
+			}
+		}
+	}
+	s.agentNet.mu.Lock()
+	for chat, letters := range s.agentNet.waiting {
+		if title, ok := assigned[chat]; ok {
+			for _, letter := range letters {
+				dependencies = append(dependencies, fmt.Sprintf("Job waiting from %s in %s.", letter.mail.From, title))
+			}
+		}
+	}
+	for _, run := range s.agentNet.runs {
+		if title, ok := assigned[run.chat]; ok {
+			dependencies = append(dependencies, fmt.Sprintf("Job from %s in %s.", run.mail.From, title))
+		}
+	}
+	s.agentNet.mu.Unlock()
+	if s.runner != nil {
+		for _, grant := range s.runner.Gate().StandingGrants() {
+			parts := strings.Split(grant.ID, "|")
+			if grant.Kind != "agent" || len(parts) != 3 || (parts[1] != id && parts[2] != id) {
+				continue
+			}
+			from, to := grant.Subject, strings.TrimPrefix(grant.Tool, "agent job to ")
+			if agent, ok := cfg.Agent(parts[1]); ok {
+				from = agent.Name
+			}
+			if agent, ok := cfg.Agent(parts[2]); ok {
+				to = agent.Name
+			}
+			dependencies = append(dependencies, fmt.Sprintf("Always allow jobs from %s to %s.", from, to))
+		}
+	}
+	names := []string{target.Name, id}
+	names = append(names, target.PreviousNames...)
+	for i, name := range names {
+		names[i] = regexp.QuoteMeta(name)
+	}
+	mentions := regexp.MustCompile(`(?i)(^|[^\pL\pN_])(?:` + strings.Join(names, "|") + `)($|[^\pL\pN_])`)
+	if s.schedules != nil {
+		for _, job := range s.schedules.Jobs() {
+			usesAgent := false
+			for _, ref := range []*cron.ChatRef{job.Owner, job.RetainedChat} {
+				if ref != nil {
+					if _, ok := assigned[ref.ID]; ok {
+						dependencies = append(dependencies, fmt.Sprintf("Scheduled job %s uses this agent's chat.", job.Name))
+						usesAgent = true
+						break
+					}
+				}
+			}
+			if !usesAgent && mentions.MatchString(job.Prompt) {
+				dependencies = append(dependencies, fmt.Sprintf("Scheduled job %s mentions this agent.", job.Name))
+			}
+		}
+	}
+	shared, _ := skills.Scan(filepath.Join(s.profileRoot(), "skills"), "", nil)
+	for _, skill := range shared {
+		if skillMentionsAgent(skill.Path, mentions) {
+			dependencies = append(dependencies, fmt.Sprintf("Shared skill %s mentions this agent.", skill.Name))
+		}
+	}
+	for _, owner := range cfg.Agents {
+		owned, _ := skills.OwnedCatalog(skills.OwnerRoot(s.agentSkillsBase(), owner.OwnerID))
+		for _, skill := range owned {
+			if owner.StableID() == id {
+				dependencies = append(dependencies, fmt.Sprintf("Own skill %s belongs to this agent.", skill.Name))
+			}
+			if skillMentionsAgent(skill.Path, mentions) {
+				dependencies = append(dependencies, fmt.Sprintf("Skill %s of %s mentions this agent.", skill.Name, owner.Name))
+			}
+		}
+	}
+	for _, entry := range s.agentNet.log.skillAuthors(s.agentNetworkDir(), id) {
+		dependencies = append(dependencies, fmt.Sprintf("Skill %s of %s was changed by this agent.", entry.Skill, entry.OwnerName))
+	}
+	slices.Sort(running)
+	slices.Sort(dependencies)
+	return running, dependencies
+}
+
+func skillMentionsAgent(path string, mentions *regexp.Regexp) bool {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	body, err := io.ReadAll(io.LimitReader(file, 64<<10))
+	return err == nil && mentions.Match(body)
 }
 
 func (s *Server) removeListedChat(agentID string, row removalChat) error {

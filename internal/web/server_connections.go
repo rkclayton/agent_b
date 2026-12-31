@@ -932,11 +932,11 @@ func (s *Server) saveSettings(patch map[string]any, operator func() error, scope
 // A settings patch may update the catalog or provision the first agent. Only
 // the live catalog can establish an existing identity, including for a rename.
 func preserveAgentOwners(current, next []config.Agent) error {
-	byName := make(map[string]string, len(current))
+	byID := make(map[string]config.Agent, len(current))
 	byOwner := make(map[string]string, len(current))
 	for _, agent := range current {
 		name := agent.StableID()
-		byName[name] = agent.OwnerID
+		byID[name] = agent
 		if agent.OwnerID != "" {
 			byOwner[agent.OwnerID] = name
 		}
@@ -945,12 +945,13 @@ func preserveAgentOwners(current, next []config.Agent) error {
 	for i := range next {
 		a := &next[i]
 		name := a.StableID()
-		if prior, exists := byName[name]; exists {
-			if a.OwnerID != "" && a.OwnerID != prior {
+		if prior, exists := byID[name]; exists {
+			if a.OwnerID != "" && a.OwnerID != prior.OwnerID {
 				return errors.New("the agent identity has changed; reload Settings")
 			}
-			a.OwnerID = prior
+			a.OwnerID = prior.OwnerID
 			a.ID = name
+			a.PreviousNames = previousAgentNames(prior, a.Name)
 			seen[name] = true
 		} else if a.OwnerID != "" {
 			prior, exists := byOwner[a.OwnerID]
@@ -958,10 +959,12 @@ func preserveAgentOwners(current, next []config.Agent) error {
 				return errors.New("unknown or protected agent identity")
 			}
 			a.ID = prior
+			a.PreviousNames = previousAgentNames(byID[prior], a.Name)
 			seen[prior] = true
 		} else if name != "agent_b" {
 			a.OwnerID = config.NewAgentOwnerID()
 			a.ID = "agent-" + strings.TrimPrefix(a.OwnerID, "owner_")
+			a.PreviousNames = nil
 		}
 	}
 	if len(seen) != len(current) {

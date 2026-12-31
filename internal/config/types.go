@@ -110,10 +110,11 @@ type ProfileCatalog struct {
 }
 
 type Agent struct {
-	ID              string `json:"id,omitempty"`
-	OwnerID         string `json:"owner_id,omitempty"`
-	Name            string `json:"name"`
-	Thinking        bool   `json:"-"` // retained only while reading legacy records
+	ID              string   `json:"id,omitempty"`
+	OwnerID         string   `json:"owner_id,omitempty"`
+	Name            string   `json:"name"`
+	PreviousNames   []string `json:"previous_names,omitempty"`
+	Thinking        bool     `json:"-"` // retained only while reading legacy records
 	legacyThinking  bool
 	Effort          string                `json:"effort,omitempty"`
 	B               string                `json:"b,omitempty"` // legacy primary binding

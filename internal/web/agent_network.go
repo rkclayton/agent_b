@@ -51,6 +51,7 @@ type agentLetter struct {
 
 type agentMailRun struct {
 	message string
+	chat    string
 	mail    events.AgentMail
 	why     string // why it ran with no answer from the person; "" when they answered
 	replied bool
@@ -83,24 +84,37 @@ func (s *Server) AgentNetworkTool() tools.TalkToAgent {
 	}}
 }
 
-func agentNamed(cfg config.Config, name string) (config.Agent, bool) {
+func agentNamed(cfg config.Config, name string) (config.Agent, error) {
+	var matches []string
+	var target config.Agent
 	for _, one := range cfg.Agents {
-		if strings.EqualFold(one.Name, name) || one.StableID() == name {
-			return one, true
+		if one.StableID() == name || strings.EqualFold(one.Name, name) || slices.ContainsFunc(one.PreviousNames, func(old string) bool {
+			return strings.EqualFold(old, name)
+		}) {
+			target = one
+			matches = append(matches, one.Name)
 		}
 	}
-	return config.Agent{}, false
+	switch len(matches) {
+	case 0:
+		return config.Agent{}, fmt.Errorf("no agent is called %q here", name)
+	case 1:
+		return target, nil
+	default:
+		slices.Sort(matches)
+		return config.Agent{}, fmt.Errorf("%q matches more than one agent: %s", name, strings.Join(matches, ", "))
+	}
 }
 
 func (s *Server) talkToAgent(ctx context.Context, chat *session.Session, name, text string, files []string) (string, error) {
 	cfg := s.ConfigSnapshot()
-	target, ok := agentNamed(cfg, name)
+	target, resolveErr := agentNamed(cfg, name)
 	from, known := cfg.AgentByOwnerID(chat.OwnerIDCopy())
 	switch {
 	case text == "":
 		return "", errors.New("message is empty")
-	case !ok:
-		return "", fmt.Errorf("no agent is called %q here", name)
+	case resolveErr != nil:
+		return "", resolveErr
 	case !known:
 		return "", errors.New("this chat has no active agent")
 	case target.StableID() == from.StableID():
@@ -250,7 +264,7 @@ func (s *Server) admitAgentMail(ctx context.Context, chat *session.Session, runI
 	if !s.AgentNetworkOn() {
 		return "The agent network is off."
 	}
-	run := &agentMailRun{message: message.ID, mail: mail}
+	run := &agentMailRun{message: message.ID, chat: chat.ID, mail: mail}
 	n.mu.Lock()
 	n.runs[runID] = run
 	allowed := n.allowed[chat.ID]
@@ -381,8 +395,9 @@ func (s *Server) ChangeSkillFor(ctx context.Context, chat *session.Session, acti
 	}
 	target := *author
 	if agentName != "" {
-		if target, ok = agentNamed(cfg, agentName); !ok {
-			return "", "", fmt.Errorf("no agent is called %q here", agentName)
+		var err error
+		if target, err = agentNamed(cfg, agentName); err != nil {
+			return "", "", err
 		}
 	}
 	root := skills.OwnerRoot(s.agentSkillsBase(), target.OwnerID)
@@ -503,6 +518,22 @@ func (l *agentNetworkLog) names(dir string) []string {
 	found, _ := filepath.Glob(filepath.Join(dir, "*.entry.json"))
 	slices.Sort(found)
 	return found
+}
+
+func (l *agentNetworkLog) skillAuthors(dir, agentID string) []agentNetworkEntry {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var authored []agentNetworkEntry
+	for _, path := range l.names(dir) {
+		id := strings.TrimSuffix(filepath.Base(path), ".entry.json")
+		if _, author, ok := strings.Cut(id, "-"); !ok || agentID != author {
+			continue
+		}
+		if entry, err := l.read(dir, id); err == nil && entry.Kind == "skill" && !entry.Undone && entry.After != "" {
+			authored = append(authored, entry)
+		}
+	}
+	return authored
 }
 
 func (l *agentNetworkLog) add(dir string, entry agentNetworkEntry) {

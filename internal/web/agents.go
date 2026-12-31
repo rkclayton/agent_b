@@ -98,6 +98,7 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 		}
 		next := s.cfg.Agents[source]
 		next.Name = name
+		next.PreviousNames = nil
 		next.OwnerID = config.NewAgentOwnerID()
 		next.ID = "agent-" + strings.TrimPrefix(next.OwnerID, "owner_")
 		next.Skills = maps.Clone(next.Skills)
@@ -143,6 +144,7 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if body.Name != nil {
+				next.PreviousNames = previousAgentNames(next, name)
 				next.Name = name
 			}
 			if body.Prompt != nil {
@@ -243,6 +245,11 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 	message := ""
 	partial := false
 	if deletedID != "" {
+		for _, chatID := range preview.Running {
+			if item, ok := s.registry.Get(chatID); ok && item.OwnerIDCopy() == preview.ownerID {
+				s.scheduler.StopReason(chatID, "user_stop")
+			}
+		}
 		if body.RemoveData {
 			message, partial = s.removeListedData(preview.ownerID, preview, body.SharedChats)
 		} else {
@@ -253,6 +260,19 @@ func (s *Server) agentsEndpoint(w http.ResponseWriter, r *http.Request) {
 	}
 	s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked}))
 	writeJSON(w, http.StatusOK, map[string]any{"agents": s.ConfigSnapshot().Agents, "agent_id": changedID, "message": message, "partial": partial})
+}
+
+func previousAgentNames(prior config.Agent, name string) []string {
+	names := make([]string, 0, len(prior.PreviousNames)+1)
+	for _, old := range prior.PreviousNames {
+		if !strings.EqualFold(old, name) {
+			names = append(names, old)
+		}
+	}
+	if !strings.EqualFold(prior.Name, name) {
+		names = append(names, prior.Name)
+	}
+	return names
 }
 
 func sameStrings(a, b []string) bool {

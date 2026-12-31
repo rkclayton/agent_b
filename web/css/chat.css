@@ -44,8 +44,6 @@ body.chat-list-visible .etch-current {
 .chat-list .chat-list-folder-action:hover,.chat-list .chat-list-folder-delete:hover { background:transparent; }
 .chat-list-group-name > .chat-list-folder-action { position:absolute;top:50%;width:24px;height:24px;min-height:24px;transform:translateY(-50%); }
 .chat-list-group-name > .chat-list-folder-action:not(.chat-list-new) { right:0; }
-.chat-list-folder > summary .chat-list-folder-action:not(.chat-list-folder-new),.chat-list-folder > summary .chat-list-folder-delete { visibility:hidden; }
-.chat-list-folder > summary:hover .chat-list-folder-action,.chat-list-folder > summary:hover .chat-list-folder-delete,.chat-list-folder > summary:focus .chat-list-folder-action,.chat-list-folder > summary:focus .chat-list-folder-delete,.chat-list-folder > summary:focus-within .chat-list-folder-action,.chat-list-folder > summary:focus-within .chat-list-folder-delete { visibility:visible; }
 .chat-list-folder-action svg { display: block; width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: square; stroke-linejoin: miter; }
 .chat-list-folder-action + .chat-list-folder-action,.chat-list-folder-action + .chat-list-folder-delete { margin-left: 0; }
 .chat-list-folder-delete { color: var(--alarm); }
@@ -84,7 +82,7 @@ body.chat-list-visible .etch-current {
 html[data-chat-list-wrap="true"] .chat-list-row,
 html[data-chat-list-wrap="true"] .chat-list-group-name,
 html[data-chat-list-wrap="true"] .chat-list-folder > summary { height:calc(var(--lead-tight) * 2 + 4px); }
-html[data-chat-list-wrap="true"] .chat-list-row .chat-list-name { height:100%; overflow-wrap:anywhere; text-overflow:clip; white-space:normal; }
+html[data-chat-list-wrap="true"] .chat-list-row .chat-list-name { height:100%; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; }
 html[data-chat-list-wrap="true"] .chat-list-row .chat-list-more { height:100%; }
 /* Share the name's padding, including after a contained-mode icon. */
 .chat-list .chat-list-working { flex:none; inline-size:var(--name-inset); margin-inline-end:calc(-1 * var(--name-inset)); justify-content:center; pointer-events:none; color:var(--signal); }
@@ -98,7 +96,7 @@ html[data-chat-list-wrap="true"] .chat-list-row .chat-list-more { height:100%; }
 .chat-list-folder > .chat-list-row-error { padding-left:12px; }
 .chat-list-folder > summary > .chat-list-row-error { flex:0 0 100%; padding-left:12px; }
 .chat-list-folder > summary:has(.chat-list-row-error) { flex-wrap:wrap; }
-.chat-list-row .chat-list-more { position:absolute;top:0;right:4px;width:24px;visibility:hidden;padding:0;text-align:center;background:rgba(var(--bezel-rgb),.72)}.chat-list-row:hover .chat-list-more,.chat-list-row:focus-within .chat-list-more,.chat-list-row.menu-open .chat-list-more{visibility:visible}
+.chat-list-row .chat-list-more { position:absolute;top:0;right:4px;width:24px;padding:0;text-align:center;background:rgba(var(--bezel-rgb),.72)}
 .chat-list-panel .shell-menu,.chat-list-main-menu { width: min(220px, calc(100vw - 16px)); }
 .chat-list-row-menu { min-width: 150px; }
 .chat-list-row-menu hr { height:1px; margin:2px 4px; border:0; background:var(--hairline); }
@@ -1501,26 +1499,49 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 }
 .chat-list-folder > summary { gap:6px;padding-inline:8px 0;color:var(--ink);font:500 var(--ct)/var(--lead-tight) var(--sans);letter-spacing:0;text-transform:none; }
 .chat-list-folder > summary::after { content:none; }
-.chat-list-folder > summary .chat-list-folder-name { flex:1; padding-inline-end:28px; }
+.chat-list-folder > summary .chat-list-folder-name { flex:1; }
 .chat-list-row .chat-list-name .chat-list-icon { display:inline-block;width:14px;height:14px;margin-inline-end:6px;vertical-align:-2px; }
 .chat-list-row.selected { box-shadow:inset 2px 0 0 var(--signal); }
 .chat-list-row.selected .chat-list-name .chat-list-icon { color:var(--signal); }
 /* item 3ch: a name's box reaches the panel edge. The persistent plus has space
    inside that box; the menu only covers the end of the name while it is shown. */
-.chat-list .chat-list-group-more,.chat-list-folder > summary > .chat-list-folder-new { position:absolute;top:0;right:4px;width:24px;height:24px;min-height:24px;margin:0;padding:0;visibility:hidden;background:var(--bezel);text-align:center;letter-spacing:0; }
-.chat-list-folder > summary > .chat-list-folder-new { visibility:visible; }
-.chat-list-folder > summary > .chat-list-group-more { right:28px; visibility:visible; }
+.chat-list .chat-list-group-more,.chat-list-folder > summary > .chat-list-folder-new { position:absolute;top:0;right:4px;width:24px;height:24px;min-height:24px;margin:0;padding:0;background:var(--bezel);text-align:center;letter-spacing:0; }
+.chat-list-folder > summary > .chat-list-group-more { right:28px; }
 .chat-list-folder > summary > .chat-list-folder-new:hover { background:var(--bezel); }
 .chat-list .chat-list-group-more { color:var(--mute); }
 .chat-list-group > summary { padding-inline-end:0; }
 .chat-list-group > summary > .chat-list-folder-name { padding-inline-end:8px; }
 .chat-list-group > summary::after { margin-inline-start:-8px; }
-.chat-list summary:is(:hover,:focus-visible,:focus-within) .chat-list-group-more,.chat-list-group-more[aria-expanded="true"] { visibility:visible; }
 .chat-list-menu-action > .chat-list-icon { display:inline-block;width:14px;height:14px;margin-inline-end:6px;vertical-align:-2px; }
 .chat-list-category-editor { padding:2px 4px; }
 .chat-list-category-editor input { width:100%; }
 .chat-list-new-folder svg { fill:none;stroke:currentColor;stroke-width:1.7; }
-@media (hover:none) { .chat-list-row .chat-list-more,.chat-list .chat-list-group-more { visibility:visible; } }
+/* Keep the line box fixed. Only the text inset changes when its actions appear. */
+.chat-list-folder > summary:has(> .chat-list-group-more) { --actions-width:52px; }
+/* :focus-within survives the Tab handoff between buttons. Exclude a mouse click left behind. */
+.chat-list :is(.chat-list-row, .chat-list-folder > summary):is(
+  :hover,
+  :focus-within:not(:where(:focus:not(:focus-visible), :has(:focus:not(:focus-visible)))),
+  .menu-open,
+  :has(+ .chat-list-row-menu:not([hidden]))
+) {
+  --list-actions:visible;
+  --action-inset:var(--actions-width,28px);
+}
+@media (hover:none) {
+  .chat-list :is(.chat-list-row, .chat-list-folder > summary) { --list-actions:visible; --action-inset:var(--actions-width,28px); }
+}
+.chat-list-panel.resizing .chat-list :is(.chat-list-row, .chat-list-folder > summary) {
+  --list-actions:hidden;
+  --action-inset:4px;
+}
+.chat-list :is(.chat-list-more, .chat-list-folder-new) { visibility:var(--list-actions,hidden); }
+.chat-list :is(.chat-list-name, .chat-list-folder > summary > .chat-list-folder-name) { padding-inline-end:var(--action-inset,4px); }
+@container (max-width:51.99px) {
+  .chat-list .chat-list-folder > summary > :is(.chat-list-group-more,.chat-list-folder-new) { width:50cqi; min-width:0; right:0; padding:0; }
+  .chat-list .chat-list-folder > summary > .chat-list-group-more { right:50cqi; }
+  .chat-list-row .chat-list-more { right:0; }
+}
 
 /* item 363: a decided line and a plain notice set their words where a step row's words start —
    the same face and leading, behind an unseen caret of the same glyph and gap. */
@@ -1544,7 +1565,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-page .chat-list-view-all{min-height:24px}
 .chat-list-panel{overflow:visible;container-type:inline-size}
 /* dragged narrower than one control, the list shows its edge and nothing cut in half */
-@container (max-width:23.9px){.chat-list{visibility:hidden}}
+@container (max-width:23.9px){.chat-list, .chat-list :is(.chat-list-more, .chat-list-folder-new){visibility:hidden}}
 /* item 36g (34b check 3): the empty chat's mark and saying, just above the composer */
 .chat-composer > .chat-welcome{display:grid;min-width:0;max-width:100%;justify-items:center;gap:var(--s3);padding-bottom:var(--s4)}
 .chat-welcome-mark{width:min(224px,100%);height:68px;max-width:100%}
@@ -1601,7 +1622,6 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 }
 .chat-folder-choices {grid-template-columns:minmax(0,1fr) auto fit-content(32%) fit-content(38%);}
 
-.chat-list-panel.resizing .chat-list-row .chat-list-more{visibility:hidden;}
 .chat-list-panel.resizing .chat-list-row{cursor:ew-resize;}
 
 

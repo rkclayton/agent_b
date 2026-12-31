@@ -126,25 +126,30 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
   await expect(page.locator('[data-session="beta"] .chat-list-working')).toHaveCount(0);
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 860 });
-    const geometry = await folders.locator(":scope > summary").evaluateAll(headings => headings.map(heading => {
-      const button = heading.querySelector(".chat-list-folder-new");
-      const name = heading.querySelector(".chat-list-folder-name");
-      return {
-        visible: getComputedStyle(button).visibility === "visible" && button.getBoundingClientRect().width > 0,
-        left: button.getBoundingClientRect().left,
-        right: button.getBoundingClientRect().right,
-        nameRight: name.getBoundingClientRect().right,
-        textRight: name.getBoundingClientRect().right - parseFloat(getComputedStyle(name).paddingInlineEnd),
-        rowRight: heading.getBoundingClientRect().right,
-      };
-    }));
-    expect(geometry).toHaveLength(5);
-    for (const row of geometry) {
-      expect(row.visible).toBe(true);
+    const summaries = folders.locator(":scope > summary");
+    await expect(summaries).toHaveCount(5);
+    await page.mouse.move(width - 8, 16);
+    await expect(summaries.locator(".chat-list-folder-new:visible")).toHaveCount(0);
+    for (const heading of await summaries.all()) {
+      await heading.hover();
+      const plus = heading.locator(".chat-list-folder-new");
+      await expect(plus).toBeVisible();
+      await expect(summaries.locator(".chat-list-folder-new:visible")).toHaveCount(1);
+      const row = await heading.evaluate(node => {
+        const button = node.querySelector(".chat-list-folder-new").getBoundingClientRect();
+        const first = node.querySelector(".chat-list-more, .chat-list-folder-new");
+        const name = node.querySelector(".chat-list-folder-name");
+        const right = name.getBoundingClientRect().right;
+        return {
+          left: button.left, right: button.right, first: first.getBoundingClientRect().left,
+          nameRight: right, textRight: right - parseFloat(getComputedStyle(name).paddingInlineEnd),
+          rowRight: node.getBoundingClientRect().right,
+        };
+      });
       expect(row.left).toBeGreaterThanOrEqual(0);
       expect(row.right).toBeLessThanOrEqual(width + 1);
       expect(Math.abs(row.rowRight - row.nameRight)).toBeLessThanOrEqual(1);
-      expect(row.textRight).toBeLessThanOrEqual(row.left + 1);
+      expect(row.textRight).toBeLessThanOrEqual(row.first + 1);
     }
     await page.screenshot({ path: info.outputPath(`folders-${width}.png`) });
   }
@@ -155,6 +160,7 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
   await expect(page.getByText("Legacy category", { exact: true })).toHaveCount(0);
   await expect(folders.filter({ hasText: "Empty" })).toContainText("No chats yet");
   await expect(folders.filter({ hasText: "Missing" }).locator("summary")).toHaveAttribute("title", "The drive is unavailable.");
+  await newIn(headingKey(missing)).locator("..").hover();
   await newIn(headingKey(missing)).click();
   await expect(folders.filter({ hasText: "Missing" })).toContainText("The drive is unavailable.");
   await selectChat("own");
@@ -174,6 +180,7 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
   await expect(page.getByText("Wait for this chat's run to finish.", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   const open = async (button, n) => {
+    if (await button.evaluate(node => node.matches(".chat-list-folder-new"))) await button.locator("..").hover();
     await button.click();
     await expect.poll(() => requests.length).toBe(n);
     await expect(page.locator(`[data-session="created-${n}"].selected`)).toBeVisible();
@@ -189,6 +196,7 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
   const chosenFolder = folders.filter({ has: page.locator(".chat-list-folder-name", { hasText: "Chosen" }) });
   await expect(chosenFolder.locator('[data-session="created-5"].selected')).toBeVisible();
   await page.screenshot({ path: info.outputPath("chosen-empty-folder-1280.png") });
+  await chosenFolder.locator("summary").hover();
   await chosenFolder.getByRole("button", { name: "Chosen folder menu" }).press("Enter");
   const headingMenu = chosenFolder.locator(".chat-list-row-menu");
   await expect(headingMenu.getByRole("button")).toHaveText(["Open in Explorer", "Remove from list"]);

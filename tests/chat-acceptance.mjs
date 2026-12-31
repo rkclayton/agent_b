@@ -866,6 +866,7 @@ async function verifyChatFolders(sessionID) {
   await row.getByRole("button", { name: "Pin", exact: true }).click();
   const pinned = page.locator('.chat-list-group[data-category="pinned"]');
   await pinned.locator(`.chat-list-row[data-session="${sessionID}"]`).waitFor({ state: "visible" });
+  await row.hover();
   await row.locator(".chat-list-more").click();
   await row.getByRole("button", { name: "Unpin", exact: true }).click();
   await pinned.waitFor({ state: "detached" });

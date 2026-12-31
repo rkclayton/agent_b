@@ -102,7 +102,8 @@ test("Settings entries carry no graphic head and Repos is gone 30v", () => {
   assert.doesNotMatch(shell, /rootHeading\.textContent = "Chats"/);
   assert.match(shell, /classList\.add\("menu-open"\)/);
   assert.doesNotMatch(shell, /shell-session-activity/);
-  assert.match(chatCSS, /chat-list-row:hover \.chat-list-more/);
+  assert.match(chatCSS, /\.chat-list :is\(\.chat-list-row, \.chat-list-folder > summary\):is\(\s*:hover,\s*:focus-within/);
+  assert.ok(chatCSS.includes(".chat-list :is(.chat-list-more, .chat-list-folder-new) { visibility:var(--list-actions,hidden)"));
   assert.match(tokens, /scrollbar-width:thin/);
   assert.doesNotMatch(shell, /button\("New chat", "New chat"/);
 });

@@ -177,7 +177,7 @@ export function reduce(event) {
 
 // Older list rows arrive after the opening view. Existing rows may have
 // received live patches or a history page while this request was in flight.
-function loadSessionPages(next, incremental) {
+async function loadSessionPages(next, incremental) {
   if (!next) {
     if (!incremental) sessionPages?.abort();
     return;
@@ -185,7 +185,7 @@ function loadSessionPages(next, incremental) {
   sessionPages?.abort();
   const controller = new AbortController();
   sessionPages = controller;
-  void (async () => {
+  try {
     let added = false;
     while (next && !controller.signal.aborted) {
       const cursor = next;
@@ -199,12 +199,12 @@ function loadSessionPages(next, incremental) {
       next = page.next === cursor ? "" : page.next;
     }
     if (added && !controller.signal.aborted) notify({ type: "chat.list.loaded" });
-  })().catch(error => {
+  } catch (error) {
     if (!controller.signal.aborted) {
       notify({ type: "chat.list.loaded" });
       console.error("Could not load the rest of the chat list.", error);
     }
-  });
+  }
 }
 
 function applyProjectionPatch(patch) {

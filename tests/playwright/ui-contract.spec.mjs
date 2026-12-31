@@ -1357,6 +1357,11 @@ test("3cf a Skip chat wears mirrored aviators and nothing else marks it",async({
   const folder="logs/evidence/rel-1.62.635";await mkdir(folder,{recursive:true});
   const ask=await thinkingFixture(browser);
   await ask.emit([fixtureThought],false,{permissions:"ask"});
+  const inputStyle=page=>page.locator(".chat-input-wrap").evaluate(node=>{
+    const style=getComputedStyle(node);
+    return [style.border,style.outline,style.boxShadow,style.getPropertyValue("--raised-edge")];
+  });
+  const ordinary=await inputStyle(ask.page);
   const asking=await ask.page.locator("#chat-log").evaluate(node=>getComputedStyle(node).boxShadow);
   await ask.context.close();
   const f=await thinkingFixture(browser);
@@ -1365,6 +1370,7 @@ test("3cf a Skip chat wears mirrored aviators and nothing else marks it",async({
   await expect(f.page.locator(".chat-list-title .agent-robot")).toHaveCount(0);
   const plain=await f.page.locator("#chat-log").evaluate(node=>getComputedStyle(node).boxShadow);
   expect(plain).toBe(asking);
+  expect(await inputStyle(f.page)).toEqual(ordinary);
   const robots=f.page.locator(".chat-work-summary .permission-skip, .chat-permission-choice .permission-skip");
   expect(await robots.count()).toBeGreaterThan(0);
   await expect(robots.first().locator(".agent-robot-lenses")).toBeVisible();

@@ -25,6 +25,7 @@ type Store struct {
 	deferred    map[string]*deferredProjection
 	stale       map[string]string
 	subscribers map[int]chan Patch
+	offers      map[int]func(Patch) bool
 	next        int
 }
 
@@ -172,6 +173,7 @@ func (s *Store) MarkStale(event events.Event, err error) {
 	s.stale[event.SessionID] = fmt.Sprintf("event %s was not appended: %v", event.Type, err)
 	for id, ch := range s.subscribers {
 		delete(s.subscribers, id)
+		delete(s.offers, id)
 		close(ch)
 	}
 	s.mu.Unlock()
@@ -441,23 +443,40 @@ func (s *Store) Delete(sessionID string) {
 // the captured durable offsets are projected. Apply blocks until the snapshot is ready,
 // so every later patch is strictly after its cursor.
 func (s *Store) SubscribeSnapshot(sources map[string]events.LogCursor) (map[string]Snapshot, <-chan Patch, func(), error) {
-	return s.subscribeSnapshot(sources, false)
+	return s.subscribeSnapshot(sources, false, nil)
 }
 
 // SubscribeList captures the same patch boundary as SubscribeSnapshot.
 func (s *Store) SubscribeList(sources map[string]events.LogCursor) (map[string]Snapshot, <-chan Patch, func(), error) {
-	return s.subscribeSnapshot(sources, true)
+	return s.subscribeSnapshot(sources, true, nil)
 }
 
-func (s *Store) subscribeSnapshot(sources map[string]events.LogCursor, list bool) (map[string]Snapshot, <-chan Patch, func(), error) {
+// SubscribeListTo takes the same atomic cut as SubscribeList. The caller's
+// queue takes each patch under the store lock, without waiting for readers or
+// calling back into the store. A full queue or stale projection closes done.
+func (s *Store) SubscribeListTo(sources map[string]events.LogCursor, offer func(Patch) bool) (map[string]Snapshot, <-chan Patch, func(), error) {
+	return s.subscribeSnapshot(sources, true, offer)
+}
+
+func (s *Store) subscribeSnapshot(sources map[string]events.LogCursor, list bool, offer func(Patch) bool) (map[string]Snapshot, <-chan Patch, func(), error) {
 	s.mu.Lock()
 	id := s.next
 	s.next++
-	ch := make(chan Patch, 128)
+	var ch chan Patch
+	if offer == nil {
+		ch = make(chan Patch, 128)
+	} else {
+		ch = make(chan Patch)
+		if s.offers == nil {
+			s.offers = map[int]func(Patch) bool{}
+		}
+		s.offers[id] = offer
+	}
 	s.subscribers[id] = ch
 	values, err := s.snapshotLocked(sources, list)
 	if err != nil {
 		delete(s.subscribers, id)
+		delete(s.offers, id)
 		close(ch)
 		s.mu.Unlock()
 		return nil, nil, func() {}, err
@@ -469,6 +488,7 @@ func (s *Store) subscribeSnapshot(sources map[string]events.LogCursor, list bool
 			s.mu.Lock()
 			if current, ok := s.subscribers[id]; ok {
 				delete(s.subscribers, id)
+				delete(s.offers, id)
 				close(current)
 			}
 			s.mu.Unlock()
@@ -529,14 +549,23 @@ func (s *Store) snapshotLocked(sources map[string]events.LogCursor, list bool) (
 
 func (s *Store) broadcastLocked(patch Patch) {
 	for id, ch := range s.subscribers {
-		select {
-		case ch <- patch:
-		default:
-			// A dropped patch would make the client silently wrong. Closing forces
-			// EventSource to reconnect and receive a fresh atomic snapshot.
-			delete(s.subscribers, id)
-			close(ch)
+		if offer := s.offers[id]; offer != nil {
+			if offer(patch) {
+				continue
+			}
+		} else {
+			select {
+			case ch <- patch:
+				continue
+			default:
+			}
 		}
+
+		// A dropped patch would make the client silently wrong. Closing forces
+		// EventSource to reconnect and receive a fresh atomic snapshot.
+		delete(s.subscribers, id)
+		delete(s.offers, id)
+		close(ch)
 	}
 }
 

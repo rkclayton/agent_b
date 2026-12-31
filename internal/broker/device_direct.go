@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -363,7 +362,7 @@ func (d *DeviceClient) endDirect() {
 
 func (d *DeviceClient) recoverDirect(route *routeTransport, event func(string)) bool {
 	d.sendMu.Lock()
-	silent, ok := route.beginRecovery()
+	silent, closedBy, ok := route.beginRecovery()
 	if !ok {
 		d.sendMu.Unlock()
 		return false
@@ -377,7 +376,7 @@ func (d *DeviceClient) recoverDirect(route *routeTransport, event func(string)) 
 	if changed != nil {
 		changed(RouteRelay)
 	}
-	event(fmt.Sprintf("%s route lost fell_back=relay silent_s=%.3f", word, silent.Seconds()))
+	event(routeLossMessage(word, silent, closedBy))
 	if word == RouteLAN {
 		return true
 	}

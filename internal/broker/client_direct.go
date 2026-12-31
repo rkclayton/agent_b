@@ -371,7 +371,7 @@ func (c *Client) recoverDirect(route *routeTransport) bool {
 	if !enabled || route == nil {
 		return false
 	}
-	silent, ok := route.beginRecovery()
+	silent, closedBy, ok := route.beginRecovery()
 	if !ok {
 		return false
 	}
@@ -383,7 +383,7 @@ func (c *Client) recoverDirect(route *routeTransport) bool {
 	}
 	c.mu.Unlock()
 	c.endDirect()
-	c.recordEvent(fmt.Sprintf("%s route lost fell_back=relay silent_s=%.3f", word, silent.Seconds()))
+	c.recordEvent(routeLossMessage(word, silent, closedBy))
 	if word == RouteLAN {
 		return true
 	}

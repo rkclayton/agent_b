@@ -14,6 +14,7 @@ type Bus struct {
 	dropped       map[int]chan struct{}
 	listenerNames map[int]string
 	listenerMatch map[int]func(Event) bool
+	listenerOffer map[int]func(Event) bool
 	next          int
 	sink          func(Event) error
 	durableSink   func(Event) (LogCursor, error)
@@ -158,9 +159,17 @@ func (b *Bus) publish(event Event, writeSink bool) (Event, []droppedSubscriber, 
 			b.mu.Unlock()
 			continue
 		}
-		select {
-		case current <- event:
-		default:
+		accepted := false
+		if offer := b.listenerOffer[subscriber.id]; offer != nil {
+			accepted = offer(event)
+		} else {
+			select {
+			case current <- event:
+				accepted = true
+			default:
+			}
+		}
+		if !accepted {
 			delete(b.subscribers, subscriber.id)
 			drop := b.dropped[subscriber.id]
 			delete(b.dropped, subscriber.id)
@@ -171,6 +180,7 @@ func (b *Bus) publish(event Event, writeSink bool) (Event, []droppedSubscriber, 
 			dropped = append(dropped, droppedSubscriber{id: subscriber.id, name: b.listenerNames[subscriber.id]})
 			delete(b.listenerNames, subscriber.id)
 			delete(b.listenerMatch, subscriber.id)
+			delete(b.listenerOffer, subscriber.id)
 		}
 		b.mu.Unlock()
 	}
@@ -190,10 +200,31 @@ func (b *Bus) Subscribe() (chan Event, func()) {
 }
 
 func (b *Bus) subscribe(name string, match func(Event) bool) (chan Event, <-chan struct{}, func()) {
+	return b.subscribeTo(name, match, nil)
+}
+
+// OfferMatchingUntilDrop delivers matching events after the durable append, to
+// a listener with its own bounded queue. Neither callback may wait for a reader
+// or call the bus. Returning false from offer signals overflow.
+func (b *Bus) OfferMatchingUntilDrop(name string, match, offer func(Event) bool) (<-chan struct{}, func()) {
+	_, dropped, cancel := b.subscribeTo(name, match, offer)
+	return dropped, cancel
+}
+
+func (b *Bus) subscribeTo(name string, match, offer func(Event) bool) (chan Event, <-chan struct{}, func()) {
 	b.mu.Lock()
 	id := b.next
 	b.next++
-	ch := make(chan Event, 128)
+	var ch chan Event
+	if offer == nil {
+		ch = make(chan Event, 128)
+	} else {
+		ch = make(chan Event)
+		if b.listenerOffer == nil {
+			b.listenerOffer = map[int]func(Event) bool{}
+		}
+		b.listenerOffer[id] = offer
+	}
 	dropped := make(chan struct{})
 	b.subscribers[id] = ch
 	b.dropped[id] = dropped
@@ -210,6 +241,7 @@ func (b *Bus) subscribe(name string, match func(Event) bool) (chan Event, <-chan
 			delete(b.dropped, id)
 			delete(b.listenerNames, id)
 			delete(b.listenerMatch, id)
+			delete(b.listenerOffer, id)
 			b.mu.Unlock()
 		})
 	}

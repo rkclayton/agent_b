@@ -3,6 +3,7 @@ package broker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -336,16 +337,30 @@ func (r *routeTransport) pin() {
 	r.mu.Unlock()
 }
 
-func (r *routeTransport) beginRecovery() (time.Duration, bool) {
+func routeClosure(endpoint sessionChannel) string {
+	if lan, ok := endpoint.(*lanChannel); ok {
+		return lan.closure()
+	}
+	return ""
+}
+
+func routeLossMessage(route string, silent time.Duration, closedBy string) string {
+	if closedBy != "" {
+		return route + " route lost fell_back=relay closed by=" + closedBy
+	}
+	return fmt.Sprintf("%s route lost fell_back=relay silent_s=%.3f", route, silent.Seconds())
+}
+
+func (r *routeTransport) beginRecovery() (time.Duration, string, bool) {
 	r.mu.Lock()
 	endpoint := r.endpoint
 	if r.brokerBroken || r.mode != routePinned || endpoint == nil {
 		r.mu.Unlock()
-		return 0, false
+		return 0, "", false
 	}
 	r.endpoint, r.mode = nil, routeRecovering
 	r.mu.Unlock()
-	silent := endpoint.Silent(time.Now())
+	silent, closedBy := endpoint.Silent(time.Now()), routeClosure(endpoint)
 	_ = endpoint.Close()
 	for len(r.inbox) != 0 {
 		<-r.inbox
@@ -354,7 +369,7 @@ func (r *routeTransport) beginRecovery() (time.Duration, bool) {
 	case <-r.failed:
 	default:
 	}
-	return silent, true
+	return silent, closedBy, true
 }
 
 func (r *routeTransport) finishRecovery() {
@@ -456,7 +471,7 @@ func (r *routeTransport) keepalive(endpoint sessionChannel) {
 				_ = endpoint.Keepalive()
 				last = now
 			}
-			if endpoint.Silent(now) >= lossAfter {
+			if routeClosure(endpoint) != "" || endpoint.Silent(now) >= lossAfter {
 				select {
 				case r.failed <- errRouteLost:
 				default:

@@ -69,6 +69,7 @@ type lanChannel struct {
 	queue        [][]byte
 	queued       int
 	closed       bool
+	closedBy     string
 	heard        time.Time
 	sent, heard0 int
 	reading      sync.Once
@@ -132,7 +133,7 @@ func (c *lanChannel) write() {
 		c.room.Broadcast()
 		c.mu.Unlock()
 		if err != nil {
-			_ = c.Close()
+			_ = c.closeBy("unknown")
 			return
 		}
 	}
@@ -150,13 +151,22 @@ func (c *lanChannel) Read(into []byte) (int, error) {
 	return n, err
 }
 
+func lanReadEnd(err error) string {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return "peer"
+	}
+	return "unknown"
+}
+
 func (c *lanChannel) start(receive func([]byte)) {
 	c.reading.Do(func() {
 		go func() {
-			defer c.Close()
+			end := "local"
+			defer func() { _ = c.closeBy(end) }()
 			for {
 				var size [4]byte
 				if _, err := io.ReadFull(c, size[:]); err != nil {
+					end = lanReadEnd(err)
 					return
 				}
 				length := binary.BigEndian.Uint32(size[:])
@@ -165,6 +175,7 @@ func (c *lanChannel) start(receive func([]byte)) {
 				}
 				frame := make([]byte, length)
 				if _, err := io.ReadFull(c, frame); err != nil {
+					end = lanReadEnd(err)
 					return
 				}
 				switch length {
@@ -214,23 +225,28 @@ func (c *lanChannel) Keepalives() (sent, heard int) {
 
 func (c *lanChannel) PeerMax() int { return c.accept }
 
-// Silent is how long nothing arrived; a closed connection is silent for good.
+// Silent reports actual quiet time. A closed route is a separate loss signal.
 func (c *lanChannel) Silent(now time.Time) time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed {
-		return max(now.Sub(c.heard), time.Hour)
-	}
 	return now.Sub(c.heard)
 }
 
-func (c *lanChannel) Close() error {
+func (c *lanChannel) closure() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closedBy
+}
+
+func (c *lanChannel) Close() error { return c.closeBy("local") }
+
+func (c *lanChannel) closeBy(end string) error {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		return nil
 	}
-	c.closed = true
+	c.closed, c.closedBy = true, end
 	c.queue, c.queued = nil, 0
 	c.room.Broadcast()
 	c.mu.Unlock()

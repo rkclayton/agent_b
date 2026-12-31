@@ -82,6 +82,7 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 	var client *broker.Client
 	live := newPhoneStreamState()
 	live.device = device
+	live.trace = func(line string) { c.recordSession(pairing, line) }
 	live.pocketPaid = c.pocketPaidPlan
 	client = broker.NewClient(c.identity, pairing, c.dialPairedPhone, func(_ []byte, plaintext []byte) []byte {
 		if ctx.Err() != nil {
@@ -633,6 +634,7 @@ type phoneStreamState struct {
 	listed     deviceListed
 	device     string
 	pocketPaid func() bool
+	trace      func(string)
 	// permissions: the phone's last chat.open listed "permissions" in accepts (item 3bq)
 	permissions   bool
 	captureReview bool
@@ -676,6 +678,7 @@ func (p *phoneStreamState) reset() {
 	p.epoch++
 	p.mode, p.session, p.cursor, p.prepared, p.held = 0, "", projection.Cursor{}, false, nil
 	p.captureReview = false
+	p.wake()
 	p.mu.Unlock()
 }
 func (p *phoneStreamState) begin(session string) uint64 {
@@ -707,6 +710,7 @@ func (p *phoneStreamState) abortUnlessPrepared(epoch uint64) {
 	p.mu.Lock()
 	if p.epoch == epoch && !p.prepared {
 		p.mode, p.held = 0, nil
+		p.wake()
 	}
 	p.mu.Unlock()
 }
@@ -725,14 +729,29 @@ func (p *phoneStreamState) openSession() string {
 }
 func (p *phoneStreamState) opened() bool    { p.mu.Lock(); defer p.mu.Unlock(); return p.mode != 0 }
 func (p *phoneStreamState) cancelPrepared() { p.reset() }
+func (p *phoneStreamState) wake() {
+	select {
+	case p.changed <- struct{}{}:
+	default:
+	}
+}
+
+// While an answer is in flight, keep later patches in the bounded queue.
+// activate releases the first held patch before consuming another.
+func (p *phoneStreamState) waiting() bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.held) != 0
+}
+
 func (p *phoneStreamState) activate() {
 	p.mu.Lock()
 	if p.prepared && p.mode == 1 {
 		p.mode, p.prepared = 2, false
-		select {
-		case p.changed <- struct{}{}:
-		default:
-		}
+		p.wake()
 	}
 	p.mu.Unlock()
 }
@@ -795,7 +814,17 @@ func (s *Server) streamUnitsToDeviceOpening(ctx context.Context, client deviceSi
 func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink, resume map[string]projection.Snapshot, live *phoneStreamState) (overflowed bool) {
 	// the chat already open on this link, when the stream starts again on it (item 3cq)
 	open := live.openSession()
-	raw, dropped, unsubscribeRaw := s.bus.ListenUntilDrop("phone")
+	queue := newPhoneQueue(live)
+	dropped, unsubscribeRaw := s.bus.OfferMatchingUntilDrop("phone", s.phoneEvent, queue.offerEvent)
+	restart := func(reason string) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		if live != nil && live.trace != nil {
+			live.trace("stream restart same_link " + reason)
+		}
+		return true
+	}
 	defer unsubscribeRaw()
 	var sent, list, snapshots, joinPatches int64
 	joining := true
@@ -830,6 +859,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 	// Streamed text waits at most one tick to be merged with the tokens after
 	// it; anything else sent flushes it first, so nothing reorders (item 2wu).
 	var batch deviceTextBatch
+	var batchSize int
 	sentActivity := deviceActivity{}
 	var tick *time.Timer
 	var ticked <-chan time.Time
@@ -839,11 +869,13 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		}
 		runID := batch.runID
 		patch := sentActivity.filter(batch.take(), runID)
+		batchSize = 0
 		s.phone.Stream.Note(patch.SessionID, runID, 0, deliver(map[string]any{"v": 1, "kind": "patch", "data": patch}))
 		tick.Stop()
 		ticked = nil
 		if resume != nil {
 			if current, ok := s.projector.CurrentChat(patch.SessionID, false); ok {
+				current.Cursor = patch.Cursor
 				resume[patch.SessionID] = s.firstScreenSessions(map[string]projection.Snapshot{patch.SessionID: current}, "-")[patch.SessionID]
 			}
 		}
@@ -890,7 +922,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 	}
 	if s.projector != nil && s.writers != nil {
 		cursors := s.writers.SessionCursors()
-		sessions, subscribed, unsubscribe, err := s.projector.SubscribeList(cursors)
+		sessions, subscribed, unsubscribe, err := s.projector.SubscribeListTo(cursors, queue.offerPatch)
 		if err != nil {
 			log.Printf("broker: the projection could not be subscribed: %v", err)
 			return false
@@ -923,6 +955,14 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 			// a tail longer than deviceTailBytes of journal is sent as the bounded snapshot (item 309).
 			if reconnect && previous.Cursor.Generation == bounded.Cursor.Generation && previous.Cursor.Offset <= bounded.Cursor.Offset && bounded.Cursor.Offset-previous.Cursor.Offset > deviceTailBytes {
 				reconnect = false
+			}
+			if open != "" && reconnect {
+				if previous.Cursor != bounded.Cursor {
+					row := phoneChatListPatch(bounded, projection.Patch{}, true)
+					send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", row)})
+				}
+				resume[id] = bounded
+				continue
 			}
 			if reconnect && previous.Cursor.Generation == bounded.Cursor.Generation && previous.Cursor.Offset <= bounded.Cursor.Offset {
 				if current, missed, tailErr := projection.ProjectTailPatches(cursors[id].Path, previous.Cursor.Offset, previous); tailErr == nil {
@@ -963,6 +1003,10 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		send(map[string]any{"v": 1, "kind": "event", "data": events.New("model.state", "", "", state)})
 	}
 	for {
+		ready := queue.ready
+		if live.waiting() {
+			ready = nil
+		}
 		select {
 		case <-liveChanged:
 			for _, patch := range live.release() {
@@ -970,64 +1014,72 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 			}
 		case <-dropped:
 			flush()
-			return true
-		case patch, ok := <-patches:
-			if !ok {
-				flush()
-				return true
-			}
-			current, found := s.projector.CurrentChat(patch.SessionID, false)
-			// a chat the device's list lacks arrives as a row before its patch.
-			if found && !listed.isArchived(patch.SessionID) {
-				lacked := listed.add(patch.SessionID)
-				if lacked || patch.LastSaidChanged || live != nil && live.opened() {
-					if row := phoneChatListPatch(current, patch, lacked); row != nil {
-						placed, session := s.deviceListRow(listed, current), row["session"].(map[string]any)
-						session["folder"], session["last_activity"] = placed.Folder, placed.LastActivity
-						send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", row)})
-					}
-				}
-			}
-			s.phone.Stream.Note(patch.SessionID, current.Run.RunID, 1, 0)
-			batched := false
-			if live == nil || live.accept(patch) {
-				if batched = deviceTextPatch(patch); batched {
-					if !batch.add(patch, current.Run.RunID) {
-						flush()
-						batch.add(patch, current.Run.RunID)
-					}
-					if ticked == nil {
-						if tick == nil {
-							tick = time.NewTimer(deviceStreamTick)
-						} else {
-							tick.Reset(deviceStreamTick)
-						}
-						ticked = tick.C
-					}
-				} else {
-					flush()
-					s.phone.Stream.Note(patch.SessionID, current.Run.RunID, 0, deliver(map[string]any{"v": 1, "kind": "patch", "data": sentActivity.filter(patch, current.Run.RunID)}))
-				}
-			}
-			if found {
-				activity := chats.LatestTurnActivityPatch(current, patch)
-				if activity != "" && activity != activities[patch.SessionID] {
-					send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", map[string]any{"operation": "activity", "session_id": patch.SessionID, "last_activity": activity})})
-					activities[patch.SessionID] = activity
-				}
-			}
-			if resume != nil && !batched {
-				if found {
-					resume[patch.SessionID] = s.firstScreenSessions(map[string]projection.Snapshot{patch.SessionID: current}, "-")[patch.SessionID]
-				}
-			}
+			return restart("queue=events reason=overflow")
+		case <-patches:
+			flush()
+			return restart(queue.patchFailure())
 		case <-ticked:
 			ticked = nil
 			flush()
-		case event, ok := <-raw:
-			if !ok {
-				return true
+		case <-ready:
+			change := queue.take()
+			if change.event == nil {
+				patch := change.patch
+				current, found := s.projector.CurrentChat(patch.SessionID, false)
+				// a chat the device's list lacks arrives as a row before its patch.
+				if found && !listed.isArchived(patch.SessionID) {
+					lacked := listed.add(patch.SessionID)
+					if lacked || patch.LastSaidChanged || live != nil && live.opened() {
+						if row := phoneChatListPatch(current, patch, lacked); row != nil {
+							placed, session := s.deviceListRow(listed, current), row["session"].(map[string]any)
+							session["folder"], session["last_activity"] = placed.Folder, placed.LastActivity
+							send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", row)})
+						}
+					}
+				}
+				s.phone.Stream.Note(patch.SessionID, current.Run.RunID, int64(change.count), 0)
+				batched := false
+				if live == nil || live.accept(patch) {
+					if batched = deviceTextPatch(patch); batched {
+						if batchSize+change.size > phoneMergeBytes || !batch.add(patch, current.Run.RunID) {
+							flush()
+							batch.add(patch, current.Run.RunID)
+						}
+						batchSize += change.size
+						if ticked == nil {
+							if tick == nil {
+								tick = time.NewTimer(deviceStreamTick)
+							} else {
+								tick.Reset(deviceStreamTick)
+							}
+							ticked = tick.C
+						}
+					} else {
+						flush()
+						s.phone.Stream.Note(patch.SessionID, current.Run.RunID, 0, deliver(map[string]any{"v": 1, "kind": "patch", "data": sentActivity.filter(patch, current.Run.RunID)}))
+					}
+
+					if change.checkpoint && live != nil && live.openSession() == patch.SessionID {
+						at := projection.Patch{SchemaVersion: patch.SchemaVersion, SessionID: patch.SessionID, PreviousCursor: patch.Cursor, Cursor: patch.Cursor, Operations: []projection.Operation{}}
+						send(map[string]any{"v": 1, "kind": "patch", "data": at})
+					}
+				}
+				if found {
+					activity := chats.LatestTurnActivityPatch(current, patch)
+					if activity != "" && activity != activities[patch.SessionID] {
+						send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", map[string]any{"operation": "activity", "session_id": patch.SessionID, "last_activity": activity})})
+						activities[patch.SessionID] = activity
+					}
+				}
+				if resume != nil && !batched {
+					if found {
+						current.Cursor = patch.Cursor
+						resume[patch.SessionID] = s.firstScreenSessions(map[string]projection.Snapshot{patch.SessionID: current}, "-")[patch.SessionID]
+					}
+				}
+				continue
 			}
+			event := *change.event
 			if event.Type == agent.PhotoRequested || event.Type == agent.PhotoClosed {
 				if request, ok := event.Data.(agent.PhotoRequest); ok {
 					sendPhoto(event, request)
@@ -1088,8 +1140,10 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				}
 				continue
 			}
-			if unit, mirrored := s.outboundMirror(event); mirrored {
-				send(unit)
+			if event.SessionID != "" {
+				if unit, mirrored := s.outboundMirror(event); mirrored {
+					send(unit)
+				}
 			}
 			if event.SessionID == "" && slices.Contains(deviceSessionlessEvents, event.Type) {
 				send(map[string]any{"v": 1, "kind": "event", "data": event})
@@ -1114,6 +1168,7 @@ func phoneChatListPatch(current projection.Snapshot, patch projection.Patch, lis
 		return nil
 	}
 	run, _ := phoneaccess.RunView(current.Run)
+	run.Partial = ""
 	return map[string]any{"operation": "upsert", "session": map[string]any{
 		"id": current.ID, "label": current.Label, "agent_id": current.AgentID,
 		"connection_id": current.ConnectionID, "agent_name": current.AgentName,

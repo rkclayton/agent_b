@@ -196,14 +196,50 @@ func startKeptBrowser(statePath, profile, cwd string) (browserState, *browserPip
 	if err := writeBrowserState(statePath, state); err != nil {
 		return fail(err)
 	}
-	// a cold Edge start on a busy machine took more than 15 s (item 34v).
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if _, err := pipe.call(ctx, "", "Browser.getVersion", nil); err != nil {
+	// a cold Edge start on a busy machine took more than 15 s (item 34v). A hosted
+	// runner can also leave an alive browser silent past this deadline while every
+	// fresh instance answers (the kept-browser fault of 2026-12-31); in that shown
+	// state - no answer, process alive, no failure class - start one more instance
+	// once. A browser that exits, reports a class or answers never restarts, so a
+	// genuinely broken one still fails here on its first attempt.
+	for attempt := 1; ; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		_, err := pipe.call(ctx, "", "Browser.getVersion", nil)
+		cancel()
+		if err == nil {
+			break
+		}
+		reason := ""
 		if pipe.startupFailure != nil {
-			if reason := pipe.startupFailure(); reason != "" {
-				return fail(errors.New(reason))
+			reason = pipe.startupFailure()
+		}
+		if reason != "" {
+			return fail(errors.New(reason))
+		}
+		silent := errors.Is(err, context.DeadlineExceeded) && processRunning(pid, state.Created)
+		if silent && attempt == 1 {
+			log.Printf("kept browser did not answer within 30 s; starting one more instance")
+			pipe.Close()
+			killBrowserProcess(pid)
+			for deadline := time.Now().Add(5 * time.Second); processRunning(pid, state.Created); time.Sleep(100 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					return fail(errors.New("Browser did not answer and would not exit when restarted"))
+				}
 			}
+			nextPID, nextPipe, err := startBrowserPiped(edge, profile, cwd)
+			if err != nil {
+				_ = os.Remove(statePath)
+				return browserState{}, nil, err
+			}
+			pid, pipe = nextPID, nextPipe
+			state = browserState{PID: pid, Created: processCreated(pid)}
+			if err := writeBrowserState(statePath, state); err != nil {
+				return fail(err)
+			}
+			continue
+		}
+		if silent {
+			return fail(errors.New("Browser did not answer on its debugging pipe within 30 s and was still alive after one restart"))
 		}
 		return fail(fmt.Errorf("Browser did not answer on its debugging pipe: %w", err))
 	}

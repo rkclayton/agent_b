@@ -206,6 +206,8 @@ You requested a dedicated Azure CLI login for release signing on 2026-12-17 (3ad
 
 ## WHAT IS NOT A RULE
 
+With Agent network enabled on Pro, opening a machine uses the permissions and approvals of the machine running the chat. The window can return home without stopping the remote run. Account membership alone grants no access. Both machines verify the signed list, ticket and peer keys. Files require LAN or direct. (Operator, 2026-12-22 15:54–15:55 and 2026-12-23 10:03, item 3db.)
+
 The per-result window pointer tells the model where the saved remainder is; it adds no stop or refusal.
 The engine-benched header reports the dated engine state; it adds no restriction beyond the row above.
 
@@ -219,7 +221,7 @@ cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
 internal/agent 1923 1edaa368133cbaf1a3b3e8c2c4209bfbfd6afb1ac6cf7dda579eef7497a200dc
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
-internal/broker 1437 3f90405302fd7b5c9124c275a8a90c6b175a78c8fc4f565d21611f083326aa74
+internal/broker 1482 8d60935b7c1a659166f85991710acea8ab7e8dc5ed257c5946ed5150f4af35d7
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
 internal/capturing 1378 e33c7e43d07b5192c321634c1f751f8edd23165152f9e3a23bc1e38ccc4ba7eb
@@ -264,6 +266,6 @@ internal/telemetry 156 c00110404a146f40ffcad23a41b2f83fce83a431b6cce29d88b07a6d1
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 4049 289395e5751196d9fafb7a7c7da9c435874e8b38c907b900f41b4f3b821766b4
 internal/updater 357 1b5cd6e5665194ce4b9aab4cfb69b2b96486717357dcabfba7e2772902e591a8
-internal/web 4481 e74fc0a77dc90c5c66dcbaf0ce4096dc921d7013813966a1ca83492ea3a71814
+internal/web 4635 911a7dc24fb03453c5a8b91dffc029888c29d03fd78df9a62cbc6b00bd8ab140
 internal/workspace 58 fa48488f588f59b7d1b48d8bf63dae7cd61e3ad3d75fb383337314dd134c80b9
 -->

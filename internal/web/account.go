@@ -86,6 +86,7 @@ type accountClient struct {
 	base        string
 	store       *credential.Store
 	desktop     desktopTrust
+	links       desktopLinks
 	session     accountSession
 	challenge   string
 	provider    string
@@ -132,6 +133,8 @@ func (c *BrokerClient) startAccountPollingLocked() {
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	a.stopPolling, a.pollDone = stop, done
+	changed := make(chan struct{}, 1)
+	a.links.lifetime, a.links.changed = ctx, changed
 	go func() {
 		defer close(done)
 		clock := time.NewTicker(15 * time.Second)
@@ -141,20 +144,23 @@ func (c *BrokerClient) startAccountPollingLocked() {
 			case <-ctx.Done():
 				return
 			case <-clock.C:
-				a.Lock()
-				if ctx.Err() == nil && a.session.Token != "" {
-					if view, err := c.accountState(ctx); err == nil {
-						c.reconcileAccountPairing(ctx, &view, true)
-						c.reconcileDesktopTrustLocked(ctx)
-					}
-				}
-				a.Unlock()
+			case <-changed:
 			}
+			a.Lock()
+			if ctx.Err() == nil && a.session.Token != "" {
+				if view, err := c.accountState(ctx); err == nil {
+					c.reconcileAccountPairing(ctx, &view, true)
+					c.reconcileDesktopTrustLocked(ctx)
+					c.refreshDesktopLinksLocked(ctx)
+				}
+			}
+			a.Unlock()
 		}
 	}()
 }
 
 func (a *accountClient) stopPollingLocked() <-chan struct{} {
+	a.endDesktopLinksLocked()
 	if a.stopPolling != nil {
 		a.stopPolling()
 	}

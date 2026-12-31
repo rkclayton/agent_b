@@ -140,7 +140,7 @@ func TestDesktopRosterServerVectors(t *testing.T) {
 	if err := json.Unmarshal(raw, &vector); err != nil {
 		t.Fatal(err)
 	}
-	if len(vector.Entries) != 4 || len(vector.Members) != 2 {
+	if len(vector.Entries) != 7 || len(vector.Members) != 3 {
 		t.Fatal("unexpected interoperability vector layout")
 	}
 	var roster DesktopRoster
@@ -167,6 +167,9 @@ func TestDesktopRosterServerVectors(t *testing.T) {
 				}
 			}
 		case 3:
+			if replay, err := roster.ReplayEntries(3); err != nil || len(replay) != 1 || replay[0] != entry.Entry {
+				t.Fatal("signed self-removal was not preserved")
+			}
 			if _, _, err := roster.DesktopPairing(vector.Link.Ticket, desk.Install.KeyID, vector.Link.Server, now); !errors.Is(err, ErrDesktopTicket) {
 				t.Fatalf("removed host accepted: %v", err)
 			}

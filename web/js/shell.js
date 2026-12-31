@@ -455,7 +455,8 @@ function createShell(options = {}) {
     }
     const currentID = session?.agent_id || store.selection.agent_id;
     const shown = shownMachine();
-    heading(shown ? "Agent on " + shown.name : "Agent");
+    if (shown) heading("Agent on " + shown.name);
+    else heading("Agent");
     for (const agent of store.config.agents || []) {
       const id = agentKey(agent);
       const runs = currentID === id && !newChatAsk ? chatModel(session, agentModels(agent).preferred).text : modelChoice(agentConnection(agent)).name || "no model";

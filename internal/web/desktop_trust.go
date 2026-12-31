@@ -108,6 +108,7 @@ func (c *BrokerClient) desktopTrustLocked() (*desktopTrust, error) {
 // Save before making a new trusted head available. A fork disables access
 // immediately, even when disk fails and the marker cannot be persisted.
 func (c *BrokerClient) saveDesktopTrustLocked(trust *desktopTrust, roster broker.DesktopRoster, forked bool) error {
+	defer c.invalidateDesktopLinksLocked()
 	trust.forked = trust.forked || forked
 	if err := c.writeDesktopTrustLocked(trust, roster, trust.joining); err != nil {
 		return err
@@ -190,15 +191,14 @@ func (c *BrokerClient) readDesktopExtension(ctx context.Context, base broker.Des
 	return next, nil
 }
 
-func (c *BrokerClient) postDesktopEntryLocked(ctx context.Context, sealed string, keepAccount bool) error {
+func (c *BrokerClient) postDesktopEntryLocked(ctx context.Context, sealed string, _ bool) error {
 	return c.accountRequest(ctx, http.MethodPost, desktopRosterPath, struct {
 		Entry string `json:"entry"`
-		Keep  bool   `json:"keep_account,omitempty"`
-	}{sealed, keepAccount}, nil, true)
+	}{sealed}, nil, true)
 }
 
 func (c *BrokerClient) removeDesktopMemberLocked(ctx context.Context, trust *desktopTrust, target string, keepAccount bool) error {
-	entry, err := trust.roster.Sign(c.identity, broker.DesktopEntry{Type: "remove", KeyID: target}, time.Now())
+	entry, err := trust.roster.Sign(c.identity, broker.DesktopEntry{Type: "remove", KeyID: target, KeepAccount: keepAccount}, time.Now())
 	if err != nil {
 		return err
 	}

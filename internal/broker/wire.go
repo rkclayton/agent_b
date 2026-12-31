@@ -20,6 +20,7 @@ const (
 	FrameReady          = 0x04
 	FramePeerQuery      = 0x05
 	FramePeer           = 0x06
+	FrameAccountChanged = 0x0a
 	FramePairBegin      = 0x10
 	FramePairWaiting    = 0x11
 	FramePairPeer       = 0x12

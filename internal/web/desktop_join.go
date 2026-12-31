@@ -164,7 +164,7 @@ func (c *BrokerClient) pendingDesktopJoinsLocked(ctx context.Context) ([]desktop
 		return nil, broker.ErrDesktopRosterEntry
 	}
 	for _, join := range answer.Joins {
-		if !validDesktopKeyID(join.ID) || !join.DesktopMember.Valid() ||
+		if !validDesktopKeyID(join.ID) || join.Phone() || !join.DesktopMember.Valid() ||
 			len(join.Commit) != 64 || strings.Trim(join.Commit, "0123456789abcdef") != "" {
 			return nil, broker.ErrDesktopRosterEntry
 		}

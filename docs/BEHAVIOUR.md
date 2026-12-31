@@ -175,6 +175,7 @@ timer internal/web/broker_host.go 4
 timer internal/web/broker_lan.go 2
 timer internal/web/broker_removal.go 1
 timer internal/web/broker_session.go 1
+timer internal/web/desktop_link.go 1
 timer internal/web/kokoro.go 1
 timer internal/web/server_core.go 1
 timer internal/web/server_state.go 4

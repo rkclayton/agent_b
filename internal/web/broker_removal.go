@@ -164,6 +164,12 @@ func (c *BrokerClient) dialPairedPhone(ctx context.Context) (broker.Transport, e
 		return nil, err
 	}
 	c.notifyWithoutActiveLink(ctx, false)
+	c.mu.Lock()
+	socket, pair := c.install, c.pairing
+	c.mu.Unlock()
+	if socket != nil && pair != nil {
+		return socket.Lane(pair.PairingID, true)
+	}
 	return c.dial(ctx)
 }
 

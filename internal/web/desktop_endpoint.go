@@ -28,6 +28,7 @@ type desktopJoinView struct {
 }
 
 type desktopView struct {
+	Route    string            `json:"route,omitempty"`
 	State    string            `json:"state"`
 	Current  string            `json:"current,omitempty"`
 	Machines []desktopMachine  `json:"machines"`
@@ -236,7 +237,15 @@ func (c *BrokerClient) desktopControlLocked(ctx context.Context, input desktopAc
 		return current, nil
 	}
 	current.State = "ready"
+	if d := c.account.links.window; d != nil && d.allowed() {
+		d.mu.Lock()
+		current.Route = d.route
+		d.mu.Unlock()
+	}
 	for id, machine := range trust.roster.Members() {
+		if machine.Phone() {
+			continue
+		}
 		online := false
 		for _, present := range directory.Installs {
 			if present.Key == id && present.Control == machine.Control.KeyID {

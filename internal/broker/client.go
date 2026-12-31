@@ -733,12 +733,24 @@ type peerPayload struct {
 }
 
 type ErrorPayload struct {
-	Code   string `json:"code"`
-	Detail string `json:"detail"`
-	Fatal  bool   `json:"fatal"`
+	PairingID string `json:"pairing_id,omitempty"`
+	MessageID string `json:"message_id,omitempty"`
+	Code      string `json:"code"`
+	Detail    string `json:"detail"`
+	Fatal     bool   `json:"fatal"`
 }
 
 func (c *Client) authenticate(ctx context.Context, transport Transport) error {
+	underlying := transport
+	if route := asRoute(transport); route != nil {
+		underlying = route.currentBroker()
+	}
+	if lane, ok := underlying.(*installLane); ok {
+		c.mu.Lock()
+		c.status.BrokerBuild, c.authConnectionID = lane.socket.ready.BrokerBuild, lane.socket.auth
+		c.mu.Unlock()
+		return nil
+	}
 	connectionID := make([]byte, 16)
 	if _, err := rand.Read(connectionID); err != nil {
 		return err
@@ -1392,6 +1404,8 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 			if err := transport.Send(pong); err != nil {
 				return err
 			}
+		case FrameAccountChanged:
+			continue
 		case FramePushAccepted:
 			if _, err := c.pushAnswer(frame); err != nil {
 				return err

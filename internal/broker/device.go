@@ -670,6 +670,8 @@ func (d *DeviceClient) serve(ctx context.Context, t Transport, inbox chan<- []by
 				openedAt = time.Time{}
 				event("handshake abandoned")
 			}
+		case FrameAccountChanged:
+			continue
 		case FrameRevoked:
 			var revoked revokePayload
 			if err := DecodeInto(frame.Payload, &revoked); err != nil {

@@ -907,6 +907,19 @@ func (s *Server) saveSettings(patch map[string]any, operator func() error, scope
 		}()
 	}
 	s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked}))
+	if previous.AgentNetwork.Enabled != next.AgentNetwork.Enabled {
+		if c, ok := s.brokerHost().(*BrokerClient); ok {
+			c.account.Lock()
+			if !next.AgentNetwork.Enabled {
+				c.account.endDesktopLinksLocked()
+			}
+			select {
+			case c.account.links.changed <- struct{}{}:
+			default:
+			}
+			c.account.Unlock()
+		}
+	}
 	if previous.Approval.ConfirmOnPhone != next.Approval.ConfirmOnPhone {
 		s.bus.PublishTransient(events.New("pocket.changed", "", "", map[string]any{}))
 	}

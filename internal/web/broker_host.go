@@ -57,6 +57,7 @@ type BrokerClient struct {
 	accountJoin       chan struct{}
 	accountRelayUntil time.Time
 	openChat          *phoneStreamState
+	install           *broker.InstallSocket
 	identity          broker.Identity
 	dial              broker.Dialer
 	stun              string // item 34d: the broker host's STUN service, host:3478

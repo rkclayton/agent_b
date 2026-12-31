@@ -265,6 +265,10 @@ Turning it back on issues a **new** install id.
 Settings → About shows the destination host beside the toggle. Export
 diagnostics carries the count of receiver-refused batches, not their contents.
 
+## Desktop links (item 3db)
+
+Both ends use the existing `link.handshake`, `link.session`, `direct.attempt` and `route.use` records. These report fixed stages, outcomes, route words, counts and timings. Machine names, addresses, roster and ticket data, request paths and window contents stay out of these records.
+
 ## Which route a phone's session took (item 3ct)
 
 `route.use` goes with the record of an ended session: one event for each route used since the last one.

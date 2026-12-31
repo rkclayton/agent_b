@@ -91,10 +91,15 @@ func validDesktopName(name string) bool {
 		!strings.ContainsFunc(name, func(ch rune) bool { return unicode.IsControl(ch) || unicode.Is(unicode.Cf, ch) })
 }
 
+func (member DesktopMember) Phone() bool { return member.Kind == "android" || member.Kind == "ios" }
+
 func (member DesktopMember) Valid() bool {
 	install, _, installOK := member.Install.keys()
 	control, _, controlOK := member.Control.keys()
 	proof := desktopDigest(desktopMemberDomain, member.Install.KeyID, member.Control.KeyID)
+	if member.Phone() {
+		return installOK && member.Control == (DesktopPublicIdentity{}) && member.ControlProof == "" && validDesktopName(member.Name) && desktopVerify(install, proof[:], member.InstallProof)
+	}
 	return installOK && controlOK && member.Install.KeyID != member.Control.KeyID && validDesktopName(member.Name) &&
 		(member.Kind == "windows" || member.Kind == "linux" || member.Kind == "macos") &&
 		desktopVerify(install, proof[:], member.InstallProof) && desktopVerify(control, proof[:], member.ControlProof)
@@ -116,16 +121,18 @@ func ValidDesktopNonce(nonce string) bool {
 }
 
 type DesktopEntry struct {
-	Version int            `json:"v"`
-	Type    string         `json:"type"`
-	Roster  string         `json:"roster,omitempty"`
-	Seq     int            `json:"seq"`
-	Prev    string         `json:"prev,omitempty"`
-	By      string         `json:"by"`
-	At      string         `json:"at"`
-	Member  *DesktopMember `json:"member,omitempty"`
-	KeyID   string         `json:"key_id,omitempty"`
-	Name    string         `json:"name,omitempty"`
+	KeepAccount bool           `json:"keep_account,omitempty"`
+	Via         string         `json:"via,omitempty"`
+	Version     int            `json:"v"`
+	Type        string         `json:"type"`
+	Roster      string         `json:"roster,omitempty"`
+	Seq         int            `json:"seq"`
+	Prev        string         `json:"prev,omitempty"`
+	By          string         `json:"by"`
+	At          string         `json:"at"`
+	Member      *DesktopMember `json:"member,omitempty"`
+	KeyID       string         `json:"key_id,omitempty"`
+	Name        string         `json:"name,omitempty"`
 }
 
 type DesktopRoster struct {
@@ -140,9 +147,7 @@ func (r DesktopRoster) Sequence() int                     { return len(r.entries
 func (r DesktopRoster) Entries() []string                 { return slices.Clone(r.entries) }
 func (r DesktopRoster) Members() map[string]DesktopMember { return maps.Clone(r.members) }
 
-// ReplayEntries excludes histories that cannot be replayed without changing
-// account membership. A v1 self-removal entry omits the request's keep_account
-// flag, so another machine has no signed evidence for which behavior to use.
+// A legacy self-removal without a signed decision is ambiguous on replay.
 func (r DesktopRoster) ReplayEntries(after int) ([]string, error) {
 	if after < 0 || after > r.Sequence() {
 		return nil, ErrDesktopRosterEntry
@@ -151,15 +156,30 @@ func (r DesktopRoster) ReplayEntries(after int) ([]string, error) {
 	for _, sealed := range pending {
 		raw, _, _ := splitDesktopSigned(sealed)
 		entry, _ := readDesktopEntry(raw)
-		if entry.Type == "remove" && entry.KeyID == entry.By {
+		if entry.Type == "remove" && entry.KeyID == entry.By && !entry.KeepAccount {
 			return nil, errors.New("the broker's restored list needs the account decision for a self-removal")
 		}
 	}
 	return slices.Clone(pending), nil
 }
 
+func (r DesktopRoster) version(entry DesktopEntry) int {
+	if entry.Member != nil && entry.Member.Phone() {
+		return 2
+	}
+	for _, m := range r.members {
+		if m.Phone() {
+			return 2
+		}
+	}
+	return 1
+}
+
 func (r DesktopRoster) Sign(identity Identity, entry DesktopEntry, now time.Time) (string, error) {
-	entry.Version, entry.Seq, entry.Roster, entry.Prev = 1, r.Sequence()+1, r.id, r.head
+	entry.Version, entry.Seq, entry.Roster, entry.Prev = r.version(entry), r.Sequence()+1, r.id, r.head
+	if entry.Version == 2 && entry.Type == "admit" {
+		entry.Via = "join"
+	}
 	entry.By, entry.At = hexID(identity.KeyID()), now.UTC().Format("2006-01-02T15:04:05Z")
 	body, err := json.Marshal(entry)
 	if err != nil {
@@ -220,26 +240,43 @@ func readDesktopEntry(raw []byte) (DesktopEntry, bool) {
 		fields = append(fields, "member")
 	case "admit":
 		fields = append(fields, "roster", "prev", "member")
+		if entry.Version == 2 {
+			if entry.Via != "join" && entry.Via != "scan" && entry.Via != "pairing" {
+				return entry, false
+			}
+			fields = append(fields, "via")
+		}
 	case "rename":
 		fields = append(fields, "roster", "prev", "key_id", "name")
 	case "remove":
 		fields = append(fields, "roster", "prev", "key_id")
+		if entry.KeepAccount && entry.By == entry.KeyID {
+			fields = append(fields, "keep_account")
+		}
 	default:
 		return entry, false
 	}
 	object, ok := desktopFields(raw, fields...)
-	if !ok || entry.Version != 1 {
+	if !ok {
 		return entry, false
 	}
 	if _, err := time.Parse("2006-01-02T15:04:05Z", entry.At); err != nil || len(entry.At) != len("2006-01-02T15:04:05Z") {
 		return entry, false
 	}
 	if entry.Member != nil {
-		member, valid := desktopFields(object["member"], "install", "control", "name", "kind", "install_proof", "control_proof")
+		keys := []string{"install"}
+		names := []string{"install", "name", "kind", "install_proof"}
+		if !entry.Member.Phone() {
+			keys = append(keys, "control")
+			names = append(names, "control", "control_proof")
+		} else if entry.Type == "create" {
+			return entry, false
+		}
+		member, valid := desktopFields(object["member"], names...)
 		if !valid {
 			return entry, false
 		}
-		for _, key := range []string{"install", "control"} {
+		for _, key := range keys {
 			if _, valid := desktopFields(member[key], "key_id", "ed25519_public", "x25519_public"); !valid {
 				return entry, false
 			}
@@ -251,7 +288,7 @@ func readDesktopEntry(raw []byte) (DesktopEntry, bool) {
 func (r DesktopRoster) append(sealed string) (DesktopRoster, DesktopEntry, error) {
 	raw, mark, ok := splitDesktopSigned(sealed)
 	entry, valid := readDesktopEntry(raw)
-	if !ok || !valid {
+	if !ok || !valid || entry.Version != r.version(entry) {
 		return r, entry, ErrDesktopRosterEntry
 	}
 	if entry.Seq != r.Sequence()+1 || entry.Roster != r.id || entry.Prev != r.head ||
@@ -283,7 +320,7 @@ func (r DesktopRoster) append(sealed string) (DesktopRoster, DesktopEntry, error
 		}
 		for _, existing := range next {
 			if existing.Install.KeyID == member.Install.KeyID || existing.Control.KeyID == member.Install.KeyID ||
-				existing.Install.KeyID == member.Control.KeyID || existing.Control.KeyID == member.Control.KeyID ||
+				existing.Install.KeyID == member.Control.KeyID || member.Control.KeyID != "" && existing.Control.KeyID == member.Control.KeyID ||
 				strings.EqualFold(existing.Name, member.Name) {
 				return r, entry, ErrDesktopRosterEntry
 			}
@@ -415,6 +452,7 @@ func (r DesktopRoster) DesktopPairing(ticket, own, serverKey string, now time.Ti
 	if !ok || !desktopVerify(ticketKey(serverKey), desktopSignedBytes(desktopLinkDomain, raw), mark) {
 		return link, Pairing{}, ErrDesktopTicket
 	}
+	// The signing key is pinned. The signed kid is an opaque server label.
 	if _, ok := desktopFields(raw, "v", "kid", "pairing_id", "roster", "host_key_id", "opener_key_id", "control_key_id", "issued_at", "expires_at"); !ok ||
 		json.Unmarshal(raw, &link) != nil || link.Version != 1 || link.KID == "" {
 		return link, Pairing{}, ErrDesktopTicket
@@ -426,7 +464,7 @@ func (r DesktopRoster) DesktopPairing(ticket, own, serverKey string, now time.Ti
 	}
 	host, hostKnown := r.members[link.Host]
 	opener, openerKnown := r.members[link.Opener]
-	if r.id == "" || link.Roster != r.id || !hostKnown || !openerKnown || link.Host == link.Opener ||
+	if r.id == "" || link.Roster != r.id || !hostKnown || !openerKnown || host.Phone() || opener.Phone() || link.Host == link.Opener ||
 		opener.Control.KeyID != link.Control || own != link.Host && own != link.Opener {
 		return link, Pairing{}, ErrDesktopTicket
 	}

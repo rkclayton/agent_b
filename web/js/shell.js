@@ -82,7 +82,6 @@ function createShell(options = {}) {
   });
   left.append(appRobot, menubar, windowTitle);
   const newChatButton = iconButton("plus", "New chat", "chat-list-primary-action chat-list-new");
-  const newFolderButton = button("Choose folder…", "", "chat-list-primary-action chat-list-folder-picker");
   const searchChatsButton = iconButton("search", "Search chats", "chat-list-primary-action chat-list-search");
   const scheduledChats = iconButton("clock", "Scheduled chats", "chat-list-primary-action");
   const archivedChats = iconButton("archive", "Archived chats", "chat-list-primary-action");
@@ -110,18 +109,11 @@ function createShell(options = {}) {
     toggle.onclick = () => setListMode(mode);
   }
   const listActions = node("div", "chat-list-top-actions");
-  listActions.append(newChatButton, newFolderButton, searchChatsButton, scheduledChats, archivedChats);
+  listActions.append(newChatButton, searchChatsButton, scheduledChats, archivedChats);
   if (page === "chat") listActions.append(captureButton);
   const menuControllers = new WeakMap();
   const newInFolder = path => void createChat("agent_b", null, path);
   newChatButton.onclick = () => newInFolder("");
-  newFolderButton.onclick = async () => {
-    if (listNotice) { listNotice = ""; renderChatPanel(); }
-    try {
-      const { path } = await api("/api/folder-picker", { initial: chatFolder(store.sessions[store.selection.session_id]).path });
-      if (path) newInFolder(path);
-    } catch (error) { listNotice = error.message; renderChatPanel(); }
-  };
   let chatTree = { folders: [], chats: [] };
   let chatTreeLoaded = false;
   let chatTreeReady = false;
@@ -498,7 +490,7 @@ function createShell(options = {}) {
             const ask = newChatAsk;
             chosenModel = id;
             menuControllers.get(connectionMenu).close();
-            return void createChat(ask.agentID, ask.configured, ask.folder);
+            return void createChat(ask.agentID, ask.configured, ask.folder, ask.onFolderIssue);
           }
           if (current) {
             const choice = id === preferred ? "agent-default" : id;
@@ -565,10 +557,22 @@ function createShell(options = {}) {
   }
   async function moveChatWorkspace(session, folder, anchor, bindDraft = false, inlineError = null) {
     if (!session || folderMoveOpen || store.replay) return;
-    if (folderKey(chatFolder(session).path) === folderKey(folder.path)) return;
+    if (folderKey(chatFolder(session).path) === folderKey(folder.path)) {
+      if (inlineError) {
+        if (isUnstartedChat(session)) newRecentChatID = session.id;
+        expandChatFolder(folder.path);
+        await rememberWorkspace(session, inlineError);
+        renderChatPanel();
+      }
+      return;
+    }
     folderMoveOpen = true;
     const body = { id: session.id, workspace: folder.base ? "" : folder.key };
     function showIssue(issue, locations = []) {
+      if (inlineError) {
+        inlineError(issue);
+        if (!locations.length) { folderMoveOpen = false; return; }
+      }
       const card = openCard(document, {
         trigger: anchor, who: "agent_b noticed", say: issue,
         box: locations.length ? { text: locations.join("\n") } : null,
@@ -577,12 +581,15 @@ function createShell(options = {}) {
       });
     }
     try {
-      if (folder.issue && inlineError) { inlineError(folder.issue); folderMoveOpen = false; return; }
+      if (folder.issue && inlineError) { showIssue(folder.issue); return; }
       if (bindDraft && isUnstartedChat(session)) {
         const result = await api("/api/chats/tree", { ...body, action: "workspace-bind" });
         if (result.issue) return showIssue(result.issue);
+        if (store.selection.session_id === session.id) newRecentChatID = session.id;
+        expandChatFolder(folder.path);
         reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
         await refreshChatTree();
+        if (inlineError) await rememberWorkspace(store.sessions[session.id], inlineError);
         folderMoveOpen = false;
         return;
       }
@@ -603,12 +610,13 @@ function createShell(options = {}) {
       }
       const result = await api("/api/chats/tree", { ...body, action: "workspace-move", token: preview.token });
       if (result.issue) return showIssue(result.issue, result.locations);
+      expandChatFolder(folder.path);
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
       await refreshChatTree();
+      if (inlineError) await rememberWorkspace(store.sessions[session.id], inlineError);
       folderMoveOpen = false;
     } catch (error) {
-      if (inlineError) { inlineError(error.message); folderMoveOpen = false; }
-      else showIssue(error.message);
+      showIssue(error.message);
     }
   }
   const listMenuClosed = (menu) => {
@@ -621,7 +629,6 @@ function createShell(options = {}) {
     setAttr(newChatButton, "title", "New chat");
     setAttr(newChatButton, "aria-label", newChatButton.title);
     setProperty(newChatButton, "disabled", store.replay || !(store.config.agents || []).length);
-    setProperty(newFolderButton, "disabled", newChatButton.disabled);
     if (renameState) {
       const live = chatList.querySelector(`.chat-list-row[data-session="${CSS.escape(renameState.id)}"] .agent-chat-rename-input`);
       if (live) {
@@ -992,14 +999,17 @@ function createShell(options = {}) {
     return chatTreeRefresh;
   }
 
-  async function rememberWorkspace(session) {
+  async function rememberWorkspace(session, onFolderIssue) {
     const { key, path } = chatFolder(session);
     if (!key || !path || store.replay) return;
     if (!chatTreeReady) await refreshChatTree();
     if (!Array.isArray(chatTree.workspace_headings) || chatTree.workspace_headings.some(folder => folder.key === key)) return;
     try {
       chatTree = await api("/api/chats/tree", { action: "workspace-heading-remember", id: session.id });
-    } catch (error) { listNotice = error.message; }
+    } catch (error) {
+      if (onFolderIssue) onFolderIssue(error.message, session.id);
+      else listNotice = error.message;
+    }
     renderChatPanel();
   }
 
@@ -1151,17 +1161,24 @@ function createShell(options = {}) {
 
   // item 34b check 5: an open chat with no turn yet is the new chat; asking for
   // another does nothing — no new session, no focus move, no redraw.
-  function createChat(agentID = "agent_b", configured = null, folder) {
+  function createChat(agentID = "agent_b", configured = null, folder, onFolderIssue) {
     // a folder chosen while another chat is being made gets its own chat after it
-    if (creatingChat && folder !== undefined && folderKey(folder) !== creatingFolder) return creatingChat.then(() => createChat(agentID, configured, folder));
+    if (creatingChat && folder !== undefined && folderKey(folder) !== creatingFolder) return creatingChat.then(() => createChat(agentID, configured, folder, onFolderIssue));
     if (!creatingChat) {
       creatingFolder = folder ? folderKey(folder) : "";
-      creatingChat = choosingAgent.then(() => openNewChat(agentID, configured, folder)).finally(() => { creatingChat = null; });
+      creatingChat = choosingAgent.then(() => openNewChat(agentID, configured, folder, onFolderIssue)).finally(() => { creatingChat = null; });
     }
     return creatingChat;
   }
 
-  async function openNewChat(agentID, configured, folder) {
+  function expandChatFolder(folder) {
+    const key = `recent:${folder ? folderKey(folder) : "default"}`;
+    if (!panel.closedGroups.includes(key)) return;
+    panel.closedGroups = panel.closedGroups.filter(group => group !== key);
+    savePanel();
+  }
+
+  async function openNewChat(agentID, configured, folder, onFolderIssue) {
     const source = store.sessions[store.selection.session_id] || null;
     if (!configured && !startupAgentID && source?.role === "b" && isUnstartedChat(source) && (folder === undefined || folderKey(chatFolder(source).path) === folderKey(folder))) return source;
     try {
@@ -1170,7 +1187,7 @@ function createShell(options = {}) {
       // item 3bz: a new chat starts on the default of its agent; an agent with no model asks for one
       const connectionID = chosenModel || agentModels(agentRecord).preferred;
       if (!connectionID) {
-        newChatAsk = { agent: agentRecord, agentID, configured, folder };
+        newChatAsk = { agent: agentRecord, agentID, configured, folder, onFolderIssue };
         renderConnectionMenu();
         revealMenu(connectionMenu, sessionHeading);
         sessionHeading.setAttribute("aria-expanded", "true");
@@ -1181,22 +1198,23 @@ function createShell(options = {}) {
       if (folder) body.folder = folder;
       listNotice = "";
       const result = await api("/api/sessions", body);
-      if (result.folder_notice) listNotice = result.folder_notice;
+      if (result.folder_notice && !onFolderIssue) listNotice = result.folder_notice;
       reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
       startupAgentID = "";
       chosenModel = "";
       newRecentChatID = result.session.id;
-      const folderGroup = `recent:${folder ? folderKey(folder) : "default"}`;
-      if (panel.closedGroups.includes(folderGroup)) {
-        panel.closedGroups = panel.closedGroups.filter(key => key !== folderGroup);
-        savePanel();
-      }
+      expandChatFolder(folder);
       setSelection(agentID, result.session.id);
       render();
-      void rememberWorkspace(store.sessions[result.session.id] || result.session);
-      return store.sessions[result.session.id] || result.session;
+      const session = store.sessions[result.session.id] || result.session;
+      if (onFolderIssue) {
+        if (result.folder_notice) onFolderIssue(result.folder_notice, session.id);
+        await rememberWorkspace(session, onFolderIssue);
+      } else void rememberWorkspace(session);
+      return session;
     } catch (error) {
-      if (page === "chat") { listNotice = error.message; renderChatPanel(); }
+      if (onFolderIssue) onFolderIssue(error.message);
+      else if (page === "chat") { listNotice = error.message; renderChatPanel(); }
       else report(error.message);
     }
     return null;
@@ -1323,14 +1341,30 @@ function createShell(options = {}) {
       if (surface && surface.kind !== "chat") setSurface(surface);
       render();
     },
-    pendingNewChat: folder => creatingChat || (startupAgentID ? createChat("agent_b", null, folder) : null),
+    pendingNewChat: () => creatingChat || (startupAgentID ? createChat("agent_b") : null),
     newChat(folder) {
       if (!store.replay) return createChat("agent_b", null, folder);
       return Promise.resolve(null);
     },
     refreshChats: refreshChatTree,
     workspaceFolders: () => arrangeChats(store.sessions, chatTree, newRecentChatID).recentGroups,
-    moveChatWorkspace,
+    async chooseChatWorkspace(session, folder, anchor, showIssue, picked) {
+      if (creatingChat) {
+        const created = await creatingChat;
+        if (created?.id && created.id === store.selection.session_id) session = created;
+      }
+      if (!session) return createChat("agent_b", null, folder.path, showIssue);
+      if (session.id !== store.selection.session_id) return;
+      const reportIssue = reason => showIssue(reason, session.id);
+      if (picked) {
+        try {
+          const registered = await api("/api/repositories", { path: folder.path });
+          const path = registered.repo || folder.path;
+          folder = { path, key: folderKey(path), label: folderLabel(path) };
+        } catch (error) { reportIssue(error.message); return; }
+      }
+      if (session.id === store.selection.session_id) await moveChatWorkspace(session, folder, anchor, true, reportIssue);
+    },
   };
 }
 

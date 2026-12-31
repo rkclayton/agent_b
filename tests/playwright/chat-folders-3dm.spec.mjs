@@ -20,6 +20,7 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
   const defaultKey = "default";
   const headingKey = path => path.toLowerCase();
   const headings = new Map([alpha, beta, empty, missing].map(path => [headingKey(path), { key: headingKey(path), path }]));
+  const registered = new Map([alpha, beta].map(path => [headingKey(path), { key: headingKey(path), path }]));
   headings.get(headingKey(missing)).issue = "The drive is unavailable.";
   const sample = (id, label, folder, lastActivity, status = "idle") => ({
     id, label, role: "b", agent_id: "agent_b", connection_id: "fixture", runnable: true,
@@ -72,7 +73,7 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
     if (pathname === "/api/chats/tree") {
       if (request.method() === "POST") {
         const body = request.postDataJSON();
-        const target = headings.get(body.workspace);
+        const target = headings.get(body.workspace) || registered.get(body.workspace);
         if (body.action === "workspace-heading-remember") {
           const path = sessions[body.id].workspace_dir;
           headings.set(headingKey(path), { key: headingKey(path), path });
@@ -85,12 +86,19 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
         if (body.action === "workspace-move" || body.action === "workspace-bind") {
           sessions[body.id].workspace_dir = target?.path || "";
           sessions[body.id].scratch = !target;
+          if (target) headings.set(target.key, target);
           return route.fulfill({ json: {} });
         }
       }
       return route.fulfill({ json: tree() });
     }
-    if (pathname === "/api/repositories") return route.fulfill({ json: [alpha, beta, chosen].map(repo => ({ repo })) });
+    if (pathname === "/api/repositories") {
+      if (request.method() === "GET") return route.fulfill({ json: [...registered.values()].map(({ path: repo }) => ({ repo })) });
+      const { path } = request.postDataJSON();
+      if (path === rejected) return route.fulfill({ status: 400, json: { error: "Folder is unavailable" } });
+      registered.set(headingKey(path), { key: headingKey(path), path });
+      return route.fulfill({ json: { repo: path } });
+    }
     if (pathname === "/api/folder-picker") {
       if (pickerError) return route.fulfill({ status: 400, json: { error: pickerError } });
       return route.fulfill({ json: { path: pickedFolder } });
@@ -100,9 +108,7 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
       requests.push(body);
       if (body.folder === rejected) return route.fulfill({ status: 400, json: { error: "Folder is unavailable" } });
       const id = `created-${requests.length}`;
-      const chat = body.folder === chosen
-        ? { ...sample(id, "New chat", chosen, ""), history_total: 0 }
-        : sample(id, "New chat", body.folder || "", "2026-01-01T00:00:00Z");
+      const chat = { ...sample(id, "New chat", body.folder || "", ""), history_total: 0 };
       sessions[id] = chat;
       return route.fulfill({ status: 201, json: { session: chat } });
     }
@@ -191,10 +197,14 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
   await open(toolbarNewChat, 2);
   await open(newIn(beta.toLowerCase()), 3);
   await open(newIn(defaultKey), 4);
-  const choose = page.locator(".chat-list-folder-picker");
-  await open(choose, 5);
+  const choose = async () => {
+    await folderLine.click();
+    await folderMenu.getByRole("button", { name: "Choose folder…", exact: true }).click();
+  };
+  await expect(page.locator(".chat-list-top-actions").getByText("Choose folder…", { exact: true })).toHaveCount(0);
+  await choose();
   const chosenFolder = folders.filter({ has: page.locator(".chat-list-folder-name", { hasText: "Chosen" }) });
-  await expect(chosenFolder.locator('[data-session="created-5"].selected')).toBeVisible();
+  await expect(chosenFolder.locator('[data-session="created-4"].selected')).toBeVisible();
   await page.screenshot({ path: info.outputPath("chosen-empty-folder-1280.png") });
   await chosenFolder.locator("summary").hover();
   await chosenFolder.getByRole("button", { name: "Chosen folder menu" }).press("Enter");
@@ -204,23 +214,28 @@ test("each folder opens its own chat and New chat opens an own folder", async ({
   await headingMenu.getByRole("button", { name: "Remove from list" }).press("Enter");
   await expect(chosenFolder).toHaveCount(0);
   await expect(folderLine).toHaveAccessibleName("Folder: Chosen");
-  expect(sessions["created-5"].workspace_dir).toBe(chosen);
+  expect(sessions["created-4"].workspace_dir).toBe(chosen);
+  await choose();
+  await expect(chosenFolder.locator('[data-session="created-4"].selected')).toBeVisible();
   await selectChat("alpha");
   await expect(folders.filter({ hasText: "Empty" })).toBeVisible();
-  expect(requests.map(request => request.folder || "")).toEqual([alpha, "", beta, "", chosen]);
+  expect(requests.map(request => request.folder || "")).toEqual([alpha, "", beta, ""]);
   expect(requests.every(request => request.connection_id === undefined)).toBe(true);
   pickedFolder = rejected;
-  await choose.click();
-  await expect(page.locator(".chat-list-delete-result")).toHaveText("Folder is unavailable");
+  await choose();
+  await expect(page.locator(".chat-folder-status")).toHaveText("Folder is unavailable");
   await expect(folders.filter({ hasText: "Unavailable" })).toHaveCount(0);
   pickerError = "Windows could not open the folder dialog";
-  await choose.click();
-  await expect(page.locator(".chat-list-delete-result")).toHaveText(pickerError);
+  await choose();
+  await expect(page.locator(".chat-folder-status")).toHaveText(pickerError);
+  const beforeCancel = await folderLine.getAttribute("aria-label");
+  const beforeStatus = await page.locator(".chat-folder-status").textContent();
   pickerError = "";
   pickedFolder = "";
   const response = page.waitForResponse(result => result.url().endsWith("/api/folder-picker"));
-  await choose.click();
+  await choose();
   expect((await response).ok()).toBe(true);
-  await expect(page.locator(".chat-list-delete-result")).toHaveCount(0);
-  expect(requests).toHaveLength(6);
+  await expect(folderLine).toHaveAttribute("aria-label", beforeCancel);
+  await expect(page.locator(".chat-folder-status")).toHaveText(beforeStatus);
+  expect(requests).toHaveLength(4);
 });

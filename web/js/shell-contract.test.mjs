@@ -22,10 +22,10 @@ test("browser code has no native prompt, confirm or alert dialogs 2xr", () => {
 	}
 });
 
-test("the sidebar owns New chat, Choose folder, and Search", () => {
+test("the sidebar owns New chat and Search, with the picker under the composer", () => {
   assert.doesNotMatch(shell, /newCategory: \(\) =>|chat-new-folder-menu/);
-  assert.match(shell, /button\("Choose folder…", "", "chat-list-primary-action chat-list-folder-picker"\)/);
-  assert.match(shell, /listActions\.append\(newChatButton, newFolderButton, searchChatsButton, scheduledChats, archivedChats\)/);
+  assert.doesNotMatch(shell, /chat-list-folder-picker|\/api\/folder-picker/);
+  assert.match(shell, /listActions\.append\(newChatButton, searchChatsButton, scheduledChats, archivedChats\)/);
   assert.doesNotMatch(shell, /chat-list-menu-button|chat-list-new-folder/);
   assert.match(shell, /listTop\.append\(listActions\)/);
 });

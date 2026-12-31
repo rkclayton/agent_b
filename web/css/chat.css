@@ -97,7 +97,6 @@ html[data-chat-list-wrap="true"] .chat-list-row .chat-list-more { height:100%; }
 .chat-list-row-menu { min-width: 150px; }
 .chat-list-row-menu hr { height:1px; margin:2px 4px; border:0; background:var(--hairline); }
 .chat-new-folder-menu button { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.chat-page .chat-list-folder-picker { display:block; width:auto; min-width:0; padding:0 4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .chat-list-folder.folder-unavailable > summary { opacity:.55; }
 .chat-list-empty-folder { padding-inline-start:36px; color:var(--mute); }
 .chat-list-menu-action { display: block; width: 100%; min-height: 28px; text-align: left; }

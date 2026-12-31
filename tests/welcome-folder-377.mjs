@@ -78,12 +78,13 @@ try {
   await confirm.click();
   await saying.waitFor();
   await folderButton.waitFor();
-  const single = await saying.textContent();
   await choose(folders[0]);
+  const single = await saying.textContent();
   await choose(null);
   assert.equal(await saying.textContent(), single);
-  assert.equal(currentlySelected(), null);
-  assert.deepEqual(Object.keys((await fixture.getState()).sessions), []);
+  const afterSingle = currentlySelected();
+  assert.ok(afterSingle);
+  assert.deepEqual(Object.keys((await fixture.getState()).sessions), [afterSingle]);
   await sendIn(folders[0], "after single delete", 2, true);
 
   await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "storage" } })));
@@ -95,8 +96,9 @@ try {
   await choose(folders[0]);
   await choose(folders[1]);
   await refresh();
-  assert.equal(currentlySelected(), null);
-  assert.deepEqual(Object.keys((await fixture.getState()).sessions), []);
+  const afterBulk = currentlySelected();
+  assert.ok(afterBulk);
+  assert.deepEqual(Object.keys((await fixture.getState()).sessions), [afterBulk]);
   await sendIn(folders[1], "after bulk delete", 3);
   console.log("377: pre-turn folder changes and both last-chat deletions preserve welcome, draft and one first send");
 } finally {

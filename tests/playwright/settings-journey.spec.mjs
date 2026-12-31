@@ -2601,7 +2601,6 @@ test("3di New chat opens its own folder and folder-row buttons open projects (3d
   const page = await f.context.newPage();
   const projects = [join(root, "Studio"), join(root, "Workshop")];
   const own = "Default";
-  const picker = page.locator(".chat-list-folder-picker");
   const newChat = page.locator(".chat-list-new");
   const fixed = page.locator(".chat-folder-fixed");
   const create = async (button, expected) => {
@@ -2632,8 +2631,16 @@ test("3di New chat opens its own folder and folder-row buttons open projects (3d
     await page.goto(`${f.base}/chat?setup=skip`);
     for (const folder of projects) {
       picked = folder;
-      const project = await create(picker, folder);
-      await expect(page.locator(`.chat-list > .chat-list-folder [data-session="${project}"].selected`)).toBeVisible();
+      const label = folder.split(/[\\/]/).at(-1);
+      await fixed.click();
+      await page.locator(".chat-folder-menu").getByRole("button", { name: "Choose folder…", exact: true }).click();
+      const move = page.locator('[data-card="confirm"]').getByRole("button", { name: "Move", exact: true });
+      const updated = page.getByRole("button", { name: `Folder: ${label}`, exact: true });
+      await expect(move.or(updated)).toBeVisible();
+      if (await move.isVisible()) await move.click();
+      await expect(updated).toBeVisible();
+      const folderRow = page.locator(".chat-list > .chat-list-folder").filter({ has: page.getByText(label, { exact: true }) });
+      await expect(folderRow.locator(".chat-list-row.selected")).toBeVisible();
     }
     const first = await create(newChat, own);
     await sendTurn(first);
@@ -2662,7 +2669,9 @@ test("3di New chat opens its own folder and folder-row buttons open projects (3d
 test("3bb the folder line works before creation and on an existing chat", async ({}, testInfo) => {
   const page = await harness.context.newPage();
   const folder = join(root, "3bb-picked-folder");
+  const moveFolder = join(root, "3bb-moved-folder");
   await mkdir(folder, {recursive:true});
+  await mkdir(moveFolder, {recursive:true});
   const headers = {"X-AgentB-Mutation-Token": harness.mutationToken};
   try {
     await page.goto(harness.base + "/chat?setup=skip");
@@ -2674,12 +2683,27 @@ test("3bb the folder line works before creation and on an existing chat", async 
     await page.reload();
     const registered = await page.request.post(harness.base + "/api/repositories", {data:{path:folder},headers});
     expect(registered.ok()).toBe(true);
-    await page.route("**/api/folder-picker", route => route.fulfill({ json: { path: folder } }));
+    let picked = folder;
+    await page.route("**/api/folder-picker", route => route.fulfill({ json: { path: picked } }));
     const chooser = page.locator(".chat-folder-fixed");
+    const choose = async () => {
+      await chooser.click();
+      await page.locator(".chat-folder-menu").getByRole("button", { name: "Choose folder…", exact: true }).click();
+    };
+    const selectedIn = (name) => page.locator(".chat-list > .chat-list-folder").filter({ has: page.getByText(name, { exact: true }) }).locator(".chat-list-row.selected");
     await expect(chooser).toBeVisible();
-    await chooser.click();
-    await page.locator(".chat-folder-menu").getByRole("button", {name:"Choose folder…", exact:true}).click();
+    await choose();
     await expect(chooser).toHaveAttribute("title", folder);
+    const first = selectedIn("3bb-picked-folder");
+    await expect(first).toBeVisible();
+    const id = await first.getAttribute("data-session");
+    expect((await harness.getState()).sessions[id].run?.last_run_id).toBeFalsy();
+    picked = moveFolder;
+    await choose();
+    await expect(selectedIn("3bb-moved-folder")).toHaveAttribute("data-session", id);
+    picked = folder;
+    await choose();
+    await expect(first).toHaveAttribute("data-session", id);
     await page.screenshot({path:testInfo.outputPath("new-chat-folder.png")});
     await page.locator("#chat-task").fill("Reply with a short greeting.");
     await page.locator("#chat-task").press("Enter");
@@ -2704,7 +2728,7 @@ test("3bb the folder line works before creation and on an existing chat", async 
     await permissions.click();
     await expect(permissions).toHaveText("Permissions · Skip");
     await expect(label).not.toContainText("skip");
-    await expect(page.locator(".shell-app-robot")).toHaveClass(/permission-skip/);
+    await expect(permissions.locator(".agent-robot")).toHaveClass(/permission-skip/);
     await expect(page.locator(".chat-list-title .permission-skip")).toHaveCount(0);
     await page.screenshot({path:testInfo.outputPath("3bm-skip.png")});
     for(const width of [304,1280,1920]){
@@ -2721,6 +2745,10 @@ test("3bb the folder line works before creation and on an existing chat", async 
     const state = await harness.getState();
     const session = Object.values(state.sessions).find(s => (s.workspace_dir || s.workspace)?.toLowerCase() === folder.toLowerCase());
     expect(session).toBeTruthy();
+    picked = moveFolder;
+    await choose();
+    await page.locator('[data-card="confirm"]').getByRole("button", { name: "Move", exact: true }).click();
+    await expect(selectedIn("3bb-moved-folder")).toHaveAttribute("data-session", id);
     await label.click();
     await page.locator(".chat-folder-menu").getByRole("button", { name: "Default", exact: true }).click();
     await page.locator('[data-card="confirm"]').getByRole("button", { name: "Move", exact: true }).click();

@@ -122,3 +122,21 @@ test("touch keeps the heading and row actions available", async ({ browser }) =>
     await expect(row.locator(actions)).toHaveCount(1);
   });
 });
+
+test("the sidebar toolbar keeps its buttons together at the default and narrow widths", async ({ browser }, info) => {
+  for (const width of [240, 128, 25]) {
+    await withList(browser, width, false, async ({ panel }) => {
+      const toolbar = panel.locator(".chat-list-top-actions");
+      const layout = await toolbar.evaluate(node => {
+        const gap = parseFloat(getComputedStyle(node).columnGap);
+        const visible = [...node.querySelectorAll("button")].filter(button => button.checkVisibility());
+        const boxes = visible.map(button => button.getBoundingClientRect());
+        return { labels: visible.map(button => button.getAttribute("aria-label")), gap,
+          intervals: boxes.slice(1).map((box, i) => box.left - boxes[i].right) };
+      });
+      expect(layout.labels.slice(0, 4)).toEqual(["New chat", "Search chats", "Scheduled chats", "Archived chats"]);
+      for (const interval of layout.intervals) expect(interval).toBeCloseTo(layout.gap, 0);
+      await panel.locator(".chat-list-top-row").screenshot({ path: info.outputPath(`toolbar-${width}.png`) });
+    });
+  }
+});

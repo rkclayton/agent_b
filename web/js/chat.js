@@ -42,7 +42,7 @@ narrowWorkHead.addEventListener("change", schedule);
 const composer = document.querySelector(".chat-composer");
 export const folderChoices = mountFolderChoices(composer, {
   workspaceFolders: () => chatState.shell?.workspaceFolders(),
-  moveChatWorkspace: (...args) => chatState.shell?.moveChatWorkspace(...args),
+  chooseChatWorkspace: (...args) => chatState.shell?.chooseChatWorkspace(...args),
 });
 export const pendingFiles = document.getElementById("chat-attachments");
 // send and stop are one control, so there is one element for both.

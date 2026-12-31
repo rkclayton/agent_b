@@ -81,14 +81,14 @@ test("the mark in the upper left is centred in its slot and level with the menu 
 });
 
 // The area's elements: every one is on item 353's list or in item 34b.
-const AREA = ["robot head", "File", "Edit", "Help", "chat title", "New chat", "Choose folder", "Search chats", "Scheduled chats", "Archived chats", "Captures", "Chats folder", "chat row", "list edge", "Pinned"];
+const AREA = ["robot head", "File", "Edit", "Help", "chat title", "New chat", "Search chats", "Scheduled chats", "Archived chats", "Captures", "Chats folder", "chat row", "list edge", "Pinned"];
 test("the upper left holds only what item 353's list and item 34b name (36g check 5)", async () => {
   const { page, close } = await openAt(SIZES[1]);
   const found = await page.evaluate(() => {
     const named = [];
     const nameOf = (node) => node.matches(".shell-app-robot") ? "robot head" : node.matches(".app-menu-trigger") ? node.textContent.trim()
       : node.matches(".shell-chat-title") ? "chat title" : node.matches(".chat-list-new") ? "New chat"
-      : node.matches(".chat-list-folder-picker") ? "Choose folder" : node.matches(".chat-list-primary-action") ? node.getAttribute("aria-label")
+      : node.matches(".chat-list-primary-action") ? node.getAttribute("aria-label")
       : node.matches('.chat-list-folder[data-folder="default"] > summary') ? "Chats folder" : node.matches("[data-category=pinned] > summary") ? "Pinned"
       : node.matches(".chat-list-name") ? "chat row" : node.matches(".chat-list-more") ? "row menu" : node.matches(".chat-list-resize") ? "list edge" : `unlisted ${node.tagName.toLowerCase()}.${node.className}`;
     const bottom = Math.max(120, document.querySelector(".chat-list-panel").getBoundingClientRect().bottom);

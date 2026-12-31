@@ -46,7 +46,7 @@ function folderIcon() {
 export function mountFolderChoices(composer, actions = {}) {
   const choices = composer.querySelector(".chat-folder-choices"), fixedFolder = element("button"), permissions=element("button"), thinking = element("button");
   const status = element("span"), menu = element("div");
-  let current, mountedKey, controller, active, selectionSerial = 0, draftPath = "";
+  let current, mountedKey, controller, active, selectionSerial = 0;
   choices.className = "chat-folder-choices";
   fixedFolder.className="chat-folder-fixed";
   status.className = "chat-folder-status";
@@ -167,31 +167,33 @@ export function mountFolderChoices(composer, actions = {}) {
   };
   fixedFolder.onclick = () => {
     if (fixedFolder.disabled || !open(fixedFolder)) return;
-    status.textContent = "";
     const session = current;
     const selected = selectionSerial;
-    const showIssue = (reason) => { if (selected === selectionSerial) status.textContent = reason; };
-    const pick = async (folder) => {
+    const showIssue = (reason, sessionID) => {
+      if (sessionID) {
+        if (store.selection.session_id !== sessionID) return;
+        render(store.sessions[sessionID]);
+      } else if (selected !== selectionSerial) return;
+      status.textContent = reason;
+    };
+    const pick = async (folder, picked = false) => {
       if (selected !== selectionSerial) return;
-      if (!session) { draftPath = folder.path; render(null); return; }
-      await actions.moveChatWorkspace?.(session, folder, fixedFolder, true, showIssue);
+      status.textContent = "";
+      await actions.chooseChatWorkspace?.(session, folder, fixedFolder, showIssue, picked);
     };
     menu.append(element("span", "Work in"));
     for (const folder of actions.workspaceFolders?.() || []) {
       const row = option(folder.label, folder.path, () => { controller.close(); void pick(folder); });
       if (folder.issue) row.title = folder.issue;
-      const path = session ? workingPath(session) : draftPath;
+      const path = workingPath(session);
       if (folderKey(folder.path) === folderKey(path)) row.setAttribute("aria-current", "true");
     }
     option("Choose folder…", "", async () => {
       controller.close();
       try {
-        const { path } = await api("/api/folder-picker", { initial: session?.scratch ? "" : session?.workspace_dir || draftPath });
+        const { path } = await api("/api/folder-picker", { initial: workingPath(session) });
         if (!path || selected !== selectionSerial) return;
-        if (!session) { await pick({ path }); return; }
-        const registered = await api("/api/repositories", { path });
-        const canonical = registered.repo || path;
-        await pick({ path: canonical, key: folderKey(canonical), label: folderLabel(canonical) });
+        await pick({ path }, true);
       } catch (error) { showIssue(error.message); }
     });
     place(fixedFolder);
@@ -202,11 +204,10 @@ export function mountFolderChoices(composer, actions = {}) {
   const render = (session) => {
     if (current?.id !== session?.id) {
       selectionSerial++;
-      draftPath = "";
     }
     current = session;
     const canChoose = !store.replay && !session && store.loaded && Boolean(store.config.agents?.length);
-    const path = session ? workingPath(session) : draftPath;
+    const path = workingPath(session);
     const key = JSON.stringify([session?.id, path, canChoose, !!store.replay]);
     renderPermissions(session);
     renderThinking(session);
@@ -215,9 +216,9 @@ export function mountFolderChoices(composer, actions = {}) {
     controller?.close();
     choices.hidden = false;
     fixedFolder.disabled = (!session && !canChoose) || !!store.replay;
-    displayFolder(session || { workspace: draftPath }, fixedFolder);
+    displayFolder(session, fixedFolder);
     status.textContent = "";
     void notifyAccess(session);
   };
-  return { render, draftFolder: () => draftPath };
+  return { render };
 }

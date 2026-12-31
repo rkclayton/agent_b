@@ -101,6 +101,10 @@ func TestDesktopServerAloneCannotOpenAndTrustedPeerChats(t *testing.T) {
 	defer cancel()
 	local, _, _ := twoAgents(t)
 	host, chat, _ := twoAgents(t)
+	// Local agent jobs and opening a machine are independent features.
+	local.cfg.AgentNetwork.Enabled = false
+	host.cfg.AgentNetwork.Enabled = false
+	host.cfg.AgentNetwork.DesktopEnabled = true
 	host.bus.SetSink(nil)
 	host.bus.SetDurableSink(host.writers.WriteRecord, host.projector.Apply, host.projector.MarkStale)
 	host.bus.SetTransientSink(host.projector.ApplyTransient)
@@ -178,6 +182,18 @@ func TestDesktopServerAloneCannotOpenAndTrustedPeerChats(t *testing.T) {
 	appendEntry(broker.DesktopEntry{Type: "admit", Member: &other})
 	pc.account.desktop.roster = roster
 	rack.account.desktop.roster = roster
+	local.cfg.AgentNetwork.Enabled = true
+	if !local.AgentNetworkOn() {
+		t.Fatal("local jobs should work with opening machines off")
+	}
+	if _, err = local.openDesktopLocked(ctx, pc, b.Install.KeyID); err == nil {
+		t.Fatal("agent jobs switch enabled opening machines")
+	}
+	local.cfg.AgentNetwork.Enabled = false
+	local.cfg.AgentNetwork.DesktopEnabled = true
+	if local.AgentNetworkOn() || host.AgentNetworkOn() {
+		t.Fatal("opening machines enabled agent jobs")
+	}
 	key := pc.lan.ticketKey
 	pc.lan.ticketKey = ""
 	if _, _, err = pc.verifyLinkLocked(ticket); err == nil {
@@ -215,6 +231,18 @@ func TestDesktopServerAloneCannotOpenAndTrustedPeerChats(t *testing.T) {
 	eventually(t, "host run ended", func() bool { return !chat.IsRunning() && len(chat.MessagesCopy()) > 0 })
 	if !strings.Contains(remote("GET", "/api/state?session="+chat.ID, ""), "The summary is done.") {
 		t.Fatal("remote reply missing")
+	}
+	local.brokerMu.Lock()
+	local.broker = pc
+	local.brokerMu.Unlock()
+	for _, enabled := range []bool{true, false} {
+		patch := fmt.Sprintf(`{"agent_network":{"enabled":%t}}`, enabled)
+		if response := postConsole(t, local, "/api/config", patch); response.Code != http.StatusOK {
+			t.Fatalf("saving the agent switch: HTTP %d %s", response.Code, response.Body)
+		}
+		if local.AgentNetworkOn() != enabled || !local.ConfigSnapshot().AgentNetwork.DesktopEnabled || d.ctx.Err() != nil {
+			t.Fatal("saving the agent switch changed a live desktop link")
+		}
 	}
 	pc.account.Lock()
 	err = pc.removeDesktopMemberLocked(ctx, &pc.account.desktop, other.Install.KeyID, false)

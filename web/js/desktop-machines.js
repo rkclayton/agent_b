@@ -6,7 +6,7 @@ let view = {};
 let inFlight;
 
 export const desktopMachineView = () => view;
-export const desktopEnabled = () => !!store.config.agent_network?.enabled && !store.replay;
+export const desktopEnabled = () => !!store.config.agent_network?.desktop_enabled && !store.replay;
 export const canEnrollDesktop = account => !store.replay && !!account.device_state &&
   (desktopEnabled() || account.device_state === "pending" || !!view.joining);
 

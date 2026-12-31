@@ -907,10 +907,10 @@ func (s *Server) saveSettings(patch map[string]any, operator func() error, scope
 		}()
 	}
 	s.bus.Publish(events.New(events.ConfigChanged, "", "", map[string]any{"config": masked}))
-	if previous.AgentNetwork.Enabled != next.AgentNetwork.Enabled {
+	if previous.AgentNetwork.DesktopEnabled != next.AgentNetwork.DesktopEnabled {
 		if c, ok := s.brokerHost().(*BrokerClient); ok {
 			c.account.Lock()
-			if !next.AgentNetwork.Enabled {
+			if !next.AgentNetwork.DesktopEnabled {
 				c.account.endDesktopLinksLocked()
 			}
 			select {

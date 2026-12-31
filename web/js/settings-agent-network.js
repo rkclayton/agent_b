@@ -43,6 +43,7 @@ export function renderAgentNetwork(context) {
   const agents = store.config.agents || [];
   return `<section class="agent-network">${patternGroup("Agent network",`${plan}
   ${toggle("agent_network.enabled", "Agent network", !!saved.enabled)}
+  ${toggle("agent_network.desktop_enabled", "Open other machines", !!saved.desktop_enabled)}
   ${later("Name of this install")}
   ${select("agent_network.incoming", "Incoming jobs", jobModes, saved.incoming || "ask_then_run")}
   ${agents.length > 1 ? agents.map((agent) => select(`agent_network.by_agent.${agent.id}`, `Jobs for ${agent.name}`, [["", "Same as Incoming jobs"], ...jobModes], saved.by_agent?.[agent.id] || "")).join("") : ""}

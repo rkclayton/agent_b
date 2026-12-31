@@ -86,7 +86,7 @@ func (s *Server) desktopEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, desktopView{State: "pro_required"})
 		return
 	}
-	enabled := s.ConfigSnapshot().AgentNetwork.Enabled
+	enabled := s.ConfigSnapshot().AgentNetwork.DesktopEnabled
 	finishing := false
 	if !enabled && !pending {
 		if a.desktop.rosterStore != nil && a.desktop.rosterStore.Status().Stored {

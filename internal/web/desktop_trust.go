@@ -270,7 +270,7 @@ func (c *BrokerClient) reconcileDesktopTrustLocked(ctx context.Context) {
 	if server == nil {
 		return
 	}
-	if !server.ConfigSnapshot().AgentNetwork.Enabled {
+	if !server.ConfigSnapshot().AgentNetwork.DesktopEnabled {
 		if trust.enabled && c.removeDesktopMemberLocked(ctx, trust, own, true) == nil {
 			trust.enabled = false
 		}

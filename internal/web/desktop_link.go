@@ -60,7 +60,7 @@ func randomDesktopID() string {
 }
 
 func (l *desktopLease) allowed() bool {
-	return l.ctx.Err() == nil && l.client.paidPlan() && l.server.ConfigSnapshot().AgentNetwork.Enabled
+	return l.ctx.Err() == nil && l.client.paidPlan() && l.server.ConfigSnapshot().AgentNetwork.DesktopEnabled
 }
 
 func (l *desktopLease) renew(link broker.DesktopLinkTicket, ticket string) {
@@ -231,7 +231,7 @@ func (c *BrokerClient) refreshDesktopLinksLocked(ctx context.Context) {
 	c.mu.Unlock()
 	own := hex.EncodeToString(c.identity.KeyID())
 	_, member := a.desktop.roster.Members()[own]
-	if server == nil || !c.paidPlan() || a.session.Token == "" || !server.ConfigSnapshot().AgentNetwork.Enabled || a.desktop.forked || !member || ctx.Err() != nil {
+	if server == nil || !c.paidPlan() || a.session.Token == "" || !server.ConfigSnapshot().AgentNetwork.DesktopEnabled || a.desktop.forked || !member || ctx.Err() != nil {
 		a.endDesktopLinksLocked()
 		return
 	}
@@ -413,7 +413,7 @@ func (c *BrokerClient) startDesktopHost(l *desktopLease, pair broker.Pairing) {
 
 func (s *Server) openDesktopLocked(ctx context.Context, c *BrokerClient, id string) (*desktopWindow, error) {
 	a := &c.account
-	if !validDesktopKeyID(id) || !c.paidPlan() || !s.ConfigSnapshot().AgentNetwork.Enabled || a.session.Token == "" {
+	if !validDesktopKeyID(id) || !c.paidPlan() || !s.ConfigSnapshot().AgentNetwork.DesktopEnabled || a.session.Token == "" {
 		return nil, broker.ErrDesktopTicket
 	}
 	trust, err := c.desktopTrustLocked()

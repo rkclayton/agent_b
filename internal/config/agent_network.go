@@ -1,11 +1,15 @@
 package config
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 // AgentNetwork is item 3cj, experimental and off by default: agents on this install talk
 // to each other, send each other jobs and change skills. Every part has its own setting.
 type AgentNetwork struct {
-	Enabled bool `json:"enabled,omitempty"`
+	Enabled        bool `json:"enabled,omitempty"`
+	DesktopEnabled bool `json:"desktop_enabled"`
 	// Incoming is what happens to a job another agent sends; ByAgent overrides it for one
 	// receiving agent, by its id. Empty is the default, ask and then run.
 	Incoming string            `json:"incoming,omitempty"`
@@ -13,6 +17,25 @@ type AgentNetwork struct {
 	// SkillChanges absent is on, while the network is on.
 	SkillChanges *bool `json:"skill_changes,omitempty"`
 	HopLimit     int   `json:"hop_limit,omitempty"`
+}
+
+func (n *AgentNetwork) UnmarshalJSON(raw []byte) error {
+	type agentNetworkJSON AgentNetwork
+	next := agentNetworkJSON(*n)
+	input := struct {
+		*agentNetworkJSON
+		DesktopEnabled *bool `json:"desktop_enabled"`
+	}{agentNetworkJSON: &next}
+	if err := json.Unmarshal(raw, &input); err != nil {
+		return err
+	}
+	if input.DesktopEnabled != nil {
+		next.DesktopEnabled = *input.DesktopEnabled
+	} else {
+		next.DesktopEnabled = next.Enabled
+	}
+	*n = AgentNetwork(next)
+	return nil
 }
 
 const (

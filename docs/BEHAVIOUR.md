@@ -53,6 +53,7 @@
 | You grant a paired phone access to a folder or setting | The grant expires locally after one hour. A folder listing or staged transfer expires after five minutes without use. | Phone → Phone access. |
 | Diagnostics or maintenance is due | Local health and resource samples are recorded. Enabled anonymous diagnostics go to the configured receiver in bounded batches or during shutdown. Local log retention and temporary file cleanup run on their own schedules. | Diagnostics and log retention. |
 | The desktop view is open | The browser refreshes status and the loopback event stream sends keepalives. Window placement, chat lists and notification status settle after changes. | Visible status. No refresh interval setting. |
+| A Windows window first closes to the tray with desktop notices enabled | A local notice says where to find Exit. The profile records that the notice was sent. | Settings → Notifications. |
 | agent_b closes or loses its connection | It cancels in-flight work, closes listeners and child processes, records the outcome when possible, and flushes enabled local or outbound diagnostics. | Launcher and diagnostic records. |
 
 ## What agent_b writes on its own
@@ -221,6 +222,7 @@ write cmd/harness/portable_update_darwin.go 11
 write cmd/harness/portable_update_linux.go 8
 write cmd/harness/portable_update_package_linux.go 5
 write cmd/harness/startup_launch.go 1
+write cmd/harness/startup_services.go 2
 write cmd/harness/startup_stopped.go 3
 write cmd/harness/startup_tools.go 2
 write internal/agent/delegate_write.go 9

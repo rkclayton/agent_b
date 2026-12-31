@@ -11,7 +11,7 @@ Reviewed on 2026-12-17.
 | --- | --- | --- | --- | --- |
 | **Your approval** |  |  |  |  |
 | Your Stop | You press Stop while the model is answering, between an answer and a call, or while a tool runs. A queued run stopped before it starts ends as finished, detail stopped before dispatch. | `aborted_mid_model`, `aborted_mid_run`, `aborted_mid_tool` | always | not asked for; found 2026-12-17 |
-| App closed | On Windows, closing the window hides it while the tray icon is available. Tray Exit, a close when the tray is unavailable, and Update ask in the page if a run is working, waiting or compacting. Keep working (the default, and Escape) leaves it running. Close and end the run ends it. With no run, the app exits without asking. | `app_closed` | always | item 36r and you 2026-12-31 “right click close the sys tray icon to actually exit” |
+| App closed | On Windows, closing the window hides it while the tray icon is available. Tray Exit, a close when the tray is unavailable, and Update ask in the page if a run is working, waiting or compacting. Keep working (the default, and Escape) leaves it running. Close and end the run ends it. With no run, the app exits without asking. | `app_closed` | always | you 2026-12-31 “right click close the sys tray icon to actually exit”, item 36r |
 | App ended | The app ended without closing: Windows shut down or signed out, or the process was ended or crashed. The next start records the run with the time of its last record. | `app_ended` | always | planner, item 36r |
 | **Your folders and files** |  |  |  |  |
 | Folder unavailable | The run ends before its first turn because the chat's folder is missing, is not a folder, or, for a scratch chat, cannot be created. | `workspace_not_runnable` | the chat's folder | not asked for; found 2026-12-17 |
@@ -215,7 +215,7 @@ Existing program outcomes have a structural inventory. A new deliberate refusal 
 
 <!-- inventory
 cmd/agentb 67 4b360826d3da59e185bfe1fad26afb2612e839aaf863c0a00b4e5aa7a2fc04c4
-cmd/harness 2078 87810bf19c9adde3115e03d20f258f06c9da98314d7bb525cc1fe220eeccd21f
+cmd/harness 2107 2bc6c76aee4c869d7498b852acccdbc0a5db11de024ae870f657161e36be5c06
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
@@ -224,7 +224,7 @@ internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232
 internal/broker 1517 d579e9f936575dbcb39472b506c0c5d38e22a4aa713dbee3e4deb703ea1d9bc4
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
 internal/capture 116 496fc8412c4ff605ef42970f33d3e76a635cf12f2883fbd87938ab672fd14a58
-internal/capturing 1378 e33c7e43d07b5192c321634c1f751f8edd23165152f9e3a23bc1e38ccc4ba7eb
+internal/capturing 1378 f010cab322a5d36f3c0e85d9c4c230952db0a90d415df50496a3f42910989b40
 internal/chats 323 93dce9a46a565ba329b29b22f3b00a50897af97a20455167dbb8bf4b200a286c
 internal/chatstore 346 361b6a16bf7c868eb60b30354f357961c5aa1cb078da333b5d134603efb7c67c
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
@@ -266,6 +266,6 @@ internal/telemetry 157 bc5dc2e481e26a17c2b5cd02afd76a30451ea5023c8fd426ca481a9f5
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 4059 83da6f4c7445f7960a46aa01a6f313aee11bfa4f98cf9d950c9c22658de35d2d
 internal/updater 358 49b214e396624ea71211071ddc9dcdaba409556286bd2a22827fe667d7ada15e
-internal/web 4789 9f1b3d02ea275f6fe3b37f13358c3ac3d272dd06dc41cf9abfe555a957ab04e4
+internal/web 4792 ad110797e2ead8198f14af883a397f89fc2b9c7884f1fac7be0f8f3411765fcc
 internal/workspace 58 fa48488f588f59b7d1b48d8bf63dae7cd61e3ad3d75fb383337314dd134c80b9
 -->

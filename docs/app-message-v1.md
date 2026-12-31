@@ -104,7 +104,9 @@ When a message is withdrawn on the PC, the usual patches remove its chat entry a
 Each chat snapshot also carries `folder` (the slash-separated path below the PC's Chats root, or
 `""` at the root) and `last_activity` (RFC3339Nano, the time its newest projected chat entry was
 added). The join begins with one global event whose type is `chat.list.snapshot` and whose data is
-`{folders:[label...],folder_paths:{label:path,...},total,next}`. The join then sends a snapshot for every chat that is running,
+`{folders:[label...],folder_paths:{label:path,...},total,next,live?:[id...]}`. The optional `live` array lists every running, queued, stopping, paused or waiting chat by ID at the join boundary, including any waiting for approval. It covers all pages. A phone clears the working state of every retained chat missing from the array. An empty array clears them all. If the PC cannot build the complete list it omits the field and the phone leaves its retained states unchanged. Older phones ignore the field. See the [live list vector](../internal/appmessage/testdata/chat-list-live-v1.json).
+
+The PC resumes only chat rows whose parts the phone acknowledged. An uncertain row is sent again as a transcript-free snapshot on the next applicable page. The join then sends a snapshot for every chat that is running,
 queued, stopping, paused or waiting for an approval, whatever its age, and for the 200 others with
 the newest `last_activity` (ties by id) — not every chat the PC keeps. `total` is how many chats the
 PC keeps; `next` is the opaque cursor `chat.list.page` takes for the rest, or `null` when the join

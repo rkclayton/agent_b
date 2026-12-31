@@ -82,15 +82,16 @@ type Pairing struct {
 // Delivery is one application message in flight, retained by the sender until it is
 // acknowledged so a RESEND can encrypt the same id again under a fresh session.
 type Delivery struct {
-	MessageID []byte
-	Plaintext []byte
-	Counter   uint64
-	Epoch     uint32
-	Queued    bool
-	wire      []byte
-	session   *Session // the one it was last sealed under
-	hold      bool     // item 352: sent by DeliverWhenDirect; back to the held list if the route falls to the relay
-	reply     bool
+	acknowledged func()
+	MessageID    []byte
+	Plaintext    []byte
+	Counter      uint64
+	Epoch        uint32
+	Queued       bool
+	wire         []byte
+	session      *Session // the one it was last sealed under
+	hold         bool     // item 352: sent by DeliverWhenDirect; back to the held list if the route falls to the relay
+	reply        bool
 }
 
 type handledRequest struct {
@@ -99,10 +100,11 @@ type handledRequest struct {
 }
 
 type deliverySend struct {
-	hold    bool
-	reply   bool
-	replay  *Delivery
-	session *Session
+	acknowledged func()
+	hold         bool
+	reply        bool
+	replay       *Delivery
+	session      *Session
 }
 
 // Status is what Settings shows.
@@ -364,13 +366,31 @@ func (c *Client) Deliver(plaintext []byte) error {
 }
 
 func (c *Client) deliverUnit(plaintext []byte, hold bool) error {
+	return c.deliverTracked(context.Background(), plaintext, hold, nil)
+}
+
+// DeliverWithAck carries one part of a phone stream. The callback runs once
+// after an ACK for this delivery passes both pairing and session checks.
+// Queueing, expiry, transport failure and replacement do not acknowledge it.
+func (c *Client) DeliverWithAck(ctx context.Context, plaintext []byte, acknowledged func()) error {
+	return c.deliverTracked(ctx, plaintext, false, acknowledged)
+}
+
+func (c *Client) deliverTracked(ctx context.Context, plaintext []byte, hold bool, acknowledged func()) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// Pinning a direct route establishes a fresh transport session on
+	// the same link. Bind the send only once that selection has settled.
 	c.waitRoute()
+	c.mu.Lock()
+	session := c.session
+	c.mu.Unlock()
 	transport, messageID, err := c.live()
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
-	session := c.session
 	for len(c.pending) >= deliveryIntentLimit && c.session == session && session != nil {
 		c.room.Wait()
 	}
@@ -384,7 +404,10 @@ func (c *Client) deliverUnit(plaintext []byte, hold bool) error {
 			return err
 		}
 	}
-	return c.send(messageID, plaintext, transport, deliverySend{hold: hold})
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return c.send(messageID, plaintext, transport, deliverySend{hold: hold, session: session, acknowledged: acknowledged})
 }
 
 // DeliverNow is Deliver without the wait, for a handler on the reader's goroutine.
@@ -1263,8 +1286,8 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 				stopSession()
 				stopSession = nil
 			}
-			c.leaveDirect(transport, "silent")
 			c.dropSession("timeout", "")
+			c.leaveDirect(transport, "silent")
 			c.setState("holding", nil)
 			if err := openSession(); err != nil {
 				return err
@@ -1315,12 +1338,14 @@ func (c *Client) serve(ctx context.Context, transport Transport, work chan<- fun
 			}
 			// item 35q: a pinned route belonged to the phone's earlier connection; it ends
 			// here and the next handshake goes through the broker on this same connection
-			c.leaveDirect(transport, map[bool]string{false: "the phone left", true: "the phone connected again"}[peer.Connected])
 			reason := "replaced"
 			if !peer.Connected {
 				reason = "peer_closed"
 			}
+			// Retire the old session and its queued data before the direct
+			// route can expose the relay to a sender from that session.
 			c.dropSession(reason, "")
+			c.leaveDirect(transport, map[bool]string{false: "the phone left", true: "the phone connected again"}[peer.Connected])
 			c.setState("holding", nil)
 			if !peer.Connected {
 				retryAt = time.Time{}
@@ -1645,7 +1670,7 @@ func (c *Client) sendLocked(messageID, plaintext []byte, transport Transport, op
 		return nil
 	}
 	c.sendCount++
-	c.retainPendingLocked(&Delivery{MessageID: messageID, Plaintext: plaintext, Counter: counter, Epoch: epoch, session: session, hold: options.hold, reply: options.reply})
+	c.retainPendingLocked(&Delivery{acknowledged: options.acknowledged, MessageID: messageID, Plaintext: plaintext, Counter: counter, Epoch: epoch, session: session, hold: options.hold, reply: options.reply})
 	c.mu.Unlock()
 	aad := TransportAAD(c.pairing.PairingID, sessionID, epoch, DirectionAgentToDevice,
 		c.identity.KeyID(), c.pairing.DeviceKeyID, messageID, counter)
@@ -1730,6 +1755,9 @@ func (c *Client) acknowledge(ack IDOnlyFrame) {
 	c.removePendingLocked(ack.MessageID)
 	c.rateSettledLocked()
 	c.mu.Unlock()
+	if delivery.acknowledged != nil {
+		delivery.acknowledged()
+	}
 }
 
 // ERROR has no frame ID. After the pause, ACKed or queued frames have a

@@ -22,7 +22,6 @@ import (
 	"harness/internal/broker"
 	"harness/internal/credential"
 	"harness/internal/failure"
-	"harness/internal/projection"
 )
 
 // the running broker client, and the three things Settings
@@ -84,12 +83,11 @@ type BrokerClient struct {
 	// closed by CancelPairing and is the only thing besides success that ends it.
 	cancel chan struct{}
 	// the server whose handlers answer the phone, and the paired session's stop.
-	server          *Server
-	stopSession     context.CancelFunc
-	sessionDone     <-chan struct{}
-	sessionEpoch    uint64
-	mirrorPending   map[string]chan appResponseUnit
-	deviceSnapshots map[string]projection.Snapshot
+	server        *Server
+	stopSession   context.CancelFunc
+	sessionDone   <-chan struct{}
+	sessionEpoch  uint64
+	mirrorPending map[string]chan appResponseUnit
 }
 
 const mirrorTakeTimeout = 15 * time.Second

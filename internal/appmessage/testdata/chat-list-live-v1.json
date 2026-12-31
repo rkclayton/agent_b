@@ -1,0 +1,25 @@
+{
+  "running": {
+    "folders": [],
+    "folder_paths": {},
+    "total": 245,
+    "next": "2026-10-02T03:04:05Z|fixture-200",
+    "live": [
+      "fixture-001",
+      "fixture-244"
+    ]
+  },
+  "idle": {
+    "folders": [],
+    "folder_paths": {},
+    "total": 1,
+    "next": null,
+    "live": []
+  },
+  "unknown": {
+    "folders": [],
+    "folder_paths": {},
+    "total": 1,
+    "next": null
+  }
+}

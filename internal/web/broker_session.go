@@ -119,14 +119,19 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 	client.OnTelemetry(func(kind string, fields map[string]any) {
 		server.queueRunTelemetry(kind, fields)
 	})
+	// A new session may start while the previous stream is winding down.
+	// Scope receipts to this pairing and finish the previous cut before reusing it.
+	var streamMu sync.Mutex
+	resume := map[string]projection.Snapshot{}
 	client.OnConnected(func(connection context.Context) {
+		streamMu.Lock()
+		defer streamMu.Unlock()
+		if connection.Err() != nil {
+			return
+		}
 		live.reset()
 		c.mu.Lock()
 		c.lastRefusal = ""
-		if c.deviceSnapshots == nil {
-			c.deviceSnapshots = map[string]projection.Snapshot{}
-		}
-		resume := c.deviceSnapshots
 		c.mu.Unlock()
 		server.streamUnitsToDeviceOpening(connection, client, resume, live)
 	})
@@ -248,7 +253,7 @@ func deviceChatPage(sessions map[string]projection.Snapshot, keep, before string
 	page = map[string]projection.Snapshot{}
 	rows := make([]deviceListRow, 0, len(sessions))
 	for id, value := range sessions {
-		if value.PendingApproval != nil || slices.Contains([]string{"running", "queued", "stopping", "paused"}, value.Run.Status) || id == keep {
+		if phoneLive(value) || id == keep {
 			if after == nil {
 				page[id] = value
 			}
@@ -826,6 +831,8 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		return true
 	}
 	defer unsubscribeRaw()
+	receipts := phoneReceipts{}
+	defer receipts.finish(resume)
 	var sent, list, snapshots, joinPatches int64
 	joining := true
 	deliver := func(unit map[string]any) int {
@@ -834,13 +841,17 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		}
 		encoded, err := appCanonical(unit)
 		sink := mirrorSink(client, unit)
+		receipt := receipts.forUnit(unit)
 		if err == nil {
 			var parts [][]byte
 			if parts, err = appSplit(encoded, wireBudget(sink)); err == nil {
-				err = live.sendParts(sink, parts)
+				err = live.sendParts(phonePartSink{ctx, sink, receipt}, parts)
 			}
 		}
 		if err != nil {
+			if receipt != nil {
+				receipt.pending.Add(1)
+			}
 			log.Printf("broker: a %v unit was not sent: %v", unit["kind"], err)
 		} else if joining {
 			size := int64(len(encoded))
@@ -876,7 +887,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		if resume != nil {
 			if current, ok := s.projector.CurrentChat(patch.SessionID, false); ok {
 				current.Cursor = patch.Cursor
-				resume[patch.SessionID] = s.firstScreenSessions(map[string]projection.Snapshot{patch.SessionID: current}, "-")[patch.SessionID]
+				receipts.remember(s.firstScreenSessions(map[string]projection.Snapshot{patch.SessionID: current}, "-")[patch.SessionID])
 			}
 		}
 	}
@@ -935,7 +946,15 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 		page, next, _ := deviceChatPage(sessions, "", "", deviceListPage)
 		listed.set(page)
 		listed.know(sessions)
-		send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListSnapshot, "", "", map[string]any{"folders": folders.Names, "folder_paths": folders.Paths, "total": len(sessions), "next": listOrNone(next)})})
+		if resume != nil {
+			for id := range page {
+				receipts.track(id)
+			}
+			if open != "" {
+				receipts.track(open)
+			}
+		}
+		send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListSnapshot, "", "", phoneListSnapshot(sessions, folders.Names, folders.Paths, next))})
 		activities = make(map[string]string, len(page))
 		// A join's snapshot has no transcript, so the open chat is told where it now is: a
 		// phone behind that asks for what it missed, and one that is not passes it over.
@@ -961,7 +980,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 					row := phoneChatListPatch(bounded, projection.Patch{}, true)
 					send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", row)})
 				}
-				resume[id] = bounded
+				receipts.remember(bounded)
 				continue
 			}
 			if reconnect && previous.Cursor.Generation == bounded.Cursor.Generation && previous.Cursor.Offset <= bounded.Cursor.Offset {
@@ -981,7 +1000,7 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				send(map[string]any{"v": 1, "kind": "event", "data": events.New(events.ChatListPatch, "", "", row)})
 			}
 			if resume != nil {
-				resume[id] = bounded
+				receipts.remember(bounded)
 			}
 		}
 		// what one phone join sent (2pv measured 35.1 MB).
@@ -1039,7 +1058,8 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				}
 				s.phone.Stream.Note(patch.SessionID, current.Run.RunID, int64(change.count), 0)
 				batched := false
-				if live == nil || live.accept(patch) {
+				accepted := live == nil || live.accept(patch)
+				if accepted {
 					if batched = deviceTextPatch(patch); batched {
 						if batchSize+change.size > phoneMergeBytes || !batch.add(patch, current.Run.RunID) {
 							flush()
@@ -1072,9 +1092,12 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 					}
 				}
 				if resume != nil && !batched {
-					if found {
+					if !accepted {
+						// A list-only update is not a transcript acknowledgement.
+						delete(receipts, patch.SessionID)
+					} else if found {
 						current.Cursor = patch.Cursor
-						resume[patch.SessionID] = s.firstScreenSessions(map[string]projection.Snapshot{patch.SessionID: current}, "-")[patch.SessionID]
+						receipts.remember(s.firstScreenSessions(map[string]projection.Snapshot{patch.SessionID: current}, "-")[patch.SessionID])
 					}
 				}
 				continue

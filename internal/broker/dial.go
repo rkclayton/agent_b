@@ -132,6 +132,8 @@ const maxQueuedFrames, maxQueuedBytes = maxPendingDeliveries, maxPendingBytes
 type socketTransport struct {
 	connection    *websocket.Conn
 	control, data chan []byte
+	dataReady     chan struct{}
+	paced         []byte // held by the writer until the byte budget allows it to start
 	done, drained chan struct{}
 	writeClosed   chan struct{}
 	once          sync.Once
@@ -159,6 +161,11 @@ func (t *socketTransport) Generation() uint64 {
 func (t *socketTransport) DropData() (dropped [][]byte) {
 	t.mu.Lock()
 	t.generation++
+	if t.paced != nil {
+		dropped = append(dropped, t.paced)
+		t.queuedBytes -= len(t.paced)
+		t.paced = nil
+	}
 	for drained := false; !drained; {
 		select {
 		case frame := <-t.data:
@@ -199,7 +206,7 @@ func (t *socketTransport) SendFor(generation uint64, frame []byte) error {
 
 func newSocketTransport(connection *websocket.Conn) *socketTransport {
 	connection.SetReadLimit(32 << 20)
-	t := &socketTransport{connection: connection, control: make(chan []byte, maxQueuedFrames), data: make(chan []byte, maxQueuedFrames), done: make(chan struct{}), drained: make(chan struct{}, 1), writeClosed: make(chan struct{})}
+	t := &socketTransport{connection: connection, control: make(chan []byte, maxQueuedFrames), data: make(chan []byte, maxQueuedFrames), dataReady: make(chan struct{}, 1), done: make(chan struct{}), drained: make(chan struct{}, 1), writeClosed: make(chan struct{})}
 	t.written = sync.NewCond(&t.mu)
 	go t.write()
 	return t
@@ -224,6 +231,7 @@ func (t *socketTransport) send(frame []byte, checked bool, generation uint64) er
 		if len(t.data) < cap(t.data) && (t.queuedBytes == 0 || t.queuedBytes+len(frame) <= maxQueuedBytes) {
 			t.queuedBytes += len(frame)
 			t.data <- frame
+			t.signalData()
 			t.mu.Unlock()
 			return nil
 		}
@@ -242,6 +250,28 @@ func (t *socketTransport) failure() error {
 	return t.err
 }
 
+func (t *socketTransport) signalData() {
+	select {
+	case t.dataReady <- struct{}{}:
+	default:
+	}
+}
+
+// Move the next frame under the same lock as DropData. In particular the
+// byte pacer's wait must never hide a frame from session retirement.
+func (t *socketTransport) takeData() []byte {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.data) == 0 {
+		return nil
+	}
+	t.paced = <-t.data
+	if len(t.data) > 0 {
+		t.signalData()
+	}
+	return t.paced
+}
+
 func (t *socketTransport) write() {
 	pace := time.NewTicker(time.Second / SendFrameRate)
 	defer pace.Stop()
@@ -255,7 +285,11 @@ func (t *socketTransport) write() {
 		// request of its own until the transfer ended (item 350).
 		if controlRun >= controlRunMax {
 			select {
-			case frame = <-t.data:
+			case <-t.dataReady:
+				frame = t.takeData()
+				if frame == nil {
+					continue
+				}
 				data = true
 			default:
 			}
@@ -266,7 +300,11 @@ func (t *socketTransport) write() {
 			default:
 				select {
 				case frame = <-t.control:
-				case frame = <-t.data:
+				case <-t.dataReady:
+					frame = t.takeData()
+					if frame == nil {
+						continue
+					}
 					data = true
 				case <-t.done:
 					return
@@ -295,6 +333,13 @@ func (t *socketTransport) write() {
 				case <-t.done:
 					return
 				}
+			}
+			t.mu.Lock()
+			current := t.paced != nil
+			t.paced = nil
+			t.mu.Unlock()
+			if !current {
+				continue
 			}
 			spent += len(frame)
 		}

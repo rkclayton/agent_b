@@ -111,6 +111,11 @@ export const WELCOME_LINES = [
   "The printer has declined the meeting.",
   "One more log line should do it.",
   "That was the staging coffee.",
+  "One tab is playing music. Good luck.",
+  "I found the missing semicolon in the comments.",
+  "The status page is down for maintenance.",
+  "That cable was load-bearing.",
+  "The build passed while you were looking away.",
 ];
 
 const KEY = "agentb.welcome";

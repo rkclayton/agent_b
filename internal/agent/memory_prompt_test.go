@@ -30,8 +30,8 @@ func TestShippedPromptCarriesMemoryAndResolutionGuidanceAndIsByteStable(t *testi
 	text := string(shipped)
 
 	for _, want := range []string{
-		// item 34y: the approved text (2026-12-06)
-		"Remember only a correction the user gave, a preference they stated, or a fact about their project you had to discover.",
+		// The approved learning and workspace instructions.
+		"Save corrections, stated preferences and lasting facts you had to discover. When you finish work you would repeat, write or update a skill for it. When a listed skill fits the task, read it before you start. Leave one-off results in the chat, and do not save again what is already saved.",
 		"Work in the repo or folder the user names; ask when more than one could match; nothing named → this chat's folder.",
 	} {
 		if strings.Count(text, want) != 1 {
@@ -41,7 +41,7 @@ func TestShippedPromptCarriesMemoryAndResolutionGuidanceAndIsByteStable(t *testi
 
 	// The working-directory rule precedes durable-memory guidance and notes.
 	resolutionAt := strings.Index(text, "Work in the repo or folder")
-	rememberAt := strings.Index(text, "Remember only a correction")
+	rememberAt := strings.Index(text, "Save corrections, stated preferences")
 	memoryAt := strings.LastIndex(text, "{{memory}}")
 	if !(resolutionAt >= 0 && resolutionAt < rememberAt && rememberAt < memoryAt) {
 		t.Fatalf("sentence order is wrong: resolution=%d remember=%d memory=%d", resolutionAt, rememberAt, memoryAt)
@@ -64,7 +64,7 @@ func TestShippedPromptCarriesMemoryAndResolutionGuidanceAndIsByteStable(t *testi
 			t.Fatalf("prompt is not byte-stable across requests on attempt %d", attempt+1)
 		}
 	}
-	for _, want := range []string{"Remember only a correction", "nothing named → this chat's folder"} {
+	for _, want := range []string{"Save corrections, stated preferences", "nothing named → this chat's folder"} {
 		if !strings.Contains(first, want) {
 			t.Errorf("rendered prompt lost %q", want)
 		}

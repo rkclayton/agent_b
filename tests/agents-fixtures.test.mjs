@@ -16,7 +16,7 @@ const checks = {
 };
 test("agents-1 valid fixtures match every documented record shape", async () => { const f = await load("valid"); assert.deepEqual(Object.keys(f).sort(), Object.keys(checks).sort()); for (const [n,c] of Object.entries(checks)) assert.ok(c(f[n]), n); });
 test("agents-1 invalid fixtures fail for every documented reason", async () => { const f = await load("invalid"); assert.deepEqual(Object.keys(f).sort(), Object.keys(checks).sort()); for (const [n,c] of Object.entries(checks)) { assert.match(f[n]._reason, /\S/); assert.equal(Boolean(c(f[n])), false, `${n}: ${f[n]._reason}`); } });
-test("the shipped baseline is the approved model without the sentence that added a skill", async () => {
+test("the shipped baseline changes only the approved learning instruction since v1.92.0", async () => {
   const fixture = async name => (await readFile(new URL(`../docs/agents-fixtures/${name}`, import.meta.url), "utf8")).replace(/\r\n/g, "\n");
   const historic = await fixture("baseline.txt");
   assert.equal(createHash("sha256").update(historic).digest("hex"), "b10379a98c66906fd172170e700ade3d839fcdda47d5c238173655ca27366c50");
@@ -24,6 +24,12 @@ test("the shipped baseline is the approved model without the sentence that added
   assert.equal(approved, earlier.replace(/^To add a folder or ZIP as a skill.*\n/m, ""));
   const prompt = await readFile(new URL("../prompts/system.md", import.meta.url), "utf8");
   const shipped = prompt.replace(/^<!-- Harness blocks: ([^>]+) -->\r?\n/, "").replace(/\r\n/g, "\n");
-  assert.equal(shipped, approved);
+  const current = await fixture("baseline-v1.102.1.txt");
+  assert.equal(current, approved.replace(
+    "Remember only a correction the user gave, a preference they stated, or a fact about their project you had to discover.",
+    "Save corrections, stated preferences and lasting facts you had to discover. When you finish work you would repeat, write or update a skill for it. When a listed skill fits the task, read it before you start. Leave one-off results in the chat, and do not save again what is already saved."
+  ));
+  assert.equal(createHash("sha256").update(current).digest("hex"), "f8c6492647b2864d56a0eb97f6bfb4b7927910b02aa50a669a50011bb303a36a");
+  assert.equal(shipped, current);
   assert.deepEqual([...prompt.matchAll(/\{\{([a-z_]+)\}\}/g)].map(x => x[1]), ["workspace","network_boundary","media_capabilities","agent","project","memory","date","os_context"]);
 });

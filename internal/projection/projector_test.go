@@ -659,6 +659,60 @@ func TestProjectedToolKeepsArgumentTimeOnReplay(t *testing.T) {
 	}
 }
 
+func TestModelFailureFollowsConnection(t *testing.T) {
+	for _, edge := range []string{events.SessionUpdated, events.RunStarted} {
+		t.Run(edge, func(t *testing.T) {
+			state := Empty("main")
+			state.ConnectionID = "old"
+			var seq int64
+			apply := func(kind string, data map[string]any) Patch {
+				t.Helper()
+				seq++
+				event := events.New(kind, "main", "r", data)
+				event.Seq = seq
+				next, patch, err := Next(state, Record{Cursor: Cursor{Generation: "offline", Offset: seq}, Event: event})
+				if err != nil {
+					t.Fatal(err)
+				}
+				state = next
+				return patch
+			}
+			// Two connections can share a host.
+			apply(events.ModelUnreachable, map[string]any{"host": "same.example", "connection_id": "old"})
+			apply(events.RunStopped, map[string]any{"reason": "model_unreachable"})
+			apply(events.SessionUpdated, map[string]any{"pending_model": "new"})
+			apply(events.ModelReachable, map[string]any{"connection_id": "other"})
+			apply(edge, map[string]any{"connection_id": "old"})
+			if state.ModelUnreachable == nil || state.ModelUnreachable.ConnectionID != "old" {
+				t.Fatal("lost the current model's failure")
+			}
+			patch := apply(edge, map[string]any{"connection_id": "new"})
+			if state.ModelUnreachable != nil || len(state.Chat) == 0 || state.Chat[0].Decision != "resolved" {
+				t.Fatalf("failure survived switch: %+v", state.Chat)
+			}
+			for _, op := range patch.Operations {
+				if op.Path == "/model_unreachable" && string(op.Value) == "null" {
+					return
+				}
+			}
+			t.Fatal("live patch did not clear the warning")
+		})
+	}
+}
+
+func TestLegacyFailureUsesChatConnectionWithoutChangingOldPatches(t *testing.T) {
+	state := Empty("main")
+	state.ConnectionID = "old"
+	state = projectModelUnreachable(state, map[string]any{"host": "same.example"})
+	if state.ModelUnreachable.ConnectionID != "" {
+		t.Fatal("synthesized an ID in a legacy record")
+	}
+	if resolveChangedModel(state, map[string]any{"connection_id": "old"}).ModelUnreachable == nil ||
+		resolveChangedModel(state, map[string]any{"connection_id": "new"}).ModelUnreachable != nil {
+		t.Fatal("legacy condition did not follow the connection in the journal")
+	}
+}
+
 func TestModelUnreachableChatNoticeIsOneRowPerCondition(t *testing.T) {
 	state := Empty("main")
 	records := []events.Event{

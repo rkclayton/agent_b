@@ -32,6 +32,84 @@ type agentConnectionFixture struct {
 	newID     string
 }
 
+func TestModelSwitchClearsUnreachableBeforeFirstAnswer(t *testing.T) {
+	offline, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := offline.Addr().String()
+	_ = offline.Close()
+	started, answer := make(chan struct{}, 1), make(chan struct{}, 1)
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			_, _ = io.WriteString(w, `{"data":[{"id":"fixture"}]}`)
+			return
+		}
+		var body struct{ Stream bool }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Stream {
+			started <- struct{}{}
+			select {
+			case <-answer:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		writeModelDone(w)
+	}))
+	defer model.Close()
+	defer close(answer)
+	f := newAgentConnectionFixture(t, "http://"+address, model.URL)
+	f.server.checks.After = func(time.Duration, func()) operatorTimer { return &reachabilityTestTimer{} }
+	id := f.session.ID
+	check := func(stage string, failed bool) {
+		t.Helper()
+		state, err := projection.ProjectFileState(filepath.Join(f.server.roots.Data, "chats", id+".jsonl"), 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (state.ModelUnreachable != nil) != failed {
+			t.Errorf("%s: model_unreachable present = %v", stage, state.ModelUnreachable != nil)
+		}
+		for _, row := range state.Chat {
+			if row.Type == "notice" && row.Text == address {
+				if (row.Decision == "resolved") == failed {
+					t.Errorf("%s: host notice decision = %q", stage, row.Decision)
+				}
+				return
+			}
+		}
+		t.Errorf("%s: missing host notice", stage)
+	}
+	first, err := f.scheduler.Submit(t.Context(), id, "First request fails")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.After(45 * time.Second)
+	updates, unsubscribe := f.server.bus.Subscribe()
+	defer unsubscribe()
+	for f.session.Snapshot().Run.LastRunID != first.RunID || f.scheduler.Active(id) {
+		select {
+		case <-updates:
+		case <-time.After(50 * time.Millisecond):
+		case <-deadline:
+			t.Fatal("offline run did not finish")
+		}
+	}
+	check("offline", true)
+	if result := f.server.changeChat(caller{ctx: t.Context()}, id, chatChange{Model: &f.newID}); result.status != http.StatusOK {
+		t.Fatalf("model change: %+v", result)
+	}
+	check("switched", false)
+	if next, err := f.scheduler.Submit(t.Context(), id, "Second request"); err != nil || next.Queued || next.RunID == "" {
+		t.Fatalf("new connection stayed held: %+v, %v", next, err)
+	}
+	waitSignal(t, started, "request did not reach the new model")
+	check("waiting", false)
+	answer <- struct{}{}
+	waitFor(t, func() bool { return !f.scheduler.Active(id) }, "second run did not finish")
+}
+
 func TestUnreachableChatCanMoveToAnotherModel3dk(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

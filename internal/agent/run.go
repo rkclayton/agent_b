@@ -1479,7 +1479,7 @@ func (r *Runner) publishModelUnreachable(s *session.Session, runID string, conne
 	if !unavailable {
 		return false
 	}
-	r.bus.Publish(events.New(events.ModelUnreachable, s.ID, runID, map[string]any{"host": host, "detail": err.Error()}))
+	r.bus.Publish(events.New(events.ModelUnreachable, s.ID, runID, map[string]any{"connection_id": connection.ID, "host": host, "detail": err.Error()}))
 	if r.modelUnreachable != nil {
 		r.modelUnreachable(s.ID, connection.ID)
 	}

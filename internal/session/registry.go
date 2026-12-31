@@ -1249,7 +1249,9 @@ func (r *Registry) setAgentConnection(id, agentID, connectionID string, selectAg
 		after := events.ChatRoute{AgentID: agentID, AgentName: agent.Name, ConnectionID: connectionID, ConnectionLabel: connection.Label, Model: switchModelName(connection)}
 		data["route_change"] = events.ChatRouteChange{Before: before, After: after}
 	}
-	r.bus.Publish(events.New(events.SessionUpdated, id, "", data).WithSessionPrompt(agent.Prompt))
+	if _, err := r.bus.PublishWithError(events.New(events.SessionUpdated, id, "", data).WithSessionPrompt(agent.Prompt)); err != nil {
+		log.Printf("journal model change for chat %s connection %s to %s: %v", id, snapshot.ConnectionID, connectionID, err)
+	}
 	return nil
 }
 

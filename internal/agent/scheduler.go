@@ -419,11 +419,13 @@ func (s *Scheduler) startLocked(entry queuedRun) {
 	}
 	s.active[entry.s.ID] = active
 	entry.s.SetRun(session.RunState{Status: "running", RunID: entry.runID})
-	startData := map[string]any{"run_id": entry.runID, "user_message_id": entry.userMessageID, "work_clock": true}
+	startData := map[string]any{"run_id": entry.runID, "connection_id": snapshot.ConnectionID, "user_message_id": entry.userMessageID, "work_clock": true}
 	if entry.owned != nil {
 		startData["local_queue_ms"] = time.Since(entry.owned.queuedAt).Milliseconds()
 	}
-	s.bus.Publish(events.New(events.RunStarted, entry.s.ID, entry.runID, startData))
+	if _, err := s.bus.PublishWithError(events.New(events.RunStarted, entry.s.ID, entry.runID, startData)); err != nil {
+		log.Printf("journal run start for chat %s connection %s: %v", entry.s.ID, snapshot.ConnectionID, err)
+	}
 	entry.s.ResetBoundaryHits()
 	releaseFolder := entry.s.UseRunFolder()
 	go func() {

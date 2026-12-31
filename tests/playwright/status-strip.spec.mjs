@@ -1,3 +1,4 @@
+import { chat, servePage } from "../page-fixture.mjs";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
@@ -6,6 +7,31 @@ import { auditLayoutSnapshot, collectLayoutSnapshot } from "../layout-gate.mjs";
 const tokensCSS = await readFile(new URL("../../web/css/tokens.css", import.meta.url), "utf8");
 const webRoot = fileURLToPath(new URL("../../web/", import.meta.url));
 const indexHTML = await readFile(new URL("../../web/index.html", import.meta.url), "utf8");
+
+test("a switch removes Retry and the resolved offline notice before the next answer", async ({ page }) => {
+  const connections = ["old", "new"].map(id => ({ id, label: id, model: "fixture" }));
+  const stop = { type: "notice", key: "failed", run_id: "one", text: "offline.example",
+    event: { type: "run.stopped", run_id: "one", data: { reason: "model_unreachable" } } };
+  const failed = chat("main", { connection_id: "old", scratch: true, chat: [stop],
+    run: { status: "idle", last_run_id: "one", last_stop_reason: "model_unreachable" },
+    model_unreachable: { connection_id: "old", host: stop.text } });
+  const state = main => ({ sessions: { main }, active: "main", connections, config: { agents: [{ name: "agent_b", b: "old" }], connections } });
+  const fixture = await servePage({ selected: "main", state: state(failed), tree: { folders: [], chats: [{ id: "main" }] } });
+  try {
+    await page.goto(fixture.url + "?setup=skip");
+    const retry = page.locator("#chat-retry-model");
+    const warning = "The model isn't answering.";
+    await expect(retry).toBeVisible();
+    await expect(page.locator("#chat-status-line")).toContainText(warning);
+    const switched = { ...failed, connection_id: "new", model_unreachable: null, chat: [{ ...stop, decision: "resolved" }] };
+    fixture.emit({ type: "snapshot", data: state(switched) });
+    await expect(retry).toBeHidden();
+    await expect(page.locator("#chat-log")).not.toContainText(warning);
+    await expect(page.locator("#chat-log")).toBeVisible();
+  } finally {
+    await fixture.close();
+  }
+});
 
 test("2z1 Retry remains clickable through unreachable redraws", async ({ page }, testInfo) => {
   const session = { schema_version: 1, closed: false, created_at: "2026-10-09T00:00:00Z", label: "Retry proof", b_connection: "fixture", id: "fixture", agent_id: "agent_b", role: "b", connection_id: "fixture", complete: true, runnable: true, run: { status: "idle" }, model_unreachable: { host: "fixture" }, tools: [], messages: [], chat: [{ type: "user", key: "m1", text: "fixture request" }], timeline: [], budget: {}, activity: { completed_stages: [] } };

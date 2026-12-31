@@ -270,7 +270,7 @@ function groupResponses(entries, activeID) {
         const finished = forRun(entry.run_id, role);
         finished.outcome = data;
         finished.endedAt = entry.event.ts;
-        if (data.reason === "done") continue;
+        if (data.reason === "done" || (data.reason === "model_unreachable" && entry.decision === "resolved")) continue;
       }
       grouped.push(entry);
       response = null;

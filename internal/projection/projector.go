@@ -260,8 +260,9 @@ type Snapshot struct {
 }
 
 type ModelAvailability struct {
-	Host   string `json:"host"`
-	Detail string `json:"detail,omitempty"`
+	ConnectionID string `json:"connection_id,omitempty"`
+	Host         string `json:"host"`
+	Detail       string `json:"detail,omitempty"`
 	// item 38f: what the model server last said while a call waited
 	ServerKind string `json:"server_kind,omitempty"`
 	Signal     string `json:"signal,omitempty"`
@@ -483,7 +484,9 @@ func nextState(previous Snapshot, record Record, live bool) (Snapshot, error) {
 	case events.ModelBusy:
 		next = projectModelBusy(next, data)
 	case events.ModelReachable:
-		next = projectModelReachable(next)
+		if !differentFailedConnection(next, connectionField(data, "connection_id")) {
+			next = projectModelReachable(next)
+		}
 	case events.ShellGrant:
 		next = projectShellGrant(next, data)
 	case events.FileGrant:

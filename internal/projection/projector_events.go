@@ -185,7 +185,7 @@ func projectRunLabeled(next Snapshot, record Record, data map[string]any) Snapsh
 }
 
 func projectModelUnreachable(next Snapshot, data map[string]any) Snapshot {
-	next.ModelUnreachable = &ModelAvailability{Host: stringValue(data["host"]), Detail: stringValue(data["detail"])}
+	next.ModelUnreachable = &ModelAvailability{ConnectionID: connectionField(data, "connection_id"), Host: stringValue(data["host"]), Detail: stringValue(data["detail"])}
 	next.ModelBusy = nil
 	return next
 }
@@ -193,6 +193,22 @@ func projectModelUnreachable(next Snapshot, data map[string]any) Snapshot {
 func projectModelBusy(next Snapshot, data map[string]any) Snapshot {
 	next.ModelBusy = &ModelAvailability{Host: stringValue(data["host"]), Detail: stringValue(data["detail"]), ServerKind: stringValue(data["server_kind"]),
 		Signal: stringValue(data["signal"]), State: stringValue(data["state"]), HeardAt: stringValue(data["heard_at"])}
+	return next
+}
+
+func differentFailedConnection(next Snapshot, connection string) bool {
+	if next.ModelUnreachable == nil || connection == "" {
+		return false
+	}
+	failed := firstString(next.ModelUnreachable.ConnectionID, next.ConnectionID)
+	return failed != "" && failed != connection
+}
+
+// Resolve the old notice without claiming a probe succeeded on either model.
+func resolveChangedModel(next Snapshot, data map[string]any) Snapshot {
+	if differentFailedConnection(next, connectionField(data, "connection_id")) {
+		return projectModelReachable(next)
+	}
 	return next
 }
 
@@ -455,6 +471,7 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 
 func projectSessionUpdated(next Snapshot, record Record, data map[string]any) Snapshot {
 	previousRoute := projectedChatRoute(next)
+	next = resolveChangedModel(next, data)
 	if mode := stringValue(data["permissions"]); mode == "ask" || mode == "skip" || mode == "contained" {
 		next.Permissions = mode
 	}
@@ -680,6 +697,7 @@ func projectSessionReset(next Snapshot, data map[string]any) Snapshot {
 }
 
 func projectRunStarted(next Snapshot, record Record, data map[string]any) Snapshot {
+	next = resolveChangedModel(next, data)
 	next.workClock = boolValue(data["work_clock"])
 	next.waitedMS, next.waitStartedAt, next.Activity.WorkedMS = 0, 0, 0
 	next.Activity.WaitedMS = 0

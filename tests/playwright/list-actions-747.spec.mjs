@@ -131,10 +131,15 @@ test("the sidebar toolbar keeps its buttons together at the default and narrow w
         const gap = parseFloat(getComputedStyle(node).columnGap);
         const visible = [...node.querySelectorAll("button")].filter(button => button.checkVisibility());
         const boxes = visible.map(button => button.getBoundingClientRect());
+        const bounds = node.getBoundingClientRect();
         return { labels: visible.map(button => button.getAttribute("aria-label")), gap,
-          intervals: boxes.slice(1).map((box, i) => box.left - boxes[i].right) };
+          fits: boxes.every(box => box.left >= bounds.left && box.right <= bounds.right && box.width >= 24),
+          intervals: boxes.slice(1).flatMap((box, i) => box.top === boxes[i].top ? [box.left - boxes[i].right] : []),
+          rows: new Set(boxes.map(box => box.top)).size };
       });
       expect(layout.labels.slice(0, 4)).toEqual(["New chat", "Search chats", "Scheduled chats", "Archived chats"]);
+      expect(layout.fits).toBe(true);
+      expect(layout.rows).toBe(width === 240 ? 1 : width === 128 ? 2 : 4);
       for (const interval of layout.intervals) expect(interval).toBeCloseTo(layout.gap, 0);
       await panel.locator(".chat-list-top-row").screenshot({ path: info.outputPath(`toolbar-${width}.png`) });
     });

@@ -7,7 +7,7 @@ import { surfaceForPage } from "./surfaces.js";
 import { connectionHealth } from "./settings-connections.js";
 import { beginNavigation } from "./navigation-telemetry.js";
 import { arrangeChats, chatFolder, hasChatActivity, locationAction, menuLabels, panelDrag, positionByActivity, recentFirst } from "./chat-list.js";
-import { createFolderIcon, setFolderIconOpen } from "./folder-icon.js";
+import { createFolderIcon, createListIcon, setFolderIconOpen } from "./folder-icon.js";
 import { DEFAULT_FOLDER, folderKey, folderLabel } from "./folder-path.js";
 import { registerMenu } from "./menu-behavior.js";
 import { openCard, requestConfirmation } from "./card.js";
@@ -82,11 +82,18 @@ function createShell(options = {}) {
     },
   });
   left.append(appRobot, menubar, windowTitle);
-  const newChatButton = iconButton("plus", "New chat", "chat-list-primary-action chat-list-new");
-  const searchChatsButton = iconButton("search", "Search chats", "chat-list-primary-action chat-list-search");
-  const scheduledChats = iconButton("clock", "Scheduled chats", "chat-list-primary-action");
-  const archivedChats = iconButton("archive", "Archived chats", "chat-list-primary-action");
-  const captureButton = iconButton("camera", "Captures", "chat-list-primary-action chat-list-captures");
+  const listAction = (kind, title, extraClass = "") => {
+    const control = button("", title, "chat-list-primary-action");
+    if (extraClass) control.classList.add(extraClass);
+    control.setAttribute("aria-label", title);
+    control.append(createListIcon(kind));
+    return control;
+  };
+  const newChatButton = listAction("new", "New chat", "chat-list-new");
+  const searchChatsButton = listAction("search", "Search chats", "chat-list-search");
+  const scheduledChats = listAction("scheduled", "Scheduled chats");
+  const archivedChats = listAction("archived", "Archived chats");
+  const captureButton = listAction("workflows", "Captures", "chat-list-captures");
   captureButton.hidden = true;
   if (page === "chat" && !store.replay) {
     const captures = createCaptureReview(captureButton);
@@ -729,7 +736,10 @@ function createShell(options = {}) {
       const label = node("span", "chat-list-folder-name"); label.textContent = item.label;
       const icon = createFolderIcon(details.open);
       bindGroupToggle(details, heading, icon, onOpen);
-      const addChat = iconButton("plus", `New chat in ${item.label}`, "chat-list-folder-action chat-list-folder-new");
+      const addLabel = `New chat in ${item.label}`;
+      const addChat = button("", addLabel, "chat-list-folder-action chat-list-folder-new");
+      addChat.setAttribute("aria-label", addLabel);
+      addChat.append(shapeIcon("plus"));
       addChat.disabled = newChatButton.disabled;
       if (item.issue) {
         heading.title = item.issue;
@@ -1393,34 +1403,10 @@ function button(text, title, className) {
   if (title && title !== text) value.title = title;
   return value;
 }
-function iconButton(kind, title, className) {
-  const value = button("", title, className);
-  value.setAttribute("aria-label", title);
-  if (kind === "clock") { value.append(createTimerIcon()); return value; }
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  const paths = iconPaths[kind] || (kind === "folder-plus"
-    ? ["M3.5 6.5h6l2 2h9v10h-17z", "M12 11v5M9.5 13.5h5"]
-	: kind === "page-plus" ? ["M5 3.5h9l5 5v12H5zM14 3.5v5h5", "M12 11v6M9 14h6"]
-	: kind === "menu" ? ["M4 6h16M4 12h16M4 18h16"]
-	: kind === "plus" ? ["M12 5v14M5 12h14"]
-    : kind === "search" ? ["M17 17l3 3", "M15.5 15.5a6 6 0 1 1 0-9 6 6 0 0 1 0 9"]
-    : ["M5 19l3.5-.8L19 6.7 16.3 4 5.8 15.5z", "M14.8 5.5l2.7 2.7"]);
-  for (const shape of paths) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", shape);
-    svg.append(path);
-  }
-  value.append(svg);
-  return value;
-}
 // Item 346: the chat list's line icons on the shell's 24-unit grid, one stroke
 // weight; the folder is the same silhouette as the one below the composer.
 const iconPaths = {
   plus: ["M12 5v14M5 12h14"],
-  archive: ["M4 5h16v4H4zM6 9v10h12V9M10 13h4"],
-  camera: ["M4 7h4l2-3h4l2 3h4v12H4z", "M15.5 13a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0z"],
   pin: ["M9 3.5h6M10 3.5v6l-3 3.5h10l-3-3.5v-6", "M12 13v7.5"],
   chevron: ["M7 10l5 5 5-5"],
   tag: ["M3.5 4h8.5l8.5 8.5-8 8-9-9z", "M8 7.5h.01"],

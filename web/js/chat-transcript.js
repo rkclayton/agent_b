@@ -1,3 +1,4 @@
+import { windowKey } from "./desktop-window.js";
 // split from chat.js (item 3bh): a pure move
 import { api, reduce, setSelection, store } from "./bus.js";
 import { createCard } from "./card.js";
@@ -198,9 +199,9 @@ export function changeBound(value) {
   setSelection("agent_b", value);
   chatState.queuedAttachments = attachmentQueues.get(value) || [];
   try {
-    const draft = sessionStorage.getItem(`agentb.draft.${value}`);
+    const draft = sessionStorage.getItem(windowKey(`agentb.draft.${value}`));
     if (draft !== null && !input.value) {
-      sessionStorage.removeItem(`agentb.draft.${value}`);
+      sessionStorage.removeItem(windowKey(`agentb.draft.${value}`));
       input.value = draft;
     }
   } catch { /* no draft */ }

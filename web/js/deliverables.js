@@ -1,3 +1,4 @@
+import { windowPath } from "./desktop-window.js";
 import { artifactAction } from "./artifact-action.js";
 import { attachArtifactPreview, canPreviewArtifact } from "./artifact-preview.js";
 import { openArtifactDialog } from "./artifact-dialog.js";
@@ -113,14 +114,14 @@ export function fileURL(sessionID, path, callID = "") {
   const query = new URLSearchParams();
   if (sessionID) query.set("session", sessionID);
   if (callID) { query.set("scope", "recorded"); query.set("call", callID); }
-  return `/api/files/${encoded}${query.size ? `?${query}` : ""}`;
+  return windowPath(`/api/files/${encoded}${query.size ? `?${query}` : ""}`);
 }
 
 export function deliveredSVGURL(sessionID, file) {
   if (!file.callID || !/\.svg$/i.test(file.path)) return "";
   const query = new URLSearchParams({ session: sessionID, call: file.callID, path: file.path });
   if (file.sha256) query.set("scope", "recorded");
-  return "/api/delivered-svg?" + query;
+  return windowPath("/api/delivered-svg?" + query);
 }
 
 export async function probeFile(url, fetcher = fetch) {

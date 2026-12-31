@@ -282,7 +282,8 @@ async function sendDraft(session, draft, text) {
   void chatState.shell?.refreshChats?.();
 }
 
-export const withdrawnDraftKey = sessionID => `agentb.withdrawn-draft.${sessionID}`;
+import { windowKey, windowPath } from "./desktop-window.js";
+export const withdrawnDraftKey = sessionID => windowKey(`agentb.withdrawn-draft.${sessionID}`);
 export const restoreWithdrawn = document.createElement("button");
 
 export function readWithdrawnDraft(sessionID) {
@@ -326,7 +327,7 @@ export function restoreComposerDraft(sessionID, draft) {
   const selected = selectedID() === sessionID;
   if (selected) input.value = [draft.text, input.value].filter(Boolean).join("\n");
   else if (draft.text) {
-    const key = `agentb.draft.${sessionID}`;
+    const key = windowKey(`agentb.draft.${sessionID}`);
     sessionStorage.setItem(key, [draft.text, sessionStorage.getItem(key)].filter(Boolean).join("\n"));
   }
   if (!draft.attachments?.length) return;
@@ -418,7 +419,7 @@ export function startDictation() {
   // partial, the final one marked. A stream that fails leaves the mic idle
   // with the reason on hover rather than a dialog.
   let committed = input.value;
-  micStream = new EventSource("/api/speech/stream");
+  micStream = new EventSource(windowPath("/api/speech/stream"));
   micStream.onmessage = (event) => {
     let payload = null;
     try { payload = JSON.parse(event.data); } catch { return; }

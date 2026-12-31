@@ -19,6 +19,7 @@ import { connectSchedules, createTimerIcon, patchScheduleRobot, scheduleDeleteMe
 import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 import { mountAccountJoin } from "./settings-account.js";
 import { agentNetworkUnseen, onAgentNetwork, refreshAgentNetworkBadge } from "./agent-network.js";
+import { remoteWindow, selectWindow } from "./desktop-window.js";
 import { desktopMachineView, refreshDesktopMachines, showDesktopJoin, startDesktopList } from "./desktop-machines.js";
 
 const activeRunStates = new Set(["running", "queued", "stopping"]);
@@ -292,6 +293,7 @@ function createShell(options = {}) {
       sessionHeading.setAttribute("aria-expanded", "true");
       if (!store.replay) {
         void refreshDesktopMachines().then(() => {
+          render(false);
           if (!connectionMenu.hidden) renderConnectionMenu();
         }).catch(error => report(error.message));
       }
@@ -310,6 +312,12 @@ function createShell(options = {}) {
   // the chat's connection lamp, from the one health state.
   const sessionLamp = node("span", "shell-session-lamp");
   sessionHeading.prepend(sessionLamp);
+  if (remoteWindow) {
+    // Always reachable, even before the host's first snapshot or after removal.
+    const back = button("← This machine", "Return to this machine", "shell-session-title");
+    back.onclick = () => switchMachine(null);
+    right.append(back);
+  }
   right.append(windowControls);
   document.body.append(connectionMenu);
   root.append(left, right);
@@ -380,6 +388,31 @@ function createShell(options = {}) {
     return { running, using: pending || running, text: `${name(running) || "no model"}${pending && pending !== running ? ` → ${name(pending)}` : ""}` };
   }
 
+  let switching = false;
+  async function switchMachine(machine) {
+    if (switching) return;
+    switching = true;
+    try {
+      const next = machine ? await api("/api/broker/desktop/open", { id: machine.id }) : null;
+      selectWindow(next);
+      if (!requestNavigation({ kind: "flip", from: page, to: "chat", fullDocument: true, chatID: "", mutationToken: store.mutation_token }, "/chat?setup=skip")) {
+        selectWindow(remoteWindow);
+        return;
+      }
+      if (remoteWindow) void api("/api/broker/desktop/close", { handle: remoteWindow.handle }, "POST", { keepalive: true }).catch(() => {});
+    } catch (error) {
+      selectWindow(remoteWindow);
+      report(error.message);
+    } finally { switching = false; }
+  }
+  function shownMachine() {
+    const directory = desktopMachineView();
+    return remoteWindow || (store.config.agent_network?.enabled && directory.machines?.find(m => m.id === directory.current));
+  }
+  subscribe((_state, event) => {
+    if (store.replay || !["snapshot", "config.changed"].includes(event.type)) return;
+    if (remoteWindow || store.config.agent_network?.enabled) void refreshDesktopMachines().then(() => render(false)).catch(() => {});
+  });
   function renderConnectionMenu() {
     const session = store.sessions[store.selection.session_id];
     connectionMenu.replaceChildren();
@@ -395,7 +428,7 @@ function createShell(options = {}) {
       return value;
     };
     const directory = desktopMachineView();
-    const machines = store.config.agent_network?.enabled || directory.state === "join" ? directory : {};
+    const machines = remoteWindow || store.config.agent_network?.enabled || directory.state === "join" ? directory : {};
     if (["ready", "create", "join"].includes(machines.state)) {
       heading("Your machines");
       const machineAction = (label, detail, run) => {
@@ -403,21 +436,26 @@ function createShell(options = {}) {
         control.disabled = false;
         control.onclick = () => {
           void run(sessionHeading).then(() => {
+            render(false);
             if (!connectionMenu.hidden) renderConnectionMenu();
           }).catch(error => report(error.message));
         };
       };
       for (const machine of machines.machines || []) {
         const own = machine.id === machines.current;
-        const item = row(machine.name, own ? "This machine" : machine.online ? "Online" : "Offline", machine.name, own);
-        item.disabled = true;
+        const selected = machine.id === (remoteWindow?.id || machines.current);
+        const detail = own ? "This machine" : selected && machines.route || (machine.online ? "Online" : "Offline");
+        const item = row(machine.name, detail, machine.name, selected);
+        item.disabled = selected || !own && !machine.online;
+        item.onclick = () => switchMachine(own ? null : machine);
       }
       if (machines.state === "create") machineAction("Set up machine list", "", startDesktopList);
       if (machines.state === "join") machineAction("Join machine list", "", anchor => showDesktopJoin(anchor));
       for (const request of machines.joins || []) machineAction(request.name, "Join request", anchor => showDesktopJoin(anchor, request));
     }
     const currentID = session?.agent_id || store.selection.agent_id;
-    heading("Agent");
+    const shown = shownMachine();
+    heading(shown ? "Agent on " + shown.name : "Agent");
     for (const agent of store.config.agents || []) {
       const id = agentKey(agent);
       const runs = currentID === id && !newChatAsk ? chatModel(session, agentModels(agent).preferred).text : modelChoice(agentConnection(agent)).name || "no model";
@@ -1130,11 +1168,14 @@ function createShell(options = {}) {
 		headerTelemetry = telemetry;
 		void api("/api/header-state", { state, reason_code: reason }).catch(() => {});
 	}
-    setProperty(agentLabel, "textContent", heading);
+    const machine = shownMachine();
+    const route = remoteWindow && desktopMachineView().route;
+    const status = machine ? [heading, machine.name, route].filter(Boolean).join(" · ") : heading;
+    setProperty(agentLabel, "textContent", status);
     showRan();
     const modelText = chatModel(session, agentModels(session ? configuredAgent(session) : nextAgent).preferred).text;
     setProperty(modelLabel, "textContent", modelText);
-    setAttr(sessionHeading, "aria-label", `Agent · ${heading} · ${modelText}`);
+    setAttr(sessionHeading, "aria-label", `Agent · ${status} · ${modelText}`);
     setProperty(sessionHeading, "title", notRunnableReason || (nextConnection ? `${heading} · ${nextModel}` : heading));
     setProperty(sessionHeading, "disabled", !!store.replay || session?.owner === "phone" || !!session?.read_only_history);
     if (renderPanel) renderChatPanel();

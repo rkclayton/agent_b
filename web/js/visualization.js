@@ -1,3 +1,4 @@
+import { windowPath } from "./desktop-window.js";
 // item 38k: the agent's HTML answer, drawn as a sealed frame the server finished. The frame
 // is its own document with no origin: the agent's scripts run in it (operator 2026-12-15),
 // with nothing from outside, no forms, and no reach into this page. It tells this page its
@@ -11,7 +12,7 @@ const make = (document, tag, text) => {
 
 export function frameAddress(source) {
   const query = new URLSearchParams({ session: source.sessionID || "", entry_key: source.entryKey || "" });
-  return `/api/visualization-frame?${query}`;
+  return windowPath(`/api/visualization-frame?${query}`);
 }
 
 const heightLimit = 16000;

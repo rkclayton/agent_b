@@ -1,3 +1,4 @@
+import { checkDesktopWindow } from "./desktop-window.mjs";
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -53,6 +54,8 @@ try {
     }
   }
   await writeFile(join(output, 'inventory.json'), JSON.stringify({ platform: process.platform, commit: process.env.GITHUB_SHA || '', sections: inventory }, null, 2));
+  await page.close();
+  await checkDesktopWindow(exe, fixture, output);
 } finally {
   await harness.stop();
   removeTreeWithinAllowedRoots(fixture, [tmpdir()], "desktop parity cleanup");

@@ -1,3 +1,4 @@
+import { windowKey, windowPath, remoteWindow } from "./desktop-window.js";
 import { requestFamily } from "./request-family.js";
 import { compareWithServer } from "./build-check.js";
 import { chatPicked } from "./page-health.js";
@@ -43,7 +44,7 @@ export function reduce(event) {
   if (event.type === "snapshot") {
     // every snapshot, including the one after the event stream
     // reconnects to a restarted server, names the server's build.
-    if (typeof document !== "undefined" && data.build?.executable_sha256) { try { compareWithServer(data.build.executable_sha256); } catch {} }
+    if (!remoteWindow && typeof document !== "undefined" && data.build?.executable_sha256) { try { compareWithServer(data.build.executable_sha256); } catch {} }
     const active = store.active;
     const selection = store.selection;
     // a resync's snapshot is fetched while patches keep
@@ -457,7 +458,7 @@ export function setSurface(surface) {
 }
 function readSelection() {
   try {
-    const value = JSON.parse(globalThis.sessionStorage?.getItem("agentb.selection") || "null");
+    const value = JSON.parse(globalThis.sessionStorage?.getItem(windowKey("agentb.selection")) || "null");
     if (value && typeof value.agent_id === "string" && typeof value.session_id === "string") {
       const surface = value.surface && typeof value.surface.kind === "string" && typeof value.surface.key === "string" ? value.surface : { kind: "chat", key: value.session_id };
       return { ...value, surface };
@@ -466,7 +467,7 @@ function readSelection() {
   return { agent_id: "agent_b", session_id: "", surface: { kind: "chat", key: "" } };
 }
 function persistSelection() {
-  try { globalThis.sessionStorage?.setItem("agentb.selection", JSON.stringify(store.selection)); } catch {}
+  try { globalThis.sessionStorage?.setItem(windowKey("agentb.selection"), JSON.stringify(store.selection)); } catch {}
 	if (globalThis.chrome?.webview && !store.replay && store.mutation_token) void api("/api/notifications", { action: "viewing", session: store.selection.session_id || "" }).catch(() => {});
 }
 // item 35e: a refusal the page expects and has nothing to show for — a decision on an approval
@@ -483,7 +484,7 @@ export async function api(path, body, method = "POST", requestOptions = {}) {
   if (body !== undefined) { options.headers["Content-Type"] = "application/json"; options.body = JSON.stringify(body); }
   const sample = navigationStateFetchStarted(path);
   let response;
-  try { response = await fetch(path, options); }
+  try { response = await fetch(windowPath(path), options); }
   finally { navigationStateFetchEnded(sample); }
   if (audio && response.ok) return response.arrayBuffer();
   if (audio) {
@@ -523,7 +524,7 @@ let reconnected = false;
 const eventSearch = typeof location === "undefined" ? "" : location.search;
 const eventURL = new URLSearchParams(eventSearch).get("instant") === "1" ? "/api/events?instant=1" : "/api/events";
 navigationEventSourceConstructed();
-const source = new EventSource(eventURL);
+const source = new EventSource(windowPath(eventURL));
 source.onopen = () => {
   navigationEventSourceOpened();
   const connection = document.getElementById("connection");

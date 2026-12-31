@@ -11,7 +11,7 @@ Reviewed on 2026-12-17.
 | --- | --- | --- | --- | --- |
 | **Your approval** |  |  |  |  |
 | Your Stop | You press Stop while the model is answering, between an answer and a call, or while a tool runs. A queued run stopped before it starts ends as finished, detail stopped before dispatch. | `aborted_mid_model`, `aborted_mid_run`, `aborted_mid_tool` | always | not asked for; found 2026-12-17 |
-| App closed | You close the app (its close button, Alt+F4, the taskbar) or press Update while a run works, waits on you or compacts: the app stays open and asks, in the page. Keep working (the default, and Escape) leaves it running; Close and end the run ends it. With no run, it closes without asking. | `app_closed` | always | planner, item 36r |
+| App closed | On Windows, closing the window hides it while the tray icon is available. Tray Exit, a close when the tray is unavailable, and Update ask in the page if a run is working, waiting or compacting. Keep working (the default, and Escape) leaves it running. Close and end the run ends it. With no run, the app exits without asking. | `app_closed` | always | item 36r and you 2026-12-31 “right click close the sys tray icon to actually exit” |
 | App ended | The app ended without closing: Windows shut down or signed out, or the process was ended or crashed. The next start records the run with the time of its last record. | `app_ended` | always | planner, item 36r |
 | **Your folders and files** |  |  |  |  |
 | Folder unavailable | The run ends before its first turn because the chat's folder is missing, is not a folder, or, for a scratch chat, cannot be created. | `workspace_not_runnable` | the chat's folder | not asked for; found 2026-12-17 |

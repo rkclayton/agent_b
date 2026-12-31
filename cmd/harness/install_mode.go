@@ -656,6 +656,9 @@ func launchNativeInstalled(application, data, configuration, sessionID string, w
 	}
 	args := installedLaunchArguments(application, data, sessionID, window)
 	args[1] = configuration
+	if (window || atLogon) && canonicalInstallRoot(application) {
+		args = append(args, "-desktop-tray")
+	}
 	startupPath := filepath.Join(data, "logs", launcherLogName)
 	_, previousSize := lastNonemptyLine(startupPath, 1)
 	args = append(args, "-startup-log", startupPath)

@@ -481,7 +481,8 @@ test("the 2qe palette has a signal green and accessible ink and mute contrast", 
   }
   assert.match(tokens, /\.shell-session-lamp\[data-state=ready\]\{background:var\(--signal\)\}/);
   assert.match(css, /\.chat-list \.chat-list-working \{[^}]*color:var\(--signal\)/);
-  assert.match(css, /\.chat-list-row\.selected \{[^}]*background:rgba\(232,238,244,\.10\)/);
+  assert.match(css, /\.chat-list-row\.selected::before\s*\{[^}]*background-color:rgba\(232,238,244,\.09\)/);
+  assert.match(css, /\.chat-list-row::before\s*\{[^}]*border-radius:7px/);
   assert.match(tokens, /focus-visible[^}]*outline:1px solid var\(--signal\)/);
 });
 

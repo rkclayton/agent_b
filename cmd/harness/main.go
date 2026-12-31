@@ -140,8 +140,9 @@ func runApplication() {
 	a.wireServices()
 	a.wireTools()
 	a.web.SetProfileChanged(a.onProfileChanged)
-	// item 36r: the window asks before it closes under a run; any close ends runs as app_closed.
+	// The exit and update questions share the run list and the graceful exit.
 	appCloseGuard = a.web.AppCloseRequested
+	remindTrayHide = func() { a.remindWindowInTray() }
 	endRunsBeforeExit = func() { a.web.EndRunsForAppClose() }
 	a.web.SetAppQuit(func() {
 		if appQuitRequest != nil {
@@ -964,6 +965,7 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 	}
 	stopped := func(string) {}
 	closeRequests := make(chan string, 1)
+	var trayWindow uintptr
 	if life != nil {
 		life.applicationRoot = applicationRoot
 		life.listen = cfg.Listen
@@ -978,7 +980,7 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 				parkTelemetry()
 			}
 		}
-		watchSessionEnd(applicationRoot, life.stopped, func() {
+		trayWindow = watchSessionEnd(applicationRoot, life.stopped, func() {
 			select {
 			case closeRequests <- "installer":
 			default:
@@ -1002,7 +1004,16 @@ func serve(cfg *config.Config, handler http.Handler, life *lifetime, application
 		}
 	}
 	if hostplatform.Desktop {
-		startHostWindow(cfg.Listen, applicationRoot, browserBootstrap, closeRequests)
+		activate := startHostWindow(cfg.Listen, applicationRoot, browserBootstrap, closeRequests)
+		if hostTrayMode {
+			defer startDesktopTray(trayWindow, activate, func() {
+				if appCloseGuard == nil || appCloseGuard("tray") {
+					appQuitRequest()
+					return
+				}
+				activate()
+			}, remindTrayHide)()
+		}
 	} else {
 		if hostplatform.NativeWindow && hostWindowMode {
 			startHostWindow(listener.Addr().String(), applicationRoot, browserBootstrap, closeRequests)
@@ -1171,11 +1182,13 @@ func readServingFacts(path string) servingFacts {
 var (
 	appCloseGuard     func(string) bool
 	appQuitRequest    func()
+	remindTrayHide    func()
 	endRunsBeforeExit = func() {}
 )
 
 var (
 	hostWindowMode         bool
+	hostTrayMode           bool
 	hostWindowUserData     string
 	hostWindowDataRoot     string
 	hostWindowSession      string
@@ -1187,9 +1200,9 @@ var (
 	errWindowBusy          = errors.New("WebView2 is busy")
 )
 
-func startHostWindow(listen, applicationRoot, browserBootstrap string, closeRequests chan string) {
+func startHostWindow(listen, applicationRoot, browserBootstrap string, closeRequests chan string) func() {
 	requests := make(chan struct{}, 1)
-	watchActivation(applicationRoot, func() {
+	activate := func() {
 		if raiseHostWindow() {
 			return
 		}
@@ -1197,13 +1210,15 @@ func startHostWindow(listen, applicationRoot, browserBootstrap string, closeRequ
 		case requests <- struct{}{}:
 		default:
 		}
-	})
+	}
+	watchActivation(applicationRoot, activate)
 	chatURL := "http://" + listen + "/chat"
 	if hostWindowSession != "" {
 		chatURL += "?session=" + url.QueryEscape(hostWindowSession)
 	}
 	chatURL += "#agentb-bootstrap=" + browserBootstrap
 	go superviseHostWindow(chatURL, applicationRoot, hostWindowMode, requests, closeRequests)
+	return activate
 }
 
 func superviseHostWindow(url, applicationRoot string, wanted bool, requests <-chan struct{}, closeRequests chan<- string) {

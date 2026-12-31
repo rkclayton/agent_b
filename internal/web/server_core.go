@@ -123,6 +123,7 @@ type Server struct {
 	tryAgentIdle        func(string) bool
 	hostWindowAction    func(string, string) bool
 	appQuit             func()
+	trayClosePending    atomic.Bool
 	startedAt           string
 	chats               chats.Chats
 	agentChangeMu       sync.Mutex

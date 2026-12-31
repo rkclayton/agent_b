@@ -83,6 +83,9 @@ func dispatchSessionEndMessage(hwnd syscall.Handle, message uint32, wParam, lPar
 		return result
 	}
 	handler := value.(*sessionEndHandler)
+	if handleDesktopTrayMessage(uintptr(hwnd), uintptr(message), wParam, lParam) {
+		return 0
+	}
 	switch message {
 	case wmQueryEndSession:
 		handler.queried = sentMessage()
@@ -92,9 +95,11 @@ func dispatchSessionEndMessage(hwnd syscall.Handle, message uint32, wParam, lPar
 	case wmEndSession:
 		closeAppOnly := lParam&endSessionCloseApp != 0 && lParam&(endSessionLogoff|endSessionCritical) == 0
 		if wParam != 0 && handler.queried && sentMessage() && !closeAppOnly {
+			stopDesktopTray(uintptr(hwnd))
 			handler.record(sessionEndReason(lParam))
 			sessionEndHandlers.Delete(hwnd)
 			procDestroyWindow.Call(uintptr(hwnd))
+			procPostQuitMessage.Call(0)
 		}
 		handler.queried = false
 		return 0
@@ -349,15 +354,15 @@ func processRunning(pid int, created int64) bool {
 // The launcher no longer gives a background server a console window at all,
 // which removes the door; this closes the gap behind it, so that "the listener
 // is up" implies "the guard is up" rather than merely "the guard is coming".
-func watchSessionEnd(applicationRoot string, record func(string), closeRequested func(), threadSetup ...func()) {
+func watchSessionEnd(applicationRoot string, record func(string), closeRequested func(), threadSetup ...func()) uintptr {
 	watchStopEvent(applicationRoot, closeRequested)
-	ready := make(chan struct{})
+	ready := make(chan uintptr, 1)
 	go func() {
 		// Whatever happens below -- window created, class refused, creation
 		// failed -- the caller is released exactly once.
-		readyOnce := sync.OnceFunc(func() { close(ready) })
-		defer readyOnce()
+		defer close(ready)
 		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
 		if len(threadSetup) != 0 {
 			threadSetup[0]()
 		}
@@ -376,7 +381,7 @@ func watchSessionEnd(applicationRoot string, record func(string), closeRequested
 		sessionEndHandlers.Store(syscall.Handle(hwnd), &sessionEndHandler{record: record, root: applicationRoot})
 		defer sessionEndHandlers.Delete(syscall.Handle(hwnd))
 		// The window is addressable from here, so the caller may proceed.
-		readyOnce()
+		ready <- hwnd
 		var message windowMessage
 		for {
 			result, _, _ := procGetMessage.Call(uintptr(unsafe.Pointer(&message)), 0, 0, 0)
@@ -389,8 +394,10 @@ func watchSessionEnd(applicationRoot string, record func(string), closeRequested
 	// Bounded: a machine that cannot give us a window must still serve. The
 	// wait is for the ordinary case, not a precondition for running.
 	select {
-	case <-ready:
+	case hwnd := <-ready:
+		return hwnd
 	case <-time.After(5 * time.Second):
+		return 0
 	}
 }
 

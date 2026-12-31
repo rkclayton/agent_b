@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 	"unsafe"
 
 	"harness/internal/notifications"
@@ -127,79 +128,130 @@ func TestNativeTitleFollowsSwitchAndRenameOffscreen2sh(t *testing.T) {
 	}
 }
 
-func TestDesktopNoticeDoesNotTakeFocusAndClickNavigates2rz(t *testing.T) {
-	desktopNoticeState.Lock()
-	desktopNoticeState.links, desktopNoticeState.window, desktopNoticeState.icon, desktopNoticeState.added = nil, 0, 0, false
-	desktopNoticeState.Unlock()
-	before := foregroundWindow()
-	hostWindowState.Lock()
-	previousHWND := hostWindowState.hwnd
-	hostWindowState.hwnd = 0x2a
-	hostWindowState.Unlock()
-	previousNotify, previousNavigate, previousActivate := desktopNotifyCall, desktopNavigate, desktopActivate
-	previousIcon, previousDestroy := desktopNoticeIcon, desktopDestroyIcon
-	defer func() {
-		hostWindowState.Lock()
-		hostWindowState.hwnd = previousHWND
-		hostWindowState.Unlock()
-		desktopNotifyCall, desktopNavigate, desktopActivate = previousNotify, previousNavigate, previousActivate
-		desktopNoticeIcon, desktopDestroyIcon = previousIcon, previousDestroy
-	}()
+func stubDesktopTray(t *testing.T) (*[]uintptr, *int) {
+	t.Helper()
+	originalNotify, originalIcon, originalDestroy := desktopNotifyCall, desktopNoticeIcon, desktopDestroyIcon
 	var commands []uintptr
-	var ids []uint32
+	destroyed := 0
 	desktopNotifyCall = func(command uintptr, data *notifyIconData) uintptr {
-		commands, ids = append(commands, command), append(ids, data.ID)
+		if data.ID != desktopNoticeID || data.Size == 0 {
+			t.Fatalf("notification data id=%d size=%d", data.ID, data.Size)
+		}
+		commands = append(commands, command)
 		return 1
 	}
-	loads, destroys := 0, 0
-	desktopNoticeIcon = func() syscall.Handle { loads++; return 0x44 }
-	desktopDestroyIcon = func(syscall.Handle) { destroys++ }
-	var navigated string
-	desktopNavigate = func(_ *hostWindow, link string) bool { navigated = link; return true }
-	activated := false
-	desktopActivate = func(uintptr) { activated = true }
+	desktopNoticeIcon = func() syscall.Handle { return 0x44 }
+	desktopDestroyIcon = func(syscall.Handle) { destroyed++ }
+	t.Cleanup(func() {
+		stopDesktopTray(0x2a)
+		desktopNotifyCall, desktopNoticeIcon, desktopDestroyIcon = originalNotify, originalIcon, originalDestroy
+	})
+	return &commands, &destroyed
+}
+
+func TestDesktopNoticeSharesTheTrayIconWithoutTakingFocus(t *testing.T) {
+	commands, destroyed := stubDesktopTray(t)
+	activations := 0
+	stop := startDesktopTray(0x2a, func() { activations++ }, func() {}, nil)
 	link := "http://127.0.0.1:8790/chat?session=stand-in"
 	for range 130 {
 		if err := (desktopNotifier{}).Show(notifications.DesktopNotice{Title: "stand-in", Body: "finished", Link: link}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if activated || foregroundWindow() != before || len(desktopNoticeState.links) != 1 || loads != 1 {
-		t.Fatalf("raise changed foreground: activated=%v before=%x after=%x", activated, before, foregroundWindow())
+	if activations != 0 || len(*commands) != 131 || (*commands)[0] != nimAdd || (*commands)[130] != nimModify {
+		t.Fatalf("notifications drew or activated a second icon: calls=%v activate=%d", *commands, activations)
 	}
-	if len(commands) != 130 || commands[0] != nimAdd || commands[1] != nimModify || commands[129] != nimModify || ids[0] != desktopNoticeID || ids[129] != desktopNoticeID {
-		t.Fatalf("shell calls=%d first=%d last=%d ids=%d/%d", len(commands), commands[0], commands[129], ids[0], ids[129])
+	handleDesktopTrayMessage(0x2a, wmDesktopNotice, desktopNoticeID, ninBalloonUserClick)
+	if activations != 1 || takeDesktopNoticeLink() != link {
+		t.Fatal("click did not activate the app and deliver the notification link")
 	}
-	desktopNotificationClicked(&hostWindow{hwnd: 0x2a}, desktopNoticeID)
-	if navigated != link || !activated || commands[len(commands)-1] != nimDelete || destroys != 1 || len(desktopNoticeState.links) != 0 {
-		t.Fatalf("click navigated=%q activated=%v commands=%v destroys=%d links=%d", navigated, activated, commands, destroys, len(desktopNoticeState.links))
+	for _, cause := range []uintptr{ninBalloonHide, ninBalloonTimeout} {
+		handleDesktopTrayMessage(0x2a, wmDesktopNotice, desktopNoticeID, cause)
+	}
+	if len(*commands) != 131 || *destroyed != 0 {
+		t.Fatal("dismissing a notification removed the persistent icon")
+	}
+	stop()
+	stop()
+	if len(*commands) != 132 || (*commands)[131] != nimDelete || *destroyed != 1 {
+		t.Fatalf("process exit calls=%v destroyed=%d", *commands, *destroyed)
 	}
 }
 
-func TestDesktopNoticeEndPathsDeleteTheShellIcon2v0(t *testing.T) {
-	endPaths := map[string]func(*hostWindow){
-		"click":                             func(w *hostWindow) { w.windowProcedure(0, wmDesktopNotice, desktopNoticeID, ninBalloonUserClick) },
-		"timeout":                           func(w *hostWindow) { w.windowProcedure(0, wmDesktopNotice, desktopNoticeID, ninBalloonTimeout) },
-		"hide":                              func(w *hostWindow) { w.windowProcedure(0, wmDesktopNotice, desktopNoticeID, ninBalloonHide) },
-		"close (the guard allowed it, 36r)": func(w *hostWindow) { w.windowProcedure(0, wmHostCloseNow, 0, 0) },
-		"destroy":                           func(w *hostWindow) { w.windowProcedure(0, wmDestroy, 0, 0) },
-		"finish error":                      func(w *hostWindow) { w.finish(syscall.Errno(1)) },
-		"dispose/message-loop/process exit": func(w *hostWindow) { w.dispose() },
+func TestTrayHideDoesNotAskToEndTheRun(t *testing.T) {
+	commands, _ := stubDesktopTray(t)
+	stop := startDesktopTray(0x2a, func() {}, func() {}, nil)
+	defer stop()
+	show := showHostWindow
+	guard := appCloseGuard
+	defer func() { showHostWindow, appCloseGuard = show, guard }()
+	var shown []uintptr
+	showHostWindow = func(_ uintptr, command uintptr) { shown = append(shown, command) }
+	appCloseGuard = func(string) bool { t.Error("hiding asked to end a run"); return false }
+	(&hostWindow{}).windowProcedure(0x2a, wmCloseWindow, 0, 0)
+	if len(shown) != 1 || shown[0] != swHide {
+		t.Fatalf("close commands=%v, want SW_HIDE", shown)
 	}
-	for name, end := range endPaths {
-		t.Run(name, func(t *testing.T) {
-			desktopNoticeState.Lock()
-			desktopNoticeState.links, desktopNoticeState.window, desktopNoticeState.icon, desktopNoticeState.added = map[uint32]string{desktopNoticeID: "latest"}, 0x2a, 0, true
-			desktopNoticeState.Unlock()
-			previousNotify := desktopNotifyCall
-			defer func() { desktopNotifyCall = previousNotify }()
-			var commands []uintptr
-			desktopNotifyCall = func(command uintptr, _ *notifyIconData) uintptr { commands = append(commands, command); return 1 }
-			end(&hostWindow{hwnd: 0x2a})
-			if len(commands) != 1 || commands[0] != nimDelete {
-				t.Fatalf("shell commands=%v, want DELETE", commands)
-			}
-		})
+	if len(*commands) != 1 || (*commands)[0] != nimAdd {
+		t.Fatalf("close changed the persistent tray icon: %v", *commands)
+	}
+}
+
+func TestTrayIconFailureFallsBackToCloseConfirmation(t *testing.T) {
+	stubDesktopTray(t)
+	desktopNotifyCall = func(uintptr, *notifyIconData) uintptr { return 0 }
+	stop := startDesktopTray(0x2a, func() {}, func() {}, nil)
+	defer stop()
+	guard := appCloseGuard
+	defer func() { appCloseGuard = guard }()
+	asked := make(chan string, 1)
+	appCloseGuard = func(source string) bool { asked <- source; return false }
+	(&hostWindow{}).windowProcedure(0x2a, wmCloseWindow, 0, 0)
+	select {
+	case source := <-asked:
+		if source != "window" {
+			t.Fatalf("fallback source = %q", source)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("close did not fall back to the existing confirmation")
+	}
+}
+
+func TestTrayReturnsAfterTaskbarCreationAndRoutesMenuActions(t *testing.T) {
+	commands, _ := stubDesktopTray(t)
+	open := 0
+	exited := make(chan struct{}, 1)
+	stop := startDesktopTray(0x2a, func() { open++ }, func() { exited <- struct{}{} }, nil)
+	defer stop()
+	if !handleDesktopTrayMessage(0x2a, taskbarCreated, 0, 0) || len(*commands) != 2 || (*commands)[1] != nimAdd {
+		t.Fatalf("taskbar creation did not re-add the same icon: %v", *commands)
+	}
+	previous := selectTrayCommand
+	defer func() { selectTrayCommand = previous }()
+	selectTrayCommand = func(uintptr) uintptr { return trayOpenCommand }
+	handleDesktopTrayMessage(0x2a, wmDesktopNotice, desktopNoticeID, trayRightButtonUp)
+	handleDesktopTrayMessage(0x2a, wmDesktopNotice, desktopNoticeID, trayLeftButtonUp)
+	if open != 2 {
+		t.Fatalf("tray activation count %d, want 2", open)
+	}
+	selectTrayCommand = func(uintptr) uintptr { return trayExitCommand }
+	handleDesktopTrayMessage(0x2a, wmDesktopNotice, desktopNoticeID, trayRightButtonUp)
+	select {
+	case <-exited:
+	case <-time.After(time.Second):
+		t.Fatal("tray Exit was not delivered")
+	}
+}
+
+func TestTrayNotificationCanBootstrapAPreviouslyHiddenStart(t *testing.T) {
+	target, ok := desktopNoticeTarget("http://127.0.0.1:8790/chat#agentb-bootstrap=sample",
+		"http://127.0.0.1:8790/chat?session=stand-in", true)
+	if !ok || target != "http://127.0.0.1:8790/chat?session=stand-in#agentb-bootstrap=sample" {
+		t.Fatalf("tray target=%q ok=%v", target, ok)
+	}
+	if _, ok := desktopNoticeTarget("http://127.0.0.1:8790/chat", "https://example.test/chat", false); ok {
+		t.Fatal("a notification was allowed to navigate outside the app")
 	}
 }
 

@@ -116,6 +116,23 @@ func portableTelemetryRelease(platform, marker string) bool {
 	return marker == "1" && (platform == "linux" || platform == "darwin")
 }
 
+func (a *harnessApp) remindWindowInTray() {
+	if !a.web.ConfigSnapshot().Notifications.Desktop {
+		return
+	}
+	marker := filepath.Join(a.profileManager.Root(a.profileManager.Active()), "tray-reminder-shown")
+	file, err := os.OpenFile(marker, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return
+	}
+	_ = file.Close()
+	notice := notifications.DesktopNotice{Title: "agent_b is still running", Body: "Right-click its icon in the system tray to exit."}
+	if err := (desktopNotifier{}).Show(notice); err != nil {
+		_ = os.Remove(marker)
+		log.Printf("system tray: reminder delivery failed (%T)", err)
+	}
+}
+
 // wireServices builds memory, the session registry, notifications, the operator's files,
 // startup telemetry, stats and the prompt templates.
 func (a *harnessApp) wireServices() {

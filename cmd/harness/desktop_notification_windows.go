@@ -26,6 +26,11 @@ const (
 	nifInfo             = 0x10
 	niifInfo            = 1
 	desktopNoticeID     = 1
+	trayLeftButtonUp    = 0x0202
+	trayRightButtonUp   = 0x0205
+	trayContextMenu     = 0x007b
+	trayOpenCommand     = 1
+	trayExitCommand     = 2
 )
 
 type notifyIconData struct {
@@ -63,13 +68,24 @@ var (
 		return err == nil && comCall(window.webview, 5, uintptr(unsafe.Pointer(target))) == 0
 	}
 	desktopActivate    = func(hwnd uintptr) { procSetForegroundWindow.Call(hwnd) }
+	taskbarCreated     = registerTaskbarCreated()
+	selectTrayCommand  = windowsTrayMenu
+	procCreateMenu     = user32.NewProc("CreatePopupMenu")
+	procAppendMenu     = user32.NewProc("AppendMenuW")
+	procDestroyMenu    = user32.NewProc("DestroyMenu")
+	procGetCursorPos   = user32.NewProc("GetCursorPos")
+	procTrackPopupMenu = user32.NewProc("TrackPopupMenu")
 	desktopNoticeState struct {
 		sync.Mutex
-		selected string
-		links    map[uint32]string
-		window   uintptr
-		icon     syscall.Handle
-		added    bool
+		selected   string
+		link       string
+		navigation string
+		window     uintptr
+		icon       syscall.Handle
+		added      bool
+		activate   func()
+		quit       func()
+		firstHide  func()
 	}
 )
 
@@ -88,7 +104,7 @@ func (desktopNotifier) Viewing(session string) bool {
 	hwnd := hostWindowState.hwnd
 	hostWindowState.RUnlock()
 	foreground := foregroundWindow()
-	return hwnd != 0 && foreground == hwnd && selected == session
+	return hwnd != 0 && foreground == hwnd && selected == session && isHostVisible(hwnd) && !isMinimized(hwnd)
 }
 
 // presenceIdle is how long without keyboard or mouse input the desktop still
@@ -122,47 +138,46 @@ func (notifier desktopNotifier) Attending(session string) bool {
 	return notifier.Viewing(session) && idleFor() < presenceIdle
 }
 
-func (desktopNotifier) Show(notice notifications.DesktopNotice) error {
-	hostWindowState.RLock()
-	hwnd := hostWindowState.hwnd
-	hostWindowState.RUnlock()
+func startDesktopTray(hwnd uintptr, activate, quit, firstHide func()) func() {
 	if hwnd == 0 {
-		return errors.New("agent_b window is unavailable")
+		return func() {}
 	}
 	desktopNoticeState.Lock()
-	if desktopNoticeState.links == nil {
-		desktopNoticeState.links = map[uint32]string{}
-	}
-	clear(desktopNoticeState.links)
-	desktopNoticeState.links[desktopNoticeID] = notice.Link
 	desktopNoticeState.window = hwnd
+	desktopNoticeState.activate, desktopNoticeState.quit, desktopNoticeState.firstHide = activate, quit, firstHide
+	added := addDesktopTrayLocked()
+	desktopNoticeState.Unlock()
+	if !added {
+		recordWindowFate("system tray: Windows refused the icon")
+	}
+	return func() { stopDesktopTray(hwnd) }
+}
+
+func addDesktopTrayLocked() bool {
 	if desktopNoticeState.icon == 0 {
 		desktopNoticeState.icon = desktopNoticeIcon()
 	}
-	command := uintptr(nimAdd)
-	if desktopNoticeState.added {
-		command = nimModify
-	}
-	data := notifyIconData{Window: hwnd, ID: desktopNoticeID, Flags: nifMessage | nifIcon | nifTip | nifInfo, Callback: wmDesktopNotice, Icon: desktopNoticeState.icon, InfoFlags: niifInfo}
+	data := notifyIconData{Window: desktopNoticeState.window, ID: desktopNoticeID, Flags: nifMessage | nifIcon | nifTip, Callback: wmDesktopNotice, Icon: desktopNoticeState.icon}
 	data.Size = uint32(unsafe.Sizeof(data))
 	copy(data.Tip[:], utf16Units("agent_b", len(data.Tip)))
+	desktopNoticeState.added = data.Icon != 0 && desktopNotifyCall(nimAdd, &data) != 0
+	return desktopNoticeState.added
+}
+
+func (desktopNotifier) Show(notice notifications.DesktopNotice) error {
+	desktopNoticeState.Lock()
+	defer desktopNoticeState.Unlock()
+	if !desktopNoticeState.added {
+		return errors.New("agent_b system tray icon is unavailable")
+	}
+	data := notifyIconData{Window: desktopNoticeState.window, ID: desktopNoticeID, Flags: nifInfo, InfoFlags: niifInfo}
+	data.Size = uint32(unsafe.Sizeof(data))
 	copy(data.InfoTitle[:], utf16Units(notice.Title, len(data.InfoTitle)))
 	copy(data.Info[:], utf16Units(notice.Body, len(data.Info)))
-	result := desktopNotifyCall(command, &data)
-	if result == 0 {
-		if !desktopNoticeState.added {
-			clear(desktopNoticeState.links)
-			desktopNoticeState.window = 0
-			if desktopNoticeState.icon != 0 {
-				desktopDestroyIcon(desktopNoticeState.icon)
-				desktopNoticeState.icon = 0
-			}
-		}
-		desktopNoticeState.Unlock()
+	if desktopNotifyCall(nimModify, &data) == 0 {
 		return errors.New("Windows refused the notification")
 	}
-	desktopNoticeState.added = true
-	desktopNoticeState.Unlock()
+	desktopNoticeState.link = notice.Link
 	return nil
 }
 
@@ -175,32 +190,111 @@ func utf16Units(value string, limit int) []uint16 {
 	return units
 }
 
-func desktopNotificationClicked(window *hostWindow, id uint32) {
-	link := desktopNotificationDismissed(id)
-	if link == "" {
-		return
-	}
-	if desktopNavigate(window, link) {
-		desktopActivate(window.hwnd)
-	}
+func registerTaskbarCreated() uintptr {
+	name, _ := syscall.UTF16PtrFromString("TaskbarCreated")
+	message, _, _ := user32.NewProc("RegisterWindowMessageW").Call(uintptr(unsafe.Pointer(name)))
+	return message
 }
 
-func desktopNotificationDismissed(id uint32) string {
+func trayHideReminder() (func(), bool) {
 	desktopNoticeState.Lock()
 	defer desktopNoticeState.Unlock()
-	if id != desktopNoticeID || !desktopNoticeState.added {
-		return ""
+	return desktopNoticeState.firstHide, desktopNoticeState.added
+}
+
+func handleDesktopTrayMessage(hwnd, message, wParam, lParam uintptr) bool {
+	desktopNoticeState.Lock()
+	if desktopNoticeState.window != hwnd || hwnd == 0 {
+		desktopNoticeState.Unlock()
+		return false
 	}
-	link := desktopNoticeState.links[id]
-	clear(desktopNoticeState.links)
-	data := notifyIconData{Window: desktopNoticeState.window, ID: desktopNoticeID}
-	data.Size = uint32(unsafe.Sizeof(data))
-	desktopNotifyCall(nimDelete, &data)
+	if taskbarCreated != 0 && message == taskbarCreated {
+		desktopNoticeState.link = ""
+		added := addDesktopTrayLocked()
+		desktopNoticeState.Unlock()
+		if !added {
+			go recordWindowFate("system tray: Windows refused the icon after taskbar creation")
+		}
+		return true
+	}
+	if message != wmDesktopNotice || wParam != desktopNoticeID || !desktopNoticeState.added {
+		desktopNoticeState.Unlock()
+		return false
+	}
+	activate, quit := desktopNoticeState.activate, desktopNoticeState.quit
+	callback := lParam & 0xffff
+	if callback == ninBalloonUserClick {
+		desktopNoticeState.navigation = desktopNoticeState.link
+	}
+	if callback == ninBalloonUserClick || callback == ninBalloonHide || callback == ninBalloonTimeout {
+		desktopNoticeState.link = ""
+	}
+	desktopNoticeState.Unlock()
+	switch callback {
+	case ninBalloonUserClick, trayLeftButtonUp:
+		activate()
+	case trayContextMenu, trayRightButtonUp:
+		switch selectTrayCommand(hwnd) {
+		case trayOpenCommand:
+			activate()
+		case trayExitCommand:
+			go quit()
+		}
+	}
+	return true
+}
+
+func windowsTrayMenu(hwnd uintptr) uintptr {
+	menu, _, _ := procCreateMenu.Call()
+	if menu == 0 {
+		return 0
+	}
+	defer procDestroyMenu.Call(menu)
+	for _, entry := range []struct {
+		id   uintptr
+		name string
+	}{{trayOpenCommand, "Open agent_b"}, {trayExitCommand, "Exit"}} {
+		label, _ := syscall.UTF16PtrFromString(entry.name)
+		if ok, _, _ := procAppendMenu.Call(menu, 0, entry.id, uintptr(unsafe.Pointer(label))); ok == 0 {
+			return 0
+		}
+	}
+	var cursor point
+	if ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&cursor))); ok == 0 {
+		return 0
+	}
+	const rightButton, returnCommand, noNotify = 0x2, 0x100, 0x80
+	desktopActivate(hwnd)
+	command, _, _ := procTrackPopupMenu.Call(menu, rightButton|returnCommand|noNotify, uintptr(cursor.x), uintptr(cursor.y), 0, hwnd, 0)
+	procPostMessage.Call(hwnd, 0, 0, 0) // Let the shell dismiss the menu on the next open.
+	return command
+}
+
+func takeDesktopNoticeLink() string {
+	desktopNoticeState.Lock()
+	defer desktopNoticeState.Unlock()
+	link := desktopNoticeState.navigation
+	desktopNoticeState.navigation = ""
+	return link
+}
+
+func stopDesktopTray(hwnd uintptr) {
+	desktopNoticeState.Lock()
+	defer desktopNoticeState.Unlock()
+	if hwnd == 0 || desktopNoticeState.window != hwnd {
+		return
+	}
+	if desktopNoticeState.added {
+		data := notifyIconData{Window: hwnd, ID: desktopNoticeID}
+		data.Size = uint32(unsafe.Sizeof(data))
+		desktopNotifyCall(nimDelete, &data)
+	}
 	desktopNoticeState.added = false
 	desktopNoticeState.window = 0
+	desktopNoticeState.link, desktopNoticeState.navigation = "", ""
+	desktopNoticeState.activate, desktopNoticeState.quit, desktopNoticeState.firstHide = nil, nil, nil
 	if desktopNoticeState.icon != 0 {
 		desktopDestroyIcon(desktopNoticeState.icon)
 		desktopNoticeState.icon = 0
 	}
-	return link
 }

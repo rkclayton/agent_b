@@ -71,6 +71,7 @@ func (a *harnessApp) loadConfig() {
 	// every server can host its window, not only one started with
 	// -window, because a later launch may ask a background server for it.
 	hostWindowMode = *a.flags.window
+	hostTrayMode = hostplatform.Desktop && *a.flags.desktopTray && installedTelemetryRun(a.paths)
 	hostWindowDataRoot = a.paths.Data
 	{
 		// The WebView2 user-data folder holds cache, cookies and crash dumps.

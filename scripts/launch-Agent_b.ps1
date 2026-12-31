@@ -366,6 +366,7 @@ try {
     # logs its own reason, so this decision is a preference, not a promise.
     $script:hostWindow = (-not $NoBrowser -and -not $env:AGENTB_NO_BROWSER -and (Test-AgentBHostWindow))
     if ($script:hostWindow) { $configArgument += ' -window' }
+    if ($script:hostWindow -or $AtLogon) { $configArgument += ' -desktop-tray' }
     if ($startupCapture) {
         $configArgument += ' -startup-log "' + $startupCapture.Replace('"', '\"') + '"'
     }

@@ -17,7 +17,7 @@ import (
 // launchFlags are the command line, parsed once by parseLaunchFlags.
 type launchFlags struct {
 	configOverride, applicationOverride, dataOverride, replayPaths, startupLog *string
-	version, window, installedLaunch, atLogon                                  *bool
+	version, window, installedLaunch, atLogon, desktopTray                     *bool
 	install, installQuiet, installAllUsers, reopenWindow, noStart              *bool
 	installSource, installData, reopenSession, inspectInstallerPath            *string
 	uninstall, uninstallWorker, purgeData                                      *bool
@@ -41,6 +41,7 @@ func parseLaunchFlags() launchFlags {
 	// this is a mode of the server, not a second executable, and the browser
 	// path stays supported for every case where the runtime is absent.
 	f.window = flag.Bool("window", false, "host the page in agent_b's own window (desktop build, system web view)")
+	f.desktopTray = flag.Bool("desktop-tray", false, "show the notification area icon for an installed Windows launch")
 	// install mode. Everything after --install is the installer's,
 	// so it is taken before flag.Parse and passed through untouched — the
 	// PowerShell installer's parameters stay its own and cannot drift from a

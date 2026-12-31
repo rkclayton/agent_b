@@ -8,7 +8,7 @@ import (
 )
 
 // Item 36r: the app does not close under a run in session without asking. Every way the app
-// can ask first -- the window's close button, Alt+F4, the taskbar's Close, his own update --
+// can ask first when it ends a run -- the tray Exit, a native close without a tray or an update --
 // comes here; the page shows the question and answers through appCloseEndpoint.
 
 // SetAppQuit names what closes the app once the guard allows it.
@@ -32,11 +32,14 @@ func (s *Server) runsInSession() []appCloseRun {
 }
 
 // AppCloseRequested reports whether the app may close now. With a run in session it does not
-// close: every open page is asked, and source says what asked ("window" or "update").
+// close: every open page is asked. A tray request also survives opening a page from the tray.
 func (s *Server) AppCloseRequested(source string) bool {
 	runs := s.runsInSession()
 	if len(runs) == 0 {
 		return true
+	}
+	if source == "tray" {
+		s.trayClosePending.Store(true)
 	}
 	s.bus.Publish(events.New(events.AppCloseAsked, "", "", map[string]any{"source": source, "runs": runs, "asked_at": time.Now().UTC().Format(time.RFC3339Nano)}))
 	return false
@@ -65,7 +68,7 @@ func (s *Server) EndRunsForAppClose() int {
 func (s *Server) appCloseEndpoint(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, map[string]any{"runs": s.runsInSession()})
+		writeJSON(w, http.StatusOK, map[string]any{"runs": s.runsInSession(), "tray_pending": s.trayClosePending.Load()})
 	case http.MethodPost:
 		var body struct {
 			Action string `json:"action"`
@@ -80,9 +83,14 @@ func (s *Server) appCloseEndpoint(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case "end":
+			s.trayClosePending.Store(false)
 			s.EndRunsForAppClose()
+		case "keep-working":
+			s.trayClosePending.Store(false)
+			writeJSON(w, http.StatusOK, map[string]any{"closing": false})
+			return
 		default:
-			writeError(w, http.StatusBadRequest, "action must be request or end", "action")
+			writeError(w, http.StatusBadRequest, "action must be request, end or keep-working", "action")
 			return
 		}
 		writeJSON(w, http.StatusAccepted, map[string]any{"closing": true})

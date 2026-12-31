@@ -31,7 +31,7 @@ const until = async (check, what, ms = 30000) => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await check()) return;
   throw new Error(`timed out: ${what}`);
 };
-// the same call the window's close button makes: the page's api with its token
+// The process-exit guard exercised by the isolated app, which has no tray icon.
 const pageAPI = (path, body) => page.evaluate(async ([path, body]) => {
   const bus = await import(performance.getEntriesByType("resource").map((entry) => entry.name).find((name) => /\/js\/bus\.js/.test(name)));
   try { return { ok: true, value: await bus.api(path, body) }; } catch (error) { return { ok: false, status: error.status, message: error.message }; }

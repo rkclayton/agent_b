@@ -84,6 +84,8 @@ const (
 	wmGetMinMaxInfo = 0x0024
 	wmDPIChanged    = 0x02E0
 	swShowNormal    = 1
+	swHide          = 0
+	swShow          = 5
 	swMinimize      = 6
 	swMaximize      = 3
 	swRestore       = 9
@@ -140,6 +142,7 @@ var (
 	procSetWindowPosDPI     = user32.NewProc("SetWindowPos")
 	procMonitorFromRect     = user32.NewProc("MonitorFromRect")
 	procSetAppUserModelID   = syscall.NewLazyDLL("shell32.dll").NewProc("SetCurrentProcessExplicitAppUserModelID")
+	showHostWindow          = func(hwnd, command uintptr) { procShowWindow.Call(hwnd, command) }
 )
 
 const agentBAppUserModelID = "Agent_b.Agent_b"
@@ -233,12 +236,13 @@ type hostWindow struct {
 	newWindowRequested      *comHandler
 	newWindowToken          int64
 
-	url         string
-	userDataDir string
-	ready       chan error
-	opened      bool
-	classAtom   uintptr
-	windowProc  uintptr
+	url                              string
+	userDataDir                      string
+	ready                            chan error
+	opened                           bool
+	visibilitySet, controllerVisible bool
+	classAtom                        uintptr
+	windowProc                       uintptr
 }
 
 // comHandler is a COM object implemented in Go: a pointer to a vtable, followed
@@ -323,6 +327,11 @@ func isMinimized(hwnd uintptr) bool {
 	return iconic != 0
 }
 
+func isHostVisible(hwnd uintptr) bool {
+	visible, _, _ := procIsWindowVisible.Call(hwnd)
+	return visible != 0
+}
+
 // windowProcedure is the whole of the frame. Everything it does is either
 // "give the client area the caption's band" or "tell Windows which part of the
 // frame this point is", and Windows does the rest.
@@ -330,14 +339,6 @@ func isMinimized(hwnd uintptr) bool {
 // names a Windows-owned structure convert it to a pointer, at the point of use.
 func (w *hostWindow) windowProcedure(hwnd, message, wParam, lParam uintptr) uintptr {
 	switch message {
-	case wmDesktopNotice:
-		switch uint32(lParam & 0xffff) {
-		case ninBalloonUserClick:
-			desktopNotificationClicked(w, uint32(wParam))
-		case ninBalloonHide, ninBalloonTimeout:
-			desktopNotificationDismissed(uint32(wParam))
-		}
-		return 0
 	case wmNCCalcSize:
 		// BOTH forms matter. With wParam TRUE lParam is an NCCALCSIZE_PARAMS,
 		// with wParam FALSE it is a bare RECT -- and since NCCALCSIZE_PARAMS
@@ -392,6 +393,7 @@ func (w *hostWindow) windowProcedure(hwnd, message, wParam, lParam uintptr) uint
 
 	case wmSize:
 		w.resizeController()
+		w.syncControllerVisibility()
 		return 0
 
 	case wmDPIChanged:
@@ -441,30 +443,23 @@ func (w *hostWindow) windowProcedure(hwnd, message, wParam, lParam uintptr) uint
 		if !recordHostPress(hwnd, "close", wParam) {
 			return 0
 		}
-		guardHostClose(hwnd, "window")
+		w.closeWindow(hwnd)
 		return 0
 	case wmCloseWindow:
-		// item 36r: WM_CLOSE no longer reaches DefWindowProc's DestroyWindow unasked.
-		guardHostClose(hwnd, "window")
+		w.closeWindow(hwnd)
 		return 0
 	case wmHostCloseNow:
-		desktopNotificationDismissed(desktopNoticeID)
 		procDestroyWindow.Call(hwnd)
 		return 0
 	case wmHostRaise:
-		if isMinimized(hwnd) {
-			procShowWindow.Call(hwnd, swRestore)
-		}
-		procSetForegroundWindow.Call(hwnd)
+		w.showWindow(hwnd)
 		return 0
 	case wmHostActivate:
-		procShowWindow.Call(hwnd, swRestore)
-		procSetForegroundWindow.Call(hwnd)
+		w.showWindow(hwnd)
 		procSwitchToThisWindow.Call(hwnd, 1)
 		return 0
 
 	case wmDestroy:
-		desktopNotificationDismissed(desktopNoticeID)
 		if w.opened {
 			w.savePlacement()
 		}
@@ -473,6 +468,50 @@ func (w *hostWindow) windowProcedure(hwnd, message, wParam, lParam uintptr) uint
 	}
 	result, _, _ := procDefWindowProc.Call(hwnd, message, wParam, lParam)
 	return result
+}
+
+func (w *hostWindow) closeWindow(hwnd uintptr) {
+	remind, canHide := trayHideReminder()
+	if !canHide {
+		guardHostClose(hwnd, "window")
+		return
+	}
+	w.savePlacement()
+	showHostWindow(hwnd, swHide)
+	w.syncControllerVisibility()
+	if remind != nil {
+		go remind()
+	}
+}
+
+func (w *hostWindow) showWindow(hwnd uintptr) {
+	if isMinimized(hwnd) {
+		showHostWindow(hwnd, swRestore)
+	} else if !isHostVisible(hwnd) {
+		showHostWindow(hwnd, swShow)
+	}
+	w.syncControllerVisibility()
+	if w.webview != nil {
+		if target, ok := desktopNoticeTarget(w.url, takeDesktopNoticeLink(), false); ok {
+			desktopNavigate(w, target)
+		}
+	}
+	desktopActivate(hwnd)
+}
+
+func desktopNoticeTarget(initial, link string, bootstrap bool) (string, bool) {
+	if link == "" {
+		return "", false
+	}
+	origin, originErr := url.Parse(initial)
+	target, targetErr := url.Parse(link)
+	if originErr != nil || targetErr != nil || target.Scheme != origin.Scheme || target.Host != origin.Host || target.User != nil {
+		return "", false
+	}
+	if bootstrap {
+		target.Fragment = origin.Fragment
+	}
+	return target.String(), true
 }
 
 func hostCaptionMessage(hit uintptr) uintptr {
@@ -685,6 +724,23 @@ func (w *hostWindow) resizeController() {
 	var client rect
 	procGetClientRect.Call(w.hwnd, uintptr(unsafe.Pointer(&client)))
 	comCall(w.controller, 6, uintptr(unsafe.Pointer(&client))) // put_Bounds
+}
+
+func (w *hostWindow) syncControllerVisibility() {
+	if w.controller == nil {
+		return
+	}
+	visible := isHostVisible(w.hwnd) && !isMinimized(w.hwnd)
+	if w.visibilitySet && visible == w.controllerVisible {
+		return
+	}
+	var value uintptr
+	if visible {
+		value = 1
+	}
+	if comCall(w.controller, 4, value) == 0 { // put_IsVisible
+		w.visibilitySet, w.controllerVisible = true, visible
+	}
 }
 
 // runHostWindow opens the window and does not return until it closes. It runs
@@ -971,9 +1027,13 @@ func (w *hostWindow) attach() error {
 	}
 
 	w.resizeController()
-	comCall(w.controller, 4, 1) // put_IsVisible(TRUE)
+	w.syncControllerVisibility()
 
-	target, err := syscall.UTF16PtrFromString(w.url)
+	destination := w.url
+	if notice, ok := desktopNoticeTarget(w.url, takeDesktopNoticeLink(), true); ok {
+		destination = notice
+	}
+	target, err := syscall.UTF16PtrFromString(destination)
 	if err != nil {
 		return err
 	}
@@ -997,13 +1057,11 @@ func (w *hostWindow) finish(err error) {
 	default:
 	}
 	if err != nil && w.hwnd != 0 {
-		desktopNotificationDismissed(desktopNoticeID)
 		procDestroyWindow.Call(w.hwnd)
 	}
 }
 
 func (w *hostWindow) dispose() {
-	desktopNotificationDismissed(desktopNoticeID)
 	webserver.SetWindowBrowserProcess(0)
 	if w.newWindowRequested != nil {
 		comCall(w.webview, 45, uintptr(w.newWindowToken)) // remove_NewWindowRequested

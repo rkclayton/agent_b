@@ -93,7 +93,7 @@ function createShell(options = {}) {
   const searchChatsButton = listAction("search", "Search chats", "chat-list-search");
   const scheduledChats = listAction("scheduled", "Scheduled chats");
   const archivedChats = listAction("archived", "Archived chats");
-  const captureButton = listAction("workflows", "Captures", "chat-list-captures");
+  const captureButton = listAction("workflows", "Workflows", "chat-list-captures");
   captureButton.hidden = true;
   if (page === "chat" && !store.replay) {
     const captures = createCaptureReview(captureButton);

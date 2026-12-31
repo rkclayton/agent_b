@@ -51,7 +51,7 @@ export function renderAgentSkillMenu({ id, agent, cardData, context, master, htm
 export function renderSkillsGroup({ html, attr, store, errors, errorMarkup, agentData, skillPreview }) {
   const off = store.replay ? "disabled" : "";
   const added = (store.skills || []).filter(skill => !skill.included).map(skill => {
-    const flow = skill.capture ? `Capture flow · ${skill.capture_folder || "phone only"}` : "";
+    const flow = skill.capture ? `Workflow · ${skill.capture_folder || "phone only"}` : "";
     const detail = [skill.description || skill.reason, flow, captureDestination(skill), skill.capture_error, ...(skill.warnings || [])].filter(Boolean).map(html).join(" · ");
     return patternListRow(html(skill.name || "Invalid skill"), detail, skill.included ? "" : `<button type="button" data-action="skill-remove" data-id="${attr(skill.name)}" data-confirm="skill ${attr(skill.name)}" ${off}>Remove</button>`, `data-skill="${attr(skill.name)}"`);
   }).join("");

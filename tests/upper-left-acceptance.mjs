@@ -81,7 +81,7 @@ test("the mark in the upper left is centred in its slot and level with the menu 
 });
 
 // The area's elements: every one is on item 353's list or in item 34b.
-const AREA = ["robot head", "File", "Edit", "Help", "chat title", "New chat", "Search chats", "Scheduled chats", "Archived chats", "Captures", "Chats folder", "chat row", "list edge", "Pinned"];
+const AREA = ["robot head", "File", "Edit", "Help", "chat title", "New chat", "Search chats", "Scheduled chats", "Archived chats", "Workflows", "Chats folder", "chat row", "list edge", "Pinned"];
 test("the upper left holds only what item 353's list and item 34b name (36g check 5)", async () => {
   const { page, close } = await openAt(SIZES[1]);
   const found = await page.evaluate(() => {

@@ -149,6 +149,22 @@ func TestCaptureReviewNotifiesThePCOfPairedMove773(t *testing.T) {
 	if status != 200 || !ok || view.Item.Kind != "Review receipt" || view.Item.Revision != 1 {
 		t.Fatalf("the desktop detail did not follow the phone: %d %+v", status, value)
 	}
+	desktop := httptest.NewRecorder()
+	s.captureReviewPage(desktop, httptest.NewRequest(http.MethodPost, "/api/files/captures/review",
+		strings.NewReader(`{"action":"get","id":"`+id+`"}`)))
+	var page struct {
+		Preview capturing.RouteReviewFile `json:"preview"`
+	}
+	if err := json.Unmarshal(desktop.Body.Bytes(), &page); err != nil || desktop.Code != 200 ||
+		page.Preview.Name != "page.jpg" || page.Preview.MediaType != "image/jpeg" {
+		t.Fatalf("desktop preview = %+v, HTTP %d, error = %v", page.Preview, desktop.Code, err)
+	}
+	phoneDetail := send("capture.review", map[string]any{
+		"capability": capturing.CaptureReviewCapability, "action": "get", "id": id,
+	})
+	if bytes.Contains(phoneDetail.Body, []byte(`"preview"`)) {
+		t.Fatal("desktop preview metadata reached the paired phone")
+	}
 }
 
 func capturePictureFixture(t *testing.T, id, name, text string) map[string]any {

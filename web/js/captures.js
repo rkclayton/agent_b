@@ -5,6 +5,42 @@ const reviewPath = "/api/files/captures/review";
 const dayFormat = new Intl.DateTimeFormat(undefined, { month: "long", day: "numeric", year: "numeric" });
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
+function itemName(item) {
+  return item.name === "Capture" ? "Item" : item.name;
+}
+
+const reviewMessages = {
+  "the capture list is unavailable": "The item list is unavailable.",
+  "this capture is unavailable": "This item is unavailable.",
+  "the capture is being changed": "This item is being changed.",
+  "the capture is not in the inbox": "This item is no longer in the inbox.",
+  "this capture is changing in another window": "This item is changing in another window.",
+  "this capture has no saved delivery": "This item has no saved delivery.",
+  "this capture changed in another window": "This item changed in another window.",
+  "this capture has a delivery change waiting to finish": "This item has a delivery change waiting to finish.",
+  "this capture is still in the inbox": "This item is still in the inbox.",
+  "this capture has not been taken back": "This item has not been taken back.",
+  "this capture has not been delivered": "This item has not been delivered.",
+  "the active capture profile changed": "The active profile changed.",
+  "choose a different capture kind": "Choose a different workflow.",
+  "choose a field on this capture": "Choose a field on this item.",
+  "turn on the chosen capture kind first": "Turn on the chosen workflow first.",
+  "the capture model is unavailable": "The workflow model is unavailable.",
+  "the capture model cannot read this kind": "The model cannot read items for this workflow.",
+  "the capture model is busy": "The workflow model is busy.",
+  "the model could not read the chosen kind": "The model could not read the item for the chosen workflow.",
+  "choose a capture day or kind": "Choose a day or workflow.",
+  "choose a valid capture day": "Choose a valid day.",
+  "invalid capture review request": "The workflow request is invalid.",
+  "unknown capture review action": "The workflow action is unavailable.",
+  "unknown capture change": "This item change is unavailable.",
+  "invalid capture id": "The item ID is invalid.",
+  "the saved capture does not match": "The saved item does not match.",
+  "the capture batch could not be read": "The selected items could not be read.",
+  "the destination change must finish before the photo can be removed": "The destination change must finish before the item can be deleted.",
+};
+const reviewMessage = (message) => Object.hasOwn(reviewMessages, message) ? reviewMessages[message] : message;
+
 function element(tag, kind, text = "") {
   const node = document.createElement(tag);
   if (kind) node.className = kind;
@@ -80,7 +116,7 @@ export function createCaptureReview(trigger) {
   function setBadge(count) {
     badge.hidden = count === 0;
     badge.textContent = count ? String(count) : "";
-    trigger.setAttribute("aria-label", count ? `Captures, ${count} ${count === 1 ? "needs" : "need"} review` : "Captures");
+    trigger.setAttribute("aria-label", count ? `Workflows, ${count} ${count === 1 ? "needs" : "need"} review` : "Workflows");
     if (pane) {
       pane.needs.hidden = count === 0;
       pane.needs.textContent = count === 1 ? "1 needs you" : `${count} need you`;
@@ -94,7 +130,7 @@ export function createCaptureReview(trigger) {
       trigger.hidden = !info.kinds_on;
       if (typeof info.needs_review === "number") setBadge(info.needs_review);
     } catch (error) {
-      if (pane) pane.notice.textContent = error.message;
+      if (pane) pane.notice.textContent = reviewMessage(error.message);
     }
   }
 
@@ -106,7 +142,11 @@ export function createCaptureReview(trigger) {
     }
     try {
       const { image } = await review({ action: "photo", id, small });
-      if (!host.isConnected || !image?.startsWith("data:image/jpeg;base64,")) return;
+      if (!host.isConnected) return;
+      if (!image?.startsWith("data:image/jpeg;base64,")) {
+        if (!small) host.replaceWith(element("span", "", "Picture unavailable"));
+        return;
+      }
       host.src = image;
       host.hidden = false;
       if (small) {
@@ -114,7 +154,7 @@ export function createCaptureReview(trigger) {
         thumbnails.set(id, image);
       }
     } catch {
-      if (host.isConnected && !small) host.parentElement.replaceChildren(element("span", "", "Picture unavailable"));
+      if (host.isConnected && !small) host.replaceWith(element("span", "", "Picture unavailable"));
     }
   }
 
@@ -123,10 +163,10 @@ export function createCaptureReview(trigger) {
     const search = element("input", "capture-review-search");
     search.type = "search";
     search.placeholder = "Search";
-    search.setAttribute("aria-label", "Search captures");
+    search.setAttribute("aria-label", "Search items");
     const filter = element("select");
-    filter.setAttribute("aria-label", "Filter by kind");
-    const options = [["", "All"], ["inbox", "Needs you"], ["waiting", "Waiting to send"], ...kinds.map(({ name }) => [name, name])];
+    filter.setAttribute("aria-label", "Filter by workflow");
+    const options = [["", "All workflows"], ["inbox", "Needs you"], ["waiting", "Waiting to send"], ...kinds.map(({ name }) => [name, name])];
     for (const [value, label] of options) {
       const option = element("option", "", label);
       option.value = value;
@@ -137,15 +177,15 @@ export function createCaptureReview(trigger) {
     const toolbar = element("header", "capture-review-toolbar");
     toolbar.append(needs, search, filter);
     const list = element("section", "capture-review-list");
-    list.setAttribute("aria-label", "Recent captures");
+    list.setAttribute("aria-label", "Recent items");
     const body = element("section", "capture-review-detail");
-    body.setAttribute("aria-label", "Capture details");
+    body.setAttribute("aria-label", "Item details");
     const columns = element("div", "capture-review-columns");
     columns.append(list, body);
     const notice = element("output", "capture-review-notice");
     notice.setAttribute("role", "status");
     pane = { search, filter, needs, list, body, notice };
-    card = openCard(document, { who: "Captures", label: "Captures", className: "capture-review-card", trigger, content: [toolbar, columns, notice], onClose: close });
+    card = openCard(document, { who: "Workflows", label: "Workflows", className: "capture-review-card", trigger, content: [toolbar, columns, notice], onClose: close });
     search.addEventListener("input", () => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => void loadPage(), 180);
@@ -179,7 +219,7 @@ export function createCaptureReview(trigger) {
     listAbort = request;
     const { list } = pane;
     list.setAttribute("aria-busy", "true");
-    if (!rows.length) list.replaceChildren(element("p", "capture-review-empty", "Reading captures…"));
+    if (!rows.length) list.replaceChildren(element("p", "capture-review-empty", "Reading items…"));
     try {
       const data = await review({ action: "list", filter: requestFilter(before) }, { signal: request.signal });
       if (!pane || request.signal.aborted) return;
@@ -191,7 +231,7 @@ export function createCaptureReview(trigger) {
       renderRows();
       if (!keepSelection || !present.has(selected)) void loadDetail(rows[0]?.id || "");
     } catch (error) {
-      if (pane && !request.signal.aborted) pane.notice.textContent = error.message;
+      if (pane && !request.signal.aborted) pane.notice.textContent = reviewMessage(error.message);
     } finally {
       if (listAbort === request) list.removeAttribute("aria-busy");
     }
@@ -221,14 +261,14 @@ export function createCaptureReview(trigger) {
         const row = action("", () => void loadDetail(item.id), "capture-review-row");
         row.dataset.capture = item.id;
         row.setAttribute("aria-pressed", String(item.id === selected));
-        row.setAttribute("aria-label", `${item.name}, ${statusOf(item)}`);
+        row.setAttribute("aria-label", `${itemName(item)}, ${statusOf(item)}`);
         const preview = element("span", "capture-review-thumbnail");
         const image = element("img");
         image.alt = "";
         image.hidden = true;
         preview.append(image);
         const labels = element("span", "capture-review-labels");
-        labels.append(element("strong", "", item.name), element("span", `capture-review-state ${item.status === "inbox" ? "needs" : ""}`, statusOf(item)));
+        labels.append(element("strong", "", itemName(item)), element("span", `capture-review-state ${item.status === "inbox" ? "needs" : ""}`, statusOf(item)));
         row.append(preview, labels, element("time", "", timeFormat.format(new Date(item.at))));
         fragment.append(row);
         preview.dataset.capture = item.id;
@@ -236,7 +276,7 @@ export function createCaptureReview(trigger) {
       }
     }
     if (previous) fragment.append(action("Newest", () => void loadPage("", false), "capture-review-page"));
-    if (cursor) fragment.append(action("Older captures", () => void loadPage(cursor, false), "capture-review-page"));
+    if (cursor) fragment.append(action("Older items", () => void loadPage(cursor, false), "capture-review-page"));
     const focused = document.activeElement?.dataset.capture;
     list.replaceChildren(fragment);
     list.scrollTop = scroll;
@@ -251,7 +291,7 @@ export function createCaptureReview(trigger) {
     for (const row of pane.list.querySelectorAll("button[data-capture]")) row.setAttribute("aria-pressed", String(row.dataset.capture === id));
     if (!id) {
       detail = null;
-      pane.body.replaceChildren(element("p", "capture-review-empty", "Pick a capture."));
+      pane.body.replaceChildren(element("p", "capture-review-empty", "Choose an item."));
       return;
     }
     pane.body.setAttribute("aria-busy", "true");
@@ -261,7 +301,7 @@ export function createCaptureReview(trigger) {
       detail = data;
       renderDetail();
     } catch (error) {
-      if (pane && token === selectionToken) pane.body.replaceChildren(element("p", "capture-review-empty", error.message));
+      if (pane && token === selectionToken) pane.body.replaceChildren(element("p", "capture-review-empty", reviewMessage(error.message)));
     } finally {
       if (pane && token === selectionToken) pane.body.removeAttribute("aria-busy");
     }
@@ -269,12 +309,21 @@ export function createCaptureReview(trigger) {
 
   function renderDetail() {
     const item = detail.capture;
+    const original = detail.preview;
+    const isPicture = original?.media_type?.startsWith("image/");
     const picture = element("figure", "capture-review-picture");
-    const image = element("img");
-    image.alt = item.name;
-    picture.append(image);
+    let image;
+    if (isPicture) {
+      image = element("img");
+      image.alt = itemName(item);
+      image.hidden = true;
+      picture.append(image);
+    } else {
+      picture.append(element("strong", "", original?.name || itemName(item)));
+      picture.append(element("span", "", original?.media_type || "Text"));
+    }
     const header = element("header");
-    header.append(element("h2", "", item.name));
+    header.append(element("h2", "", itemName(item)));
     const reason = item.why || item.reasons?.[0]?.detail || (item.status === "delivered" ? `Sent to ${item.destination}` : statusOf(item));
     header.append(element("p", `capture-review-reason ${item.status === "inbox" ? "needs" : ""}`, reason));
     const children = [picture, header];
@@ -288,7 +337,8 @@ export function createCaptureReview(trigger) {
     if (item.can_take_back) controls.append(action("Undo", () => void change(item, "take_back")));
     if (item.can_put_back) controls.append(action(`Put back in ${item.destination}`, () => void change(item, "put_back"), "capture-review-go"));
     if (item.status === "inbox") controls.append(action("Delete", async (event) => {
-      if (await requestConfirmation("Delete this photo permanently?", { confirmLabel: "Delete", danger: true, anchor: event.currentTarget })) {
+      const question = isPicture ? "Delete this photo permanently?" : "Delete this item permanently?";
+      if (await requestConfirmation(question, { confirmLabel: "Delete", danger: true, anchor: event.currentTarget })) {
         await change(item, "remove");
       }
     }, "capture-review-delete"));
@@ -304,17 +354,17 @@ export function createCaptureReview(trigger) {
     }
     if (history.childElementCount) children.push(history);
     pane.body.replaceChildren(...children);
-    void showPhoto(image, item.id, false);
+    if (image) void showPhoto(image, item.id, false);
   }
 
   function kindChoices(item) {
     const group = element("div", "capture-review-kinds");
     group.setAttribute("role", "group");
-    group.setAttribute("aria-label", "Capture kind");
+    group.setAttribute("aria-label", "Choose a workflow");
     if (kinds.length > 6) {
       const select = element("select");
-      select.setAttribute("aria-label", "Capture kind");
-      const placeholder = element("option", "", "Choose a kind");
+      select.setAttribute("aria-label", "Choose a workflow");
+      const placeholder = element("option", "", "Choose a workflow");
       placeholder.value = "";
       select.append(placeholder);
       for (const { name } of kinds) {
@@ -374,7 +424,7 @@ export function createCaptureReview(trigger) {
       const result = await operation();
       if (pane) await after(result);
     } catch (error) {
-      if (pane) pane.notice.textContent = error.message;
+      if (pane) pane.notice.textContent = reviewMessage(error.message);
     } finally {
       busy = false;
       if (pane) {
@@ -415,7 +465,10 @@ export function createCaptureReview(trigger) {
       batch = actionName === "take_back_batch" ? requested.filter(({ id }) => successful.has(id)).map(({ id, revision }) => ({ id, revision: revision + 1 })) : batch.filter(({ id }) => !successful.has(id));
       await loadPage();
       if (!pane) return;
-      pane.notice.textContent = (result.failures || []).map(({ id, reason }) => `${items.find((item) => item.id === id)?.name || "Capture"} · ${reason}`).join("\n");
+      pane.notice.textContent = (result.failures || []).map(({ id, reason }) => {
+        const item = items.find((item) => item.id === id);
+        return `${item ? itemName(item) : "Item"} · ${reviewMessage(reason)}`;
+      }).join("\n");
       if (selected) await loadDetail(selected);
     });
   }

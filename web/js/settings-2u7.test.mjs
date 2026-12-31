@@ -50,7 +50,7 @@ test("a broken skill and a capture folder that is missing say so", () => {
     { name: "receipts", description: "Files receipts", valid: true, capture: true, capture_folder: "scans", capture_error: "Folder unavailable." },
   ] } });
   assert.match(row(page, "broken"), /frontmatter name is missing/);
-  assert.match(row(page, "receipts"), /Capture flow · scans · Folder unavailable\./);
+  assert.match(row(page, "receipts"), /Workflow · scans · Folder unavailable\./);
 });
 
 test("Each agent card displays its own skills and tools", () => {

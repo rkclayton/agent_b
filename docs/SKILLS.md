@@ -29,8 +29,9 @@ Use the row's switch to turn an included skill off. That choice survives restart
 In **Settings → Agents → Skills & Tools**, choose the agent profile, import a folder or rescan folders placed on disk, review its contents and warnings, then enable it. Imported and dropped-in skills start disabled. Each row gives a `skill:/` path that `read_file` opens directly from that profile. Scripts keep the ordinary command approval policy.
 <!-- /agent-help -->
 
-Ask for a capture flow and say what it should do with the captures. For a PC
-folder watch, include the absolute folder. The skill's frontmatter holds
+Ask for a workflow and say what it should do with each item. Open **Workflows**
+above the chat list to review items. For a PC folder watch, include the absolute
+folder. The skill's frontmatter holds
 `capture_flow`, optional `capture_kinds`, and `capture_folder` for a folder
 watch. Approve the Add skill card, then use **Pause** on the Skills & Tools row
 to stop taking new files. Resuming also picks up files dropped during the pause.

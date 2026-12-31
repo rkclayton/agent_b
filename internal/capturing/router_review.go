@@ -42,6 +42,13 @@ type RouteReviewItem struct {
 	Why         string       `json:"why,omitempty"`
 }
 
+// RouteReviewFile describes the original for the desktop preview. It is omitted
+// from the stored review index and the phone's capture.review/1 responses.
+type RouteReviewFile struct {
+	Name      string `json:"name"`
+	MediaType string `json:"media_type"`
+}
+
 type RouteReviewPage struct {
 	Items  []RouteReviewItem `json:"items"`
 	Before string            `json:"before,omitempty"`
@@ -50,10 +57,11 @@ type RouteReviewPage struct {
 }
 
 type RouteReviewDetail struct {
-	Item    RouteReviewItem       `json:"capture"`
-	Fields  *routedFields         `json:"fields,omitempty"`
-	Schema  []skills.CaptureField `json:"schema,omitempty"`
-	History []routeHistory        `json:"history"`
+	Item     RouteReviewItem       `json:"capture"`
+	Fields   *routedFields         `json:"fields,omitempty"`
+	Schema   []skills.CaptureField `json:"schema,omitempty"`
+	History  []routeHistory        `json:"history"`
+	Original *RouteReviewFile      `json:"-"`
 }
 
 type RouteReviewKind struct {
@@ -132,7 +140,7 @@ func reviewCursor(item RouteReviewItem) string {
 	return item.At.UTC().Format("20060102T150405.000000000Z") + "/" + item.ID
 }
 
-func routeReviewItem(root, id, pairing string, now time.Time) (RouteReviewItem, routerState, error) {
+func routeReviewItem(root, id, pairing string, now time.Time, original *RouteReviewFile) (RouteReviewItem, routerState, error) {
 	var item RouteReviewItem
 	if !capture.ValidID(id) {
 		return item, routerState{}, errors.New("invalid capture id")
@@ -167,6 +175,10 @@ func routeReviewItem(root, id, pairing string, now time.Time) (RouteReviewItem, 
 		name = ResultLine(state.Draft.Fields.Values[state.Draft.Main])
 	}
 	item = RouteReviewItem{ID: id, Revision: state.Revision, Name: name, At: record.CapturedAt, Status: state.Stage, Reasons: state.Issues}
+	if original != nil && len(record.Images) != 0 {
+		first := record.Images[0]
+		*original = RouteReviewFile{Name: first.Name, MediaType: first.MediaType}
+	}
 	if job, err := ReadJob(folder); err == nil && state.Stage != "delivered" && state.Stage != "inbox" && state.Stage != "taken_back" {
 		if job.View.Status == "queued" {
 			item.Status = "waiting"
@@ -225,11 +237,15 @@ func reviewPairingOwns(folder, pairing string) bool {
 
 func (c *Captures) ReviewRoute(id, pairing string, now time.Time) (RouteReviewDetail, error) {
 	root := c.Root()
-	item, state, err := routeReviewItem(root, id, pairing, now)
+	var original RouteReviewFile
+	item, state, err := routeReviewItem(root, id, pairing, now, &original)
 	if err != nil {
 		return RouteReviewDetail{}, err
 	}
 	detail := RouteReviewDetail{Item: item, History: []routeHistory{}}
+	if original.MediaType != "" {
+		detail.Original = &original
+	}
 	if state.Draft != nil {
 		detail.Fields = &state.Draft.Fields
 		detail.Schema = state.Draft.Schema
@@ -261,7 +277,7 @@ func (c *Captures) ReviewRoute(id, pairing string, now time.Time) (RouteReviewDe
 
 func (c *Captures) ReviewPhoto(id, pairing string, now time.Time, small bool) (string, error) {
 	root := c.Root()
-	if _, state, err := routeReviewItem(root, id, pairing, now); err != nil || state.Dropped ||
+	if _, state, err := routeReviewItem(root, id, pairing, now, nil); err != nil || state.Dropped ||
 		!state.Delivered.IsZero() && !now.Before(state.Delivered.Add(capturePhotoRetention)) {
 		return "", errors.New("the original picture is unavailable")
 	}

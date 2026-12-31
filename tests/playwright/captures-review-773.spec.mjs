@@ -15,9 +15,10 @@ const seed = [
   { id: "offline", name: "Spruce Café", kind: "Receipt", destination: "Expenses", status: "waiting", at: stamp, photo: "receipt-03", reasons: [{ detail: "Waiting for the Expenses share." }] },
   { id: "filed", name: "Birchline Supply", kind: "Invoice", destination: "Invoices", status: "delivered", at: "2026-12-29T15:58:00Z", photo: "invoice-01", can_correct: true, can_move: true, can_take_back: true },
   { id: "api", name: "Sundial Lamp", kind: "Label", destination: "Stockroom", status: "delivered", at: "2026-12-29T15:45:00Z", photo: "label-01", why: "This destination can’t be taken back from here." },
+  { id: "pdf", name: "Parking statement", status: "waiting", at: "2026-12-29T15:30:00Z", original: { name: "parking-december.pdf", media_type: "application/pdf" } },
 ].map((item) => ({ ...item, revision: 0 }));
 
-test("Captures shows the designed states and follows paired changes", async ({ browser }, info) => {
+test("Workflows shows the designed states and follows paired changes", async ({ browser }, info) => {
   const entries = ["Lake weekend", "Studio checklist", "January receipts", "Garden plans", "Book list"];
   const sessions = Object.fromEntries(entries.map((name, i) => [`demo-${i}`, chat(`demo-${i}`, { label: name })]));
   const connection = { id: "fixture", label: "Local model", model: "Local model" };
@@ -29,6 +30,7 @@ test("Captures shows the designed states and follows paired changes", async ({ b
   const context = await browser.newContext({ viewport: output ? { width: 1920, height: 1200 } : { width: 1280, height: 860 }, deviceScaleFactor: output ? 2 : 1, colorScheme: "dark" });
   const captures = new Map(seed.map((item) => [item.id, { ...item }]));
   const corrected = new Map();
+  const fullPreviews = [];
   const history = new Map([["filed", [{ at: stamp, step: "delivered", destination: "Invoices", who: "router" }]]]);
   const needs = () => [...captures.values()].filter((item) => ["inbox", "taken_back"].includes(item.status)).length;
   const record = (id, step, more = {}) => history.set(id, [...history.get(id) || [], { at: stamp, step, who: "Alex’s phone", ...more }]);
@@ -54,9 +56,13 @@ test("Captures shows the designed states and follows paired changes", async ({ b
       return route.fulfill({ json: { done: 1, done_ids: [row.id], failures: [] } });
     }
     if (!item) return route.fulfill({ status: 404, json: { error: "This capture is unavailable" } });
-    if (action === "photo") return route.fulfill({ json: { image: picture(item.photo) } });
+    if (action === "photo") {
+      if (!request.small) fullPreviews.push(id);
+      return item.photo ? route.fulfill({ json: { image: picture(item.photo) } }) : route.fulfill({ status: 404, json: { error: "No picture" } });
+    }
     if (action === "get") return route.fulfill({ json: {
-      capture: item, schema: item.kind ? schema : [], fields: { values: { vendor: corrected.get(id) || item.name, total: item.id === "check" ? "" : "111.00" } }, history: history.get(id) || [],
+      capture: item, preview: item.original || { name: item.photo + ".jpg", media_type: "image/jpeg" },
+      schema: item.kind ? schema : [], fields: { values: { vendor: corrected.get(id) || item.name, total: item.id === "check" ? "" : "111.00" } }, history: history.get(id) || [],
     } });
     if (action === "correct") {
       corrected.set(id, request.value);
@@ -83,19 +89,20 @@ test("Captures shows the designed states and follows paired changes", async ({ b
     const page = await context.newPage();
     await page.goto(fixture.url);
     await fixture.answer;
-    const trigger = page.getByRole("button", { name: /^Captures/ });
+    const trigger = page.getByRole("button", { name: /^Workflows/ });
     await expect(trigger).toHaveCount(0);
     on.value = true;
     fixture.emit({ type: "config.changed", data: { config: { agents: [{ name: "agent_b", b: "fixture", toolset: [] }], connections: [connection] } } });
-    await expect(trigger).toHaveAccessibleName("Captures, 1 needs review");
+    await expect(trigger).toHaveAccessibleName("Workflows, 1 needs review");
     await page.getByRole("button", { name: "Archived chats" }).focus();
     await page.keyboard.press("Tab");
     await expect(trigger).toBeFocused();
     await page.keyboard.press("Enter");
-    const dialog = page.getByRole("dialog", { name: "Captures" });
-    const list = dialog.getByRole("region", { name: "Recent captures" });
-    const details = dialog.getByRole("region", { name: "Capture details" });
-    const search = dialog.getByRole("searchbox", { name: "Search captures" });
+    const dialog = page.getByRole("dialog", { name: "Workflows" });
+    const list = dialog.getByRole("region", { name: "Recent items" });
+    const details = dialog.getByRole("region", { name: "Item details" });
+    const search = dialog.getByRole("searchbox", { name: "Search items" });
+    await expect(dialog.getByRole("combobox", { name: "Filter by workflow" }).getByRole("option", { name: "All workflows" })).toHaveCount(1);
     await expect(search).toBeFocused();
     await expect(list.getByRole("button", { name: "Northline Parts, Needs you" })).toBeVisible();
     const tree = await dialog.ariaSnapshot();
@@ -156,6 +163,18 @@ test("Captures shows the designed states and follows paired changes", async ({ b
     await page.keyboard.press("Enter");
     await expect(confirm).toHaveCount(0);
     expect(captures.has("check")).toBe(true);
+    const pdf = captures.get("pdf");
+    pdf.status = "inbox";
+    fixture.emit({ type: "capture.review.changed", data: { id: pdf.id, revision: ++pdf.revision } });
+    await list.getByRole("button", { name: "Parking statement, Needs you" }).click();
+    const preview = details.locator("figure");
+    await expect(preview.getByText("parking-december.pdf")).toBeVisible();
+    await expect(preview.getByText("application/pdf")).toBeVisible();
+    await expect(preview.getByText("Picture unavailable")).toHaveCount(0);
+    expect(fullPreviews).not.toContain("pdf");
+    await details.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Delete this item permanently?" })).toBeVisible();
+    await page.keyboard.press("Escape");
     for (const width of [680, 390, 304]) {
       await page.setViewportSize({ width, height: 844 });
       const result = await dialog.evaluate((node) => ({ width: node.clientWidth, content: node.scrollWidth }));

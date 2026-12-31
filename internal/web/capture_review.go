@@ -37,6 +37,12 @@ func (s *Server) captureReviewPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, content := s.captureReview(r.Context(), "", requested)
+	if detail, ok := content.(capturing.RouteReviewDetail); ok {
+		content = struct {
+			capturing.RouteReviewDetail
+			Preview *capturing.RouteReviewFile `json:"preview,omitempty"`
+		}{RouteReviewDetail: detail, Preview: detail.Original}
+	}
 	writeJSON(w, status, content)
 }
 

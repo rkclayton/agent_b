@@ -182,7 +182,7 @@ func readReviewEntry(root, id string, now time.Time) (routeReviewEntry, error) {
 	if raw, err := os.ReadFile(filepath.Join(root, id, "destination.json")); err == nil {
 		_ = json.Unmarshal(raw, &destination)
 	}
-	item, state, err := routeReviewItem(root, id, "", now)
+	item, state, err := routeReviewItem(root, id, "", now, nil)
 	if err != nil {
 		return routeReviewEntry{}, err
 	}

@@ -1718,6 +1718,7 @@ dialog.command-card.capture-review-card { width: min(1040px, calc(100vw - 32px))
 .capture-review-state.needs, .capture-review-reason.needs { color: var(--trace); }
 .capture-review-picture { display: grid; place-items: center; min-height: 128px; margin: 0; background: var(--well); border: 1px solid var(--line); border-radius: 5px; padding: 12px; }
 .capture-review-picture img { max-width: 100%; max-height: 172px; object-fit: contain; }
+.capture-review-picture:not(:has(img)) { align-content:center;gap:4px;text-align:center;overflow-wrap:anywhere; }
 .capture-review-detail h2 { margin: 0 0 3px; font-size: calc(var(--ct) * 4 / 3); }
 .capture-review-reason { margin: 0; overflow-wrap: anywhere; }
 .capture-review-kinds, .capture-review-actions { display: flex; flex-wrap: wrap; gap: 7px; }

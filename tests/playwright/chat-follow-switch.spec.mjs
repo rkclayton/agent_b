@@ -44,7 +44,7 @@ function chat(index, rows = []) {
   };
 }
 
-test("Recent and View all keep running chat identity across older responses", async ({ page }) => {
+test("The folder list and Chats window keep running chat identity across older responses", async ({ page }) => {
   const sessions = Object.fromEntries(Array.from({ length: 25 }, (_, index) => [`chat-${index}`, chat(index)]));
   const running = sessions["chat-24"];
   Object.assign(running, { chat: null, messages: null, history_total: 1, run: { status: "running", run_id: "fixture-run" } });
@@ -78,7 +78,7 @@ test("Recent and View all keep running chat identity across older responses", as
   await expect.poll(() => requests).toContain("history");
   await recent("chat-1").click();
   await selected("chat-1");
-  await page.getByRole("button", { name: "View all", exact: true }).click();
+  await page.getByRole("button", { name: "Search chats", exact: true }).click();
   await page.locator('.chats-window-row[data-session="chat-2"]').getByRole("button", { name: "Chat 2", exact: true }).click();
   await expect.poll(() => requests).toContain("reopen");
   await recent(running.id).click();
@@ -97,7 +97,7 @@ test("Recent and View all keep running chat identity across older responses", as
   await emit("chat.list.patch", { operation: "activity", session_id: running.id, last_activity: "2026-02-01T00:00:00Z" });
   await expect(page.locator(".chat-list-row").first()).toHaveAttribute("data-session", running.id);
   await mkdir(evidence, { recursive: true });
-  await page.getByRole("button", { name: "View all", exact: true }).click();
+  await page.getByRole("button", { name: "Search chats", exact: true }).click();
   await expect(page.locator(".chats-window-row").first()).toHaveAttribute("data-session", running.id);
   for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
     await page.setViewportSize({ width, height });

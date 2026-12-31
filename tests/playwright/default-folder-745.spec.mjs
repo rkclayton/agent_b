@@ -67,7 +67,7 @@ test("Default names the built-in folder and distinguishes a project named Defaul
     await expect(move).toContainText("Default · Projects");
     await expect(move).toContainText("Files stay in the original project folder.");
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "View all", exact: true }).click();
+    await page.getByRole("button", { name: "Search chats", exact: true }).click();
     await expect(page.locator('.chats-window [data-session="default-chat"] .chats-window-folder')).toHaveText("Default");
     await expect(page.locator('.chats-window [data-session="project-chat"] .chats-window-folder')).toHaveText("Default · Projects");
     if (process.env.AGENTB_DEFAULT_SITE_CAPTURE) {

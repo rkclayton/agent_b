@@ -31,10 +31,20 @@ export function chatRowText(session) {
   return chatName(session);
 }
 
-export function appRobotStatus(sessions = {}, selectedID = "") {
-  const chats = Object.values(sessions).filter((session) => !session.closed);
-  const waiting = chats.filter((session) => session.pending_approval || session.run?.status === "paused").length;
-  const running = chats.filter((session) => ["running", "queued", "stopping"].includes(session.run?.status)).length;
+export function appRobotActivity(session) {
+  return {
+    waiting: Number(!!session && !session.closed && (!!session.pending_approval || session.run?.status === "paused")),
+    running: Number(!!session && !session.closed && session.run?.status !== "paused" && activeStates.has(session.run?.status)),
+  };
+}
+
+export function appRobotStatus(sessions = {}, selectedID = "", totals) {
+  const { waiting, running } = totals || Object.values(sessions).reduce((counts, session) => {
+    const activity = appRobotActivity(session);
+    counts.waiting += activity.waiting;
+    counts.running += activity.running;
+    return counts;
+  }, { waiting: 0, running: 0 });
   const offline = !!sessions[selectedID]?.model_unreachable;
   const detail = [waiting && `${waiting} waiting for you`, running && `${running} running`, offline && "model unreachable"].filter(Boolean);
   return { state: waiting ? "waiting" : running ? "running" : offline ? "offline" : "idle", label: detail.join(" · ") || "idle" };

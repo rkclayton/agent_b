@@ -1,12 +1,12 @@
 import { api, reduce, setSelection, setSurface, store, subscribe } from "./bus.js";
-import { appRobotStatus, chatName, chatRowText, isRunning, isUnstartedChat, sessionTitle } from "./chat-lifecycle.js";
+import { appRobotActivity, appRobotStatus, chatName, chatRowText, isRunning, isUnstartedChat, sessionTitle } from "./chat-lifecycle.js";
 import { installUIErrorRelay } from "./ui-error-relay.js";
 import { installPageHealth } from "./page-health.js";
 import { requestNavigation } from "./navigation-guard.js";
 import { surfaceForPage } from "./surfaces.js";
 import { connectionHealth } from "./settings-connections.js";
 import { beginNavigation } from "./navigation-telemetry.js";
-import { arrangeChats, chatFolder, locationAction, menuLabels, panelDrag, recentFirst } from "./chat-list.js";
+import { arrangeChats, chatFolder, hasChatActivity, locationAction, menuLabels, panelDrag, positionByActivity, recentFirst } from "./chat-list.js";
 import { DEFAULT_FOLDER, folderKey, folderLabel } from "./folder-path.js";
 import { registerMenu } from "./menu-behavior.js";
 import { openCard, requestConfirmation } from "./card.js";
@@ -109,7 +109,6 @@ function createShell(options = {}) {
     toggle.setAttribute("aria-pressed", "false");
     toggle.onclick = () => setListMode(mode);
   }
-  const viewAll = button("View all", "View all", "chat-list-view-all");
   const listActions = node("div", "chat-list-top-actions");
   listActions.append(newChatButton, newFolderButton, searchChatsButton, scheduledChats, archivedChats);
   if (page === "chat") listActions.append(captureButton);
@@ -148,7 +147,6 @@ function createShell(options = {}) {
 		onSearch: (query) => api(`/api/chats/search?q=${encodeURIComponent(query)}`, undefined, "GET"),
   });
   searchChatsButton.onclick = () => chatsWindow.open({ filter: listMode });
-  viewAll.onclick = () => chatsWindow.open();
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && listMode && !event.defaultPrevented) setListMode("");
   });
@@ -555,6 +553,8 @@ function createShell(options = {}) {
   }
 
   let deferredListRender = false;
+  let openListMenu = null;
+  let updateListChat = () => {};
   let draggedChat = "";
   let dropHeading = null;
   let folderMoveOpen = false;
@@ -611,10 +611,13 @@ function createShell(options = {}) {
       else showIssue(error.message);
     }
   }
-  const listMenuClosed = () => { if (deferredListRender) { deferredListRender = false; queueMicrotask(() => renderChatPanel()); } };
+  const listMenuClosed = (menu) => {
+    if (openListMenu === menu) openListMenu = null;
+    if (deferredListRender) { deferredListRender = false; queueMicrotask(() => renderChatPanel()); }
+  };
   function renderChatPanel() {
     if (page !== "chat") return;
-    if (chatList.querySelector(".chat-list-row-menu:not([hidden])")) { deferredListRender = true; return; }
+    if (openListMenu && !openListMenu.hidden) { deferredListRender = true; return; }
     setAttr(newChatButton, "title", "New chat");
     setAttr(newChatButton, "aria-label", newChatButton.title);
     setProperty(newChatButton, "disabled", store.replay || !(store.config.agents || []).length);
@@ -631,7 +634,9 @@ function createShell(options = {}) {
     }
     const oldRows = new Map([...chatList.querySelectorAll(".chat-list-row[data-session]")].map((row) => [`${row.dataset.place}|${row.dataset.session}`, row]));
     const scrollTop = chatList.scrollTop;
+    const listSelection = store.selection.session_id;
     const closedGroups = new Set(panel.closedGroups || []);
+    const metadata = new Map((chatTree.chats || []).map(chat => [chat.id, chat]));
     const arranged = arrangeChats(store.sessions, chatTree, newRecentChatID);
     // The keyed row nodes persist, but their groups are detached briefly while order is reconciled.
     // Keep a working row on the wall-clock phase through that detach (2wn).
@@ -646,7 +651,7 @@ function createShell(options = {}) {
         renderChatPanel();
       } catch (error) { listError = { ...target, message: error.message }; renderChatPanel(); }
     };
-    const bindGroupToggle = (details, heading, tile) => {
+    const bindGroupToggle = (details, heading, tile, onOpen) => {
       const update = () => {
         setAttr(heading, "aria-expanded", String(details.open));
         if (!tile) return;
@@ -657,6 +662,7 @@ function createShell(options = {}) {
       details.addEventListener("toggle", () => {
         if (!details.isConnected) return;
         update();
+        if (details.open) onOpen?.();
         const values = new Set(panel.closedGroups);
         const key = details.dataset.group;
         if (values.has(key) === !details.open) return;
@@ -668,16 +674,16 @@ function createShell(options = {}) {
     const sectionMenu = (anchorLabel, fill) => {
       const more = button("⋮", anchorLabel, "chat-list-more chat-list-group-more"); more.setAttribute("aria-label", anchorLabel); more.removeAttribute("title");
       const menu = node("div", "shell-menu chat-list-row-menu"); menu.hidden = true; menu._anchor = more;
-      menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: listMenuClosed }));
+      menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => listMenuClosed(menu) }));
       more.onclick = (event) => {
         event.preventDefault(); event.stopPropagation();
-        for (const open of chatList.querySelectorAll(".chat-list-row-menu")) if (open !== menu) menuControllers.get(open)?.close();
+        if (openListMenu !== menu) menuControllers.get(openListMenu)?.close();
         if (!menu.hidden) return void menuControllers.get(menu)?.close();
-        menu.replaceChildren(); fill(menu); revealMenu(menu, more);
+        menu.replaceChildren(); fill(menu); openListMenu = menu; revealMenu(menu, more);
       };
       return [more, menu];
     };
-    const pinnedSection = (category) => {
+    const pinnedSection = (category, onOpen) => {
       const key = `category:${category.id}`;
       const details = document.createElement("details"); details.className = "chat-list-group category";
       details.dataset.group = key; details.dataset.category = category.id; details.open = !closedGroups.has(key);
@@ -685,10 +691,10 @@ function createShell(options = {}) {
       const label = node("span", "chat-list-folder-name"); label.textContent = category.name;
       const arrow = shapeIcon("chevron"); arrow.classList.add("chat-list-group-arrow");
       heading.append(shapeIcon("pin"), label, arrow);
-      bindGroupToggle(details, heading);
+      bindGroupToggle(details, heading, null, onOpen);
       details.append(heading); chatList.append(details); return details;
     };
-    const folderRow = (item, place, parent) => {
+    const folderRow = (item, place, parent, onOpen) => {
       const key = `${place}:${item.key}`;
       const details = document.createElement("details"); details.className = "chat-list-folder"; details.dataset.folder = item.key; details.dataset.group = key; details.open = !closedGroups.has(key);
       const heading = document.createElement("summary"); heading.title = item.path;
@@ -716,7 +722,7 @@ function createShell(options = {}) {
       };
       const label = node("span", "chat-list-folder-name"); label.textContent = item.label;
       const tile = node("span", "chat-list-icon-tile");
-      bindGroupToggle(details, heading, tile);
+      bindGroupToggle(details, heading, tile, onOpen);
       const addChat = iconButton("plus", `New chat in ${item.label}`, "chat-list-folder-action chat-list-folder-new");
       addChat.disabled = newChatButton.disabled;
       if (item.issue) {
@@ -752,8 +758,8 @@ function createShell(options = {}) {
        heading.append(tile, label, more, addChat);
       details.append(heading, menu); parent.append(details); return details;
     };
-    const renderRow = (session, parent, place, standalone = false) => {
-      const meta = (chatTree.chats || []).find((chat) => chat.id === session.id) || {};
+    const renderRow = (session, parent, place, standalone = false, before = null, current = null) => {
+      const meta = metadata.get(session.id) || {};
       const status = chatState(session);
       const renaming = !!renameState && renameState.id === session.id && (renameState.place || "recent") === place;
       const signature = JSON.stringify([session.id, place, standalone, chatRowText(session), displayedName(session), status, session.permissions, session.id === store.selection.session_id, (meta.categories || []).join(","), renaming]);
@@ -761,14 +767,18 @@ function createShell(options = {}) {
         const entry = store.sessions[session.id]?.chat?.find(item => item.run_id === run);
         void openIndexedChat(session.id, entry?.key || "");
       };
-      const existing = oldRows.get(`${place}|${session.id}`);
+      const existing = current || oldRows.get(`${place}|${session.id}`);
       const existingRename = !!existing?.querySelector(".agent-chat-rename-form");
       if (existing && existing.dataset.renderSignature === signature && existingRename === renaming) {
-        existing._session = session; existing._meta = meta; oldRows.delete(`${place}|${session.id}`); parent.append(existing);
+        existing._session = session; existing._meta = meta; oldRows.delete(`${place}|${session.id}`);
+        if (existing.parentNode !== parent || existing.nextSibling !== before) {
+          if (existing.parentNode === parent && parent.moveBefore) parent.moveBefore(existing, before);
+          else parent.insertBefore(existing, before);
+        }
         const title = existing.querySelector(".chat-list-title");
         if (title) patchScheduleRobot(title, session.id, openRun);
         const menu = existing.querySelector(".chat-list-row-menu"), more = existing.querySelector(".chat-list-more");
-        if (menu && more) menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => { existing.classList.remove("menu-open"); listMenuClosed(); } }));
+        if (menu && more && !current) menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => { existing.classList.remove("menu-open"); listMenuClosed(menu); } }));
         return existing;
       }
       const row = node("div", `chat-list-row ${session.id === store.selection.session_id ? "selected" : ""}${standalone ? " standalone" : ""}`); row.dataset.session = session.id; row.dataset.place = place;
@@ -802,11 +812,11 @@ function createShell(options = {}) {
       more.removeAttribute("title");
       more.setAttribute("aria-label", `${displayedName(session)} menu`);
       const menu = node("div", "shell-menu chat-list-row-menu"); menu.hidden = true; menu._anchor = more;
-      menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => { row.classList.remove("menu-open"); updateNameTitle(); listMenuClosed(); } }));
+      menuControllers.set(menu, registerMenu(menu, { anchor: more, onClose: () => { row.classList.remove("menu-open"); updateNameTitle(); listMenuClosed(menu); } }));
       more.onclick = (event) => {
         const session = row._session;
         event.stopPropagation();
-        for (const open of chatList.querySelectorAll(".chat-list-row-menu")) if (open !== menu) menuControllers.get(open)?.close();
+        if (openListMenu !== menu) menuControllers.get(openListMenu)?.close();
         menu.replaceChildren();
         const pinned = (row._meta.categories || []).includes("pinned");
         const [renameLabel, pinLabel] = menuLabels(pinned);
@@ -819,7 +829,7 @@ function createShell(options = {}) {
         const archiveLabel = row._meta.archived ? "Unarchive" : "Archive";
         const archive = button(archiveLabel, archiveLabel, "chat-list-menu-action"); archive.onclick = () => { menuControllers.get(menu)?.close(); void act({ action:row._meta.archived ? "restore" : "archive", id:session.id }, false, { kind:"chat", id:session.id }); };
         const remove = button("Delete", "Delete", "chat-list-menu-action alarm"); remove.onclick = async () => { menuControllers.get(menu)?.close(); if (await requestConfirmation(DELETE_CHAT_QUESTION.say, { ...DELETE_CHAT_QUESTION, detail: scheduleDeleteMessage(session.id, DELETE_CHAT_QUESTION.message), anchor: more })) void deleteChat(session); };
-        menu.append(rename, pin, locationAction(session.id, openChatFolder, () => menuControllers.get(menu)?.close()), node("hr")); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); revealMenu(menu, more);
+        menu.append(rename, pin, locationAction(session.id, openChatFolder, () => menuControllers.get(menu)?.close()), node("hr")); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); openListMenu = menu; revealMenu(menu, more);
       };
       if (renaming) {
         row.append(renameEditor(session));
@@ -842,28 +852,69 @@ function createShell(options = {}) {
         }
         row.append(more, menu);
       }
-      parent.append(row); oldRows.delete(`${place}|${session.id}`); return row;
+      if (current) {
+        const error = current.querySelector(".chat-list-row-error");
+        if (error) row.append(error);
+        current.remove();
+      }
+      parent.insertBefore(row, before); oldRows.delete(`${place}|${session.id}`); return row;
     };
-    const fill = (target, groups, place) => {
-      const runningPaths = new Set();
-      const folderPath = path => path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-      const running = item => item.chats?.some(chat => ["running", "stopping"].includes(chat.run?.status));
-      for (const item of groups) {
-        if (!item.path || !running(item)) continue;
-        let path = folderPath(item.path);
-        while (path) {
-          runningPaths.add(path);
-          const slash = path.lastIndexOf("/");
-          path = slash < 0 ? "" : path.slice(0, slash);
-        }
+    const entriesByChat = new Map();
+    const folders = new Map();
+    const liveFolders = new Map();
+    const folderOrder = [];
+    const standing = Array.isArray(chatTree.workspace_headings);
+    let pinnedGroup = null;
+    const running = chat => chat.run?.status === "running" || chat.run?.status === "stopping";
+    const setFolderRunning = (path, delta) => {
+      while (path) {
+        const count = (liveFolders.get(path) || 0) + delta;
+        if (count) liveFolders.set(path, count); else liveFolders.delete(path);
+        folders.get(path)?.element.classList.toggle("working", count > 0);
+        const slash = path.lastIndexOf("/");
+        path = slash < 0 ? "" : path.slice(0, slash);
       }
-      for (const item of groups) {
-        if (item.kind === "chat") { renderRow(item.chat, target, place, true); continue; }
-        const folder = folderRow(item, place, target);
-        folder.classList.toggle("working", item.base ? !!running(item) : runningPaths.has(folderPath(item.path)));
-        for (const chat of item.chats) renderRow(chat, folder, place);
-        if (!item.chats.length) { const empty = node("div", "chat-list-empty-folder"); empty.textContent = "No chats yet"; folder.append(empty); }
+    };
+    const mountRows = (view) => {
+      if (view.mounted) return;
+      view.mounted = true;
+      for (const entry of view.rows) {
+        const session = store.sessions[entry.id];
+        if (session) entry.node = renderRow(session, view.element, view.place, view.pinned);
       }
+    };
+    const addGroup = (item, pinned = false) => {
+      const view = { item, pinned, place: pinned ? item.id : "recent", rows: [], mounted: false };
+      view.element = pinned ? pinnedSection(item, () => mountRows(view)) : folderRow(item, view.place, chatList, () => mountRows(view));
+      if (pinned) pinnedGroup = view.element;
+      else {
+        view.path = item.base ? "default" : folderKey(item.path);
+        folders.set(view.path, view);
+        folderOrder.push(view);
+        view.element.classList.toggle("working", liveFolders.has(view.path));
+      }
+      for (const chat of item.chats) {
+        const entry = { id: chat.id, last_activity: chat.last_activity, live: running(chat), view, node: null };
+        view.rows.push(entry);
+        if (!entriesByChat.has(entry.id)) entriesByChat.set(entry.id, []);
+        entriesByChat.get(entry.id).push(entry);
+        if (!pinned && entry.live) setFolderRunning(view.path, 1);
+      }
+      if (view.element.open) mountRows(view);
+      if (!view.rows.length) { const empty = node("div", "chat-list-empty-folder"); empty.textContent = "No chats yet"; view.element.append(empty); }
+    };
+    const repositionFolder = view => {
+      if (view.pinned || standing && view.item.base) return;
+      const index = folderOrder.indexOf(view);
+      folderOrder.splice(index, 1);
+      let target = folderOrder.findIndex(other => !(standing && other.item.base) &&
+        (!other.rows.length || recentFirst(view.rows[0], other.rows[0]) < 0));
+      if (target < 0) target = folderOrder.length;
+      const before = folderOrder[target]?.element || pinnedGroup;
+      folderOrder.splice(target, 0, view);
+      if (view.element.nextSibling === before) return;
+      if (chatList.moveBefore) chatList.moveBefore(view.element, before);
+      else chatList.insertBefore(view.element, before);
     };
     if (listMode) {
       const archived = new Set((chatTree.chats || []).filter(chat => chat.archived).map(chat => chat.id));
@@ -873,13 +924,47 @@ function createShell(options = {}) {
           !archived.has(chat.id) && (chat.origin === "scheduled" || scheduleSummary(chat.id).count)) renderRow(chat, chatList, "recent", true);
       }
     } else {
-      fill(chatList, arranged.recentGroups, "recent");
+      for (const item of arranged.recentGroups) addGroup(item);
     }
     for (const category of listMode ? [] : arranged.categories) {
-      const group = pinnedSection(category);
-      for (const chat of category.chats) renderRow(chat, group, category.id, true);
+      addGroup(category, true);
     }
-     chatList.append(viewAll);
+    oldRows.clear();
+    updateListChat = (id) => {
+      if (page !== "chat") return;
+      if (openListMenu && !openListMenu.hidden) { deferredListRender = true; return; }
+      const session = store.sessions[id], entries = entriesByChat.get(id);
+      if (listMode || store.selection.session_id !== listSelection) { renderChatPanel(); return; }
+      if (!session) return;
+      if (!entries?.some(entry => !entry.view.pinned)) {
+        const meta = metadata.get(id);
+        const folder = chatFolder(session, meta);
+        if (session.role === "b" && !meta?.archived && hasChatActivity(session) &&
+          (!standing || !folder.key || folders.has(folderKey(folder.path)))) { renderChatPanel(); return; }
+        if (!entries?.length) return;
+      }
+      const top = chatList.scrollTop;
+      for (const entry of entries) {
+        const { view } = entry;
+        let before = entry.node?.nextSibling || null;
+        if (entry.live !== running(session)) {
+          entry.live = !entry.live;
+          if (!view.pinned) setFolderRunning(view.path, entry.live ? 1 : -1);
+        }
+        if (entry.last_activity !== session.last_activity) {
+          const previous = positionByActivity(view.rows, entry);
+          view.rows.splice(previous, 1);
+          entry.last_activity = session.last_activity;
+          const next = positionByActivity(view.rows, entry);
+          before = view.rows[next]?.node || null;
+          view.rows.splice(next, 0, entry);
+          if (previous === 0 || next === 0) repositionFolder(view);
+        }
+        if (view.mounted) entry.node = renderRow(session, view.element, view.place, view.pinned, before, entry.node);
+      }
+      if (chatList.scrollTop !== top) chatList.scrollTop = top;
+      chatsWindow.refresh();
+    };
     for (const error of chatList.querySelectorAll(".chat-list-row-error")) error.remove();
     if (listError) {
       const target = listError.kind === "chat" ? chatList.querySelector(`.chat-list-row[data-session="${CSS.escape(listError.id)}"]`) : chatList.querySelector(`.chat-list-folder[data-folder="${CSS.escape(listError.path)}"]`);
@@ -1117,12 +1202,29 @@ function createShell(options = {}) {
     return null;
   }
 
+  const robotActivity = new Map();
+  const robotTotals = { waiting: 0, running: 0 };
+  const updateRobotActivity = (id) => {
+    const previous = robotActivity.get(id);
+    const activity = appRobotActivity(store.sessions[id]);
+    robotTotals.waiting += activity.waiting - (previous?.waiting || 0);
+    robotTotals.running += activity.running - (previous?.running || 0);
+    if (activity.waiting || activity.running) robotActivity.set(id, activity);
+    else robotActivity.delete(id);
+  };
+  const refreshRobotActivity = () => {
+    robotActivity.clear();
+    robotTotals.waiting = robotTotals.running = 0;
+    for (const id of Object.keys(store.sessions)) updateRobotActivity(id);
+  };
+  refreshRobotActivity();
+
   function render(renderPanel = true) {
     windowControls.hidden = !!store.headless;
     const session = store.sessions[store.selection.session_id];
     const pendingAgent = pendingSessionAgents.get(session?.id);
     if (pendingAgent && session?.agent_id === pendingAgent) pendingSessionAgents.delete(session.id);
-    const robot = appRobotStatus(store.sessions, store.selection.session_id);
+    const robot = appRobotStatus(store.sessions, store.selection.session_id, robotTotals);
     updateAgentRobot(appRobot, { state: robot.state, label: robot.label });
     // the window's own title. The overlay could not be made
     // to activate - measured on Edge 153 under --app= and with no unattended
@@ -1187,22 +1289,27 @@ function createShell(options = {}) {
       newRecentChatID = "";
     }
     if (event.type === "chat.list.patch") {
-      if (event.data?.operation === "activity") renderChatPanel();
+      if (event.data?.operation === "activity") updateListChat(event.data.session_id);
       else void refreshChatTree();
       return;
     }
-    // Stream text and reasoning patches redraw the transcript, never the
-    // bounded chat list. A row redraw is needed only when one of its own
-    // visible fields can have changed.
+    if (event.type === "history.loaded") updateListChat(event.session_id);
+    // Only patches to a row's own visible fields redraw it.
     if (event.type === "projection.patch") {
       const operations = event.data?.operations || [];
-      // item 346: a changed working folder regroups the chat wherever it shows
-      if (operations.some((operation) => /^\/(workspace|workspace_dir|scratch)$/.test(operation.path))) void refreshChatTree();
-      const panelChanged = operations.some((operation) => /^\/(label|closed|last_activity|model_unreachable|pending_approval|workspace_dir|scratch|run(?:\/status)?)$/.test(operation.path));
-      render(panelChanged);
+      if (operations.some(operation => /^\/(closed|pending_approval|run(?:\/status)?)$/.test(operation.path))) updateRobotActivity(event.data.session_id);
+      const moved = operations.some(operation => /^\/(workspace|workspace_dir|scratch)$/.test(operation.path));
+      if (moved) {
+        renderChatPanel();
+        void refreshChatTree();
+      } else if (operations.some(operation => /^\/(label|closed|last_activity|model_unreachable|pending_approval|permissions|run(?:\/status)?)$/.test(operation.path))) {
+        updateListChat(event.data.session_id);
+      }
+      render(false);
       return;
     }
-    render();
+    if (event.type === "snapshot" || event.type === "chat.list.loaded") refreshRobotActivity();
+    render(["snapshot", "chat.list.loaded", "selection.changed", "config.changed"].includes(event.type));
   });
   return {
     render,

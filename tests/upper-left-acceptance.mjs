@@ -81,7 +81,7 @@ test("the mark in the upper left is centred in its slot and level with the menu 
 });
 
 // The area's elements: every one is on item 353's list or in item 34b.
-const AREA = ["robot head", "File", "Edit", "Help", "chat title", "New chat", "Choose folder", "Search chats", "Scheduled chats", "Archived chats", "Captures", "Chats folder", "chat row", "View all", "list edge", "Pinned"];
+const AREA = ["robot head", "File", "Edit", "Help", "chat title", "New chat", "Choose folder", "Search chats", "Scheduled chats", "Archived chats", "Captures", "Chats folder", "chat row", "list edge", "Pinned"];
 test("the upper left holds only what item 353's list and item 34b name (36g check 5)", async () => {
   const { page, close } = await openAt(SIZES[1]);
   const found = await page.evaluate(() => {
@@ -90,8 +90,8 @@ test("the upper left holds only what item 353's list and item 34b name (36g chec
       : node.matches(".shell-chat-title") ? "chat title" : node.matches(".chat-list-new") ? "New chat"
       : node.matches(".chat-list-folder-picker") ? "Choose folder" : node.matches(".chat-list-primary-action") ? node.getAttribute("aria-label")
       : node.matches('.chat-list-folder[data-folder="default"] > summary') ? "Chats folder" : node.matches("[data-category=pinned] > summary") ? "Pinned"
-      : node.matches(".chat-list-name") ? "chat row" : node.matches(".chat-list-more") ? "row menu" : node.matches(".chat-list-view-all") ? "View all" : node.matches(".chat-list-resize") ? "list edge" : `unlisted ${node.tagName.toLowerCase()}.${node.className}`;
-    const bottom = Math.max(120, document.querySelector(".chat-list-view-all").getBoundingClientRect().bottom);
+      : node.matches(".chat-list-name") ? "chat row" : node.matches(".chat-list-more") ? "row menu" : node.matches(".chat-list-resize") ? "list edge" : `unlisted ${node.tagName.toLowerCase()}.${node.className}`;
+    const bottom = Math.max(120, document.querySelector(".chat-list-panel").getBoundingClientRect().bottom);
     for (const node of document.querySelectorAll(".app-shell .shell-left *, .chat-list-panel *")) {
       const b = node.getBoundingClientRect();
       if (!b.width || !b.height || b.left >= 420 || b.top >= bottom || !node.checkVisibility({ visibilityProperty: true })) continue;
@@ -101,7 +101,7 @@ test("the upper left holds only what item 353's list and item 34b name (36g chec
     return [...new Set(named)];
   });
   assert.deepEqual(found.filter((name) => !AREA.includes(name)), [], `unlisted: ${found.join(", ")}`);
-  for (const name of ["robot head", "File", "Edit", "Help", "New chat", "Search chats", "Chats folder", "chat row", "View all"]) assert.ok(found.includes(name), `${name} is there`);
+  for (const name of ["robot head", "File", "Edit", "Help", "New chat", "Search chats", "Chats folder", "chat row"]) assert.ok(found.includes(name), `${name} is there`);
   await close();
 });
 
@@ -229,7 +229,7 @@ test("394 chat file location by id in both menus", async () => {
   for(const {width,height} of SIZES.slice(0,3)){
     await page.setViewportSize({width,height});
     for(const window of [false,true]){
-      if(window) await page.locator(".chat-list-view-all").click();
+      if(window) await page.locator(".chat-list-search").click();
       const row=page.locator(window?".chats-window-row":".chat-list-row").first();
       await row.hover();
       await row.locator(window?".chats-window-more":".chat-list-more").click();
@@ -251,7 +251,7 @@ test("394 chat file location by id in both menus", async () => {
   await row.locator(".chat-list-more").click();
   await row.getByRole("button",{name:"Archive",exact:true}).click();
   await row.waitFor({state:"hidden"});
-  await page.locator(".chat-list-view-all").click();
+  await page.locator(".chat-list-search").click();
   await page.getByRole("button",{name:"Archived 1"}).click();
   const archived=page.locator(".chats-window-row").first();
   await archived.hover();

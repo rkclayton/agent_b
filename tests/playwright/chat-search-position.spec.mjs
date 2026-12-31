@@ -51,17 +51,17 @@ async function fixture(page, origin = "http://localhost:59999") {
   });
   await page.goto(`${origin}/chat?setup=skip&session=chat-0`, { waitUntil: "domcontentloaded" });
   const push = async (type, data) => page.evaluate(({ type, data }) => window.fixtureEvent(type, { type, data }), { type, data });
-  await expect(page.getByRole("button", { name: "View all", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Search chats", exact: true })).toBeVisible();
   const win = page.locator(".chats-window");
   return {
     win, search: win.getByRole("searchbox"), list: win.locator(".chats-window-list"),
     row: id => win.locator(`.chats-window-row[data-session="chat-${id}"]`),
-    open: () => page.getByRole("button", { name: "View all", exact: true }).click(),
+    open: () => page.getByRole("button", { name: "Search chats", exact: true }).click(),
     update: () => push("snapshot", snapshot()), push, sessions,
   };
 }
 
-test("View all selects by chat identity across reorder and resets missing anchors", async ({ page }) => {
+test("The Chats window selects by chat identity across reorder and resets missing anchors", async ({ page }) => {
   const app = await fixture(page);
   await app.open();
   await app.row(2).getByRole("checkbox").check();
@@ -101,7 +101,7 @@ test("In messages lands on the older matching entry and holds its position", asy
   await expect(target).not.toHaveAttribute("data-search-hit", "", { timeout: 4500 });
 });
 
-test("Ctrl+K preserves the search, selection and scroll of an open View all", async ({ page }) => {
+test("Ctrl+K preserves the search, selection and scroll of an open Chats window", async ({ page }) => {
   const app = await fixture(page);
   await page.keyboard.press("Control+k");
   await app.search.fill("Chat");
@@ -114,7 +114,7 @@ test("Ctrl+K preserves the search, selection and scroll of an open View all", as
   expect(await app.list.evaluate(list => list.scrollTop)).toBe(150);
 });
 
-test("View all stays within its layout at the three standard sizes", async ({ page }) => {
+test("The Chats window stays within its layout at the three standard sizes", async ({ page }) => {
   const app = await fixture(page);
   await app.open();
   for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {

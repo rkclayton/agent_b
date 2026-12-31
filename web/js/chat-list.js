@@ -5,7 +5,17 @@ export const recentFirst = (left, right) =>
   (activityTime(right.last_activity) - activityTime(left.last_activity)) || String(left.id).localeCompare(String(right.id));
 const needsAttention = (chat) => !!(chat.pending_approval || ["running", "queued", "stopping", "paused"].includes(chat.run?.status));
 
-export const RECENT_LIMIT = 20;
+export const hasChatActivity = chat => !!(chat.last_activity || chat.history_total || chat.chat?.length || chat.messages?.length || chat.run?.last_run_id || needsAttention(chat));
+
+export function positionByActivity(rows, chat) {
+  let start = 0, end = rows.length;
+  while (start < end) {
+    const middle = Math.floor((start + end) / 2);
+    if (recentFirst(rows[middle], chat) < 0) start = middle + 1;
+    else end = middle;
+  }
+  return start;
+}
 
 // A chat's working folder is the one shown below the composer; a chat in its
 // own folder keeps its scratch path private (item 346).
@@ -43,10 +53,9 @@ export function folderGroups(chats, metadata = new Map(), includeBase = false) {
 export function arrangeChats(sessions = {}, tree = {}, newRecentChatID = "") {
   const metadata = new Map((tree.chats || []).map((chat) => [chat.id, chat]));
   const chats = Object.values(sessions).filter((chat) => chat && chat.role === "b" && !metadata.get(chat.id)?.archived).sort(recentFirst);
-  const withTurns = chats.filter(chat => chat.last_activity || chat.history_total || chat.chat?.length || chat.messages?.length || chat.run?.last_run_id || needsAttention(chat));
-  const recent = withTurns.filter((chat, index) => index < RECENT_LIMIT || needsAttention(chat));
+  const recent = chats.filter(hasChatActivity);
   const newChat = newRecentChatID && chats.find(chat => chat.id === newRecentChatID);
-  if (newChat && !withTurns.includes(newChat)) recent.push(newChat);
+  if (newChat && !hasChatActivity(newChat)) recent.push(newChat);
   const categories = (tree.categories || []).filter(category => category.id === "pinned").map((category) => {
     const members = chats.filter((chat) => (metadata.get(chat.id)?.categories || []).includes(category.id));
     return { ...category, chats: members };
@@ -55,20 +64,13 @@ export function arrangeChats(sessions = {}, tree = {}, newRecentChatID = "") {
   if (Array.isArray(tree.workspace_headings)) {
     const standing = new Map(tree.workspace_headings.map(folder => [folder.key, folder]));
     const shown = new Map(recentGroups.map(folder => [folder.key, folder]));
-    const newest = new Map();
-    for (const chat of chats) {
-      const folder = chatFolder(chat, metadata.get(chat.id));
-      if (!newest.has(folder.key || "default")) newest.set(folder.key || "default", chat);
-    }
     recentGroups = [shown.get("default"), ...recentGroups.filter(folder => standing.has(folder.key))];
     for (const [key, folder] of standing) {
       const present = shown.get(key);
       if (present) { present.issue = folder.issue; continue; }
       recentGroups.push({ kind: "folder", ...chatFolder({ workspace: folder.path }, { workspace_key: key }),
-        issue: folder.issue, chats: newest.has(key) ? [newest.get(key)] : [] });
+        issue: folder.issue, chats: [] });
     }
-    const base = recentGroups[0];
-    if (!base.chats.length && newest.has("default")) base.chats.push(newest.get("default"));
     const names = new Map();
     for (const folder of recentGroups) names.set(folder.name.toLowerCase(), (names.get(folder.name.toLowerCase()) || 0) + 1);
     for (const folder of recentGroups) folder.label = folderLabel(folder.path, names.get(folder.name.toLowerCase()) > 1);

@@ -49,16 +49,16 @@ test("archived chats are omitted everywhere 2xt", () => {
   assert.deepEqual(arranged.categories, []); assert.deepEqual(arranged.recent.map(({ id }) => id), ["kept"]);
 });
 
-test("Recent keeps twenty newest plus an older active chat 2xs", () => {
+test("folders keep older chats and sort each folder newest first", () => {
   const sessions = {};
   for (let index = 0; index < 30; index++) {
     const id = `root-${index}`;
     sessions[id] = chat(id, `2026-11-${String(30 - index).padStart(2, "0")}T00:00:00Z`, { run: { status: index === 24 ? "running" : "idle" } });
   }
   const arranged = arrangeChats(sessions, { chats: [] });
-  assert.equal(arranged.recent.length, 21);
+  assert.equal(arranged.recent.length, 30);
   assert.deepEqual(arranged.recent.slice(0, 3).map(({ id }) => id), ["root-0", "root-1", "root-2"]);
-  assert.equal(arranged.recent.at(-1).id, "root-24");
+  assert.equal(arranged.recent.at(-1).id, "root-29");
 });
 
 test("row menu keeps Pin and Unpin without named category or folder actions", () => {
@@ -66,18 +66,19 @@ test("row menu keeps Pin and Unpin without named category or folder actions", ()
   assert.deepEqual(menuLabels(true), ["Rename", "Unpin", "Open file location", "Archive", "Delete"]);
 });
 
-test("standing headings cover empty, missing, and older work without increasing the Recent limit", () => {
+test("standing headings cover empty, missing, and all older work", () => {
   const headings = Array.from({ length: 30 }, (_, id) => ({ path: `C:/work/project-${id}`, key: `c:/work/project-${id}` }));
   headings[28].issue = "The drive is unavailable.";
   const sessions = Object.fromEntries(Array.from({ length: 400 }, (_, id) => [String(id), chat(String(id),
     new Date(1_800_000_000_000 + id * 1000).toISOString(), { workspace: headings[id % 28].path })]));
   const start = performance.now();
   const list = arrangeChats(sessions, { workspace_headings: headings });
-  assert.equal(list.recent.length, 20);
+  assert.equal(list.recent.length, 400);
   assert.equal(list.recentGroups.length, 31);
   assert.equal(list.recentGroups[0].label, "Default");
   assert.equal(list.recentGroups.find(folder => folder.key === headings[28].key).issue, headings[28].issue);
   assert.deepEqual(list.recentGroups.find(folder => folder.key === headings[29].key).chats, []);
+  assert.equal(list.recentGroups.reduce((count, folder) => count + folder.chats.length, 0), 400);
   for (const folder of list.recentGroups) if (folder.key !== "default" && folder.key !== headings[28].key && folder.key !== headings[29].key) assert.ok(folder.chats.length);
   console.log(`400 chats and 30 headings in ${(performance.now() - start).toFixed(2)} ms`);
 });

@@ -233,7 +233,7 @@ test("38p overdue unowned schedule names the missed run and attachment action",a
     const failure="Missed run. Attach the schedule to its retained chat or recreate it.";
     await page.route("**/api/schedules",r=>r.fulfill({json:{jobs:[{id:"fixture",name:"Morning report",attach:true,last_failure:failure}]}}));
     await page.goto(harness.base+"/chat?setup=skip");
-    await page.locator(".chat-list-view-all").click();
+    await page.locator(".chat-list-search").click();
     await page.getByRole("button",{name:"Review schedules"}).click();
     const row=page.locator(".chat-schedule-job");
     await expect(row).toContainText(failure);

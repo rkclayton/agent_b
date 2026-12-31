@@ -109,7 +109,7 @@ try {
     for (const action of ['Rename', 'Delete']) await attempt(`chat ${action} ${width}`, async () => {
       await page.locator('.chat-list-more').first().evaluate(node => node.click()); await page.locator('.chat-list-row-menu:visible').getByRole('button', { name: action, exact: true }).evaluate(node => node.click()); await capture(page, `chat-${action}`, `Chat menu > ${action}`); await page.keyboard.press('Escape');
     });
-    await attempt(`Chats ${width}`, async () => { await page.getByText('View all', { exact: true }).click(); await capture(page, 'chats-window', 'Chat list > View all'); await page.locator('.chats-window-tabs button').last().click(); await capture(page, 'chats-archived', 'Chats > Archived'); await page.getByRole('button', { name: 'Close Chats', exact: true }).click(); });
+    await attempt(`Chats ${width}`, async () => { await page.getByRole('button', { name: 'Search chats', exact: true }).click(); await capture(page, 'chats-window', 'Chat list > Search chats'); await page.locator('.chats-window-tabs button').last().click(); await capture(page, 'chats-archived', 'Chats > Archived'); await page.getByRole('button', { name: 'Close Chats', exact: true }).click(); });
     // a chat's own states — answer, work, cards, failures — are captured by capture-parity.mjs
     await attempt(`Setup ${width}`, async () => {
       await page.unroute('**/api/connections/*/probe');

@@ -29,7 +29,7 @@ export async function servePage({ state = {}, tree = { folders: [], chats: [] },
     const send = (body) => fetch("/fixture-result", { method: "POST", body: JSON.stringify(body) });
     try {
       const { store } = await import("/static/js/bus.js");
-      while (!store.loaded || !document.querySelector(".chat-list-row, .chat-list-view-all")) await new Promise((done) => setTimeout(done, 20));
+      while (!store.loaded || !document.querySelector(".chat-list-top-row")) await new Promise((done) => setTimeout(done, 20));
       await document.fonts.ready;
       await new Promise((done) => setTimeout(done, 150));
       await send({ value: await (${measure.toString()})(${JSON.stringify(argument)}) ?? null });

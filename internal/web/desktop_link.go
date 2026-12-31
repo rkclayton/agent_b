@@ -28,15 +28,16 @@ type desktopLinks struct {
 }
 
 type desktopLease struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	client *BrokerClient
-	server *Server
-	link   broker.DesktopLinkTicket
-	ticket string
-	send   func(desktopFrame) error
-	synced atomic.Bool
-	expiry *time.Timer
+	ctx      context.Context
+	cancel   context.CancelFunc
+	client   *BrokerClient
+	server   *Server
+	link     broker.DesktopLinkTicket
+	ticket   string
+	send     func(desktopFrame) error
+	removals chan desktopFrame
+	synced   atomic.Bool
+	expiry   *time.Timer
 }
 
 type desktopWindow struct {
@@ -72,10 +73,47 @@ func (l *desktopLease) renew(link broker.DesktopLinkTicket, ticket string) {
 
 func (c *BrokerClient) newDesktopLeaseLocked(server *Server, link broker.DesktopLinkTicket, ticket string) *desktopLease {
 	ctx, cancel := context.WithCancel(c.account.links.lifetime)
-	lease := &desktopLease{client: c, server: server, ctx: ctx, cancel: cancel}
+	lease := &desktopLease{client: c, server: server, ctx: ctx, cancel: cancel, removals: make(chan desktopFrame, 1)}
 	lease.renew(link, ticket)
 	context.AfterFunc(ctx, func() { c.account.Lock(); lease.expiry.Stop(); c.account.Unlock() })
 	return lease
+}
+
+// A signed removal also travels over every remaining open session. Never
+// wait on the network under the account lock. If changes coalesce the peer
+// asks for the missing suffix by answering with its own head.
+func (c *BrokerClient) shareDesktopRemovalLocked(roster broker.DesktopRoster, entry string) {
+	frame := desktopFrame{Kind: "desktop.roster", Seq: roster.Sequence(), Head: roster.Head(), Entries: []string{entry}}
+	queue := func(l *desktopLease) {
+		if !l.synced.Load() || l.ctx.Err() != nil {
+			return
+		}
+		select {
+		case <-l.removals:
+		default:
+		}
+		l.removals <- frame
+	}
+	for _, l := range c.account.links.hosts {
+		queue(l)
+	}
+	if d := c.account.links.window; d != nil {
+		queue(d.desktopLease)
+	}
+}
+
+func (l *desktopLease) sendRemovals() {
+	for {
+		select {
+		case <-l.ctx.Done():
+			return
+		case frame := <-l.removals:
+			if l.send(frame) != nil {
+				l.cancel()
+				return
+			}
+		}
+	}
 }
 
 func (c *BrokerClient) verifyLinkLocked(ticket string) (broker.DesktopLinkTicket, broker.Pairing, error) {
@@ -99,7 +137,10 @@ func (l *desktopLease) reconcile(f desktopFrame) (desktopFrame, bool, error) {
 	}
 	if len(f.Entries) > 0 {
 		after := f.Seq - len(f.Entries)
-		if after < 0 || after > roster.Sequence() {
+		if after > roster.Sequence() {
+			return desktopFrame{Kind: "desktop.roster", Seq: roster.Sequence(), Head: roster.Head()}, false, nil
+		}
+		if after < 0 {
 			return desktopFrame{}, false, broker.ErrDesktopRosterMoved
 		}
 		overlap := min(roster.Sequence()-after, len(f.Entries))
@@ -336,6 +377,7 @@ func (c *BrokerClient) startDesktopHost(l *desktopLease, pair broker.Pairing) {
 		}
 		return client.Deliver(raw)
 	}
+	go l.sendRemovals()
 	host.route, host.send = client.Route, l.send
 	client.EnableDirect(c.stun)
 	client.OnConnected(func(ctx context.Context) {
@@ -405,6 +447,7 @@ func (s *Server) openDesktopLocked(ctx context.Context, c *BrokerClient, id stri
 	d := &desktopWindow{desktopLease: c.newDesktopLeaseLocked(s, link, result.Link.Ticket), Handle: randomDesktopID(), Name: host.Name, ID: id,
 		device: broker.NewDeviceClient(trust.control, pair), pending: make(map[string]*desktopResponse), ready: make(chan struct{})}
 	d.desktopLease.send = func(f desktopFrame) error { return d.send(d.ctx, f) }
+	go d.sendRemovals()
 	d.device.EnableDirect(c.stun)
 	d.device.OnTelemetry(s.queueRunTelemetry)
 	d.device.OnRoute(func(route string) { d.mu.Lock(); d.route = route; d.mu.Unlock() })

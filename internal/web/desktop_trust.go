@@ -209,7 +209,11 @@ func (c *BrokerClient) removeDesktopMemberLocked(ctx context.Context, trust *des
 	if err := c.postDesktopEntryLocked(ctx, entry, keepAccount); err != nil {
 		return err
 	}
-	return c.saveDesktopTrustLocked(trust, next, false)
+	if err := c.saveDesktopTrustLocked(trust, next, false); err != nil {
+		return err
+	}
+	c.shareDesktopRemovalLocked(next, entry)
+	return nil
 }
 
 func (c *BrokerClient) removeListedDesktopLocked(ctx context.Context, target string) (bool, error) {

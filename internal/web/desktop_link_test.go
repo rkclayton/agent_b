@@ -102,7 +102,7 @@ func TestDesktopServerAloneCannotOpenAndTrustedPeerChats(t *testing.T) {
 	local, _, _ := twoAgents(t)
 	host, chat, _ := twoAgents(t)
 	host.bus.SetSink(nil)
- host.bus.SetDurableSink(host.writers.WriteRecord, host.projector.Apply, host.projector.MarkStale)
+	host.bus.SetDurableSink(host.writers.WriteRecord, host.projector.Apply, host.projector.MarkStale)
 	host.bus.SetTransientSink(host.projector.ApplyTransient)
 	_, _, _ = host.openProjectedChat(chat.ID)
 	pub, private, err := ed25519.GenerateKey(rand.Reader)
@@ -116,6 +116,11 @@ func TestDesktopServerAloneCannotOpenAndTrustedPeerChats(t *testing.T) {
 	account := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case desktopRosterPath:
+			// Accept a removal but hide it from the other install.
+			if r.Method == http.MethodPost {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			_ = json.NewEncoder(w).Encode(desktopDirectory{Member: true, Roster: roster.ID(), Head: roster.Head(), Seq: roster.Sequence()})
 		case desktopLinksPath:
 			link := map[string]string{"ticket": ticket}
@@ -169,6 +174,8 @@ func TestDesktopServerAloneCannotOpenAndTrustedPeerChats(t *testing.T) {
 		t.Fatal("opened unlisted machine")
 	}
 	appendEntry(broker.DesktopEntry{Type: "admit", Member: &b})
+	_, other := newPeer(local, 1, "macos")
+	appendEntry(broker.DesktopEntry{Type: "admit", Member: &other})
 	pc.account.desktop.roster = roster
 	rack.account.desktop.roster = roster
 	key := pc.lan.ticketKey
@@ -210,6 +217,19 @@ func TestDesktopServerAloneCannotOpenAndTrustedPeerChats(t *testing.T) {
 		t.Fatal("remote reply missing")
 	}
 	pc.account.Lock()
+	err = pc.removeDesktopMemberLocked(ctx, &pc.account.desktop, other.Install.KeyID, false)
+	pc.account.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "host learned the signed removal from its open link", func() bool {
+		rack.account.Lock()
+		defer rack.account.Unlock()
+		_, listed := rack.account.desktop.roster.Members()[other.Install.KeyID]
+		return !listed && !rack.account.desktop.forked
+	})
+	pc.account.Lock()
+	roster = pc.account.desktop.roster
 	appendEntry(broker.DesktopEntry{Type: "remove", KeyID: b.Install.KeyID})
 	err = pc.saveDesktopTrustLocked(&pc.account.desktop, roster, false)
 	pc.account.Unlock()

@@ -1,13 +1,13 @@
 // A streaming response has exactly one WAV per requested chunk. Older
 // engines answer with a single WAV for the first chunk only.
-export async function* speechClips(chunks, voice, synthesize, signal, streaming) {
+export const speechClips = async function* (chunks, voice, synthesize, signal, streaming) {
   for (let i = 0; i < chunks.length;) {
     const body = {...chunks[i], voice};
     if (streaming && i + 1 < chunks.length) {
       const following = [];
-      let bytes = new TextEncoder().encode(body.text).length;
+      let bytes = new globalThis.TextEncoder().encode(body.text).length;
       for (let j = i + 1; j < Math.min(i + 32, chunks.length); j++) {
-        bytes += new TextEncoder().encode(chunks[j].text).length;
+        bytes += new globalThis.TextEncoder().encode(chunks[j].text).length;
         if (bytes > 4000) break;
         following.push(chunks[j]);
       }
@@ -19,7 +19,7 @@ export async function* speechClips(chunks, voice, synthesize, signal, streaming)
       yield {wav:reply};
       continue;
     }
-    const reader = reply.pipeThrough(new TextDecoderStream()).getReader();
+    const reader = reply.pipeThrough(new globalThis.TextDecoderStream()).getReader();
     const end = i + 1 + (body.following?.length || 0);
     let pending = "";
     try {
@@ -42,7 +42,7 @@ export async function* speechClips(chunks, voice, synthesize, signal, streaming)
       if (i !== end) throw new Error("Kokoro playback ended early. Select Speak to retry.");
     } finally { await reader.cancel(); }
   }
-}
+};
 
 export const speechSpeeds = ["0.75", "1", "1.25", "1.5", "1.75", "2"];
 
@@ -55,7 +55,7 @@ export function speechRate(value) {
 // Copy samples at their original spacing, crossfading aligned waveforms.
 export function stretchSpeech(input, sampleRate, rate) {
   if (rate === 1) return input;
-  const output = new Float32Array(Math.round(input.length / rate));
+  const output = new globalThis.Float32Array(Math.round(input.length / rate));
   const hop = Math.min(Math.round(sampleRate * .020), Math.floor(input.length / 2));
   if (!hop) return output;
   const search = Math.round(sampleRate * .012);

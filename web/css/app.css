@@ -3103,9 +3103,9 @@ option[data-setting-face] { min-height: 26px; }
 @container (min-width: 621px) {
   .settings-content .settings-pattern-card:has(.speech-speed-menu) > .setting-row {
     grid-template-columns: 9rem minmax(0, 1fr);
+    justify-items: start;
     gap: 8px;
   }
-  .settings-pattern-card:has(.speech-speed-menu) > .setting-row > div { justify-content: flex-start; }
   .settings-content .settings-pattern-card:has(.speech-speed-menu) .setting-row select.setting-input {
     width: auto;
     max-width: 100%;

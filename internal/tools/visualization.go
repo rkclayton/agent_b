@@ -33,18 +33,18 @@ func NewVisualization(source func(*session.Session, string) (string, bool)) *Vis
 func (*Visualization) Name() string { return "visualization" }
 
 func (*Visualization) Description() string {
-	return `Show HTML in a dark chat frame. Use HTML, CSS, SVG and scripts without network access. Links open on click.
+	return `Dark HTML frame with CSS, SVG and offline scripts. Links open on click.
 Theme colours: --ink, --soft, --mute, --signal, --trace, --alarm, --blue, --bezel, --well, --hair.
 <ab-chart kind="bar|line|pie" rows="RESULT_ID" x="FIELD" y="FIELD[,FIELD]"></ab-chart>
 <ab-table rows="RESULT_ID" cols="FIELD,FIELD"></ab-table>
-Use earlier JSON result IDs and path="a.b" for nested rows. Use HTML <table> for inline records and put inline numbers inside charts:
-<ab-chart kind="bar">Maine Coon: 24
-Ragdoll: 18</ab-chart>
+Earlier JSON results support path="a.b" for nested rows. Inline: <table> or
+<ab-chart>A: 24
+B: 18</ab-chart>
 <ab-chart kind="line">Coffee: 14 Bugs: 3
 Coffee: 19 Bugs: 6</ab-chart>
-Use short chart labels and tables for long labels.
+Use tables for long labels.
 <ab-steps from="todo"></ab-steps> or write lines "done: …", "now: …", "next: …".
-<ab-diagram>A -> B : label</ab-diagram> takes one arrow per line. <ab-icon name="server"/> draws a bundled diagram symbol. The image tool's symbols option lists the names.`
+<ab-diagram>A -> B : label</ab-diagram> takes one arrow per line. <ab-icon name="server"/> draws an icon. Names: image tool symbols.`
 }
 
 func (*Visualization) Schema() map[string]any {

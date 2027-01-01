@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -131,7 +132,35 @@ type point struct {
 	values []float64
 }
 
-// chart: kind bar, line or pie; rows of a result, or "label: number" lines the agent typed.
+// Named values have no category label. Keep their ordinal on the x axis.
+func namedValues(line string) ([]string, []float64, bool) {
+	var names []string
+	var values []float64
+	for {
+		name, tail, ok := strings.Cut(line, ":")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" || strings.Contains(name, ",") || name[0] >= '0' && name[0] <= '9' || slices.Contains(names, name) || len(names) >= seriesLimit {
+			return nil, nil, false
+		}
+		tail = strings.TrimSpace(tail)
+		at := strings.IndexAny(tail, " ,\t")
+		if at < 0 {
+			at = len(tail)
+		}
+		v, ok := number(tail[:at])
+		if !ok {
+			return nil, nil, false
+		}
+		names = append(names, name)
+		values = append(values, v)
+		line = strings.TrimSpace(tail[at:])
+		if line == "" {
+			return names, values, true
+		}
+		line = strings.TrimSpace(strings.TrimPrefix(line, ","))
+	}
+}
+
 func (w *writer) chart(attrs map[string]string, body string) {
 	kind := strings.ToLower(strings.TrimSpace(attrs["kind"]))
 	if kind == "" {
@@ -146,10 +175,21 @@ func (w *writer) chart(attrs map[string]string, body string) {
 	x := strings.TrimSpace(attrs["x"])
 	mark, from, partial := "", "", false
 	typed := strings.TrimSpace(body) != ""
+	var named []string
 	if typed {
 		for n, raw := range strings.Split(body, "\n") {
 			line := strings.TrimSpace(raw)
 			if line == "" {
+				continue
+			}
+			if strings.Count(line, ":") > 1 || named != nil {
+				names, values, ok := namedValues(line)
+				if !ok || len(names) < 2 || len(points) > 0 && !slices.Equal(names, named) || len(series) > 0 && !slices.Equal(names, series) || slices.Contains(names, cmpOr(x, "label")) || kind == "pie" {
+					w.fail("chart", fmt.Sprintf("line %d: use label: number or the same named series on every line, e.g. Coffee: 14 Bugs: 3", n+1))
+					return
+				}
+				named, series = names, names
+				points = append(points, point{label: strconv.Itoa(len(points) + 1), values: values})
 				continue
 			}
 			at := strings.LastIndex(line, ":")
@@ -219,7 +259,7 @@ func (w *writer) chart(attrs map[string]string, body string) {
 		points = points[:rowLimit]
 	}
 	width := len(points[0].values)
-	for _, p := range points {
+	for _, p := range all {
 		if len(p.values) != width {
 			w.fail("chart", "every line needs the same count of numbers")
 			return
@@ -268,7 +308,7 @@ func (w *writer) chart(attrs map[string]string, body string) {
 	case "pie":
 		w.write(pieSVG(points))
 	}
-	if kind != "pie" {
+	if kind != "pie" && named == nil {
 		w.write(`<div class="ab-legend">`)
 		for i, p := range points {
 			w.write(fmt.Sprintf(`<span>%d. %s</span>`, i+1, esc(p.label)))

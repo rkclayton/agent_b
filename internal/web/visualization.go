@@ -78,6 +78,15 @@ func (s *Server) visualizationFrame(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// Redraw older inline charts and diagrams from their saved arguments.
+	// Result-backed frames and task lists retain their original snapshots.
+	if entry.Args != nil {
+		if src, _ := (*entry.Args)["html"].(string); src != "" {
+			if rebuilt, err := frame.Build(src, frame.Source{}); err == nil && len(rebuilt.Errors) == 0 && !strings.Contains(strings.ToLower(src), "<ab-steps") {
+				body = rebuilt.HTML
+			}
+		}
+	}
 	w.Header().Set("Content-Security-Policy", frameSeal)
 	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	w.Header().Set("Cache-Control", "no-store")
@@ -106,10 +115,10 @@ const frameSeal = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe
 // frameHelper runs first in every frame: it tells the page the frame's height, and turns
 // a real click on a link into a request the page answers by opening that link.
 const frameHelper = `(()=>{const say=m=>parent.postMessage(Object.assign({abFrame:1},m),"*");` +
-	`const size=()=>say({height:Math.ceil(document.body.getBoundingClientRect().height)});` +
+	`const size=()=>say({height:Math.max(document.body.scrollHeight,Math.ceil(document.body.getBoundingClientRect().height))});` +
 	`const describe=()=>{const filled=!!document.querySelector(".ab-table,.ab-chart");say({csv:filled||!!document.querySelector("table"),filled,title:document.querySelector("h1,h2,h3,caption,figcaption")?.textContent.slice(0,100)})};` +
-	`addEventListener("DOMContentLoaded",()=>{new ResizeObserver(size).observe(document.body);size();describe()});addEventListener("load",describe);` +
-	`addEventListener("message",e=>{if(e.source!==parent||e.data!=="answer.tables")return;let left=4<<20;try{const tables=Array.from(document.querySelectorAll("table:not(.ab-table)"),t=>({name:(t.caption?.textContent||t.rows[0]?.cells[0]?.textContent||"").slice(0,128),rows:Array.from(t.rows,r=>Array.from(r.cells,c=>{const s=c.textContent;if((left-=s.length+8)<0)throw Error();return s}))}));parent.postMessage({abTables:1,tables},"*")}catch{parent.postMessage({abTables:1},"*")}});` +
+	`addEventListener("DOMContentLoaded",()=>{new ResizeObserver(size).observe(document.body);let pending=false;new MutationObserver(()=>{if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;size();describe()})}}).observe(document.body,{childList:true,subtree:true,characterData:true});size();describe()});addEventListener("load",describe);` +
+	`addEventListener("message",e=>{if(e.source!==parent||e.data!=="answer.tables")return;let left=4<<20;try{const tables=[];let heading="";for(const t of document.querySelectorAll("h1,h2,h3,h4,h5,h6,table,figure.ab-chart")){if(t.matches("h1,h2,h3,h4,h5,h6")){heading=t.textContent;continue}if(tables.length>=64)throw Error();const name=(t.querySelector("caption,figcaption")?.textContent||heading).slice(0,128);if(t.matches("figure.ab-chart,table.ab-table"))tables.push({name,filled:true});else tables.push({name,rows:Array.from(t.rows,r=>Array.from(r.cells,c=>{const s=c.textContent;if((left-=s.length+8)<0)throw Error();return s}))})}parent.postMessage({abTables:1,tables},"*")}catch{parent.postMessage({abTables:1},"*")}});` +
 	`addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a)return;e.preventDefault();if(e.isTrusted)say({open:a.href})},true)})()`
 
 var frameStyleOnce struct {

@@ -1,12 +1,12 @@
-import { registerMenu } from "./menu-behavior.js";
 import { delimitedRows } from "./tabular-values.js";
 
 function printAnswer(root) {
   if (document.querySelector(".printing-answer")) throw Error("busy");
   root.classList.add("printing-answer");
   const host = window.chrome?.webview;
+  const frame = root.querySelector("iframe.visualization-frame");
   if (!host) {
-    try { window.print(); } finally { root.classList.remove("printing-answer"); }
+    try { if (frame) window.open(frame.src, "_blank", "noopener,noreferrer"); else window.print(); } finally { root.classList.remove("printing-answer"); }
     return;
   }
   return new Promise((resolve,reject)=>{
@@ -20,7 +20,7 @@ function printAnswer(root) {
     const receive = e => { if (e.data?.data || e.data?.printFailed) finish(e.data.data); };
     const timer = setTimeout(()=>finish(null),30000);
     host.addEventListener("message",receive);
-    host.postMessage("answer.print");
+    host.postMessage(frame ? "answer.frame " + frame.src : "answer.print");
   });
 }
 
@@ -33,7 +33,7 @@ async function save(root,title,rows) {
     const picker = window.showSaveFilePicker?.bind(window);
     if (!rows && !window.chrome?.webview) return await printAnswer(root);
     const handle = picker && await picker({startIn:"downloads",suggestedName:name+"."+ext,types:[{description:ext.toUpperCase(),accept:{[mime]:["."+ext]}}]});
-    const blob = rows ? new Blob([delimitedRows(rows,",")],{type:mime}) : await printAnswer(root);
+    const blob = rows ? new Blob(["\uFEFF",delimitedRows(rows,",")],{type:mime}) : await printAnswer(root);
     if (handle) {
       const stream = await handle.createWritable();
       try {
@@ -65,23 +65,19 @@ function button(label) {
 }
 
 export function answerDownloads(root,api,source) {
-  const bar=document.createElement("div"), menu=document.createElement("div"), error=document.createElement("span");
+  const bar=document.createElement("div"), error=document.createElement("span");
   bar.className="answer-downloads";
-  menu.className="export-menu";
-  menu.hidden=true;
   error.className="export-error";
   error.setAttribute("role","status");
   const pdf=button("PDF"), csv=button("CSV");
-  bar.append(error,pdf,csv,menu);
+  bar.append(error,pdf,csv);
   const frame=root.querySelector("iframe.visualization-frame");
   const title=()=>frame?.dataset.title || root.querySelector("h1,h2,h3,p")?.textContent || "Answer";
   pdf.onclick=()=>save(root,title());
   const refresh=()=>{ csv.hidden=frame ? frame.dataset.csv!=="true" : !root.querySelector("table"); };
   frame?.addEventListener("export-ready",refresh);
   bar.refresh=refresh;
-  let popup;
   csv.onclick=async()=>{
-    if (!menu.hidden) return popup.close();
     error.textContent="";
     try {
       let tables;
@@ -89,27 +85,38 @@ export function answerDownloads(root,api,source) {
         csv.disabled=true;
         const plain=await frameTables(frame);
         const filled=frame.dataset.filled==="true" ? (await api("/api/message/export",{session_id:source.sessionID,entry_key:source.entryKey})).tables : [];
-        tables=[...plain,...filled];
-      } else tables=Array.from(root.querySelectorAll("table"),table=>({
-        name:table.caption?.textContent || table.rows[0]?.cells[0]?.textContent,
-        rows:Array.from(table.rows,r=>Array.from(r.cells,c=>c.textContent))
-      }));
+        let index=0;
+        tables=plain.map(slot=>{
+          if (!slot.filled) return slot;
+          const table=filled[index++];
+          return {name:table.name||slot.name,rows:table.rows};
+        });
+        if(index!==filled.length) throw Error("sections");
+      } else {
+        tables=[];
+        let heading="";
+        for(const element of root.querySelectorAll("h1,h2,h3,h4,h5,h6,table")){
+          if(element.tagName!=="TABLE"){heading=element.textContent;continue;}
+          tables.push({name:element.caption?.textContent||heading,rows:Array.from(element.rows,r=>Array.from(r.cells,c=>c.textContent))});
+        }
+      }
       if (!tables.length) throw Error("rows");
-      if (tables.length===1) return save(root,title(),tables[0].rows);
-      menu.replaceChildren();
-      tables.forEach(({name,rows},i)=>{
-        const b=document.createElement("button");
-        const label=name || rows[0].filter(Boolean).slice(0,3).join(", ").replaceAll("_"," ").slice(0,64) || "Table "+(i+1);
-        b.textContent=label+" · "+(rows.length-1)+(rows.length===2?" row":" rows");
-        b.onclick=()=>save(root,label,rows);
-        menu.append(b);
-      });
-      popup ||= registerMenu(menu,{anchor:csv,align:"end"});
-      popup.open();
+      return save(root,title(),combinedRows(tables));
     } catch { error.textContent="Full rows unavailable. Reopen the answer."; }
     finally {csv.disabled=false;}
   };
   return bar;
+}
+
+export function combinedRows(tables) {
+  if(tables.length===1) return tables[0].rows;
+  const result=[];
+  for(const [i,{name,rows}] of tables.entries()){
+    result.push([name || "Table "+(i+1)]);
+    for(const row of rows) result.push(row);
+    result.push([]);
+  }
+  return result;
 }
 
 // A frame may return only strings. Nothing it posts starts a save or supplies a path.
@@ -121,7 +128,9 @@ function frameTables(frame) {
       if (!Array.isArray(tables) || tables.length>64) return reject();
       let left=4<<20;
       for(const table of tables){
-        if(typeof table?.name!=="string" || table.name.length>128 || !Array.isArray(table.rows) || !table.rows.length) return reject();
+        if(typeof table?.name!=="string" || table.name.length>128) return reject();
+        if(table.filled===true) continue;
+        if(table.filled || !Array.isArray(table.rows) || !table.rows.length) return reject();
         for(const row of table.rows){
           if(!Array.isArray(row) || !row.length) return reject();
           for(const c of row) if(typeof c!=="string" || (left-=c.length+8)<0) return reject();

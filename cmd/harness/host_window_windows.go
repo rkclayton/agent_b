@@ -234,6 +234,7 @@ type hostWindow struct {
 	controllerHandler       *comHandler
 	printRequest, printDone *comHandler
 	printing                string
+	printer                 framePrinter
 	newWindowRequested      *comHandler
 	newWindowToken          int64
 
@@ -345,6 +346,9 @@ func (w *hostWindow) windowProcedure(hwnd, message, wParam, lParam uintptr) uint
 			w.probePage()
 			return 0
 		}
+	case wmClosePrinter:
+		w.printer.close()
+		return 0
 	case wmRecoverRenderer:
 		if w.watch.rendererExited {
 			w.reloadPage("renderer")
@@ -984,6 +988,8 @@ func (w *hostWindow) startWebView() error {
 			w.finish(fmt.Errorf("creating the WebView2 environment failed (0x%X)", uint32(errorCode)))
 			return 0
 		}
+		comCall(environment, 1)
+		w.printer.environment = environment
 		w.controllerHandler = newCOMHandler(func(errorCode uintptr, controller unsafe.Pointer) uintptr {
 			if errorCode != 0 || controller == nil {
 				w.finish(controllerError("creating the WebView2 controller", uint32(errorCode)))
@@ -1083,6 +1089,11 @@ func (w *hostWindow) finish(err error) {
 
 func (w *hostWindow) dispose() {
 	w.stopWatch()
+	w.printer.close()
+	if w.printer.environment != nil {
+		comRelease(w.printer.environment)
+		w.printer.environment = nil
+	}
 	webserver.SetWindowBrowserProcess(0)
 	if w.newWindowRequested != nil {
 		comCall(w.webview, 45, uintptr(w.newWindowToken)) // remove_NewWindowRequested
@@ -1123,6 +1134,9 @@ func (w *hostWindow) installAnswerPrinter() {
 	read := webViewString
 	failure, _ := syscall.UTF16PtrFromString("{\"printFailed\":true}")
 	finish := func(code uintptr, result unsafe.Pointer) uintptr {
+		if w.printer.controller != nil {
+			procPostMessage.Call(w.hwnd, wmClosePrinter, 0, 0)
+		}
 		target := w.printing
 		w.printing = ""
 		if target == "" || read(w.webview, 4) != target {
@@ -1136,7 +1150,9 @@ func (w *hostWindow) installAnswerPrinter() {
 	}
 	w.printDone = newCOMHandler(finish)
 	w.printRequest = newCOMHandler(func(_ uintptr, args unsafe.Pointer) uintptr {
-		if w.printing != "" || read(args, 5) != "answer.print" {
+		request := read(args, 5)
+		address, frame := strings.CutPrefix(request, "answer.frame ")
+		if w.printing != "" || w.printer.controller != nil || (request != "answer.print" && (!frame || !framePrintURL(origin, address))) {
 			return 0
 		}
 		source := read(args, 3)
@@ -1145,13 +1161,11 @@ func (w *hostWindow) installAnswerPrinter() {
 			return 0
 		}
 		w.printing = source
-		method, _ := syscall.UTF16PtrFromString("Page.printToPDF")
-		options, _ := syscall.UTF16PtrFromString("{\"printBackground\":true,\"preferCSSPageSize\":true}")
-		if hr := comCall(w.webview, 36, uintptr(unsafe.Pointer(method)), uintptr(unsafe.Pointer(options)), w.printDone.pointer()); int32(hr) < 0 {
-			finish(hr, nil)
+		if frame {
+			w.printFrame(address, finish)
+		} else {
+			w.printDocument(w.webview, finish)
 		}
-		runtime.KeepAlive(method)
-		runtime.KeepAlive(options)
 		return 0
 	})
 	var token int64

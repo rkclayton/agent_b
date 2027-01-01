@@ -54,9 +54,7 @@ type ExportTable struct {
 
 // Export reuses the frame parser, before drawing limits. Only the saved call selects sources.
 func Export(html string, source Source) ([]ExportTable, error) {
-	var inline []ExportTable
 	tables := []ExportTable{}
-	seen := map[[2]string]bool{}
 	remaining := 1 << 18
 	var unavailable bool
 	read := source.Rows
@@ -68,11 +66,6 @@ func Export(html string, source Source) ([]ExportTable, error) {
 		return table, err
 	}
 	source.Export = func(name, id, path string, t Table) {
-		key := [2]string{id, strings.TrimSpace(path)}
-		if id != "" && seen[key] {
-			return
-		}
-		seen[key] = true
 		remaining -= (len(t.Rows) + 1) * len(t.Fields)
 		if remaining < 0 || t.Total > len(t.Rows) || t.Partial {
 			unavailable = true
@@ -86,17 +79,10 @@ func Export(html string, source Source) ([]ExportTable, error) {
 			}
 			out.Rows = append(out.Rows, values)
 		}
-		if id == "" {
-			inline = append(inline, out)
-		} else {
-			tables = append(tables, out)
-		}
+		tables = append(tables, out)
 	}
 	if _, err := Build(html, source); err != nil || unavailable {
 		return nil, fmt.Errorf("full source rows unavailable")
-	}
-	if len(tables) == 0 && len(inline) > 0 {
-		return inline, nil
 	}
 	return tables, nil
 }

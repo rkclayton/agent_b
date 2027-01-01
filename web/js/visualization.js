@@ -44,6 +44,12 @@ function listen(view) {
     if (Number.isFinite(message.height) && message.height > 0) {
       const height = `${Math.min(Math.ceil(message.height), heightLimit)}px`;
       if (frame.style.height !== height) frame.style.height = height;
+      let note = frame.parentElement.querySelector(".frame-limit");
+      if (message.height > heightLimit && !note) {
+        note = make(view.document, "p", "Visualization cut off at 16,000 pixels.");
+        note.className = "frame-limit";
+        frame.after(note);
+      } else if (message.height <= heightLimit) note?.remove();
     }
     const link = typeof message.open === "string" ? openableLink(message.open) : "";
     if (link && view.navigator.userActivation?.isActive !== false) {

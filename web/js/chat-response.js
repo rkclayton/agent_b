@@ -147,7 +147,10 @@ export function renderResponse(session, entry) {
       view.finished.className = "chat-finished-answer";
     }
     const cards = responseSourceCards(view, finalBlock, session.id, entry.sources);
-    reconcileChildren(view.finished, [answer, cards].filter(Boolean));
+    const multipleTables = !active && answer.querySelectorAll("table").length > 1;
+    if (multipleTables) view.downloads ||= answerDownloads(view.finished, api);
+    reconcileChildren(view.finished, [multipleTables && view.downloads, answer, cards].filter(Boolean));
+    if (multipleTables) view.downloads.refresh();
     // a class, not :has(): that rule restyled the whole page on every streamed change (item 3ci)
     view.finished.classList.toggle("has-block", !!view.finished.querySelector("table,pre"));
     nodes.push(view.finished);

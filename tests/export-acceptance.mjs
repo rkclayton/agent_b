@@ -7,7 +7,7 @@ import {start} from "./ui-harness.mjs";
 import {removeTreeWithinAllowedRoots} from "../tools/removal-guard.mjs";
 import {auditLayoutSnapshot,collectLayoutSnapshot} from "./layout-gate.mjs";
 
-test("visualizations keep their PDF and CSV exports and plain answers have no download bar",async t=>{
+test("visualizations keep their PDF and CSV exports and multiple Markdown tables share one CSV",async t=>{
   const temp=await mkdtemp(join(tmpdir(),"export-"));
   const out=process.env.PROOF||temp;
   const app=process.env.AGENTB_APP||process.env.PROOF||".";
@@ -22,7 +22,7 @@ test("visualizations keep their PDF and CSV exports and plain answers have no do
     modelHandler:async (request,response,payload)=>{
       if(!payload.stream)return false;
       const calls=[data.slice(0,3).map((_,i)=>["read_file","source"+i,{path:"sample"+i+".json",visualization_only:true}]),[["visualization","summary",{html}]]][turn];
-      const delta=calls?{tool_calls:calls.map(([name,id,args],index)=>({index,id,type:"function",function:{name,arguments:JSON.stringify(args)}}))}:{content:turn===2?"Complete.":"# Totals\n\n|Group|Count|\n|---|---:|\n|A|1234|\n|B|29|"};
+      const delta=calls?{tool_calls:calls.map(([name,id,args],index)=>({index,id,type:"function",function:{name,arguments:JSON.stringify(args)}}))}:{content:turn===2?"Complete.":turn===4?"## First\n\n|A|B|\n|---|---|\n|1|2|\n\n## Last\n\n|C|D|\n|---|---|\n|3|4|":"# Totals\n\n|Group|Count|\n|---|---:|\n|A|1234|\n|B|29|"};
       turn++;
       response.writeHead(200,{"Content-Type":"text/event-stream"});
       response.end("data: "+JSON.stringify({choices:[{delta,finish_reason:calls?"tool_calls":"stop"}]})+"\n\ndata: [DONE]\n\n");
@@ -33,14 +33,21 @@ test("visualizations keep their PDF and CSV exports and plain answers have no do
   for(const [i,rows] of data.entries()) await writeFile(join(harness.initial.sessions[id].workspace_dir,"sample"+i+".json"),JSON.stringify(rows));
   const page=await harness.context.newPage();
   page.setDefaultTimeout(10000);
-  await page.exposeFunction("printFixture",async()=> (await page.pdf({printBackground:true,preferCSSPageSize:true,path:join(out,"answer.pdf")})).toString("base64"));
+  await page.exposeFunction("printFixture",async request=>{
+    assert.ok(request.startsWith("answer.frame "));
+    const print=await harness.context.newPage();
+    try {
+      await print.goto(request.slice("answer.frame ".length));
+      return (await print.pdf({printBackground:true,preferCSSPageSize:true,path:join(out,"answer.pdf")})).toString("base64");
+    } finally {await print.close();}
+  });
   await page.addInitScript(()=>{
     if(window!==top)return;
     localStorage.setItem("agentb.chat-list",'{"hidden":true}');
     window.saved=[];
     window.showSaveFilePicker=async options=>({createWritable:async()=>({async write(blob){saved.push([options.startIn,blob.type==="text/csv"?await blob.text():blob.size]);},async close(){}})});
     const host=new EventTarget();
-    host.postMessage=async()=>host.dispatchEvent(new MessageEvent("message",{data:{data:await window.printFixture()}}));
+    host.postMessage=async request=>host.dispatchEvent(new MessageEvent("message",{data:{data:await window.printFixture(request)}}));
     // The fixture sends the same print request to headless Chromium without opening a dialog.
     window.chrome.webview=host;
   });
@@ -63,21 +70,19 @@ test("visualizations keep their PDF and CSV exports and plain answers have no do
   await bar.getByText("PDF").click();
   assert.ok((await saved(0))[1]>1000);
   const csv=bar.getByText("CSV",{exact:true});
-  const expected=process.env.EXPORT_INPUT ? data : [data[3],...data.slice(0,3)];
-  for(const [i,rows] of expected.entries()){
-    await csv.click();
-    const choices=bar.locator(".export-menu button");
-    await choices.first().waitFor({timeout:3500});
-    assert.equal(await choices.count(),data.length);
-    if(!i) await page.screenshot({path:join(out,"choices.png")});
-    await choices.nth(i).click();
-    const [dir,text]=await saved(i+1);
-    assert.equal(dir,"downloads");
+  await csv.click();
+  const [dir,text]=await saved(1);
+  assert.equal(dir,"downloads");
+  assert.equal(await bar.locator(".export-menu").count(),0);
+  assert.equal(await page.evaluate(()=>saved.length),2);
+  const titles=["Groups","Sites","Inventory","Plain"];
+  const want=data.map((rows,i)=>{
     const fields=Object.keys(rows[0]).sort();
-    const want=[fields,...rows.map(row=>fields.map(key=>row[key]))].map(row=>row.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(",")+"\r\n").join("");
-    assert.ok(text===want,"all source fields and rows match");
-    console.log("source",i,rows.length,"rows match");
-  }
+    const all=[fields,...rows.map(row=>fields.map(key=>row[key]))];
+    if(data.length>1){all.unshift([titles[i]]);all.push([]);}
+    return all.map(row=>row.map(x=>'"'+String(x).replaceAll('"','""')+'"').join(",")+"\r\n").join("");
+  }).join("");
+  assert.equal(text,want,"one CSV in document order, including all result rows");
   const plain=page.locator(".chat-finished-answer");
   await plain.getByText("Complete.",{exact:true}).waitFor();
   assert.equal(await plain.locator(".answer-downloads").count(),0);
@@ -92,4 +97,11 @@ test("visualizations keep their PDF and CSV exports and plain answers have no do
     assert.deepEqual(auditLayoutSnapshot(snapshot),[],`plain answer at ${width} × ${height}`);
     await page.screenshot({path:join(out,"plain-"+width+".png")});
   }
+  await send("Show two tables");
+  const multi=plain.filter({hasText:"First"});
+  await multi.hover();
+  await multi.getByRole("button",{name:"CSV"}).click();
+  assert.equal((await saved(2))[1],'"First"\r\n"A","B"\r\n"1","2"\r\n\r\n"Last"\r\n"C","D"\r\n"3","4"\r\n\r\n');
+  assert.equal(await page.evaluate(()=>saved.length),3);
+  await page.screenshot({path:join(out,"multi.png")});
 });

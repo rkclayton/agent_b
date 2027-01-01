@@ -1671,8 +1671,6 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 :is(.chat-finished-answer,.chat-visualization):hover > .answer-downloads, .answer-downloads:is(:focus-within,:has(:popover-open),:has(.export-error:not(:empty))) { opacity:1; pointer-events:auto; }
 .answer-downloads button { display:inline-flex; gap:var(--s1); align-items:center; padding:var(--s1); font:var(--ct) var(--sans); min-height:24px; }
 .answer-downloads [hidden] { display:none; }
-.export-menu { background:var(--well); color:var(--ink); padding:var(--s1); max-width:min(320px,90vw); max-height:50vh; }
-.export-menu button { display:block; text-align:left; width:100%; overflow-wrap:anywhere; }
 .export-error { color:var(--alarm); font:var(--ct) var(--sans); }
 @media (hover:none) { .answer-downloads { opacity:1; pointer-events:auto; } }
 @media print {

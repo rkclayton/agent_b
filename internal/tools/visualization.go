@@ -40,6 +40,8 @@ Theme colours: --ink, --soft, --mute, --signal, --trace, --alarm, --blue, --beze
 Use earlier JSON result IDs and path="a.b" for nested rows. Use HTML <table> for inline records and put inline numbers inside charts:
 <ab-chart kind="bar">Maine Coon: 24
 Ragdoll: 18</ab-chart>
+<ab-chart kind="line">Coffee: 14 Bugs: 3
+Coffee: 19 Bugs: 6</ab-chart>
 Use short chart labels and tables for long labels.
 <ab-steps from="todo"></ab-steps> or write lines "done: …", "now: …", "next: …".
 <ab-diagram>A -> B : label</ab-diagram> takes one arrow per line. <ab-icon name="server"/> draws a bundled diagram symbol. The image tool's symbols option lists the names.`

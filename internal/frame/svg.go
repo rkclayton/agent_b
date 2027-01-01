@@ -443,11 +443,36 @@ func (w *writer) diagram(body string) {
 	w.say("Diagram: " + strings.Join(said, "; ") + ".")
 }
 
+func edgeLines(label string) []string {
+	r := []rune(label)
+	if len(r) <= 12 {
+		return []string{label}
+	}
+	mid := len(r) / 2
+	for d := 0; d < mid; d++ {
+		for _, i := range []int{mid - d, mid + d} {
+			if r[i] == ' ' {
+				return []string{string(r[:i]), string(r[i+1:])}
+			}
+		}
+	}
+	return []string{string(r[:mid]), string(r[mid:])}
+}
+
 func diagramSVG(names []string, edges []edge, depth []int, columns map[int][]int, deepest, tallest int, down bool) string {
 	const boxW, boxH = 112.0, 40.0
 	gapA, gapB := 84.0, 24.0 // along the flow, across it
 	if down {
 		gapA, gapB = 48, 16
+	}
+	labelWidth := 0.0
+	for _, e := range edges {
+		for _, line := range edgeLines(e.label) {
+			labelWidth = max(labelWidth, 8*float64(len([]rune(line))))
+		}
+	}
+	if !down {
+		gapA = max(gapA, labelWidth+16)
 	}
 	type pos struct{ x, y float64 }
 	place := make([]pos, len(names))
@@ -478,7 +503,7 @@ func diagramSVG(names []string, edges []edge, depth []int, columns map[int][]int
 	for _, e := range edges {
 		if depth[e.to]-depth[e.from] != 1 {
 			room = (boxH*1.2+24)/2 - boxH/2 + 22
-			side = max(side, 14+6+7*float64(len([]rune(short(e.label, 18))))+8)
+			side = 32
 		}
 	}
 	width, height := 16+float64(deepest+1)*(boxW+gapA)-gapA, 36+span+room
@@ -487,8 +512,16 @@ func diagramSVG(names []string, edges []edge, depth []int, columns map[int][]int
 		width, height = 16+span+side, 16+float64(deepest+1)*(boxH+gapA)-gapA
 		class = "ab-dv"
 	}
+	left, top := 0.0, 0.0
+	if down {
+		left = side + labelWidth/2
+		width += left + labelWidth + 10
+	} else {
+		top = room
+		height += top
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, `<svg class="ab-svg %s" viewBox="0 0 %s %s" style="max-width:%spx" role="img" aria-label="diagram">`, class, num(width), num(height), num(width))
+	fmt.Fprintf(&b, `<svg class="ab-svg %s" viewBox="-%s -%s %s %s" style="max-width:%spx" role="img" aria-label="diagram">`, class, num(left), num(top), num(width), num(height), num(width))
 	b.WriteString(`<defs><marker id="` + class + `-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="ab-arrowhead" d="M0 0L10 5L0 10z"/></marker></defs>`)
 	b.WriteString(`<g class="ab-edges">`)
 	var texts strings.Builder
@@ -531,19 +564,35 @@ func diagramSVG(names []string, edges []edge, depth []int, columns map[int][]int
 			fmt.Fprintf(&b, `<path d="M%s %sL%s %s" marker-end="url(#%s-ar)"/>`, num(x0), num(y0), num(x1-0.5), num(y1), class)
 		}
 		if e.label != "" {
+			lines := edgeLines(e.label)
+			lx, ly := mx, my-5
+			steps := depth[e.to] - depth[e.from]
 			if down {
-				lx := x0 + 6
-				if depth[e.to]-depth[e.from] != 1 {
-					lx = (x0+x1)/2 + (mx-(x0+x1)/2)/2 + 6 // beside the bend's outermost point
+				lx, ly = (x0+x1)/2+6, my+4
+				if steps != 1 {
+					lx = ((x0+x1)/2+mx)/2 + 6
 				}
-				fmt.Fprintf(&texts, `<text x="%s" y="%s" text-anchor="start">%s</text>`, num(lx), num(my+4), esc(short(e.label, 18)))
-			} else if steps := depth[e.to] - depth[e.from]; steps > 1 {
-				fmt.Fprintf(&texts, `<text x="%s" y="%s">%s</text>`, num(mx), num((y0+my)/2+14), esc(short(e.label, 18)))
-			} else if steps < 1 {
-				fmt.Fprintf(&texts, `<text x="%s" y="%s">%s</text>`, num(mx), num((y0+my)/2-6), esc(short(e.label, 18)))
+				ly -= float64(len(lines)-1) * 7
+			} else if steps != 1 {
+				ly = ((y0+y1)/2 + my) / 2
+				if steps > 1 {
+					ly += 14
+				} else {
+					ly -= 6 + 14*float64(len(lines)-1)
+				}
 			} else {
-				fmt.Fprintf(&texts, `<text x="%s" y="%s">%s</text>`, num(mx), num(my-4), esc(short(e.label, 18)))
+				ly -= 14 * float64(len(lines)-1)
 			}
+			if down {
+				fmt.Fprintf(&texts, `<text text-anchor="start" x="%s" y="%s">`, num(lx), num(ly))
+			} else {
+				fmt.Fprintf(&texts, `<text x="%s" y="%s">`, num(lx), num(ly))
+			}
+			texts.WriteString(esc(lines[0]))
+			if len(lines) > 1 {
+				fmt.Fprintf(&texts, `<tspan x="%s" dy="14"> %s</tspan>`, num(lx), esc(lines[1]))
+			}
+			texts.WriteString("</text>")
 		}
 	}
 	b.WriteString(`</g><g class="ab-box">`)

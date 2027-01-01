@@ -722,11 +722,7 @@ func projectRunStarted(next Snapshot, record Record, data map[string]any) Snapsh
 	next.Run.LastStopDetail = ""
 	next.Run.LastRunID = ""
 	next.Run.ResultLabel = ""
-	next.QueuedMessages = max(0, next.QueuedMessages-1)
-	// The run that starts takes its own message out of the queue. Removing it by
-	// id rather than from the front keeps the two in step even when a run starts
-	// out of order.
-	next.QueuedMessageIDs = withoutQueuedID(next.QueuedMessageIDs, stringValue(data["user_message_id"]))
+	next.takeQueuedID(stringValue(data["user_message_id"]))
 	next.Activity.DispatchAlarm = false
 	return next
 }
@@ -1140,12 +1136,18 @@ func projectMessageRemoved(next Snapshot, data map[string]any) Snapshot {
 	return next
 }
 
-func projectMessageQueued(next Snapshot, data map[string]any) Snapshot {
+func projectMessageQueued(next Snapshot, runID string, data map[string]any) Snapshot {
 	position := intValue(data["position"])
 	if position == 0 {
-		next.QueuedMessages = max(0, next.QueuedMessages-1)
-		next.QueuedMessageIDs = withoutQueuedID(next.QueuedMessageIDs, stringValue(data["message_id"]))
+		next.takeQueuedID(stringValue(data["message_id"]))
 		return next
+	}
+	// A new pending queue starts at one. Older journals can omit the
+	// previous delivery after a history replacement. A run-scoped return
+	// to the composer uses its own transient position and is not a reset.
+	if runID == "" && position == 1 && stringValue(data["message_id"]) != "" {
+		next.QueuedMessages = 0
+		next.QueuedMessageIDs = nil
 	}
 	next.QueuedMessages++
 	// the id, so a restart can rebuild the queue and not just

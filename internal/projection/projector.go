@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -532,7 +533,7 @@ func nextState(previous Snapshot, record Record, live bool) (Snapshot, error) {
 	case events.MessageRemoved:
 		next = projectMessageRemoved(next, data)
 	case events.MessageQueued:
-		next = projectMessageQueued(next, data)
+		next = projectMessageQueued(next, record.Event.RunID, data)
 	case events.BudgetEvent:
 		var err error
 		if next, err = projectBudgetEvent(next, previous, record); err != nil {
@@ -1242,28 +1243,23 @@ func cloneMessages(values []events.Message) []events.Message {
 	return append([]events.Message(nil), values...)
 }
 
-// withoutQueuedID drops one id from the queue, or the first entry when the event
+// takeQueuedID drops one id from the queue, or the first entry when the event
 // named none - an older journal, where the position was only ever a count.
-func withoutQueuedID(ids []string, id string) []string {
-	if len(ids) == 0 {
-		return nil
-	}
-	if id == "" {
-		return append([]string(nil), ids[1:]...)
-	}
-	result := make([]string, 0, len(ids))
-	removed := false
-	for _, one := range ids {
-		if !removed && one == id {
-			removed = true
-			continue
+func (next *Snapshot) takeQueuedID(id string) {
+	ids := next.QueuedMessageIDs
+	if len(ids) > 0 {
+		at := 0
+		if id != "" {
+			at = slices.Index(ids, id)
+			// Delivery may have already been recorded with position zero.
+			if at < 0 {
+				return
+			}
 		}
-		result = append(result, one)
+		kept := make([]string, 0, len(ids)-1)
+		next.QueuedMessageIDs = append(append(kept, ids[:at]...), ids[at+1:]...)
 	}
-	if !removed {
-		return append([]string(nil), ids[1:]...)
-	}
-	return result
+	next.QueuedMessages = max(0, next.QueuedMessages-1)
 }
 
 func cloneTools(values []Tool) []Tool { return append([]Tool(nil), values...) }

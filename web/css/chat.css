@@ -1481,6 +1481,18 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-turn-end { position:absolute; top:100%; left:0; right:0; z-index:1; display:flex; align-items:center; gap:var(--s2); white-space:nowrap; overflow-x:auto; line-height:var(--lead-tight); color:var(--mute); font-size:calc(var(--ct) * .9); opacity:0; }
 .chat-turn-end .chat-response-actions { flex-wrap:nowrap; flex:none; }
 .chat-turn-end .chat-response-actions .chat-response-action { height:var(--turn); min-height:0; }
+@container (max-width: 420px) {
+  .chat-log .chat-response .chat-turn-end {
+    position:static;
+    flex-wrap:wrap;
+    white-space:normal;
+    overflow:visible;
+    overflow-wrap:anywhere;
+    max-height:none;
+    row-gap:0;
+  }
+  .chat-log .chat-turn-end .chat-response-actions { flex:0 1 auto; flex-wrap:wrap; }
+}
 .chat-response:has(+ .chat-stop) .chat-turn-end { max-height:var(--step); line-height:var(--step); }
 .chat-response:has(+ .chat-stop) .chat-response-actions .chat-response-action { height:var(--step); }
 .chat-response:hover .chat-turn-end, .chat-turn-end:focus-within { opacity: 1; }

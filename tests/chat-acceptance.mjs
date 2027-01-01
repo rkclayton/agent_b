@@ -1047,8 +1047,9 @@ if (journeyName === "scheduled-work") {
   const robot = ownerRow.getByRole("button", {name:/^1 schedule,/}), more=ownerRow.locator(".chat-list-more");
   assert.equal(await robot.locator("svg path").getAttribute("d"), "M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM12 7.5V12l3 2");
   const scheduledIcon = page.getByRole("button", { name: "Scheduled chats" }).locator(".chat-list-action-icon");
-  assert.equal(await scheduledIcon.locator("circle").count(), 2);
-  assert.equal(await scheduledIcon.locator(".folder-icon-line").getAttribute("d"), "M11 8.3v4.7l3 1.9");
+  assert.equal(await scheduledIcon.locator("circle").count(), 1);
+  assert.deepEqual(await scheduledIcon.locator("circle.folder-icon-front").evaluate(circle => ["cx","cy","r"].map(key=>circle.getAttribute(key))), ["10","10","7.5"]);
+  assert.equal(await scheduledIcon.locator(".folder-icon-line").getAttribute("d"), "M10 5.75V10l2.75 1.75");
   const previous=page.viewportSize();
   for(const [width,height] of [[304,254],[1280,860],[1920,1080]]){
     await page.setViewportSize({width,height});
@@ -1441,6 +1442,13 @@ if (realModel) {
 				return { left: box.left, right: box.right, width: innerWidth, cardHorizontal: node.scrollWidth > node.clientWidth + 1, horizontal };
 			});
 			assert.ok(layout.left >= 0 && layout.right <= layout.width + 1 && !layout.cardHorizontal && layout.horizontal.length === 0, JSON.stringify({ size, layout }));
+			if (size.width === 304) {
+				const edge = page.locator('[aria-label="Collapse chats"]');
+				const open = await edge.isVisible();
+				if (open) await edge.press("Enter");
+				await captureWithMasks(page, join(args.evidence, "captures", "skill-replace-card-304.png"));
+				if (open) await page.locator('[aria-label="Show chats"]').press("Enter");
+			}
 		}
 		await page.setViewportSize({ width: 1280, height: 860 });
 		await captureWithMasks(page, join(args.evidence, "captures", "skill-replace-card.png"));

@@ -822,12 +822,15 @@ func (s *Scheduler) deliverPendingLocked(sessionID string) []queuedRun {
 	}
 	moved := waiting[0].s.MoveMessagesToEnd(ids)
 	waiting[0].s.SetQueuedMessages(0)
+	waiting[0].s.SetQueuedMessageIDs(nil)
 	for _, message := range moved {
 		s.bus.Publish(events.New(events.MessageRemoved, sessionID, "", map[string]any{"id": message.ID, "reason": "queued_delivery"}))
 		s.bus.Publish(events.New(events.MessageAppended, sessionID, "", map[string]any{"message": message}))
-		s.bus.Publish(events.New(events.MessageQueued, sessionID, "", map[string]any{"message_id": message.ID, "position": 0}))
 	}
+	// The queue owns delivery. History replacement can leave a pending ID
+	// out of moved, but it still needs a durable acknowledgement.
 	for index := range waiting {
+		s.bus.Publish(events.New(events.MessageQueued, sessionID, "", map[string]any{"message_id": waiting[index].userMessageID, "position": 0}))
 		waiting[index].userMessage = events.Message{}
 	}
 	return waiting

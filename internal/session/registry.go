@@ -1284,6 +1284,7 @@ func (r *Registry) ApplyAgentBinding(agentID string) error {
 
 // RefreshAgentProfile applies a profile edit to idle chats on their saved model.
 func (r *Registry) RefreshAgentProfile(agentID string) error {
+	r.RefreshDisplayNames()
 	return r.applyAgentProfile(agentID, true)
 }
 
@@ -1668,7 +1669,39 @@ func initialBudget(connection *config.Connection) events.Budget {
 	}
 }
 
+// RefreshDisplayNames updates the two labels independently of profile binding.
+// A running chat keeps its tools, prompt and selected model. The owner check
+// prevents a replacement agent with the same slug from claiming old history.
+func (r *Registry) RefreshDisplayNames() {
+	cfg := r.config()
+	for _, item := range r.List() {
+		item.mu.Lock()
+		if item.Closed || item.ReadOnlyHistory {
+			item.mu.Unlock()
+			continue
+		}
+		var changed map[string]any
+		if a, ok := cfg.Agent(item.AgentID); ok && (item.OwnerID == "" || a.OwnerID == item.OwnerID) && a.Name != item.AgentName {
+			item.AgentName = a.Name
+			changed = map[string]any{"agent_name": a.Name}
+		}
+		if c, ok := cfg.Connection(item.ConnectionID); ok && c.Label != item.BConnection {
+			item.BConnection = c.Label
+			if changed == nil {
+				changed = make(map[string]any)
+			}
+			changed["b_connection"] = c.Label
+		}
+		item.mu.Unlock()
+		if changed != nil {
+			changed["session_id"] = item.ID
+			r.bus.Publish(events.New(events.SessionUpdated, item.ID, "", changed))
+		}
+	}
+}
+
 func (r *Registry) RefreshRunnable() {
+	r.RefreshDisplayNames()
 	for _, item := range r.List() {
 		ok, reason := r.ConnectionRunnable(item.ConnectionID)
 		item.SetRunnable(ok, reason)

@@ -436,6 +436,10 @@ function createShell(options = {}) {
   }
   subscribe((_state, event) => {
     if (store.replay || !["snapshot", "config.changed"].includes(event.type)) return;
+    if (!connectionMenu.hidden) {
+      renderConnectionMenu();
+      revealMenu(connectionMenu, sessionHeading);
+    }
     if (remoteWindow || desktopEnabled()) void refreshDesktopMachines().then(() => render(false)).catch(() => {});
   });
   function renderConnectionMenu() {

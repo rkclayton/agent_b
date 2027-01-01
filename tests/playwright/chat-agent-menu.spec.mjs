@@ -110,6 +110,13 @@ test("the chat's menu is one list of agents 358", async () => {
     await open();
     await menu.locator(".shell-connection-choice", { hasText: "Reviewer" }).click();
     await expect.poll(async () => (await harness.getState()).sessions[chat.id]?.agent_id, { timeout: 10_000 }).toBe("reviewer");
+    await open();
+    await page.evaluate(async () => {
+      const { api } = await import("/static/js/bus.js");
+      await api("/api/agents", { action: "update", id: "reviewer", name: "Editor" });
+    });
+    await expect(page.locator("#chat-agent-choice .chat-agent-choice-name")).toHaveText("Editor");
+    await expect(menu.locator(".shell-connection-choice.selected:not([data-model]) .shell-agent-name")).toHaveText("Editor");
   } finally {
     await harness.stop();
   }

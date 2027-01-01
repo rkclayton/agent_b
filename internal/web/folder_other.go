@@ -13,4 +13,5 @@ func nativeFolderPicker(context.Context, string) (string, error) {
 
 func osVersion() string { return "other" }
 
-func totalRAM() int64 { return 0 }
+func totalRAM() int64     { return 0 }
+func speechMemory() int64 { return 0 }

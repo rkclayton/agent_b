@@ -351,7 +351,10 @@ func (s *Server) kokoroSpeak(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	var input struct{ Text, Voice, End string }
+	var input struct {
+		Text, Voice, End string
+		Following        []kokoro.Chunk
+	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&input) != nil || len(input.Text) > 4000 || strings.TrimSpace(input.Text) == "" {
 		http.Error(w, "Kokoro reads up to 4,000 bytes at a time.", 400)
 		return
@@ -376,6 +379,9 @@ func (s *Server) kokoroSpeak(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.prepare(root, true)
+	if len(input.Following) > 0 && p.stream(r.Context(), w, input.Text, input.End, input.Voice, input.Following) {
+		return
+	}
 	if p.read(ctx, w, input.Text, input.End, input.Voice) {
 		return
 	}

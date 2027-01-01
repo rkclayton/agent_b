@@ -211,7 +211,9 @@ func osVersion() string {
 }
 
 // totalRAM is the installed memory, from GlobalMemoryStatusEx.
-func totalRAM() int64 {
+func totalRAM() int64     { total, _ := physicalMemory(); return total }
+func speechMemory() int64 { _, free := physicalMemory(); return free }
+func physicalMemory() (int64, int64) {
 	var status struct {
 		Length, MemoryLoad                                 uint32
 		TotalPhys, AvailPhys, TotalPageFile, AvailPageFile uint64
@@ -220,7 +222,7 @@ func totalRAM() int64 {
 	status.Length = uint32(unsafe.Sizeof(status))
 	proc := windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalMemoryStatusEx")
 	if ok, _, _ := proc.Call(uintptr(unsafe.Pointer(&status))); ok == 0 {
-		return 0
+		return 0, 0
 	}
-	return int64(status.TotalPhys)
+	return int64(status.TotalPhys), int64(status.AvailPhys)
 }

@@ -215,6 +215,7 @@ type Chat struct {
 	Typeface       string `json:"typeface,omitempty"`
 	TextColor      string `json:"text_color,omitempty"`
 	ReadAloudVoice string `json:"read_aloud_voice,omitempty"`
+	ReadAloudSpeed string `json:"read_aloud_speed,omitempty"`
 }
 
 var ChatTextColors = []string{"default", "white", "red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"}

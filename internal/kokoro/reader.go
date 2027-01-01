@@ -116,9 +116,13 @@ func (r *Reader) Render(ctx context.Context, p Piece, voice string) ([]float32, 
 }
 
 func (r *Reader) WAV(ctx context.Context, text, end, voice string, limit int) ([]byte, error) {
+	return encodePieces(r.Pieces(text, end), limit, func(p Piece) ([]float32, error) { return r.Render(ctx, p, voice) })
+}
+
+func encodePieces(pieces []Piece, limit int, render func(Piece) ([]float32, error)) ([]byte, error) {
 	pcm := make([]byte, 44)
-	for _, p := range r.Pieces(text, end) {
-		data, err := r.Render(ctx, p, voice)
+	for _, p := range pieces {
+		data, err := render(p)
 		if err != nil {
 			return nil, err
 		}

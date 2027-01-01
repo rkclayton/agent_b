@@ -94,10 +94,11 @@ export function reduce(event) {
     store.selection.session_id = mine && chosen.closed ? selected : store.active;
     persistSelection();
     speech.configureKokoro(
-      (body, signal) => api("/api/speech/kokoro/speak", body, "POST", { signal, audio: true }),
+      (body, signal) => api("/api/speech/kokoro/speak", body, "POST", { signal, audio: "stream" }),
       () => { void api("/api/speech/kokoro?action=warm").catch(() => {}); },
+      true,
     );
-    speech.selectVoice(store.config.chat?.read_aloud_voice);
+    speech.selectVoice(store.config.chat?.read_aloud_voice, store.config.chat?.read_aloud_speed);
     applyBackground(store.config.background_color);
     notify(event);
     loadSelectedHistory(store.sessions[store.selection.session_id]);
@@ -170,7 +171,7 @@ export function reduce(event) {
     default: return;
   }
   if (event.type === "config.changed") {
-    speech.selectVoice(store.config.chat?.read_aloud_voice);
+    speech.selectVoice(store.config.chat?.read_aloud_voice, store.config.chat?.read_aloud_speed);
     applyBackground(store.config.background_color);
   }
   notify(event);
@@ -521,6 +522,7 @@ export async function api(path, body, method = "POST", requestOptions = {}) {
   let response;
   try { response = await fetch(windowPath(path), options); }
   finally { navigationStateFetchEnded(sample); }
+  if (audio === "stream" && response.ok && response.headers.get("Content-Type")?.startsWith("application/x-ndjson")) return response.body;
   if (audio && response.ok) return response.arrayBuffer();
   if (audio) {
     const error = new Error((await response.text()).trim());

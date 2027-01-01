@@ -123,6 +123,11 @@ func (c Config) validateBasics() error {
 	if _, ok := ChatTextPixels(c.Chat.TextSize); !ok {
 		return fmt.Errorf("chat.text_size: must be a whole number from 9 to 32")
 	}
+	switch c.Chat.ReadAloudSpeed {
+	case "", "0.75", "1", "1.25", "1.5", "1.75", "2":
+	default:
+		return fmt.Errorf("chat.read_aloud_speed: %q is not offered", c.Chat.ReadAloudSpeed)
+	}
 	if c.Chat.TextColor != "" && !allowed(c.Chat.TextColor, ChatTextColors) {
 		return fmt.Errorf("chat.text_color: %q is not offered", c.Chat.TextColor)
 	}

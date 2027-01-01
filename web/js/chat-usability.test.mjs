@@ -356,13 +356,14 @@ test("a repeated entry key is drawn as its own row, not moved", async () => {
 const chatsPage = await readFile(new URL("./settings-chats.js", import.meta.url), "utf8").then((t) => t.replace(/\r\n/g, "\n"));
 const configGo = await readFile(new URL("../../internal/config/config.go", import.meta.url), "utf8").then((t) => t.replace(/\r\n/g, "\n"));
 
-test("Chats offers the four reading controls including local speech", () => {
+test("Chats offers five reading controls including local speech speed", () => {
   assert.match(chatsPage, /type="number" min="9" max="32" step="1" data-path="chat\.text_size"/);
   assert.match(chatsPage, /context\.menuSetting\("chat\.typeface", "Typeface"/);
   assert.match(chatsPage, /context\.menuSetting\("chat\.text_color", "Text colour"/);
   assert.equal([...chatsPage.matchAll(/data-path="chat\.[a-z_]+"/g)].length, 1);
   assert.match(chatsPage, /context\.menuSetting\("chat\.read_aloud_voice", "Read-aloud voice"/);
-  assert.equal([...chatsPage.matchAll(/context\.menuSetting\("chat\./g)].length, 3);
+  assert.match(chatsPage, /\$\{voiceSetting\(context\)\}\s+\$\{context\.menuSetting\("chat\.read_aloud_speed", "Read-aloud speed"/);
+  assert.equal([...chatsPage.matchAll(/context\.menuSetting\("chat\./g)].length, 4);
 });
 
 // (c): the operator asked for the dyslexia face to be listed like any other --

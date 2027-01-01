@@ -1,3 +1,4 @@
+import { speechSpeeds } from "./speech-speed.js";
 import { speech } from "./response-actions.js";
 import { patternGroup } from "./settings-pattern.js";
 
@@ -68,6 +69,7 @@ export function renderChatsPage(context) {
     ${context.field("chat.text_size", "Text size", `<input class="setting-input number" type="number" min="9" max="32" step="1" data-path="chat.text_size" data-kind="number" value="${context.attr(context.currentValue("chat.text_size", size))}">`)}
     ${context.menuSetting("chat.typeface", "Typeface", faces, chosen, "font-menu")}
     ${voiceSetting(context)}
+    ${context.menuSetting("chat.read_aloud_speed", "Read-aloud speed", speechSpeeds.map(value => ({ value, label: value === "1" ? "Normal" : value + "×" })), chat.read_aloud_speed || "1", "speech-speed-menu")}
     ${context.store.headless ? "" : kokoroControls(context)}
     ${context.menuSetting("chat.text_color", "Text colour", colors, chat.text_color || "default", "colour-menu")}
     `) + patternGroup("Window", context.menuSetting("background_color", "Background colour", BACKGROUND_COLORS.map(([value,label,color])=>({value,label,color})), context.store.config.background_color || "graphite", "colour-menu"));

@@ -1,3 +1,5 @@
+import { speechBuffer, speechRate, speechClips } from "./speech-speed.js";
+
 const icons = {
   copy: '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="5" width="8" height="9" rx="1"/><path d="M3 11V3a1 1 0 0 1 1-1h6"/></svg>',
   speak: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6h2l3-3v10L5 10H3z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.5 3.5a6 6 0 0 1 0 9"/></svg>',
@@ -173,7 +175,7 @@ export function createSpeech(platform = globalThis) {
   let speaking = null;
   let startTimer;
   let localRun;
-  let synthesize, warm;
+  let synthesize, warm, streaming;
   const listeners = new Set();
   const notify = (failedID, reason) => { for (const listener of listeners) listener(speaking, failedID, reason); };
   const stop = () => {
@@ -186,15 +188,16 @@ export function createSpeech(platform = globalThis) {
     localRun = null;
     if (was !== null) notify();
   };
-  let selected = "";
-  const selectVoice = name => {
+  let selected = "", speed = 1;
+  const selectVoice = (name, rate) => {
+    speed = speechRate(rate);
     const next = name || "";
     if (next === selected) return;
     selected = next;
     if (selected.startsWith("kokoro:")) warm?.();
   };
   const localVoices = () => (synth?.getVoices?.() || []).filter(voice => voice.localService);
-  const speakKokoro = (id, text, voice) => {
+  const speakKokoro = (id, text, voice, playbackSpeed) => {
     if (!synthesize || !platform.AudioContext) return false;
     const controller = new AbortController();
     const { signal } = controller;
@@ -206,15 +209,19 @@ export function createSpeech(platform = globalThis) {
       try {
         await audio.resume();
         const chunks = shapedChunks(text);
+        const clips = speechClips(chunks, voice, synthesize, signal, streaming);
         const queue = [];
         let index = 0;
         const started = performance.now();
         const enqueue = () => {
           if (index >= chunks.length) return;
-          const piece = chunks[index++];
+          index++;
           queue.push(Promise.resolve(queue.at(-1)).then(async previous => {
             if (signal.aborted || previous?.error) return previous || {};
-            return {buffer: await audio.decodeAudioData(await synthesize({ ...piece, voice }, signal))};
+            const {wav, streamed} = (await clips.next()).value;
+            const decoded = await audio.decodeAudioData(wav);
+            if (signal.aborted) return {};
+            return {buffer: speechBuffer(audio, decoded, playbackSpeed), streamed};
           }).catch(error => ({error})));
         };
         enqueue();
@@ -222,12 +229,32 @@ export function createSpeech(platform = globalThis) {
         const first = await queue[0];
         if (signal.aborted) return;
         if (first.error) throw first.error;
-        // Slow voice hosts need a starting reserve. Faster ones can speak the
-        // first piece while the next is being synthesized.
-        const rate = first.buffer.duration * 1000 / Math.max(1, performance.now() - started);
-        const reserve = rate >= 1 ? 1 : 5 + Number(rate < .25);
-        while (queue.length < Math.min(reserve, chunks.length)) enqueue();
-        if (reserve > 1) await queue.at(-1);
+        // Estimate how much more sound the host can make while this
+        // reserve plays. Duration already reflects the chosen speed.
+        // The first piece alone is enough on a fast host.
+        let seconds = first.buffer.duration;
+        let streamReserve;
+        let bytes = (first.buffer.length || 0) * Float32Array.BYTES_PER_ELEMENT;
+        while (index < chunks.length && index < 32 && bytes < 24 * 1024 * 1024) {
+          const made = Math.max(.001, (performance.now() - started) / 1000);
+          const throughput = seconds / made;
+          const remaining = chunks.length - index;
+          if (throughput >= 1.25) break;
+          if (first.streamed) {
+            // Several clips arrive together. Estimate from a full opening
+            // group, leaving room for another group to finish out of order.
+            if (index >= 7) {
+              streamReserve ??= Math.ceil(chunks.length * (1 - .9 * throughput)) + 1;
+              if (index >= streamReserve) break;
+            }
+          } else if (index >= 3 && seconds >= (remaining + 1) * made / index * 1.2) break;
+          enqueue();
+          const item = await queue.at(-1);
+          if (signal.aborted) return;
+          if (item.error) throw item.error;
+          seconds += item.buffer.duration;
+          bytes += (item.buffer.length || 0) * Float32Array.BYTES_PER_ELEMENT;
+        }
         let previous, playAt = 0;
         while (queue.length) {
           const item = await queue.shift();
@@ -260,6 +287,7 @@ export function createSpeech(platform = globalThis) {
           notify(id, error.message || "Kokoro playback failed.");
         }
       } finally {
+        controller.abort();
         void audio.close();
         if (localRun === controller) {
           localRun = null;
@@ -273,7 +301,7 @@ export function createSpeech(platform = globalThis) {
   const speak = (id, text, name = selected) => {
     stop();
     if (!String(text || "").trim()) return false;
-    if (name?.startsWith("kokoro:")) return speakKokoro(id, String(text), name.slice(7));
+    if (name?.startsWith("kokoro:")) return speakKokoro(id, String(text), name.slice(7), speed);
     if (!available) return false;
     const voices = localVoices();
     const local = (name && voices.find(voice => voice.name === name)) ||
@@ -285,6 +313,7 @@ export function createSpeech(platform = globalThis) {
     const mine = token;
     const utterance = new Utterance(String(text));
     utterance.voice = local;
+    utterance.rate = speed;
     const finished = (reason) => {
       if (mine !== token) return;
       token++;
@@ -311,7 +340,7 @@ export function createSpeech(platform = globalThis) {
     }
     return true;
   };
-  return { available, usesKokoro: () => selected.startsWith("kokoro:"), configureKokoro: (fn, prewarm) => { synthesize = fn; warm = prewarm; }, selectVoice, localVoices, speak, stop, speakingID: () => speaking, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
+  return { available, usesKokoro: () => selected.startsWith("kokoro:"), configureKokoro: (fn, prewarm, stream = false) => { synthesize = fn; warm = prewarm; streaming = stream; }, selectVoice, localVoices, speak, stop, speakingID: () => speaking, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
 }
 
 export const speech = createSpeech();

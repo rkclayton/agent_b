@@ -653,8 +653,11 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 	if s.projector == nil || s.writers == nil {
 		return s.appProblem(request.ID, http.StatusNotFound, "chat not found")
 	}
-	current, source, found := s.openChatTimed(sessionID, "phone")
-	if !found {
+	current, source, status := s.openChatTimed(sessionID, "phone", phoneOpen)
+	if status == "error" {
+		return s.appProblem(request.ID, http.StatusInternalServerError, "could not read chat history")
+	}
+	if status != "ok" {
 		return s.appProblem(request.ID, http.StatusNotFound, "chat not found")
 	}
 	var have *projection.Cursor

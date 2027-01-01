@@ -95,6 +95,9 @@ func StatusSlice[T any](values []T, sanitize func(T) (T, bool)) ([]T, bool) {
 }
 
 func StatusSnapshot(view projection.Snapshot) projection.Snapshot {
+	if view.HistoryTotal == 0 && view.Chat == nil {
+		view.Chat = []projection.ChatEntry{}
+	}
 	view.Run, _ = RunView(view.Run)
 	if view.ModelBusy != nil {
 		safe, _ := ModelAvailability(*view.ModelBusy, false)

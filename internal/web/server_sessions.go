@@ -731,7 +731,16 @@ func (s *Server) chatHistory(c caller, id, entryKey, rawBefore string) reply {
 		if c.paired {
 			from = "phone"
 		}
-		value, _, ok = s.openChatTimed(id, from)
+		route := desktopRead
+		if c.paired {
+			route = phoneHistory
+		}
+		var status string
+		value, _, status = s.openChatTimed(id, from, route)
+		if status == "error" {
+			return errorReply(http.StatusInternalServerError, "could not read chat history", "session_id")
+		}
+		ok = status == "ok"
 	}
 	if !ok {
 		return errorReply(http.StatusNotFound, "session not found", "session_id")
@@ -752,6 +761,9 @@ func (s *Server) chatHistory(c caller, id, entryKey, rawBefore string) reply {
 	}
 	start := max(0, before-firstScreenEntries)
 	chat := value.Chat[start:before]
+	if chat == nil {
+		chat = []projection.ChatEntry{}
+	}
 	if c.paired {
 		chat, _ = phoneaccess.StatusSlice(chat, phoneaccess.StatusEntry)
 	} else {

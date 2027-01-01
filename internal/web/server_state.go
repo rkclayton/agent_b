@@ -76,7 +76,7 @@ func toolResultSummary(result map[string]any) (map[string]any, bool) {
 }
 
 func toolRowSummaries(chat []projection.ChatEntry) []projection.ChatEntry {
-	rows := append([]projection.ChatEntry(nil), chat...)
+	rows := append([]projection.ChatEntry{}, chat...)
 	for i := range rows {
 		row := &rows[i]
 		if row.Type != "tool" {
@@ -168,6 +168,9 @@ func firstScreen(sessions map[string]projection.Snapshot, selected string, phone
 		if id == selected && value.HistoryTotal == len(value.Chat) {
 			value.HistoryStart = max(0, len(value.Chat)-firstScreenEntries)
 			value.Chat = value.Chat[value.HistoryStart:]
+			if value.Chat == nil {
+				value.Chat = []projection.ChatEntry{}
+			}
 			value.Messages = value.Messages[max(0, len(value.Messages)-firstScreenEntries):]
 			value.Timeline = value.Timeline[max(0, len(value.Timeline)-firstScreenEntries):]
 		} else {
@@ -337,15 +340,30 @@ var deviceStateKeys = []string{
 	"total",             // how many chats the PC keeps (2wy)
 }
 
+type chatReadRoute uint8
+
+const (
+	desktopRead chatReadRoute = iota
+	phoneOpen
+	phoneResync
+	phoneHistory
+)
+
+// Local counts only. The shared intake has no route field for this failure.
+func (s *Server) countMissingHistory(route chatReadRoute) {
+	name := [...]string{"desktop", "chat.open", "resync", "chat.history"}[route]
+	log.Printf("chat history missing route=%s count=%d", name, s.missingHistory[route].Add(1))
+}
+
 // openProjectedChat projects only the requested chat when a restart has left
 // its operational journal ready but no browser or phone has subscribed yet.
 // openChatTimed is openProjectedChat for a person opening a chat, on the PC or a phone: it
 // also builds item 3bq's chat.open record (bucketed ms, where it came from, how it ended).
-func (s *Server) openChatTimed(id, from string) (projection.Snapshot, events.LogCursor, bool) {
+func (s *Server) openChatTimed(id, from string, route chatReadRoute) (projection.Snapshot, events.LogCursor, string) {
 	started := time.Now()
-	view, cursor, source, status := s.openProjectedChatFrom(id)
+	view, cursor, source, status := s.openProjectedChatFrom(id, route)
 	s.queueRunTelemetry(events.ChatOpen, chatOpenRecord(time.Since(started), source, status, from))
-	return view, cursor, status == "ok"
+	return view, cursor, status
 }
 
 func chatOpenRecord(took time.Duration, source, status, from string) map[string]any {
@@ -359,8 +377,16 @@ func (s *Server) openProjectedChat(id string) (projection.Snapshot, events.LogCu
 
 // openProjectedChatFrom says whether the chat was already held (cache) or read from its
 // journal, and ok, not_loaded (no such chat) or error.
-func (s *Server) openProjectedChatFrom(id string) (view projection.Snapshot, cursor events.LogCursor, source, status string) {
-	view, cursor, source, ok, failed := s.openProjected(id)
+func (s *Server) openProjectedChatFrom(id string, routes ...chatReadRoute) (view projection.Snapshot, cursor events.LogCursor, source, status string) {
+	route := desktopRead
+	if len(routes) > 0 {
+		route = routes[0]
+	}
+	view, cursor, source, ok, failed := s.openProjected(id, route)
+	if ok && view.HistoryTotal > len(view.Chat) {
+		s.countMissingHistory(route)
+		return projection.Snapshot{}, cursor, source, "error"
+	}
 	switch {
 	case ok:
 		status = "ok"
@@ -372,7 +398,7 @@ func (s *Server) openProjectedChatFrom(id string) (view projection.Snapshot, cur
 	return view, cursor, source, status
 }
 
-func (s *Server) openProjected(id string) (view projection.Snapshot, cursor events.LogCursor, source string, ok, failed bool) {
+func (s *Server) openProjected(id string, route chatReadRoute) (view projection.Snapshot, cursor events.LogCursor, source string, ok, failed bool) {
 	source = "cache"
 	projector, writers := s.projectionView()
 	if projector == nil || writers == nil {
@@ -387,6 +413,9 @@ func (s *Server) openProjected(id string) (view projection.Snapshot, cursor even
 		source = "journal"
 	}
 	if current, found, err := projector.OpenDeferred(id); err != nil {
+		if errors.Is(err, projection.ErrMissingHistory) {
+			s.countMissingHistory(route)
+		}
 		s.reportProjectionReadError(err)
 		return projection.Snapshot{}, events.LogCursor{}, source, false, true
 	} else if found {
@@ -423,27 +452,42 @@ func (s *Server) reportProjectionReadError(err error) {
 // currentChatList; from is "pc" or "phone" when a person asked for selected by name, and
 // only then is the open timed (item 3bq).
 func (s *Server) currentChatList(selected, from string) map[string]projection.Snapshot {
+	rows, _ := s.readChatList(selected, from)
+	return rows
+}
+
+func (s *Server) readChatList(selected, from string) (map[string]projection.Snapshot, bool) {
 	projector, _ := s.projectionView()
 	if projector == nil {
-		return map[string]projection.Snapshot{}
+		return map[string]projection.Snapshot{}, false
 	}
 	if selected == "" {
 		selected = projector.DefaultChatID()
 	}
 	list := projector.CurrentList("-")
 	if selected != "" && selected != "-" {
-		open := s.openProjectedChat
-		if from != "" {
-			open = func(id string) (projection.Snapshot, events.LogCursor, bool) { return s.openChatTimed(id, from) }
+		var chat projection.Snapshot
+		var status string
+		if from == "" {
+			chat, _, _, status = s.openProjectedChatFrom(selected)
+		} else {
+			route := desktopRead
+			if from == "phone" {
+				route = phoneResync
+			}
+			chat, _, status = s.openChatTimed(selected, from, route)
 		}
-		if chat, _, ok := open(selected); ok {
+		if status == "ok" {
 			list[selected] = chat
+		} else if _, exists := list[selected]; exists || status == "error" {
+			delete(list, selected)
+			return list, false
 		}
 	}
 	if active, _ := s.projectionView(); active != projector {
-		return map[string]projection.Snapshot{}
+		return map[string]projection.Snapshot{}, false
 	}
-	return list
+	return list, true
 }
 
 func (s *Server) currentUpdateState() any {
@@ -504,7 +548,13 @@ func (s *Server) stateReply(c caller, selected string) reply {
 		if selected != "" && selected != "-" {
 			from = map[bool]string{false: "pc", true: "phone"}[phone]
 		}
-		sessions := s.currentChatList(selected, from)
+		if selected == "" {
+			selected = projector.DefaultChatID()
+		}
+		sessions, readOK := s.readChatList(selected, from)
+		if !readOK {
+			return errorReply(http.StatusInternalServerError, "could not read chat history", "session_id")
+		}
 		total = len(sessions)
 		if phone {
 			s.decorateChatList(sessions)
@@ -521,9 +571,6 @@ func (s *Server) stateReply(c caller, selected string) reply {
 			snapshot["folders"] = folders.Names
 			snapshot["folder_paths"] = folders.Paths
 		} else {
-			if selected == "" {
-				selected = projector.DefaultChatID()
-			}
 			page, cursor, _ := deviceChatPage(sessions, selected, "", desktopSessionPage)
 			snapshot = s.snapshotWithSessions(s.desktopFirstScreenSessions(page, selected), false)
 			if cursor != "" {
@@ -579,7 +626,10 @@ func trimStateHistory(snapshot map[string]any) bool {
 		if len(session.Chat)+len(session.Messages)+len(session.Timeline) == 0 {
 			continue
 		}
-		removed := (len(session.Chat) + 1) / 2
+		removed := min((len(session.Chat)+1)/2, max(0, len(session.Chat)-1))
+		if removed == 0 && len(session.Messages)+len(session.Timeline) == 0 {
+			continue
+		}
 		session.HistoryStart += removed
 		session.Chat = session.Chat[removed:]
 		session.Messages = session.Messages[(len(session.Messages)+1)/2:]

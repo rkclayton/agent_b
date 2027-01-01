@@ -1,6 +1,7 @@
 package projection
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -10,9 +11,20 @@ import (
 )
 
 type deferredProjection struct {
-	load   func() (Snapshot, error)
-	loaded bool
+	load    func() (Snapshot, error)
+	pending *deferredChanges
 }
+
+// A list row does not own the transcript. Only hold a small tail until the
+// journal read finishes. Longer tails are already durable at through.
+const deferredTailLimit = 32
+
+type deferredChanges struct {
+	records []Record
+	through events.LogCursor
+}
+
+var ErrMissingHistory = errors.New("chat journal has no transcript for a nonempty chat")
 
 // Store is a discardable live cache over JSONL. It has no persisted state: the first
 // snapshot projects through a captured record boundary; later durable records are
@@ -48,11 +60,11 @@ func (s *Store) DeferredLoaded(id string) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	entry := s.deferred[id]
-	return entry == nil || entry.loaded
+	return entry == nil || entry.load == nil
 }
 
 // OpenDeferred reads one transcript independently of the operational session.
-// A live append, deletion or profile replacement wins over a pending read.
+// Deletion or profile replacement wins. Reconcile live appends by cursor.
 func (s *Store) OpenDeferred(id string) (Snapshot, bool, error) {
 	s.mu.RLock()
 	entry := s.deferred[id]
@@ -60,23 +72,53 @@ func (s *Store) OpenDeferred(id string) (Snapshot, bool, error) {
 		s.mu.RUnlock()
 		return Snapshot{}, false, nil
 	}
-	if entry.loaded {
+	load := entry.load
+	if load == nil {
 		value := SnapshotForRead(s.states[id])
 		s.mu.RUnlock()
 		return value, true, nil
 	}
 	s.mu.RUnlock()
-	value, err := entry.load()
+	value, err := load()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.deferred[id] != entry {
 		return Snapshot{}, false, nil
 	}
-	if err != nil {
-		return Snapshot{}, false, err
-	}
-	if !entry.loaded {
-		s.states[id], entry.loaded = value, true
+	for entry.load != nil {
+		if err != nil {
+			return Snapshot{}, false, err
+		}
+		tail := entry.pending
+		if tail != nil && tail.through.Offset > 0 && (tail.through.Generation != value.Cursor.Generation || tail.through.Offset > value.Cursor.Offset) {
+			through := tail.through
+			s.mu.Unlock()
+			value, err = ProjectFileState(through.Path, through.Offset)
+			value.LogPath = through.Path
+			s.mu.Lock()
+			if s.deferred[id] != entry {
+				return Snapshot{}, false, nil
+			}
+			if err == nil && value.Cursor != fromLogCursor(through) {
+				return Snapshot{}, false, ErrMissingHistory
+			}
+			continue
+		}
+		if value.HistoryTotal > len(value.Chat) || len(value.Chat) == 0 && s.states[id].HistoryTotal > 0 {
+			return Snapshot{}, false, ErrMissingHistory
+		}
+		if tail != nil {
+			for _, record := range tail.records {
+				if record.Cursor.Generation == value.Cursor.Generation && record.Cursor.Offset <= value.Cursor.Offset {
+					continue
+				}
+				value, err = nextState(value, record, false)
+				if err != nil {
+					return Snapshot{}, false, err
+				}
+			}
+		}
+		s.states[id], entry.load, entry.pending = value, nil, nil
 	}
 	return SnapshotForRead(s.states[id]), true, nil
 }
@@ -108,7 +150,11 @@ func (s *Store) Apply(event events.Event, cursor events.LogCursor) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.sources[event.SessionID] = cursor
-	delete(s.deferred, event.SessionID)
+	entry := s.deferred[event.SessionID]
+	if entry != nil && entry.load == nil {
+		delete(s.deferred, event.SessionID)
+		entry = nil
+	}
 	if !s.initialized[event.SessionID] {
 		if len(s.subscribers) == 0 || event.Type != events.SessionCreated {
 			return
@@ -121,10 +167,26 @@ func (s *Store) Apply(event events.Event, cursor events.LogCursor) {
 		return
 	}
 	record := Record{Cursor: fromLogCursor(cursor), Event: event}
+	if entry != nil {
+		if entry.pending == nil {
+			entry.pending = &deferredChanges{}
+		}
+		tail := entry.pending
+		if len(tail.records) == deferredTailLimit {
+			tail.records = nil
+			tail.through = cursor
+		} else {
+			tail.records = append(tail.records, record)
+		}
+	}
 	next, patch, err := nextLive(previous, record)
 	if err != nil {
 		s.stale[event.SessionID] = err.Error()
 		return
+	}
+	// An operational restore already carries its complete transcript.
+	if entry != nil && event.Type == events.SessionCreated && len(next.Chat) > 0 && len(next.Chat) >= previous.HistoryTotal {
+		entry.load, entry.pending = nil, nil
 	}
 	next.Stale, next.StaleReason = false, ""
 	delete(s.stale, event.SessionID)
@@ -246,7 +308,7 @@ func (s *Store) CurrentChat(id string, history bool) (Snapshot, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	state := s.states[id]
-	if !s.initialized[id] || (history && s.deferred[id] != nil && !s.deferred[id].loaded) {
+	if !s.initialized[id] || (history && s.deferred[id] != nil && s.deferred[id].load != nil) {
 		return Snapshot{}, false
 	}
 	if reason := s.stale[id]; reason != "" {
@@ -517,7 +579,11 @@ func (s *Store) snapshotLocked(sources map[string]events.LogCursor, list bool) (
 	for _, id := range ids {
 		source := s.sources[id]
 		state := s.states[id]
-		if !s.initialized[id] || state.Cursor.Generation != source.Generation || state.Cursor.Offset != source.Offset {
+		pending := s.deferred[id] != nil && s.deferred[id].load != nil
+		if pending && list {
+			continue
+		}
+		if pending || !s.initialized[id] || state.Cursor.Generation != source.Generation || state.Cursor.Offset != source.Offset {
 			projected, err := ProjectFileState(source.Path, source.Offset)
 			if err != nil {
 				return nil, fmt.Errorf("project session %s: %w", id, err)

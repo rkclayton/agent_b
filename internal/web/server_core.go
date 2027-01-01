@@ -46,6 +46,7 @@ import (
 )
 
 type Server struct {
+	missingHistory       [4]atomic.Uint64
 	appRequests          appRequestCache
 	pocketReceiptOrder   []string
 	pocketReceiptsLoaded bool

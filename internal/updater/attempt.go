@@ -100,7 +100,7 @@ func (e *InstallFailure) Error() string { return e.Message }
 func FailureClass(detail string) string {
 	detail = strings.ToLower(detail)
 	for _, pair := range [][2]string{
-		{"access is denied", "access"}, {"permission denied", "access"}, {"used by another process", "locked"}, {"disk space", "disk_full"}, {"no space", "disk_full"}, {"timeout", "timeout"}, {"timed out", "timeout"}, {"within 300 seconds", "timeout"}, {"deadline exceeded", "timeout"}, {"signature", "signature"}, {"sha-256", "signature"}, {"certificate", "signature"}, {"port is already", "port_busy"}, {"only one usage of each socket address", "port_busy"}, {"address already in use", "port_busy"}, {"configuration error", "settings"}, {"not valid json", "settings"}, {"exit status", "process_exit"}, {"exited:", "process_exit"}, {"dial tcp", "network"}, {"no such host", "network"}, {"connection refused", "network"},
+		{"agent_b is still running (pid ", "locked"}, {"access is denied", "access"}, {"permission denied", "access"}, {"used by another process", "locked"}, {"disk space", "disk_full"}, {"no space", "disk_full"}, {"timeout", "timeout"}, {"timed out", "timeout"}, {"within 300 seconds", "timeout"}, {"deadline exceeded", "timeout"}, {"signature", "signature"}, {"sha-256", "signature"}, {"certificate", "signature"}, {"port is already", "port_busy"}, {"only one usage of each socket address", "port_busy"}, {"address already in use", "port_busy"}, {"configuration error", "settings"}, {"not valid json", "settings"}, {"exit status", "process_exit"}, {"exited:", "process_exit"}, {"dial tcp", "network"}, {"no such host", "network"}, {"connection refused", "network"},
 	} {
 		if strings.Contains(detail, pair[0]) {
 			return pair[1]

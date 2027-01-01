@@ -23,7 +23,25 @@ import (
 // After that every exit is logged with its reason, and a failure early enough
 // that there is no Setup page to show it puts up a message box naming the log.
 
+type runningInstallError struct {
+	pid   int
+	cause error
+}
+
+func (e *runningInstallError) Error() string {
+	return fmt.Sprintf("agent_b is still running (PID %d). Close it and run the update again. %v", e.pid, e.cause)
+}
+func (e *runningInstallError) Unwrap() error { return e.cause }
+
+func (l *installLog) failureMessage(reason string) (string, string) {
+	if l.busyPID != 0 {
+		return fmt.Sprintf("agent_b is still running (PID %d).", l.busyPID), "Close it and run the update again."
+	}
+	return plainFailure(true, updater.FailureClass(reason))
+}
+
 type installLog struct {
+	busyPID int
 	path    string
 	failure string
 	file    *os.File
@@ -100,7 +118,7 @@ func (l *installLog) fail(format string, args ...any) int {
 
 // showFailure is one plain sentence and one action; the reason and the log are Details.
 func (l *installLog) showFailure(reason string) {
-	sentence, action := plainFailure(true, updater.FailureClass(reason))
+	sentence, action := l.failureMessage(reason)
 	showInstallFailure(sentence, action, reason+"\r\nLog: "+l.location())
 }
 

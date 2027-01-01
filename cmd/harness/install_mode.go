@@ -428,7 +428,11 @@ func runInstall(options installOptions, args []string) (result int) {
 	if waitErr != nil {
 		log.failure += " " + waitErr.Error()
 	}
-	sentence, action := plainFailure(true, updater.FailureClass(log.failure))
+	var busy *runningInstallError
+	if errors.As(waitErr, &busy) {
+		log.busyPID = busy.pid
+	}
+	sentence, action := log.failureMessage(log.failure)
 	failureText = sentence + " " + action + " " + failureText + " Transcript: " + log.location()
 	appendProgress(dataRoot, installProgress{Phase: lastPhase, Text: failureText, Done: true})
 	marker.Phase, marker.Failure = lastPhase, updater.FailureClass(log.failure)
@@ -648,7 +652,7 @@ func launchNativeInstalled(application, data, configuration, sessionID string, w
 	}
 	_ = probe.Close()
 	var marker runMarker
-	if raw, err := readMarker(filepath.Join(data, "agent_b-run.json")); err == nil && json.Unmarshal(raw, &marker) == nil && processRunning(marker.PID, marker.Created) {
+	if raw, err := readMarker(filepath.Join(data, "agent_b-run.json")); err == nil && json.Unmarshal(raw, &marker) == nil && strings.EqualFold(filepath.Clean(marker.Application), filepath.Clean(application)) && processRunning(marker.PID, marker.Created) {
 		return fmt.Errorf("agent_b process %d is still running but not responding; it was not closed", marker.PID)
 	}
 	if err := os.MkdirAll(filepath.Join(data, "logs"), 0o700); err != nil {
@@ -669,7 +673,7 @@ func launchNativeInstalled(application, data, configuration, sessionID string, w
 	created := processCreated(pid)
 	deadline := time.Now().Add(installedStartupTimeout)
 	for time.Now().Before(deadline) {
-		if serving, ready := verifiedExistingInstance(data, application, false); ready && serving == pid {
+		if serving, ready := verifiedExistingInstance(data, application, false); ready && serving == pid || serving != pid && launchedInstanceReady(application, runMarker{PID: pid, Created: created, Listen: cfg.Listen}) {
 			appendInstalledDecision(data, fmt.Sprintf("Agent_b is ready (PID %d answering on port %s); started as process %d.", pid, installedPort(configuration), pid))
 			// 30k: when the window was asked for, answering is not done; the window is.
 			if window && !waitForVisibleWindow(pid, created, installedWindowTimeout) {

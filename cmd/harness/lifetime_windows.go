@@ -142,16 +142,7 @@ func verifiedExistingInstance(dataRoot, applicationRoot string, activate bool) (
 		return 0, false
 	}
 	if !activate {
-		if !nativeListenerOwns(marker, applicationRoot) {
-			return 0, false
-		}
-		client := http.Client{Timeout: time.Second}
-		response, err := client.Get("http://" + marker.Listen + "/chat")
-		if err != nil {
-			return 0, false
-		}
-		response.Body.Close()
-		return marker.PID, response.StatusCode == http.StatusOK
+		return marker.PID, launchedInstanceReady(applicationRoot, marker)
 	}
 	jar, err := cookiejar.New(nil)
 	if err != nil {
@@ -203,6 +194,25 @@ func verifiedExistingInstance(dataRoot, applicationRoot string, activate bool) (
 }
 
 var launchTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
+
+// A different live copy can own the shared marker. For the process just
+// started by setup we already know its identity and configured address.
+func launchedInstanceReady(application string, marker runMarker) bool {
+	host, _, err := net.SplitHostPort(marker.Listen)
+	if err != nil || !net.ParseIP(host).IsLoopback() {
+		return false
+	}
+	if marker.Created == 0 || !nativeListenerOwns(marker, application) {
+		return false
+	}
+	client := http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Get("http://" + marker.Listen + "/chat")
+	if err != nil {
+		return false
+	}
+	response.Body.Close()
+	return response.StatusCode == http.StatusOK
+}
 
 func nativeListenerOwns(marker runMarker, application string) bool {
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(marker.PID))
@@ -257,6 +267,10 @@ func nativeListenerPID(table []byte, address [4]byte, port int) uint32 {
 		}
 	}
 	return 0
+}
+
+func lockRunMarker(path string) (func(), error) {
+	return lockSetup(filepath.Join(canonicalApplicationRoot(filepath.Dir(path)), filepath.Base(path)))
 }
 
 func canonicalApplicationRoot(root string) string {

@@ -3,7 +3,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -86,6 +85,9 @@ func runNativePerUserInstall(source string, arguments []string, dataRoot string,
 		refreshShellIcons()
 		log.printf("Windows icon cache notified once.")
 	}}
+	if err := clearInstallRemainders(application); err != nil {
+		return stopped, describeNativeInstallFailure(err)
+	}
 	policy := effectiveExecutionPolicy()
 	log.printf("execution policy: %s from %s", policy.Policy, policy.Scope)
 	policyPath := filepath.Join(data, "execution-policy.txt")
@@ -276,47 +278,6 @@ func writeShellLink(spec shortcutSpec) error {
 	}
 	return nil
 }
-func stopNativeInstalledProcess(application, data string, log *installLog) (bool, error) {
-	encoded, err := readMarker(filepath.Join(data, "agent_b-run.json"))
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	var marker runMarker
-	if json.Unmarshal(encoded, &marker) != nil || marker.PID <= 0 || marker.Created == 0 || !processRunning(marker.PID, marker.Created) {
-		return false, nil
-	}
-	want, _ := filepath.Abs(application)
-	got, _ := filepath.Abs(marker.Application)
-	if !strings.EqualFold(filepath.Clean(want), filepath.Clean(got)) {
-		return false, nil
-	}
-	name, _ := windows.UTF16PtrFromString(stopEventName(application, marker.PID))
-	event, _, _ := procOpenEvent.Call(0x0002, 0, uintptr(unsafe.Pointer(name)))
-	if event == 0 {
-		return false, fmt.Errorf("agent_b PID %d could not be stopped through its scoped event; installation was not changed", marker.PID)
-	}
-	defer windows.CloseHandle(windows.Handle(event))
-	if ok, _, _ := procSetEvent.Call(event); ok == 0 {
-		return false, fmt.Errorf("signal agent_b PID %d", marker.PID)
-	}
-	log.printf("STOP REQUESTED: Agent_b PID %d through the scoped event", marker.PID)
-	started := time.Now()
-	deadline := time.Now().Add(15 * time.Second)
-	for processRunning(marker.PID, marker.Created) && time.Now().Before(deadline) {
-		time.Sleep(200 * time.Millisecond)
-	}
-	if processRunning(marker.PID, marker.Created) {
-		if err := endNativeInstalledProcess(marker, application); err != nil {
-			return false, fmt.Errorf("agent_b PID %d could not be ended after the graceful stop wait: %w; installation was not changed", marker.PID, err)
-		}
-		log.printf("STOP FORCED: Agent_b PID %d ended after the graceful stop signal; waited %s", marker.PID, time.Since(started).Round(time.Millisecond))
-	}
-	log.printf("STOP COMPLETE: Agent_b PID %d exited; waited %s for its process handle to close", marker.PID, time.Since(started).Round(time.Millisecond))
-	return true, nil
-}
 
 // Retain one verified handle through termination and waiting: a reused PID must
 // never become the target, even if the process exits after the graceful wait.
@@ -338,7 +299,9 @@ func endNativeInstalledProcess(marker runMarker, application string) error {
 	if err := windows.QueryFullProcessImageName(handle, 0, &image[0], &size); err != nil {
 		return err
 	}
-	if !strings.EqualFold(filepath.Clean(windows.UTF16ToString(image[:size])), filepath.Join(application, "Agent_b.exe")) {
+	path := windows.UTF16ToString(image[:size])
+	base := filepath.Base(path)
+	if !strings.EqualFold(canonicalApplicationRoot(filepath.Dir(path)), canonicalApplicationRoot(application)) || (!strings.EqualFold(base, "Agent_b.exe") && !strings.EqualFold(base, "Agent_b.exe.replacing")) {
 		return fmt.Errorf("run marker application does not match process image")
 	}
 	state, err := windows.WaitForSingleObject(handle, 0)
@@ -364,6 +327,9 @@ func describeNativeInstallFailure(err error) error {
 	var failure nativeFileFailure
 	if !errors.As(err, &failure) {
 		return err
+	}
+	if matches, scanErr := installedImages(filepath.Dir(failure.path)); scanErr == nil && len(matches) > 0 {
+		return &runningInstallError{matches[0].PID, err}
 	}
 	owner := "unknown"
 	if descriptor, ownerErr := windows.GetNamedSecurityInfo(failure.path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION); ownerErr == nil {

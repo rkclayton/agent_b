@@ -213,12 +213,13 @@ write cmd/harness/crash_record.go 4
 write cmd/harness/crash_stderr_windows.go 1
 write cmd/harness/host_window_windows.go 1
 write cmd/harness/install_box_windows.go 2
+write cmd/harness/install_discovery_windows.go 1
 write cmd/harness/install_log.go 4
 write cmd/harness/install_marker.go 4
 write cmd/harness/install_mode.go 10
 write cmd/harness/install_native.go 20
 write cmd/harness/install_native_windows.go 6
-write cmd/harness/lifetime.go 7
+write cmd/harness/lifetime.go 5
 write cmd/harness/main.go 7
 write cmd/harness/portable_update_darwin.go 11
 write cmd/harness/portable_update_linux.go 8

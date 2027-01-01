@@ -154,8 +154,19 @@ func TestNativeStopProcess2y5(t *testing.T) {
 			}
 			log := openInstallLog(data, true)
 			defer log.close()
-			stopped, err := stopNativeInstalledProcess(application, data, log)
 			invalid := strings.HasPrefix(mode, "wrong-") || mode == "missing-created"
+			var stopped bool
+			var err error
+			if invalid {
+				// Exercise the marker-only fallback when Windows cannot supply a snapshot.
+				var matches []runMarker
+				matches, err = installedMarker(application, data)
+				if err == nil {
+					stopped, err = stopInstalledImages(matches, log)
+				}
+			} else {
+				stopped, err = stopNativeInstalledProcess(application, data, log)
+			}
 			if err != nil || stopped == invalid {
 				t.Fatalf("stopped=%v err=%v", stopped, err)
 			}

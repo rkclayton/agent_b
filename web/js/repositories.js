@@ -101,7 +101,7 @@ export function mountFolderChoices(composer, actions = {}) {
     permissions.classList.toggle("chat-access-contained",mode==="contained");
     const word=mode[0].toUpperCase()+mode.slice(1);
     const robot=createAgentRobot(document,{place:"chat"});
-    updateAgentRobot(robot,{state:mode==="ask"?"idle":"running",skip:mode==="skip",contained:mode==="contained"});
+    updateAgentRobot(robot,{state:mode==="contained"?"running":"idle",contained:mode==="contained"});
     const label=element("span","Permissions · "),name=element("b",word);
     label.className="chat-permission-word";
     name.prepend(policy.locked?"🔒 ":"",label);

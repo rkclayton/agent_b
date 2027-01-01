@@ -77,7 +77,6 @@ export function renderComposer(session) {
     speech.stop();
   }
   folderChoices.render(session);
-  document.body.classList.toggle("chat-permission-skip",session?.permissions==="skip");
   document.body.classList.toggle("chat-permission-contained",session?.permissions==="contained");
 	document.body.classList.toggle("no-open-chats", !session && !newDraft);
 	document.body.classList.toggle("run-active", isRunning(session));
@@ -136,7 +135,7 @@ export function renderComposer(session) {
   if (running && !promptOnly) {
     updateAgentRobot(chatState.composerRobot, {
       state: session?.model_unreachable ? "offline" : session?.pending_approval || session?.run?.status === "paused" ? "waiting" : "running",
-      doing: liveActivityLook(session),skip:session?.permissions==="skip",contained:session?.permissions==="contained",
+      doing: liveActivityLook(session),contained:session?.permissions==="contained",
     });
   }
   setProperty(chatState.composerRobot, "hidden", !running || promptOnly);

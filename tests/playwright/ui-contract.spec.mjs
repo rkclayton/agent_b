@@ -1370,14 +1370,14 @@ test("3bm skip permission lines remain visible during a run",async({browser},tes
   const allowed=(call_id,what)=>({type:"notice",key:call_id,run_id:"run",event:{type:"approval.decided",data:{call_id,decision:"session",auto_allowed:true,what}}});
   await f.emit([allowed("first","outside folder"),allowed("second","stored login Fixture"),fixtureThought],false,{permissions:"skip"});
   await expect(f.page.locator(".chat-auto-allowed")).toHaveText(["⚡ allowed for this chat: outside folder","⚡ allowed for this chat: stored login Fixture"]);
-  await expect(f.page.locator(".chat-work-summary .permission-skip")).toBeVisible();
+  await expect(f.page.locator(".chat-work-summary .agent-robot")).toBeVisible();
   await expect(f.page.locator(".chat-permission-choice")).toHaveText("Permissions · Skip");
   expect(auditLayoutSnapshot(await f.page.evaluate(collectLayoutSnapshot,"#chat-log"))).toEqual([]);
   await f.page.screenshot({path:testInfo.outputPath("3bm-working-skip.png")});
   await f.context.close();
 });
 
-test("3cf a Skip chat wears mirrored aviators and nothing else marks it",async({browser})=>{
+test("3cf a Skip chat keeps ordinary eyes and lamp in every robot",async({browser})=>{
   const folder="logs/evidence/rel-1.62.635";await mkdir(folder,{recursive:true});
   const ask=await thinkingFixture(browser);
   await ask.emit([fixtureThought],false,{permissions:"ask"});
@@ -1385,7 +1385,12 @@ test("3cf a Skip chat wears mirrored aviators and nothing else marks it",async({
     const style=getComputedStyle(node);
     return [style.border,style.outline,style.boxShadow,style.getPropertyValue("--raised-edge")];
   });
+  const appearance=page=>page.locator(".agent-robot").evaluateAll(nodes=>nodes.map(node=>{
+    for (const animation of node.getAnimations({subtree:true})) { animation.pause(); animation.currentTime=0; }
+    return [node.dataset.robotPlace,node.className,node.innerHTML,getComputedStyle(node.querySelector(".agent-robot-eyes")).display,getComputedStyle(node.querySelector(".agent-robot-lamp")).fill];
+  }));
   const ordinary=await inputStyle(ask.page);
+  const normalRobots=await appearance(ask.page);
   const asking=await ask.page.locator("#chat-log").evaluate(node=>getComputedStyle(node).boxShadow);
   await ask.context.close();
   const f=await thinkingFixture(browser);
@@ -1395,16 +1400,17 @@ test("3cf a Skip chat wears mirrored aviators and nothing else marks it",async({
   const plain=await f.page.locator("#chat-log").evaluate(node=>getComputedStyle(node).boxShadow);
   expect(plain).toBe(asking);
   expect(await inputStyle(f.page)).toEqual(ordinary);
-  const robots=f.page.locator(".chat-work-summary .permission-skip, .chat-permission-choice .permission-skip");
-  expect(await robots.count()).toBeGreaterThan(0);
-  await expect(robots.first().locator(".agent-robot-lenses")).toBeVisible();
-  await expect(robots.first().locator(".agent-robot-eyes")).toBeHidden();
-  expect(await robots.first().locator(".agent-robot-lenses").evaluate(node=>node.ownerDocument.querySelector(node.getAttribute("fill").slice(4,-1))?.children.length)).toBe(4);
+  const robots=f.page.locator(".chat-work-summary .agent-robot, .chat-permission-choice .agent-robot");
+  expect(await robots.count()).toBeGreaterThanOrEqual(2);
+  await expect(robots.locator(".agent-robot-lenses, linearGradient")).toHaveCount(0);
+  for (const robot of await robots.all()) await expect(robot.locator(".agent-robot-eyes")).toBeVisible();
+  expect(await appearance(f.page)).toEqual(normalRobots);
+  await expect(f.page.locator(".chat-access-skip b")).toHaveCSS("color","rgb(242, 178, 51)");
   await f.page.screenshot({path:`${folder}/skip-chat-1280.png`});
   await f.page.locator(".chat-list-panel").screenshot({path:`${folder}/skip-chat-list.png`});
   await f.page.locator(".chat-permission-choice").screenshot({path:`${folder}/skip-bottom-bar.png`});
   // the chat's own robot, zoomed, at the furthest frame of each eye movement
-  const robot=f.page.locator(".chat-work-summary .permission-skip").first();
+  const robot=f.page.locator(".chat-work-summary .agent-robot").first();
   for(const [doing,name,fraction] of [["","agent-robot-glance",.54],["reading","agent-robot-read",.82],["reading","agent-robot-read",0],["thinking","agent-robot-think",1]]){
     await robot.evaluate((node,[doing,name,fraction])=>{
       if(doing) node.dataset.doing=doing; else delete node.dataset.doing;

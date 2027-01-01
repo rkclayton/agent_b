@@ -2731,7 +2731,8 @@ test("3bb the folder line works before creation and on an existing chat", async 
     await permissions.click();
     await expect(permissions).toHaveText("Permissions · Skip");
     await expect(label).not.toContainText("skip");
-    await expect(permissions.locator(".agent-robot")).toHaveClass(/permission-skip/);
+    await expect(permissions).toHaveClass(/chat-access-skip/);
+    await expect(permissions.locator(".agent-robot-eyes")).toBeVisible();
     await expect(page.locator(".chat-list-title .permission-skip")).toHaveCount(0);
     await page.screenshot({path:testInfo.outputPath("3bm-skip.png")});
     for(const width of [304,1280,1920]){

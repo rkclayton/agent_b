@@ -135,6 +135,20 @@ func (m *Manager) copy(s *session.Session, folder string, source Source) (Item, 
 	defer r.Close()
 	if !scratch && source.Page == nil {
 		if !document(source.Path) {
+			resolved, err := tools.Resolve(workspace, source.Path)
+			if err != nil {
+				item.Error = "source is outside the folder"
+				return item, true
+			}
+			st, err := os.Stat(resolved)
+			if err != nil {
+				item.Error = fmt.Sprintf("inspect source: %v", err)
+				return item, true
+			}
+			if !st.Mode().IsRegular() {
+				item.Error = "source is not a regular file"
+				return item, true
+			}
 			return item, false
 		}
 		if source.Existing {

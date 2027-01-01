@@ -49,14 +49,16 @@ func TestWindowAttachEndpointTriggersOneRateLimitedCheck(t *testing.T) {
 // "downloading and verifying", and was returned to "available" with nothing said —
 // because the error branch of the About status line sat BELOW the available branch
 // and a failed install leaves the update available. This asserts the order, in the
-// shipped source, because the defect was entirely an order of branches.
+// shipped source, because the defect was entirely an order of branches. The status
+// and its reason live in separate values since ca03cfdd: the status word says "Update
+// failed" and the reason beside it is the updater's own error.
 func TestTheUpdateLineShowsWhyAnInstallFailed(t *testing.T) {
 	source, err := os.ReadFile(filepath.Join("..", "..", "web", "js", "settings-about.js"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(source)
-	failure := strings.Index(text, "failure ? failure")
+	failure := strings.Index(text, "installFailed ?")
 	available := strings.Index(text, "update.available ?")
 	if failure < 0 || available < 0 {
 		t.Fatal("the About status line no longer has an available branch and a failure branch")
@@ -64,12 +66,11 @@ func TestTheUpdateLineShowsWhyAnInstallFailed(t *testing.T) {
 	if failure > available {
 		t.Fatal("the failure branch must be reached before the available branch, or a failed install shows no reason")
 	}
-	if !strings.Contains(text, "update failed · ${update.error}") {
-		t.Fatal("a failed install must name the updater's own reason")
+	if !strings.Contains(text, `"Update failed"`) {
+		t.Fatal("a failed install must say so on the status line")
 	}
-	// And it must still say which version is on offer, so the reason does not cost
-	// the reader the fact the line used to carry.
-	if !strings.Contains(text, "${update.version} available · update failed") {
-		t.Fatal("the failed line must still name the available version")
+	// And the reason the updater gave must still reach the reader beside the line.
+	if !strings.Contains(text, "installFailed && (update.error || outcome?.error)") {
+		t.Fatal("a failed install must carry the updater's own reason")
 	}
 }

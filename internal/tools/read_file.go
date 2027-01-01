@@ -32,6 +32,23 @@ func (*ReadFile) Description() string {
 }
 
 type compactionReadKey struct{}
+type attachmentReadKey struct{}
+
+func verifyAttachmentRead(detail *CallDetail, s *session.Session, resolved string, zipped bool, data []byte) {
+	if detail == nil {
+		return
+	}
+	expected, attachmentPath := s.AttachmentDigest(resolved)
+	if !attachmentPath {
+		return
+	}
+	digest := sha256.Sum256(data)
+	if !zipped && expected == hex.EncodeToString(digest[:]) {
+		detail.Metadata = map[string]any{"user_attachment_read": true}
+	} else {
+		detail.Untrusted = true
+	}
+}
 
 // WithCompactionRead restricts automatic refresh to bounded, ordinary workspace files.
 func WithCompactionRead(ctx context.Context) context.Context {
@@ -62,10 +79,7 @@ func (r *ReadFile) SchemaForWindow(nctx int) map[string]any {
 	}, "required": []string{"path"}}
 }
 func (r *ReadFile) Call(ctx context.Context, s *session.Session, args map[string]any) (string, error) {
-	return r.read(ctx, s, args, nil)
-}
-
-func (r *ReadFile) read(ctx context.Context, s *session.Session, args map[string]any, detail *CallDetail) (string, error) {
+	detail, _ := ctx.Value(attachmentReadKey{}).(*CallDetail)
 	cfg := r.limits(toolWindow(s))
 	path, ok := args["path"].(string)
 	if !ok || strings.TrimSpace(path) == "" {
@@ -112,21 +126,6 @@ func (r *ReadFile) read(ctx context.Context, s *session.Session, args map[string
 	if info, statErr := os.Stat(resolved); statErr == nil && info.IsDir() {
 		return "path is a folder; use list_dir to inspect it.", nil
 	}
-	verify := func(data []byte) {
-		if detail == nil {
-			return
-		}
-		expected, attachmentPath := s.AttachmentDigest(resolved)
-		if !attachmentPath {
-			return
-		}
-		digest := sha256.Sum256(data)
-		if !zipped && expected == hex.EncodeToString(digest[:]) {
-			detail.Metadata = map[string]any{"user_attachment_read": true}
-		} else {
-			detail.Untrusted = true
-		}
-	}
 	if args["visualization_only"] == true || args["structured_only"] == true {
 		if zipped || len(args) != 2 {
 			return "", failuref(FailureInvalidArgs, "a structured reference requires one JSON file without a window")
@@ -141,7 +140,7 @@ func (r *ReadFile) read(ctx context.Context, s *session.Session, args map[string
 		if err != nil {
 			return "", declareCause(err, FailureInternal)
 		}
-		verify(source)
+		verifyAttachmentRead(detail, s, resolved, zipped, source)
 		result, valid := visualizationEnvelope(string(source), "")
 		if len(source) > limit {
 			return "", failuref(FailureTooLarge, "visualization source exceeds %d bytes; select a smaller JSON source", limit)
@@ -184,7 +183,7 @@ func (r *ReadFile) read(ctx context.Context, s *session.Session, args map[string
 			return "", declareCause(err, FailureInternal)
 		}
 	}
-	verify(data)
+	verifyAttachmentRead(detail, s, resolved, zipped, data)
 	if zipped && attachment.Classify(member) == attachment.Office {
 		if data, err = attachment.ExtractOfficeBytes(member, data, r.zipLimit()); err != nil {
 			return "", declareCause(err, FailureInvalidArgs)

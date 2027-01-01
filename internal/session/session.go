@@ -1345,16 +1345,26 @@ func (s *Session) AttachmentDigest(resolved string) (string, bool) {
 	if s.AttachmentOwner != nil {
 		return s.AttachmentOwner.AttachmentDigest(resolved)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	rel, err := filepath.Rel(s.Workspace, resolved)
-	if err != nil {
-		return "", false
+	root, _ := s.WorkspaceLocation()
+	rel, err := filepath.Rel(root, resolved)
+	// Windows may expand the workspace's short name when opening a file.
+	// Compare both resolved paths without holding the chat lock.
+	if err != nil || strings.HasPrefix(rel, "..") {
+		if !strings.EqualFold(filepath.Base(filepath.Dir(resolved)), "attachments") {
+			return "", false
+		}
+		actual, rootErr := RealPath(root)
+		if rootErr != nil {
+			return "", true
+		}
+		rel, err = filepath.Rel(actual, resolved)
 	}
 	rel = filepath.ToSlash(rel)
-	if !strings.HasPrefix(strings.ToLower(rel), "attachments/") {
+	if err != nil || !strings.HasPrefix(strings.ToLower(rel), "attachments/") {
 		return "", false
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	for i := len(s.Messages) - 1; i >= 0; i-- {
 		if s.Messages[i].Role != "user" {
 			continue

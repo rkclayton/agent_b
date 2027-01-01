@@ -205,7 +205,7 @@ timer web/js/shell.js 3
 timer web/js/ui-error-relay.js 1
 write cmd/harness/activation_unix_desktop.go 1
 write cmd/harness/assets_unix.go 1
-write cmd/harness/browser_command.go 19
+write cmd/harness/browser_command.go 20
 write cmd/harness/chat_list_cache.go 3
 write cmd/harness/crash_record.go 4
 write cmd/harness/crash_stderr_windows.go 1

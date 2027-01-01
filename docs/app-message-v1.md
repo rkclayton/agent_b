@@ -478,8 +478,10 @@ result to its own tool call and keep the recorded order. The record is:
 | --- | --- |
 | `html` | The frame's body, finished: every `ab-` element already filled and drawn as ordinary HTML and inline SVG, and cleaned to what the seal allows. At most 192 KiB. |
 | `text` | The same answer as plain text (headings, paragraphs, tables as `a \| b` lines, one line per chart or diagram giving its title and what it shows). At most about 4 KiB. For a notification, and for an app too old to draw frames. |
-| `style` | The stylesheet the frame is drawn with: `ab-frame-1` is [`web/css/frame.css`](../web/css/frame.css). A phone bundles that file and draws `html` inside `<body class="ab-frame">` with it. |
+| `style` | The default is `ab-frame-1`. A phone bundling the updated [frame stylesheet](../web/css/frame.css) may also draw `ab-frame-2`. Use `<body class="ab-frame">` for either. |
 | `errors` | Optional: one line per element the PC could not fill. Each is already drawn in `html` as a `div.ab-err`; nothing more to do. |
+
+List `ab-frame-2` in `chat.open.body.accepts` to receive responsive charts, tables and diagrams on the returned screen and its subsequent patches. The choice lasts until the next open. Request a new snapshot without `have` when switching styles. Both readers must keep accepting `ab-frame-1` for stored frames, older history and fallback when the original inputs cannot be reconstructed. Absence of the capability always selects version 1. Keep the same frame size limits, plain text and seal. The [negotiation vectors](../internal/appmessage/testdata/visualization-look.json) exercise both readers.
 
 `html` carries the agent's inline scripts and event handlers (operator 2026-12-15: they
 run). A phone runs them in a web view with JavaScript on, NO NETWORK (block every request

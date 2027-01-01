@@ -300,33 +300,37 @@ func (w *writer) chart(attrs map[string]string, body string) {
 	if title != "" {
 		w.write(`<figcaption class="ab-title">` + esc(title) + `</figcaption>`)
 	}
-	switch kind {
-	case "bar":
-		w.write(barSVG(points))
-	case "line":
-		w.write(lineSVG(points))
-	case "pie":
-		w.write(pieSVG(points))
-	}
-	if kind != "pie" && named == nil {
-		w.write(`<div class="ab-legend">`)
-		for i, p := range points {
-			w.write(fmt.Sprintf(`<span>%d. %s</span>`, i+1, esc(p.label)))
+	if w.modern {
+		w.drawChart(kind, points, series[:width])
+	} else {
+		switch kind {
+		case "bar":
+			w.write(barSVG(points))
+		case "line":
+			w.write(lineSVG(points))
+		case "pie":
+			w.write(pieSVG(points))
 		}
-		w.write(`</div>`)
-	}
-	if width > 1 {
-		w.write(`<div class="ab-legend">`)
-		for i, s := range series[:width] {
-			w.write(fmt.Sprintf(`<span><i class="ab-s%d"></i>%s</span>`, i+1, esc(Heading(s))))
+		if kind != "pie" && named == nil {
+			w.write(`<div class="ab-legend">`)
+			for i, p := range points {
+				w.write(fmt.Sprintf(`<span>%d. %s</span>`, i+1, esc(p.label)))
+			}
+			w.write(`</div>`)
 		}
-		w.write(`</div>`)
+		if width > 1 {
+			w.write(`<div class="ab-legend">`)
+			for i, s := range series[:width] {
+				w.write(fmt.Sprintf(`<span><i class="ab-s%d"></i>%s</span>`, i+1, esc(Heading(s))))
+			}
+			w.write(`</div>`)
+		}
 	}
 	var caption []string
-	if series[0] != "" && x != "" {
+	if !w.modern && series[0] != "" && x != "" {
 		caption = append(caption, esc(strings.Join(series[:width], ", ")+" by "+x))
 	}
-	if from != "" {
+	if !w.modern && from != "" {
 		caption = append(caption, "from "+esc(from))
 	}
 	if shownOf > 0 {
@@ -335,13 +339,20 @@ func (w *writer) chart(attrs map[string]string, body string) {
 	if partial {
 		caption = append(caption, "partial: the result holds only some of the rows")
 	}
-	switch mark {
-	case "checked":
-		caption = append(caption, `<span class="ab-ok"><i></i>checked against the rows</span>`)
-	case "prepared":
-		caption = append(caption, `<span class="ab-ok ab-prep"><i></i>prepared by the agent</span>`)
+	if w.modern {
+		w.marks = append(w.marks, chartMark{w.out.Len(), mark})
+	} else {
+		switch mark {
+		case "checked":
+			caption = append(caption, `<span class="ab-ok"><i></i>checked against the rows</span>`)
+		case "prepared":
+			caption = append(caption, `<span class="ab-ok ab-prep"><i></i>prepared by the agent</span>`)
+		}
 	}
-	w.write(`<div class="ab-cap">` + strings.Join(caption, " · ") + `</div></figure>`)
+	if len(caption) > 0 || !w.modern {
+		w.write(`<div class="ab-cap">` + strings.Join(caption, " · ") + `</div>`)
+	}
+	w.write(`</figure>`)
 	// text form: the title and what it shows
 	var shown []string
 	for i, p := range points {
@@ -432,7 +443,7 @@ func (w *writer) table(attrs map[string]string) {
 	if w.src.Export != nil {
 		w.src.Export(attrs["title"], id, attrs["path"], table)
 	}
-	WriteTable(&w.out, cols, table.Rows, strings.TrimSpace(attrs["title"]))
+	writeTable(&w.out, cols, table.Rows, strings.TrimSpace(attrs["title"]), w.modern)
 	total := max(table.Total, len(table.Rows))
 	if total > rowLimit || table.Partial {
 		caption := "from " + esc(id)
@@ -468,13 +479,20 @@ func (w *writer) table(attrs map[string]string) {
 
 // WriteTable draws rows as the frame's table.
 func WriteTable(out *strings.Builder, cols []string, rows []map[string]any, title string) {
+	writeTable(out, cols, rows, title, false)
+}
+func writeTable(out *strings.Builder, cols []string, rows []map[string]any, title string, modern bool) {
 	out.WriteString(`<table class="ab-table">`)
 	if title != "" {
 		out.WriteString(`<caption>` + esc(title) + `</caption>`)
 	}
 	out.WriteString(`<thead><tr>`)
 	for _, c := range cols {
-		out.WriteString(`<th>` + esc(Heading(c)) + `</th>`)
+		tag := "<th>"
+		if modern && numericColumn(rows, c) {
+			tag = `<th class="num">`
+		}
+		out.WriteString(tag + esc(Heading(c)) + `</th>`)
 	}
 	out.WriteString(`</tr></thead><tbody>`)
 	for i, row := range rows {
@@ -486,6 +504,9 @@ func WriteTable(out *strings.Builder, cols []string, rows []map[string]any, titl
 			text, numeric := cell(row[c])
 			if row[c] == nil {
 				text = "—"
+			}
+			if modern {
+				_, numeric = number(text)
 			}
 			if numeric {
 				out.WriteString(`<td class="num">` + esc(text) + `</td>`)

@@ -18,6 +18,7 @@ import (
 
 	"harness/internal/capture"
 	"harness/internal/chats"
+	"harness/internal/frame"
 	"harness/internal/permissionpolicy"
 	"harness/internal/phoneaccess"
 	"harness/internal/projection"
@@ -675,9 +676,10 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 	if raw, present := fields["accepts"]; present && (json.Unmarshal(raw, &accepts) != nil || len(accepts) > 16) {
 		return s.appProblem(request.ID, http.StatusBadRequest, "chat.open accepts is a list of words")
 	}
+	display := slices.Contains(accepts, frame.DisplayStyle)
 	permissions := slices.Contains(accepts, "permissions")
 	if live != nil {
-		live.setPermissions(permissions)
+		live.setCapabilities(permissions, display)
 	}
 	var sessionID string
 	if json.Unmarshal(fields["session_id"], &sessionID) != nil || strings.ContainsAny(sessionID, "/\\?#%") {
@@ -742,6 +744,9 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 	s.chats.PlacePhoneChats(sessions)
 	bounded := s.firstScreenSessions(map[string]projection.Snapshot{sessionID: sessions[sessionID]}, sessionID)[sessionID]
 	bounded = phoneaccess.StatusSnapshot(bounded)
+	if display {
+		bounded = s.displaySnapshot(sessionID, bounded)
+	}
 	if have != nil && have.Generation == current.Cursor.Generation && have.Offset <= current.Cursor.Offset {
 		snapshotBytes, _ := json.Marshal(bounded)
 		var patches []projection.Patch
@@ -751,6 +756,9 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 		if len(patches) > 0 {
 			for i, patch := range patches {
 				patches[i] = phoneaccess.StatusPatch(patch, permissions)
+				if display {
+					patches[i] = s.displayPatch(patches[i])
+				}
 			}
 			patchBytes, _ := json.Marshal(patches)
 			if len(patchBytes) < len(snapshotBytes) {

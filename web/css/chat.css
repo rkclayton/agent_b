@@ -1665,7 +1665,7 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 .chat-finished-answer, .chat-visualization { position:relative; }
 .chat-finished-answer:not(.has-block) > .answer-downloads { position:absolute; top:0; right:0; z-index:1; }
 .chat-finished-answer:not(.has-block) .chat-response-answer > :first-child::before { content:""; float:right; width:64px; height:24px; }
-.chat-visualization > .answer-downloads { position:absolute; inset:var(--s1) calc(var(--s1) + max(0px, (100% - var(--chat-column-width)) / 2)) auto auto; z-index:1; }
+.chat-visualization > .answer-downloads { position:absolute; inset:var(--s1) calc(var(--s1) + max(0px, (100% - min(90ch, var(--chat-column-width))) / 2)) auto auto; z-index:1; }
 .chat-visualization:has(.answer-downloads) { padding-top:28px; }
 .answer-downloads { display:flex; justify-content:flex-end; gap:var(--s1); align-items:center; opacity:0; transition:opacity .12s; pointer-events:none; }
 :is(.chat-finished-answer,.chat-visualization):hover > .answer-downloads, .answer-downloads:is(:focus-within,:has(:popover-open),:has(.export-error:not(:empty))) { opacity:1; pointer-events:auto; }

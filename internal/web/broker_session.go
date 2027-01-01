@@ -671,6 +671,7 @@ type phoneStreamState struct {
 	trace      func(string)
 	// permissions: the phone's last chat.open listed "permissions" in accepts (item 3bq)
 	permissions   bool
+	frameV2       bool
 	captureReview bool
 }
 
@@ -689,12 +690,21 @@ func (l *phoneStreamState) acceptsCaptureReview() bool {
 	return l.captureReview
 }
 
-func (l *phoneStreamState) setPermissions(on bool) {
+func (l *phoneStreamState) setCapabilities(on, display bool) {
 	l.mu.Lock()
+	l.frameV2 = display
 	l.permissions = on
 	l.mu.Unlock()
 }
 
+func (l *phoneStreamState) displaysFrames() bool {
+	if l == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.frameV2
+}
 func (l *phoneStreamState) acceptsPermissions() bool {
 	if l == nil {
 		return false
@@ -867,7 +877,11 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 	joining := true
 	deliver := func(unit map[string]any) int {
 		if patch, ok := unit["data"].(projection.Patch); ok {
-			unit["data"] = phoneaccess.StatusPatch(patch, live.acceptsPermissions())
+			patch = phoneaccess.StatusPatch(patch, live.acceptsPermissions())
+			if live.displaysFrames() {
+				patch = s.displayPatch(patch)
+			}
+			unit["data"] = patch
 		}
 		encoded, err := appCanonical(unit)
 		sink := mirrorSink(client, unit)
@@ -1035,7 +1049,11 @@ func (s *Server) streamToDeviceWithPushes(ctx context.Context, client deviceSink
 				}
 			}
 			if !reconnect {
-				send(map[string]any{"v": 1, "kind": "snapshot", "session_id": id, "data": withPhoneLastSaid(phoneaccess.StatusSnapshot(bounded))})
+				bounded = phoneaccess.StatusSnapshot(bounded)
+				if live.displaysFrames() {
+					bounded = s.displaySnapshot(id, bounded)
+				}
+				send(map[string]any{"v": 1, "kind": "snapshot", "session_id": id, "data": withPhoneLastSaid(bounded)})
 			} else if previous.LastSaid != bounded.LastSaid {
 				if live != nil {
 					live.journal.join("row", id, bounded.Cursor)

@@ -88,6 +88,8 @@ func Export(html string, source Source) ([]ExportTable, error) {
 }
 
 type writer struct {
+	modern bool
+	marks  []chartMark
 	out    strings.Builder
 	text   strings.Builder
 	src    Source
@@ -131,13 +133,23 @@ func esc(s string) string { return html.EscapeString(s) }
 // Build cleans and fills one frame. An element that cannot be filled becomes one line
 // saying what was wrong; the rest draws.
 func Build(src string, source Source) (Frame, error) {
+	return buildFrame(src, source, false)
+}
+
+const DisplayStyle = "ab-frame-2"
+
+func BuildDisplay(src string, source Source) (Frame, error) {
+	return buildFrame(src, source, true)
+}
+
+func buildFrame(src string, source Source, modern bool) (Frame, error) {
 	if len(src) > SourceLimit {
 		return Frame{}, fmt.Errorf("the HTML is %d bytes; send at most %d", len(src), SourceLimit)
 	}
 	if strings.TrimSpace(src) == "" {
 		return Frame{}, fmt.Errorf("send the HTML to show")
 	}
-	w := &writer{src: source}
+	w := &writer{src: source, modern: modern}
 	type open struct {
 		name, link string
 		svg        bool
@@ -145,6 +157,9 @@ func Build(src string, source Source) (Frame, error) {
 	var stack []open
 	inSVG := func() bool { return len(stack) > 0 && stack[len(stack)-1].svg }
 	toks := tokens(src)
+	if modern {
+		alignColumns(toks)
+	}
 	skip, skipName := 0, ""
 	for index := 0; index < len(toks); index++ {
 		t := toks[index]
@@ -283,7 +298,16 @@ func Build(src string, source Source) (Frame, error) {
 	if w.text.Len() >= textLimit {
 		text += " …"
 	}
-	return Frame{HTML: w.out.String(), Text: text, Style: StyleVersion, Errors: w.errors, Filled: w.filled}, nil
+	style := StyleVersion
+	body := w.out.String()
+	if modern {
+		style = DisplayStyle
+		body = `<div class="ab-display">` + w.finishMarks(body) + `</div>`
+		if len(body) > outputLimit {
+			return Frame{}, fmt.Errorf("display exceeds the frame size limit")
+		}
+	}
+	return Frame{HTML: body, Text: text, Style: style, Errors: w.errors, Filled: w.filled}, nil
 }
 
 func (w *writer) close(name, link string, svg bool) {

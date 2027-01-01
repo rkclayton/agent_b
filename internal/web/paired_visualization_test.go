@@ -231,6 +231,56 @@ func capturePairedVisualization(t *testing.T, id string, args map[string]any, sa
 	reopenedRequest := open("fixture-reopen", newPhoneStreamState(), reopened)
 	reopenedFixture := pairedVisualizationFixture{Request: reopenedRequest}
 	collect(&reopenedFixture, reopened, "fixture-reopen")
+	if id == "fixture-diagram" {
+		converted := false
+		for _, raw := range fixture.Units {
+			var unit struct {
+				Kind string
+				Data projection.Patch
+			}
+			if err := json.Unmarshal(raw, &unit); err != nil {
+				t.Fatal(err)
+			}
+			if unit.Kind != "patch" {
+				continue
+			}
+			before, _ := json.Marshal(unit.Data)
+			if !bytes.Contains(before, []byte("ab-frame-1")) {
+				continue
+			}
+			after, err := json.Marshal(server.displayPatch(unit.Data))
+			if err != nil || !bytes.Contains(after, []byte("ab-frame-2")) {
+				t.Fatalf("style of live patch: %s, %v", after, err)
+			}
+			untouched, _ := json.Marshal(unit.Data)
+			if !bytes.Equal(untouched, before) {
+				t.Fatal("mutated retained patch")
+			}
+			converted = true
+		}
+		if !converted {
+			t.Fatal("missing live visualization patch")
+		}
+		raw, err := os.ReadFile(filepath.Join("..", "appmessage", "testdata", "visualization-look.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cases []struct {
+			Accepts []string
+			Style   string
+		}
+		if err = json.Unmarshal(raw, &cases); err != nil {
+			t.Fatal(err)
+		}
+		state := newPhoneStreamState()
+		for _, tc := range cases {
+			body, _ := json.Marshal(map[string]any{"session_id": id, "accepts": tc.Accepts})
+			answer := server.dispatchChatOpen(appRequestUnit{ID: "fixture-look", Body: body}, state)
+			if !bytes.Contains(answer, []byte(`"style":"`+tc.Style+`"`)) || state.displaysFrames() != (tc.Style == "ab-frame-2") {
+				t.Fatalf("accepts %v: %s", tc.Accepts, answer)
+			}
+		}
+	}
 	return fixture, reopenedFixture
 }
 

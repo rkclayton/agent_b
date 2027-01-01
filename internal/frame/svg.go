@@ -428,10 +428,12 @@ func (w *writer) diagram(body string) {
 	for _, c := range columns {
 		tallest = max(tallest, len(c))
 	}
-	w.write(`<figure class="ab-diagram">`)
-	w.write(diagramSVG(names, edges, depth, columns, deepest, tallest, false))
-	w.write(diagramSVG(names, edges, depth, columns, deepest, tallest, true))
-	w.write(`</figure>`)
+	if !w.modern || tallest > 2 || !w.flow(names, edges, depth, columns, deepest, tallest) {
+		w.write(`<figure class="ab-diagram">`)
+		w.write(diagramSVG(names, edges, depth, columns, deepest, tallest, false))
+		w.write(diagramSVG(names, edges, depth, columns, deepest, tallest, true))
+		w.write(`</figure>`)
+	}
 	var said []string
 	for _, e := range edges {
 		s := names[e.from] + " → " + names[e.to]

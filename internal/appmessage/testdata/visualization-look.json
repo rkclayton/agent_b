@@ -1,0 +1,5 @@
+[
+  {"accepts":[],"style":"ab-frame-1"},
+  {"accepts":["permissions","future"],"style":"ab-frame-1"},
+  {"accepts":["permissions","ab-frame-2"],"style":"ab-frame-2"}
+]

@@ -149,7 +149,7 @@ try {
   await page.evaluate(()=>document.documentElement.style.setProperty("--bezel","#08161A"));
   await page.locator("#chat-task").fill("How is the fleet this morning? Show me.");
   await page.locator("#chat-send").click();
-  await page.getByText("Two sites lost power; both are shown above.").waitFor({ timeout: 30000 });
+  await page.locator("#chat-log section:has(.chat-visualization)").getByText("Two sites lost power; both are shown above.").waitFor({ timeout: 30000 });
   assert.equal(seen.get("bad"), 'Shown in the chat. 1 not drawn: chart not drawn · call_3 has no column "down" · it has: devices_down, since, site.');
   for (const name of ["fleet", "diagram", "free", "seal", "spin"]) assert.equal(seen.get(name), "Shown in the chat.", name);
   step("tool results", "five frames shown; the bad one names its element and why, in the same turn");
@@ -166,7 +166,7 @@ try {
     assert.equal(await page.locator(".chat-visualization iframe").count(), 6);
     if(label==="live") assert.equal(await inside(0,()=>getComputedStyle(document.body).getPropertyValue("--bezel").trim().toLowerCase()),"#08161a");
     const fleetDrawn = await inside(0, () => ({
-      bars: document.querySelectorAll(".ab-chart .ab-s1 rect").length,
+      bars: document.querySelectorAll(".ab-chart .tracks .bt.p1 i").length,
       rows: document.querySelectorAll(".ab-table tbody tr").length,
       mark: document.querySelector(".ab-ok")?.textContent,
       steps: Array.from(document.querySelectorAll(".ab-steps li"), li => li.className),
@@ -175,8 +175,8 @@ try {
     assert.deepEqual(fleetDrawn, { bars: 5, rows: 5, mark: "checked against the rows", steps: ["done", "now", "next"], first: "12" });
     const diagram = await inside(1, () => ({ boxes: document.querySelectorAll(".ab-dh .ab-box rect").length, labels: Array.from(document.querySelectorAll(".ab-dh .ab-edgetext text"), t => t.textContent) }));
     assert.deepEqual(diagram, { boxes: 3, labels: ["relay", "relay", "direct"] });
-    const bad = await inside(2, () => ({ err: document.querySelector(".ab-err")?.textContent, prepared: document.querySelector(".ab-prep")?.textContent, bars: document.querySelectorAll(".ab-bar rect").length }));
-    assert.deepEqual(bad, { err: 'chart not drawn · call_3 has no column "down" · it has: devices_down, since, site', prepared: "prepared by the agent", bars: 2 });
+    const bad = await inside(2, () => ({ err: document.querySelector(".ab-err")?.textContent, prepared: document.querySelector(".ab-prep")?.textContent, bars: document.querySelectorAll(".ab-bar .tracks .bt i").length }));
+    assert.deepEqual(bad, { err: 'chart not drawn · call_3 has no column "down" · it has: devices_down, since, site', prepared: "Prepared by the agent", bars: 2 });
     const free = await inside(3, () => ({
       grid: getComputedStyle(document.querySelector(".k")).display,
       red: getComputedStyle(document.querySelector(".r b")).color,
@@ -216,13 +216,13 @@ try {
         await card.scrollIntoViewIfNeeded();
         await page.waitForTimeout(150);
         if(index===2) assert.ok(await inside(index,()=>{
-          const charts=[...document.querySelectorAll(".ab-chart:not(:has(.ab-error))")].filter(node=>node.querySelector(".ab-svg"));
+          const charts=[...document.querySelectorAll(".ab-chart:not(:has(.ab-error))")].filter(node=>node.querySelector(".ab-bars,.lc,.donut"));
           return charts.length===3 && charts.every(chart=>{
-            const plot=chart.querySelector(".ab-svg"), legend=chart.querySelector(".ab-legend");
+            const plot=chart.querySelector(".ab-bars,.lc,.donut"), legend=chart.querySelector(".ab-bars,.xs,.leg");
             return Math.abs(chart.clientWidth-chart.parentElement.clientWidth+parseFloat(getComputedStyle(chart.parentElement).paddingInlineStart)+parseFloat(getComputedStyle(chart.parentElement).paddingInlineEnd))<=1 && chart.scrollWidth<=chart.clientWidth+1 &&
-              (plot.clientWidth>=chart.clientWidth-1 || (chart.matches(".ab-pie") && plot.clientWidth+legend.clientWidth>=chart.clientWidth*.97)) &&
+              plot.clientWidth>=chart.clientWidth-1 &&
               (chart.matches(".ab-bar") || legend.textContent.includes("Long service availability label for a small screen")) &&
-              [...legend.children].every(el=>el.scrollWidth<=el.clientWidth+1);
+              [...legend.children].every(el=>el.scrollWidth<=el.clientWidth+1 && (el.tagName==="STYLE" || el.getBoundingClientRect().width>0));
           });
         }),"whole chart labels at "+width);
         const fits = await inside(index, () => document.body.scrollWidth <= document.documentElement.clientWidth + 1);
@@ -233,6 +233,7 @@ try {
           sized = await frame(index).evaluate((node, inner) => Math.abs(node.getBoundingClientRect().height - inner) <= 2, body);
           if (!sized) await page.waitForTimeout(100);
         }
+        if(!sized)console.log("frame size",await inside(index,()=>[innerWidth,innerHeight,document.body.scrollHeight,document.body.getBoundingClientRect().height]),await frame(index).evaluate(el=>[el.style.height,el.offsetHeight,el.clientWidth]));
         assert.ok(fits && sized, `frame ${index} at ${width}: fits ${fits}, sized ${sized}`);
         // Keep the measured width and let the capture include tall frames in full.
         const captureHeight = Math.ceil((await card.boundingBox()).height + 300);
@@ -242,7 +243,9 @@ try {
         if (captureHeight > height) await page.setViewportSize({width,height});
       }
       if (width === 304) assert.ok(await inside(1, () => getComputedStyle(document.querySelector(".ab-dv")).display === "block"), "the narrow diagram is drawn top to bottom");
-      assert.deepEqual(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".chat-response-rows")), [], `layout at ${width}`);
+      const snapshot=await page.evaluate(collectLayoutSnapshot, ".chat-response-rows:has(.chat-visualization)");
+      if(auditLayoutSnapshot(snapshot).length)console.log(JSON.stringify(snapshot.elements.filter(e=>e.id==="PDF")));
+      assert.deepEqual(auditLayoutSnapshot(snapshot), [], `layout at ${width}`);
     }
     step(`${label}: three sizes`, "every frame inside its card and sized to its content; layout audit clean");
   };
@@ -272,7 +275,7 @@ try {
   await page.locator("#chat-task").fill("still typing", { timeout: 5000 });
   const answered = await page.evaluate(() => document.querySelector("#chat-task").value);
   assert.equal(answered, "still typing");
-  await page.locator(".chat-response-rows").evaluate(node => node.scrollTop = 0);
+  await page.locator(".chat-response-rows:has(.chat-visualization)").evaluate(node => node.scrollTop = 0);
   await page.locator("#chat-task").fill("");
   const after = await renderers();
   const [spinner] = [...after].map(([pid, time]) => [pid, time - (before.get(pid) ?? 0)]).sort((a, b) => b[1] - a[1])[0];

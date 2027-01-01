@@ -129,8 +129,8 @@ export function approvalText(data = {}) {
 	}
 	if (human?.happened && human?.harness_action) return {
 		title: cardTitle(data),
-		request: human.happened.replace(/\bThe harness\b/gi,"agent_b"),
-		reason: /harness/i.test(human.harness_action) ? "Nothing has changed yet." : human.harness_action,
+		request: human.happened,
+		reason: data.boundary_escape ? "Nothing has changed yet." : human.harness_action,
 		question: data.standing_grant ? `Affected ${data.standing_grant.kind}: ${data.standing_grant.subject}` : (human.question || ""),
 		detail: skillProposalDetail(data.args) || (imported
 			? imported + JSON.stringify(data.args.connector, null, 2)

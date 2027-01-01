@@ -486,3 +486,34 @@ func TestARealKeyAndAnEmptyKeyBothReachTheConfiguration(t *testing.T) {
 		t.Error("a patch with no connections was treated as a key patch")
 	}
 }
+
+func TestConnectionFailureUsesStatusBeforeProse764(t *testing.T) {
+	for _, status := range []int{401, 403, 503} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+				fmt.Fprint(w, `{"error":{"message":"no models, API key refused, HTTP 401, timeout"}}`)
+			}))
+			defer model.Close()
+			s := newProbeServer(t)
+			s.cfg.Connections[0].BaseURL = model.URL
+			s.cfg.Connections[0].Model = "fixture"
+			for _, route := range []string{"models", "probe"} {
+				rec := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodPost, "/api/connections/local/"+route, strings.NewReader(fmt.Sprintf(`{"base_url":%q,"setup":true}`, model.URL)))
+				s.connection(rec, req)
+				var result struct{ Code, Class string }
+				if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+					t.Fatal(err)
+				}
+				want, class := "auth", "denied"
+				if status == 503 {
+					want, class = "server", "unavailable"
+				}
+				if result.Code != want || result.Class != class {
+					t.Fatal(route, result, rec.Body.String())
+				}
+			}
+		})
+	}
+}

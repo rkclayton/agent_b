@@ -44,7 +44,7 @@ func TestScheduleForms2qs(t *testing.T) {
 func TestActionsNamesAndAtomicStore2qs(t *testing.T) {
 	now := base
 	m := New(t.TempDir(), func() time.Time { return now }, nil)
-	created, err := m.Apply(context.Background(), Args{Action: "create", Schedule: "every 2h", Prompt: "check X", Name: "price", Skills: []string{"one", "two"}, Deliver: "origin"})
+	created, err := m.Apply(context.Background(), Args{Action: "create", Schedule: "every 2h", Prompt: "check X", Name: "price", Skills: []string{"one", "two"}})
 	if err != nil || created.Job.Next.IsZero() {
 		t.Fatalf("create = %+v %v", created, err)
 	}

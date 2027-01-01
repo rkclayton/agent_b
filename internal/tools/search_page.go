@@ -191,7 +191,7 @@ func (s *Search) searchPageResult(p *searchPage, status string) CallDetail {
 	heading += "]"
 	detail := CallDetail{Content: heading + "\n" + result, Metadata: map[string]any{"search_status": status, "search_heading": heading, "partial": partial, "truncated": status != "complete", "matches": count, "cursor": cursor}}
 	if status == "timed out" && count == 0 {
-		detail.Err = errors.New(detail.Content)
+		detail.Err = failuref(FailureTimeout, "%s", detail.Content)
 	}
 	return detail
 }

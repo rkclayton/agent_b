@@ -852,10 +852,13 @@ test("Entra credentials show account controls and blank tenant overrides", async
 	await page.locator("#credential-kind").selectOption("sign-in");
 	await expect(page.locator("#credential-entra-name")).toHaveValue("microsoft");
 	await expect(page.locator("#credential-entra-origin")).toHaveValue("https://graph.microsoft.com");
-	await page.locator('[data-settings-advanced="credential"] summary').click();
+	await expect(page.getByRole("heading", { name: "Microsoft application details" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Sign in with browser", exact: true })).toBeVisible();
 	for (const selector of ["#credential-tenant", "#credential-client-id", "#credential-scopes"]) {
+		await expect(page.locator(selector)).toBeVisible();
 		await expect(page.locator(selector)).toHaveValue("");
 	}
+	expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
 	const evidence = join(repo, "candidate", "rel-1.44.0-w7-entra", "settings-credentials.png");
 	await mkdir(join(repo, "candidate", "rel-1.44.0-w7-entra"), { recursive: true });
 	await page.screenshot({ path: evidence, fullPage: true });

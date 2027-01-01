@@ -135,7 +135,7 @@ func TestAnExistingInstallIsUnchanged2ly(t *testing.T) {
 	existing.Chat.TextSize = "small"
 	existing.Chat.Typeface = "opendyslexic"
 	existing.Run.QueueDepth = 4
-	existing.Context.SoftPct = 0.6
+	existing.Context.SummaryPct = 0.6
 	existing.Memory.MaxTokens = 900
 	existing.Listen = "127.0.0.1:8790"
 

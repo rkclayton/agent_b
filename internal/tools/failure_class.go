@@ -10,6 +10,8 @@ import (
 	"syscall"
 
 	"harness/internal/attachment"
+	"harness/internal/failure"
+	"harness/internal/memory"
 	"harness/internal/session"
 )
 
@@ -57,7 +59,7 @@ func causeClass(err error, fallback string) string {
 		return FailureNotFound
 	case errors.Is(err, attachment.ErrTooLarge), errors.Is(err, session.ErrSkillStateQuota):
 		return FailureTooLarge
-	case errors.Is(err, fs.ErrInvalid), errors.Is(err, syscall.ENOTDIR), errors.Is(err, syscall.EISDIR):
+	case errors.Is(err, memory.ErrInvalidWrite), errors.Is(err, fs.ErrInvalid), errors.Is(err, syscall.ENOTDIR), errors.Is(err, syscall.EISDIR):
 		return FailureInvalidArgs
 	}
 	return fallback
@@ -91,5 +93,8 @@ func declaredClass(err error) string {
 	if errors.As(err, &declared) {
 		return declared.class
 	}
-	return ""
+	if code := failure.Code(err); code != "unknown" {
+		return causeClass(err, failure.Lookup(code).Class)
+	}
+	return causeClass(err, "")
 }

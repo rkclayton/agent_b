@@ -1344,7 +1344,7 @@ function createShell(options = {}) {
     const nextModel = String(nextConnection?.model || "").trim().split(/[\\/]/).pop() || "not tested";
     const heading = session ? `${sessionTitle(session)}${pendingSessionAgents.has(session.id) ? " · next run" : ""}` : nextAgent?.name || "Choose agent";
 	const state = session ? (session.runnable === false ? "not_runnable" : "named") : "no_chat";
-	const reason = state === "not_runnable" ? headerReasonCode(notRunnableReason) : "none";
+	const reason = state === "not_runnable" ? headerReasonCode(session, nextConnection) : "none";
 	const telemetry = `${state}:${reason}`;
 	if (telemetry !== headerTelemetry) {
 		headerTelemetry = telemetry;
@@ -1442,15 +1442,13 @@ function createShell(options = {}) {
   };
 }
 
-function headerReasonCode(reason = "") {
-	if (!reason) return "missing_reason";
-	if (reason.includes("no connection")) return "no_connection";
-	if (reason.includes("no longer exists")) return "missing_connection";
-	if (reason.includes("folder is missing")) return "missing_workspace";
-	if (reason.includes("folder is unavailable")) return "workspace_unavailable";
-	if (reason.includes("base_url")) return "missing_endpoint";
-	if (reason.includes("model")) return "missing_model";
-	return "other";
+function headerReasonCode(session, connection) {
+  if (session.workspace_missing) return session.workspace ? "workspace_unavailable" : "missing_workspace";
+  if (!session.connection_id) return "no_connection";
+  if (!connection || session.connection_id !== connection.id) return "missing_connection";
+  if (!connection.base_url) return "missing_endpoint";
+  if (!connection.model) return "missing_model";
+  return session.not_runnable_reason ? "other" : "missing_reason";
 }
 
 function node(tag, className) {

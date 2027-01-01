@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"hash/maphash"
 	"net/http"
 	"strings"
 	"sync"
@@ -48,12 +49,21 @@ type idempotentReply struct {
 }
 
 type idempotentSubmissions struct {
+	seed    maphash.Seed
+	sends   [64]sync.Mutex
 	mu      sync.Mutex
 	replies map[string]idempotentReply
 }
 
 func newIdempotentSubmissions() *idempotentSubmissions {
-	return &idempotentSubmissions{replies: map[string]idempotentReply{}}
+	return &idempotentSubmissions{seed: maphash.MakeSeed(), replies: map[string]idempotentReply{}}
+}
+
+// Keep concurrent deliveries of the same press together through admission.
+func (i *idempotentSubmissions) lockSend(key string) func() {
+	slot := &i.sends[maphash.String(i.seed, key)%uint64(len(i.sends))]
+	slot.Lock()
+	return slot.Unlock
 }
 
 // remembered returns a previous reply for this key, if one is still in the window.

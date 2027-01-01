@@ -15,8 +15,7 @@ function useSettingsContext(context) {
   ({ expanded, advancedConnections, drafts, errors, probeMessages, typedModels, connectionList, row, subhead, text, number, numberControl, secret, toggle, choices, connectionReason, html, attr, store, errorMarkup } = context);
 }
 
-export function connectionFailureSentence(message, address) {
-  const full = String(message || "");
+export function connectionFailureSentence(code, address, keySent = false) {
   let host = String(address || "").trim();
   let where = host;
   try {
@@ -27,13 +26,13 @@ export function connectionFailureSentence(message, address) {
     host = host.replace(/^https?:\/\//i, "").split(/[/?#]/)[0].split(":")[0] || "the server";
     where = String(address || host).replace(/^https?:\/\//i, "").split(/[/?#]/)[0];
   }
-  if (/refused (?:the )?api key|invalid api key|api key (?:was )?refused|unauthorized|\b403\b/i.test(full)) return `The server at ${where} refused the API key.`;
-  if (/wants an api key|api key (?:is )?required|missing (?:an )?api key|\b401\b/i.test(full)) return `The server at ${where} wants an API key.`;
-  if (/no such host|name or service not known|getaddrinfo|dns.+not found/i.test(full)) return `The name ${host} was not found.`;
-  if (/timed? out|timeout|deadline exceeded/i.test(full)) return `No answer from ${where}. It may be off, asleep or out of reach of this PC.`;
-  if (/connection refused|actively refused|nothing is listening/i.test(full)) return `Nothing is listening at ${where}.`;
-  if (/list(?:s|ed)? no models|no models (?:listed|found|returned)|0 models/i.test(full)) return `The server at ${where} answered but lists no models.`;
-  if (/web page|not (?:a )?model (?:api|server)|not model api json|invalid character ['\"]?</i.test(full)) return `Something answered at ${where}, but it is not a model server.`;
+  if (code === "auth" && keySent) return `The server at ${where} refused the API key.`;
+  if (code === "auth") return `The server at ${where} wants an API key.`;
+  if (code === "dns") return `The name ${host} was not found.`;
+  if (code === "timeout") return `No answer from ${where}. It may be off, asleep or out of reach of this PC.`;
+  if (code === "refused") return `Nothing is listening at ${where}.`;
+  if (code === "not_found") return `The server at ${where} answered but lists no models.`;
+  if (code === "parse") return `Something answered at ${where}, but it is not a model server.`;
   return "The test failed.";
 }
 

@@ -64,12 +64,12 @@ func TestRememberRemovesANoteByReference35h(t *testing.T) {
 		t.Fatalf("removed-notes record: %v", err)
 	}
 	again := registry.CallDetailed(t.Context(), chat, "remember", map[string]any{"scope": "user", "reference": reference})
-	if again.OK || !strings.Contains(again.Content, reference) || ToolErrorClass(again.Content) != ClassInvalidArgs {
-		t.Fatalf("unknown reference: %+v class=%s", again, ToolErrorClass(again.Content))
+	if again.OK || !strings.Contains(again.Content, reference) || again.FailureClass != ClassInvalidArgs {
+		t.Fatalf("unknown reference: %+v class=%s", again, again.FailureClass)
 	}
 	empty := registry.CallDetailed(t.Context(), chat, "remember", map[string]any{"note": " ", "scope": "user"})
-	if empty.OK || ToolErrorClass(empty.Content) != ClassInvalidArgs {
-		t.Fatalf("empty note: %+v class=%s", empty, ToolErrorClass(empty.Content))
+	if empty.OK || empty.FailureClass != ClassInvalidArgs {
+		t.Fatalf("empty note: %+v class=%s", empty, empty.FailureClass)
 	}
 }
 
@@ -88,8 +88,8 @@ func TestRememberRefusalsAreClassedByCause35h(t *testing.T) {
 	}
 
 	half := registry.CallDetailed(t.Context(), chat, "remember", map[string]any{"note": "Only a key", "scope": "user", "fact": "Address"})
-	if half.OK || ToolErrorClass(half.Content) != ClassInvalidArgs {
-		t.Fatalf("fact without subject: %s class=%s", half.Content, ToolErrorClass(half.Content))
+	if half.OK || half.FailureClass != ClassInvalidArgs {
+		t.Fatalf("fact without subject: %s class=%s", half.Content, half.FailureClass)
 	}
 
 	registry, manager, chat = rememberRig35h(t, 60)

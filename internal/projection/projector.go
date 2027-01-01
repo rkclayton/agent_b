@@ -261,6 +261,7 @@ type Snapshot struct {
 }
 
 type ModelAvailability struct {
+	Kind         string `json:"kind,omitempty"`
 	ConnectionID string `json:"connection_id,omitempty"`
 	Host         string `json:"host"`
 	Detail       string `json:"detail,omitempty"`

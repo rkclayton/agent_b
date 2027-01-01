@@ -104,7 +104,7 @@ function render() {
   if (!snapshot || automaticSetup) return;
   root.innerHTML = `<section class="setup-wizard raised"><div class="setup-head"><span class="setup-step">${screen === 1 && localChoice ? 2 : screen} OF 3</span><button type="button" class="setup-x" data-action="close" title="Close setup" aria-label="Close setup">×</button></div>${screen === 1 ? chooseScreen() : screen === 2 ? checkingScreen() : readyScreen()}</section>`;
   if (screen === 2 && failure?.kind === "key") root.querySelector('[data-key-retry] input')?.focus();
-  if (!remoteSetup && screen === 2 && failure?.index === 3 && /HTTP \d{3}/.test(failure.detail)) root.querySelector("details").open = true;
+  if (!remoteSetup && screen === 2 && failure?.index === 3 && failure.kind === "http") root.querySelector("details").open = true;
 }
 
 function chooseScreen() {
@@ -368,7 +368,7 @@ async function runChecks(from) {
     await runTestMessage();
   } catch (error) {
     const detail = error.message || String(error);
-    if (error.status === 401 || error.status === 403 || /refused (?:the )?(?:api )?key|(?:401|403)/i.test(detail)) return keyFailure(detail);
+    if (keyError(error)) return keyFailure(detail);
     return failRow(0, remoteSetup && error.status ? "Could not list models." : "Nothing answered at that address.", detail);
   } finally { checking = false; render(); }
 }
@@ -395,7 +395,7 @@ async function listModels() {
       return result;
     } catch (error) {
       last = error;
-      if (error.status === 401 || error.status === 403 || /(?:401|403)/.test(error.message)) { draft.base_url = base; keyNeeded = true; firstRunStep("key","failed",{failure_class:"auth"}); throw error; }
+      if (keyError(error)) { draft.base_url = base; keyNeeded = true; firstRunStep("key","failed",{failure_class:"auth"}); throw error; }
     }
   }
   if (tried.length > 1) last.message += ` Tried: ${tried.join(", ")}.`;
@@ -430,17 +430,17 @@ async function runTestMessage() {
   }
   try {
     const answer = await request(`/api/connections/${encodeURIComponent(serverSource || connectionID || "setup-model")}/probe`, { base_url: draft.base_url, model: draft.model, api_key: draft.api_key, request_timeout_s: 30, setup: true, setup_kind: draft.kind, sampling: setupSampling() });
-    if (answer.status !== "passed") throw new Error(answer.message || "The model returned no text.");
+    if (answer.status !== "passed") throw Object.assign(new Error(answer.message || "The model returned no text."), { code: answer.code });
     checkRows[3] = { label: "Test message", state: "ok", value: "answered" };
     firstRunStep("test");
     render();
   } catch (error) {
     const detail = error.message || String(error);
-    firstRunStep("test", "failed", {failure_class: error.status === 401 || error.status === 403 ? "auth" : "other"});
-    if (error.status === 401 || error.status === 403 || /refused (?:the )?(?:api )?key|(?:401|403)/i.test(detail)) return keyFailure(detail);
+    firstRunStep("test", "failed", {failure_class: keyError(error) ? "auth" : "other"});
+    if (keyError(error)) return keyFailure(detail);
     if (remoteSetup) return failRow(3, detail.split(/\r?\n/)[0], detail);
-    if (/no models|model.*not.*served|choose a listed model/i.test(detail)) return failRow(1, "No model is loaded on that server.", detail);
-    return failRow(3, "The model did not answer.", detail);
+    if (error.code === "not_found") return failRow(1, "No model is loaded on that server.", detail);
+    return failRow(3, "The model did not answer.", detail, ["request", "server", "busy", "too_large"].includes(error.code) ? "http" : "");
   }
 }
 
@@ -467,6 +467,8 @@ async function saveCheckedConnection() {
   snapshot.config = await request("/api/config", patch);
   snapshot = await request("/api/state", undefined, "GET");
 }
+
+function keyError(error) { return error.code === "auth" || error.status === 401 || error.status === 403; }
 
 function keyFailure(detail) {
   more = true;
@@ -537,6 +539,6 @@ async function request(path, body, method = "POST") {
   if (body !== undefined) { options.headers["Content-Type"] = "application/json"; options.body = JSON.stringify(body); }
   const response = await fetch(path, options);
   const value = await response.json().catch(() => ({}));
-  if (!response.ok) { const error = new Error(value.error || `HTTP ${response.status}`); error.status = response.status; throw error; }
+  if (!response.ok) { const error = new Error(value.error || `HTTP ${response.status}`); error.status = response.status; error.code = value.code; throw error; }
   return value;
 }

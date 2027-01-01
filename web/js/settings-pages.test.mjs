@@ -249,7 +249,8 @@ test("connection failures use the operator's eight exact sentences", () => {
     ["the endpoint answered but lists no models", "http://box:8080", "The server at box:8080 answered but lists no models."],
     ["a new failure nobody classified", "http://box:8080", "The test failed."],
   ];
-  for (const [full, address, sentence] of cases) assert.equal(connectionFailureSentence(full, address), sentence);
+  const codes = ["timeout","refused","dns","auth","auth","parse","not_found","unknown"];
+  cases.forEach(([full, address, sentence], i) => assert.equal(connectionFailureSentence(codes[i], address, i === 4), sentence, full));
 });
 
 test("a failed Test is one sentence and one details link, never a field error", () => {

@@ -2,7 +2,7 @@ import { renderEffectivePromptEntry } from "./settings-effective-prompt.js";
 import { api, reduce, store, subscribe } from "./bus.js";
 import { navigationSurfaceReady, recordViewMount } from "./navigation-telemetry.js";
 import { notePage } from "./page-health.js";
-import { connectionFailureSentence, renderConnectionsPage, updateManagedModelRow, renderImageRouting, savedImageTimeout } from "./settings-connections.js";
+import { renderConnectionsPage, updateManagedModelRow, renderImageRouting, savedImageTimeout } from "./settings-connections.js";
 import { renderAboutPage } from "./settings-about.js";
 import { renderMergeSummariesRow } from "./settings-experimental.js";
 import { refreshAccount, renderAccountPage } from "./settings-account.js";
@@ -362,13 +362,12 @@ export function initSettings(entry = {}) {
         setWaitProgress(bar, moved);
       }
     }
-    if (event.type === "connection.probed") {
+    if (event.type === "connection.probed") { // Historical journals only.
       const connectionID = event.data?.connection_id || "";
       const findings = event.data?.capabilities?.findings || event.data?.findings || [];
       const failed = findings.find((value) => String(value).startsWith("probe failed:"));
       const full = failed ? String(failed).slice(13).trim() : "";
-      const address = connectionList().find((connection) => connection.id === connectionID)?.base_url || "";
-      probeMessages.set(connectionID, { ...(probeMessages.get(connectionID) || {}), walking: null, message: failed ? connectionFailureSentence(full, address) : "Test passed", detail: full, alarm: !!failed });
+      probeMessages.set(connectionID, { ...(probeMessages.get(connectionID) || {}), walking: null, message: failed ? full : "Test passed", detail: full, alarm: !!failed });
     }
     if (
       settingsState.open && (

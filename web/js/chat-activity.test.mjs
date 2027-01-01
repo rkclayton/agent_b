@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { stopLine } from "./stop-reason.js";
+
+test("run and wait states survive reworded server messages", () => {
+  for (const happened of ["The run stopped because the link was lost.", "Changed wording.", "The run finished."]) {
+    assert.equal(stopLine({reason:"model_unreachable",human:{happened}}), "The model isn't answering.");
+    assert.equal(stopLine({reason:"aborted_mid_tool",human:{happened}}), "You stopped it.");
+    assert.equal(modelRequestText({}, {kind:"loading",detail:happened}), "loading model");
+  }
+});
 
 import { liveActivityLook, liveActivityText, modelRequestText, settledTokens, showsStreamCaret } from "./chat-activity.js";
 import { readFileSync } from "node:fs";

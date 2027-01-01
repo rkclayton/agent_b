@@ -228,6 +228,15 @@ func imageErrorMessage(raw []byte, status int) string {
 	return fmt.Sprintf("image HTTP %d", status)
 }
 
+type ChatHTTPError struct {
+	Status int
+	detail string
+}
+
+func (e *ChatHTTPError) Error() string {
+	return fmt.Sprintf("chat HTTP %d: %s", e.Status, e.detail)
+}
+
 func (c *Client) Chat(ctx context.Context, request Request) (Response, error) {
 	if c.connection.Protocol != "" && c.connection.Protocol != config.ProtocolChatCompletions {
 		return c.nativeChatStream(ctx, request, func(Delta) {}, nil)
@@ -244,7 +253,7 @@ func (c *Client) Chat(ctx context.Context, request Request) (Response, error) {
 		if json.Unmarshal(raw, &refusal) == nil && refusal.Error.Message != "" {
 			raw = []byte(refusal.Error.Message)
 		}
-		return Response{}, fmt.Errorf("chat HTTP %d: %s", status, raw)
+		return Response{}, &ChatHTTPError{Status: status, detail: string(raw)}
 	}
 	result, err := parseResponse(raw)
 	result.DurationMS = time.Since(start).Milliseconds()

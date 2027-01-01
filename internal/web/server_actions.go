@@ -109,6 +109,10 @@ func (s *Server) submitMessage(c caller, key string, body messageInput) reply {
 	// caller's words rather than what they resolved to — otherwise the retry would miss
 	// and start the second run this exists to prevent.
 	submittedSession := strings.TrimSpace(body.SessionID)
+	if key != "" {
+		unlock := s.submissions.lockSend(key)
+		defer unlock()
+	}
 	if earlier, found := s.submissions.remembered(key, submittedSession); found {
 		// The same answer as the first time, and no second run.
 		return jsonReply(earlier.status, earlier.body)

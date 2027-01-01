@@ -29,7 +29,6 @@ func (*Cronjob) Schema() map[string]any {
 		"skill":      map[string]any{"description": "One profile skill name to append to skills.", "type": "string"},
 		"repeat":     map[string]any{"description": "Maximum number of runs for a recurring schedule; omit for no count limit on creation.", "type": "integer", "minimum": 1},
 		"job_id":     map[string]any{"description": "Existing job ID or unambiguous job name; omit for create or list.", "type": "string"},
-		"deliver":    map[string]any{"description": "Optional delivery setting stored on the job.", "type": "string"},
 		"unattended": map[string]any{"description": "Allow unattended runs for this job; defaults to false on creation.", "type": "boolean"},
 	}, "required": []string{"action"}}
 }
@@ -56,7 +55,6 @@ func (c *Cronjob) Call(ctx context.Context, item *session.Session, raw map[strin
 	a.Name, _ = raw["name"].(string)
 	a.Skill, _ = raw["skill"].(string)
 	a.JobID, _ = raw["job_id"].(string)
-	a.Deliver, _ = raw["deliver"].(string)
 	if a.Action == "create" {
 		if item == nil || item.ID == "" || item.CreatedAt.IsZero() || item.ParentSessionID != "" {
 			return "", errors.New("create this schedule from its owner chat")

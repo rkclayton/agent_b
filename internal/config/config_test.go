@@ -1126,25 +1126,20 @@ func TestStaticBearerConnectorsMigrateIntoTheStore2nv(t *testing.T) {
 	}
 }
 
-// Item 2q5 (e) CHECK 6: a config still holding the old defaults moves to 0.80/0.90;
-// any other choice is left alone.
 func TestOldCompactionDefaultsMoveToTheNewOnes2q5(t *testing.T) {
-	for _, row := range []struct{ soft, summary, wantSoft, wantSummary float64 }{{.75, .85, .80, .90}, {.70, .85, .70, .85}, {.75, .95, .75, .95}} {
+	for _, row := range []struct{ soft, summary, want float64 }{{.75, .85, .90}, {.70, .85, .85}, {.75, .95, .95}, {.95, .90, .90}, {-1, .85, .85}} {
 		cfg := Defaults(t.TempDir())
-		cfg.Context.SoftPct, cfg.Context.SummaryPct = row.soft, row.summary
-		ApplyDefaults(&cfg)
-		if cfg.Context.SoftPct != row.wantSoft || cfg.Context.SummaryPct != row.wantSummary {
-			t.Errorf("%.2f/%.2f became %.2f/%.2f", row.soft, row.summary, cfg.Context.SoftPct, cfg.Context.SummaryPct)
+		if err := json.Unmarshal([]byte(fmt.Sprintf(`{"context":{"soft_pct":%g,"summary_pct":%g}}`, row.soft, row.summary)), &cfg); err != nil {
+			t.Fatal(err)
 		}
-	}
-}
-
-func TestRetiredSoftLineDoesNotConstrainTheSummaryLine2tv(t *testing.T) {
-	cfg := Defaults(t.TempDir())
-	cfg.Context.SoftPct = .95
-	cfg.Context.SummaryPct = .90
-	if err := cfg.Validate(); err != nil {
-		t.Fatalf("retired soft line constrained summary line: %v", err)
+		ApplyDefaults(&cfg)
+		if err := cfg.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := json.Marshal(cfg)
+		if err != nil || bytes.Contains(saved, []byte("soft_pct")) || cfg.Context.SummaryPct != row.want {
+			t.Fatal(row, cfg.Context, err)
+		}
 	}
 }
 

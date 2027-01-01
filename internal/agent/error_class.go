@@ -31,7 +31,7 @@ var classPatterns = []struct {
 	{ClassInvalidArgs, []string{"is required", "must be", "invalid argument", "unknown tool", "bad request", "note too long", "not one of", "invalid character", "unmarshal", "malformed", "decode", "parse", "not configured", "no connection"}},
 }
 
-// ToolErrorClass classifies legacy failures that arrived without a declared class.
+// ToolErrorClass is only for old journal fixtures. Live calls carry a declared class or internal.
 func ToolErrorClass(content string) string {
 	lowered := strings.ToLower(content)
 	// a tool that says first that its arguments were wrong is placed by that; what it lists

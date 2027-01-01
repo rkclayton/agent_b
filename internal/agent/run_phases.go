@@ -481,7 +481,7 @@ func (x *runState) buildRequest() runOutcome {
 		x.filing = contextmgr.FilingBatch(requestRecords, x.connection.Context.NCtx)
 		x.budget, x.budgetErr = r.budget.MeasureWithBusy(x.ctx, x.connection, x.s, x.capabilities.accounting, budgetInput{SystemBase: systemBase, SystemProject: systemProject, SystemSkills: systemSkills, SystemWorkspaceMemory: systemWorkspaceMemory, System: x.system, WithoutToolSystems: withoutToolSystems, Schemas: x.schemas, AllSchemas: allSchemas, Messages: messages[1:], Records: requestRecords}, false, func(err error) {
 			x.budgetBusy = true
-			r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": err.Error()}))
+			r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "kind": "busy", "detail": err.Error()}))
 		})
 		if x.budgetErr != nil {
 			return
@@ -693,7 +693,7 @@ func (x *runState) callModelStep() runOutcome {
 				if kind == "" {
 					kind = "unknown"
 				}
-				r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": "connected; waiting for model response"}))
+				r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "kind": "waiting", "detail": "connected; waiting for model response"}))
 				// item 38f: each change the watcher sees is one journaled event naming the server
 				// kind, the endpoint that answered, its state and when it was heard
 				var last modelLoad
@@ -703,14 +703,14 @@ func (x *runState) callModelStep() runOutcome {
 						return
 					}
 					last = load
-					detail := "connected; waiting for model response"
+					busyKind, detail := "waiting", "connected; waiting for model response"
 					if load.State == "loading" {
-						detail = "loading model"
+						busyKind, detail = "loading", "loading model"
 					}
 					// the endpoint that answered names the server better than an unprobed record
 					named := map[string]string{"models_status": "llama.cpp router", "running": "llama-swap", "health": "llama.cpp", "": kind}[load.Signal]
 					r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": detail,
-						"server_kind": named, "signal": load.Signal, "state": load.State, "heard_at": time.Now().UTC().Format(time.RFC3339), "elapsed_ms": time.Since(waited).Milliseconds()}))
+						"kind": busyKind, "server_kind": named, "signal": load.Signal, "state": load.State, "heard_at": time.Now().UTC().Format(time.RFC3339), "elapsed_ms": time.Since(waited).Milliseconds()}))
 				})
 			})
 			x.answerEnded = time.Now()
@@ -744,7 +744,7 @@ func (x *runState) callModelStep() runOutcome {
 			// waits behind that run (visible, cancellable, bounded) and is sent again
 			if streamFailure == nil && x.callErr != nil && !x.answerBegan && x.capacityWaits < capacityWaits &&
 				r.connectionWaiter != nil && modelFailureClass(x.callErr) == failureCapacity {
-				r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": "waiting for model · busy with another chat"}))
+				r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "kind": "queued", "detail": "waiting for model · busy with another chat"}))
 				if r.connectionWaiter(x.callCtx, x.s.ID, x.connection.ID, capacityWaitLimit) {
 					if x.callCtx.Err() != nil {
 						x.callErr = x.callCtx.Err()
@@ -813,7 +813,7 @@ func (x *runState) callModelStep() runOutcome {
 				retryData["status"] = status // item 38g
 			}
 			r.bus.Publish(retryEvent)
-			r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "detail": detail}))
+			r.bus.Publish(events.New(events.ModelBusy, x.s.ID, x.runID, map[string]any{"host": modelHost(x.connection), "kind": "retry", "detail": detail}))
 			x.partial, x.answerBegan, x.firstToken = "", false, time.Time{}
 			partialText.Reset()
 			x.s.UpdatePartial("")

@@ -552,7 +552,7 @@ export async function runAction(event, button, action, id) {
       if (connection) connection._probing = false;
       errors.delete(`connections.${id}`);
       const full = String(error.message || "");
-      probeMessages.set(id, { message: connectionFailureSentence(full, typedAddress), detail: full, alarm: true });
+      probeMessages.set(id, { message: connectionFailureSentence(error.data?.code, typedAddress, error.data?.key_sent), detail: full, alarm: true });
       render();
     }
     return;

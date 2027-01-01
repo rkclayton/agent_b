@@ -115,7 +115,13 @@ export function modelRequestText(activity = {}, busy = null) {
   const total = Number(activity.progress?.total || 0);
   const cached = Number(activity.progress?.cache || 0);
   if (processed > 0) return `reading ${formatK(processed)}${total > 0 ? ` of ${formatK(total)}` : ""}${cached > 0 ? `, ${formatK(cached)} cached` : ""}`;
-	if (busy?.detail === "loading model") return "loading model";
+	if (busy?.kind) {
+    if (busy.kind === "loading") return "loading model";
+    if (busy.kind === "retry") return busy.detail;
+    return busy.kind === "waiting" ? "waiting for model response" : "waiting for model";
+  }
+  // Older journals carry only a display line.
+  if (busy?.detail === "loading model") return "loading model";
 	if (busy?.detail?.startsWith("model unreachable · trying again")) return busy.detail;
 	if (busy?.detail?.startsWith("empty stream · retrying") || busy?.detail?.startsWith("stream interrupted · retrying")) return busy.detail;
 	if (busy?.detail === "connected; waiting for model response") return "waiting for model response";

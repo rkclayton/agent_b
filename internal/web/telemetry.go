@@ -434,7 +434,7 @@ func settingsShape(cfg config.Config) map[string]any {
 		model := filepath.Base(strings.ReplaceAll(connection.Model, `\`, "/"))
 		connections = append(connections, map[string]any{"kind": kind, "model": settingsTelemetryWord(model),
 			"context_size": min(int64(connection.Context.NCtx), settingsNumberLimit), "reserve": min(int64(connection.Context.OutputReserve()), settingsNumberLimit), "reasoning_effort": settingsTelemetryWord(connection.Reasoning.Effort),
-			"soft_pct": cfg.Context.SoftPct, "summary_pct": cfg.Context.SummaryPct})
+			"summary_pct": cfg.Context.SummaryPct})
 	}
 	return map[string]any{"connections": connections, "telemetry": cfg.Telemetry.Enabled, "os_version": osVersion()}
 }

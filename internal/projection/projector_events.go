@@ -199,7 +199,7 @@ func projectModelUnreachable(next Snapshot, data map[string]any) Snapshot {
 }
 
 func projectModelBusy(next Snapshot, data map[string]any) Snapshot {
-	next.ModelBusy = &ModelAvailability{Host: stringValue(data["host"]), Detail: stringValue(data["detail"]), ServerKind: stringValue(data["server_kind"]),
+	next.ModelBusy = &ModelAvailability{Kind: stringValue(data["kind"]), Host: stringValue(data["host"]), Detail: stringValue(data["detail"]), ServerKind: stringValue(data["server_kind"]),
 		Signal: stringValue(data["signal"]), State: stringValue(data["state"]), HeardAt: stringValue(data["heard_at"])}
 	return next
 }

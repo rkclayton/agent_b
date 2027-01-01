@@ -402,7 +402,14 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 			step = "model list"
 		}
 		logConnectionTestFailure(step, message, tested.APIKey)
-		writeError(w, http.StatusBadRequest, message, "connections."+id+".base_url")
+		code := discovered.FailureCode
+		if discovered.NeedsKey {
+			code = "auth"
+		}
+		if code == "" {
+			code = "invalid"
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": message, "field": "connections." + id + ".base_url", "code": code, "class": failures.Lookup(code).Class, "key_sent": tested.APIKey != ""})
 		return
 	}
 	// THE PRODUCT NEVER WRITES THE ADDRESS FIELD. A host typed with no
@@ -431,13 +438,13 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 	// do that any more — a typed port is the only port tried, and a host with no port
 	// answers with the list above instead of a choice.
 	if strings.TrimRight(tested.BaseURL, "/") != strings.TrimRight(discovered.BaseURL, "/") {
-		writeConnectionTestFailure(w, id, "model list", fmt.Sprintf("set address to %s and try again", discovered.BaseURL), tested.APIKey)
+		writeConnectionTestFailure(w, id, "model list", fmt.Sprintf("set address to %s and try again", discovered.BaseURL), tested.APIKey, "invalid")
 		return
 	}
 	// Test unlocks nothing and is not a failure without a model. It
 	// checked reach and the list, which is all it can check until one is chosen.
 	if strings.TrimSpace(updated.Model) == "" && len(discovered.Models) > 0 {
-		writeConnectionTestFailure(w, id, "chosen model", "choose a listed model and try again", tested.APIKey)
+		writeConnectionTestFailure(w, id, "chosen model", "choose a listed model and try again", tested.APIKey, "not_found")
 		return
 	}
 	listed := connections.ModelListed(updated.Model, discovered.Models)
@@ -447,7 +454,7 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 		// than blaming the model -- the operator acme case, where Ollama answered
 		// 200 with no models pulled.
 		modelErr := connections.ModelRefusal(updated.Model, discovered.BaseURL, discovered.Models)
-		writeConnectionTestFailure(w, id, "chosen model", modelErr, tested.APIKey)
+		writeConnectionTestFailure(w, id, "chosen model", modelErr, tested.APIKey, "not_found")
 		return
 	}
 	started := time.Now()
@@ -469,11 +476,11 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 			s.recordCause("request", "Test model", "answer", code, cause.Class, err)
 			message += " " + cause.Next
 		}
-		writeConnectionTestFailure(w, id, "model answer", message, tested.APIKey)
+		writeConnectionTestFailure(w, id, "model answer", message, tested.APIKey, connectionErrorCode(err))
 		return
 	}
 	if strings.TrimSpace(answer.Content) == "" && strings.TrimSpace(answer.Reasoning) == "" && len(answer.ToolCalls) == 0 {
-		writeConnectionTestFailure(w, id, "model answer", "server answers, but the model was asked and answered with nothing.", tested.APIKey)
+		writeConnectionTestFailure(w, id, "model answer", "server answers, but the model was asked and answered with nothing.", tested.APIKey, "parse")
 		return
 	}
 	duration := max(int(time.Since(started).Milliseconds()), 1)
@@ -512,12 +519,13 @@ func (s *Server) setupConnectionMessage(w http.ResponseWriter, r *http.Request, 
 		if errors.Is(err, context.DeadlineExceeded) {
 			detail = fmt.Sprintf("the model did not answer in %d seconds. Check the model server and try again.", timeoutSeconds)
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"status": "failed", "connection_id": id, "message": detail})
+		code := connectionErrorCode(err)
+		writeJSON(w, http.StatusOK, map[string]any{"status": "failed", "connection_id": id, "message": detail, "code": code, "class": failures.Lookup(code).Class})
 		return
 	}
 	if strings.TrimSpace(answer.Content) == "" && strings.TrimSpace(answer.Reasoning) == "" && len(answer.ToolCalls) == 0 {
 		s.noteSetup("test_answered", kind, "other", "")
-		writeJSON(w, http.StatusOK, map[string]any{"status": "failed", "connection_id": id, "message": "The model returned an empty answer. Check the selected model and try again."})
+		writeJSON(w, http.StatusOK, map[string]any{"status": "failed", "connection_id": id, "code": "parse", "class": "parse", "message": "The model returned an empty answer. Check the selected model and try again."})
 		return
 	}
 	s.noteSetup("test_answered", kind, "none", "")
@@ -561,9 +569,44 @@ func logConnectionTestFailure(step, message, apiKey string) {
 	log.Printf("connection Test failed: %s step: %s", step, safeConnectionFailureLog(message, apiKey))
 }
 
-func writeConnectionTestFailure(w http.ResponseWriter, id, step, message, apiKey string) {
+func connectionErrorCode(err error) string {
+	var shape *llm.ResponseShapeError
+	var chat *llm.ChatHTTPError
+	var status int
+	switch {
+	case errors.As(err, &shape):
+		status = shape.Status
+	case errors.As(err, &chat):
+		status = chat.Status
+	case llm.StreamFailureOf(err) != nil:
+		status = llm.StreamFailureOf(err).Status
+	default:
+		return failures.Code(err)
+	}
+	switch status {
+	case 401, 403:
+		return "auth"
+	case 404, 410:
+		return "not_found"
+	case 408, 504:
+		return "timeout"
+	case 413:
+		return "too_large"
+	case 429:
+		return "busy"
+	}
+	if status >= 500 {
+		return "server"
+	}
+	if status >= 400 {
+		return "request"
+	}
+	return "parse"
+}
+
+func writeConnectionTestFailure(w http.ResponseWriter, id, step, message, apiKey, code string) {
 	logConnectionTestFailure(step, message, apiKey)
-	writeJSON(w, http.StatusOK, map[string]any{"status": "failed", "connection_id": id, "message": "Test failed — " + message})
+	writeJSON(w, http.StatusOK, map[string]any{"status": "failed", "connection_id": id, "message": "Test failed — " + message, "code": code, "class": failures.Lookup(code).Class})
 }
 
 func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, id string) {
@@ -616,7 +659,8 @@ func (s *Server) queryConnectionModels(w http.ResponseWriter, r *http.Request, i
 		keyState = "key sent"
 	}
 	if err != nil {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("Query models failed for %s: %v (%s).", queried, err, keyState), "connections."+id+".model")
+		code := connectionErrorCode(err)
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("Query models failed for %s: %v (%s).", queried, err, keyState), "field": "connections." + id + ".model", "code": code, "class": failures.Lookup(code).Class, "key_sent": tested.APIKey != ""})
 		return
 	}
 	models := make([]string, 0, len(catalog))
@@ -751,11 +795,10 @@ func (s *Server) saveSettings(patch map[string]any, operator func() error, scope
 		return errorReply(http.StatusBadRequest, "the API key field still holds the placeholder for a stored key; type the key to replace it, or leave it alone", field)
 	}
 	if context, ok := patch["context"].(map[string]any); ok {
-		for _, key := range []string{"soft_pct", "summary_pct"} {
-			if value, present := context[key]; present {
-				if fraction, valid := value.(float64); !valid || fraction <= 0 || fraction > 1 {
-					return errorReply(http.StatusBadRequest, "Enter a percentage greater than 0 and at most 100", "context."+key)
-				}
+		delete(context, "soft_pct")
+		if value, present := context["summary_pct"]; present {
+			if fraction, valid := value.(float64); !valid || fraction <= 0 || fraction > 1 {
+				return errorReply(http.StatusBadRequest, "Enter a percentage greater than 0 and at most 100", "context.summary_pct")
 			}
 		}
 	}
@@ -779,11 +822,6 @@ func (s *Server) saveSettings(patch map[string]any, operator func() error, scope
 			s.mu.Unlock()
 			return errorReply(http.StatusBadRequest, err.Error(), "agents")
 		}
-	}
-	if context, ok := patch["context"].(map[string]any); ok && context["summary_pct"] == .85 && next.Context.SoftPct == .75 {
-		// The retired soft threshold used to identify the old default pair.
-		// Migrate that half so an explicit 85% survives the next load.
-		next.Context.SoftPct = config.Defaults("").Context.SoftPct
 	}
 	config.ApplyDefaults(&next)
 	next.NormalizeAgentModels()

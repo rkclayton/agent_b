@@ -911,7 +911,7 @@ func toolResultEventData(turn int, callID, name, content, failureClass string, o
 	// successful call has no class and the field is absent, not empty.
 	if !ok {
 		if !tools.ValidFailureClass(failureClass) {
-			failureClass = ToolErrorClass(content)
+			failureClass = ClassInternal
 		}
 		data["class"] = failureClass
 		word, _ := metadata["refusal"].(string)

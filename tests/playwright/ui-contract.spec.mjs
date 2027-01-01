@@ -957,11 +957,16 @@ test("two quick sends survive a delayed chat list refresh 2zn", async ({ browser
     holdRefresh = null;
     const name = `Refresh ${++refreshes}`;
     if (hold) { hold.started(name); await hold.released; }
-    await route.fulfill({ json: { chats: [], folders: [], categories: [{ id: "refresh", name }] } }); // item 346: a category names the refresh
+    await route.fulfill({ json: { chats: [{ id: "thought", categories: ["pinned"] }], folders: [], categories: [{ id: "pinned", name }] } }); // A visible category names the refresh.
   });
   let reject;
   const rejection = new Promise(done => { reject = done; });
+  const sendIDs = new Set();
   await page.route("**/api/message", async route => {
+    const sendID = route.request().headers()["idempotency-key"];
+    expect(sendID).toBeTruthy();
+    expect(sendIDs.has(sendID)).toBe(false);
+    sendIDs.add(sendID);
     const { session_id, text } = route.request().postDataJSON();
     if (text === "Rejected fixture.") {
       await rejection;

@@ -337,7 +337,6 @@ func TestPickingModelsThroughConfigKeepsTheirOwnSettings2s5(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "harness.json")
 	cfg := config.Defaults(root)
-	cfg.Context.SoftPct = .75
 	connection := runnableTestConnection("local")
 	connection.Model = "first"
 	connection.Context.NCtx, connection.Context.ReserveOutput = 32000, 4000

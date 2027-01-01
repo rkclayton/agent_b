@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"harness/internal/config"
+	"harness/internal/failure"
 	"harness/internal/llm"
 )
 
@@ -28,9 +29,10 @@ type DiscoveryAttempt struct {
 }
 
 type DiscoveryResult struct {
-	BaseURL  string             `json:"base_url"`
-	Models   []string           `json:"models"`
-	Attempts []DiscoveryAttempt `json:"attempts"`
+	FailureCode string             `json:"-"`
+	BaseURL     string             `json:"base_url"`
+	Models      []string           `json:"models"`
+	Attempts    []DiscoveryAttempt `json:"attempts"`
 	// NeedsKey is the typed address answered 401 or 403. That is not a
 	// failure to find a server — it is a server saying who it is, and the next move is
 	// the user's: paste a key and Test again.
@@ -133,6 +135,12 @@ func DiscoverEndpointReporting(ctx context.Context, connection *config.Connectio
 		attempt := DiscoveryAttempt{BaseURL: baseURL, Allowed: true}
 		if err != nil {
 			status := answeredStatus(err)
+			if typed {
+				result.FailureCode = failure.Code(err)
+				if status > 0 {
+					result.FailureCode = "parse"
+				}
+			}
 			attempt.Status, attempt.Answered = status, status > 0
 			switch {
 			case status == 401 || status == 403:

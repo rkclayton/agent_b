@@ -314,7 +314,7 @@ func TestQueuedMessagesJoinAfterCompletedToolResultsAtNextBoundary2tl(t *testing
 	for _, message := range messages {
 		got = append(got, message.Role+":"+message.Content)
 	}
-	want := []string{"user:original", "assistant:", "tool:complete", "user:A", "user:B"}
+	want := []string{"user:original", "assistant:", "tool:complete", "user:A", "user:A", "user:B"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("boundary order=%v want %v", got, want)
 	}
@@ -655,7 +655,7 @@ func TestAskingForWaitingMessagesNeverStopsTheRunThatHasThem(t *testing.T) {
 	}
 }
 
-func TestModelUnreachableHoldsQueueDeduplicatesAndProbeReleases(t *testing.T) {
+func TestModelUnreachableHoldsRepeatedSendsAndProbeReleases(t *testing.T) {
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n"))
@@ -669,11 +669,11 @@ func TestModelUnreachableHoldsQueueDeduplicatesAndProbeReleases(t *testing.T) {
 		t.Fatalf("first=%+v err=%v", first, err)
 	}
 	second, err := scheduler.Submit(context.Background(), item.ID, "same pending bytes")
-	if err != nil || second.Position != 1 || item.Snapshot().QueuedMessages != 1 {
-		t.Fatalf("dedupe second=%+v queued=%d err=%v", second, item.Snapshot().QueuedMessages, err)
+	if err != nil || second.Position != 2 || item.Snapshot().QueuedMessages != 2 {
+		t.Fatalf("repeat second=%+v queued=%d err=%v", second, item.Snapshot().QueuedMessages, err)
 	}
 	scheduler.finish(queuedRun{s: item, runID: "r0"}, "model_unreachable", "dial tcp timeout", 1)
-	if snapshot := item.Snapshot(); snapshot.Run.Status != "idle" || snapshot.QueuedMessages != 1 {
+	if snapshot := item.Snapshot(); snapshot.Run.Status != "idle" || snapshot.QueuedMessages != 2 {
 		t.Fatalf("waiting for model=%+v", snapshot)
 	}
 	if scheduler.Active(item.ID) {

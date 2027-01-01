@@ -430,8 +430,8 @@ func TestToolResultUsesDeclaredFailureClass35w(t *testing.T) {
 		ok                   bool
 	}{
 		{"declared", ClassInvalidArgs, ClassInvalidArgs, false},
-		{"legacy", "", ClassNotFound, false},
-		{"unknown", "unrecognized", ClassNotFound, false},
+		{"unclassified", "", ClassInternal, false},
+		{"unknown", "unrecognized", ClassInternal, false},
 		{"success", ClassDenied, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

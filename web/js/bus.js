@@ -516,6 +516,9 @@ export async function api(path, body, method = "POST", requestOptions = {}) {
 	if (method === "GET" && path === "/api/state" && store.selection.session_id) path += `?session=${encodeURIComponent(store.selection.session_id)}`;
   const { audio, onProgress, ...fetchOptions } = requestOptions;
   const options = { ...fetchOptions, method, headers: { ...(requestOptions.headers || {}) } };
+  if (method === "POST" && path === "/api/message" && !options.headers["Idempotency-Key"]) {
+    options.headers["Idempotency-Key"] = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  }
   if ((method !== "GET" && method !== "HEAD") || ["/api/credentials", "/api/browser-data", "/api/phone-access"].includes(path)) options.headers["X-AgentB-Mutation-Token"] = store.mutation_token;
   if (body !== undefined) { options.headers["Content-Type"] = "application/json"; options.body = JSON.stringify(body); }
   const sample = navigationStateFetchStarted(path);

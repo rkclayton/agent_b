@@ -44,13 +44,24 @@ func projectActivityWait(next Snapshot, event events.Event, data map[string]any)
 			next.Activity.StageState != "enter" || next.Activity.Stream != nil && next.Activity.Stream.HasChunk && !next.Activity.Stream.Done {
 			return next
 		}
-		switch stringValue(data["detail"]) {
-		case "loading model":
+		switch stringValue(data["kind"]) {
+		case "loading":
 			wait.Kind = "model_loading"
-		case "connected; waiting for model response":
+		case "waiting":
 			wait.Kind = "model_waiting"
-		case "waiting for model · busy with another chat":
+		case "queued":
 			wait.Kind = "model_queued"
+		case "": // Older journals carried only the display line.
+			switch stringValue(data["detail"]) {
+			case "loading model":
+				wait.Kind = "model_loading"
+			case "connected; waiting for model response":
+				wait.Kind = "model_waiting"
+			case "waiting for model · busy with another chat":
+				wait.Kind = "model_queued"
+			default:
+				return next
+			}
 		default:
 			return next
 		}

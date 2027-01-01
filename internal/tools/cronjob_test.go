@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -37,7 +38,7 @@ func TestCronjobHermesCallShape2qs(t *testing.T) {
 	tool := NewCronjob(m)
 	item := &session.Session{ID: "fixture-chat", CreatedAt: time.Now(), ToolsEnabled: map[string]bool{"cronjob": true}}
 	result, err := tool.Call(context.Background(), item, map[string]any{"action": "create", "schedule": "every 6h", "prompt": "check it", "deliver": "origin"})
-	if err != nil || !strings.Contains(result, "created") || len(m.Jobs()) != 1 || m.Jobs()[0].Deliver != "origin" {
+	if err != nil || !strings.Contains(result, "created") || len(m.Jobs()) != 1 || strings.Contains(fmt.Sprint(tool.Schema()), "deliver") {
 		t.Fatalf("result=%q jobs=%+v err=%v", result, m.Jobs(), err)
 	}
 	if got := tool.Name(); got != "cronjob" {
@@ -45,6 +46,22 @@ func TestCronjobHermesCallShape2qs(t *testing.T) {
 	}
 	if owner := m.Jobs()[0].Owner; owner == nil || owner.ID != item.ID || owner.CreatedAt != item.CreatedAt.UTC().Format(time.RFC3339Nano) {
 		t.Fatalf("owner = %+v", owner)
+	}
+}
+
+func TestLegacyJobDeliveryIgnored764(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "cron", "jobs.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`[{"id":"0123456789abcdef","schedule":"every 6h","prompt":"fixture","deliver":"origin"}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	jobs := cron.New(root, time.Now, nil).Jobs()
+	raw, err := json.Marshal(jobs)
+	if err != nil || len(jobs) != 1 || jobs[0].Prompt != "fixture" || strings.Contains(string(raw), "deliver") {
+		t.Fatal(string(raw), err)
 	}
 }
 

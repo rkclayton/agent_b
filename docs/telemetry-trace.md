@@ -449,11 +449,11 @@ once after it starts. The vector shows both fields; an event has one.
 
 When collection starts (every configuration save) if it changed, and once a
 day: `connections`, each with `kind`, `model` (file name), `context_size`,
-`reserve`, `reasoning_effort`, `soft_pct` and `summary_pct`; `telemetry` (the
+`reserve`, `reasoning_effort`, `summary_pct` (older clients also sent `soft_pct`); `telemetry` (the
 switch); and `os_version`. The shape includes at most the first 64 connections. Model and effort values outside the receiver’s 64-byte word format use `other`. Numeric counts are capped at 10¹². No address, key, name, path or label.
 
 ```json vector:settings.shape
-{"type":"settings.shape","at":"2026-10-04T21:00:05Z","connections":[{"kind":"api","model":"Qwen3.8-27B-UD-Q3_K_XL","context_size":32768,"reserve":4096,"reasoning_effort":"medium","soft_pct":0.8,"summary_pct":0.9}],"telemetry":true,"os_version":"windows 10.0.26200"}
+{"type":"settings.shape","at":"2026-10-04T21:00:05Z","connections":[{"kind":"api","model":"Qwen3.8-27B-UD-Q3_K_XL","context_size":32768,"reserve":4096,"reasoning_effort":"medium","summary_pct":0.9}],"telemetry":true,"os_version":"windows 10.0.26200"}
 ```
 
 ## The app around the runs (item 2q7)

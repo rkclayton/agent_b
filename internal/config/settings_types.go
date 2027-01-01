@@ -273,8 +273,26 @@ const (
 	DeliverModeBoth          = "both"
 )
 
+// Migrate the old default pair only on input. Preserve explicitly chosen
+// summary thresholds and omit the retired soft line on every write.
+func (c *GlobalContext) UnmarshalJSON(data []byte) error {
+	type current GlobalContext
+	row := struct {
+		current
+		Soft json.RawMessage `json:"soft_pct"`
+	}{current: current(*c)}
+	if err := json.Unmarshal(data, &row); err != nil {
+		return err
+	}
+	var soft float64
+	if row.SummaryPct == .85 && json.Unmarshal(row.Soft, &soft) == nil && soft == .75 {
+		row.SummaryPct = .90
+	}
+	*c = GlobalContext(row.current)
+	return nil
+}
+
 type GlobalContext struct {
-	SoftPct    float64 `json:"soft_pct"`
 	SummaryPct float64 `json:"summary_pct"`
 	Accounting string  `json:"accounting"`
 	// MergeSummariesAfter is item 3c0's legacy numeric field. A positive value enables

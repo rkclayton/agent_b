@@ -260,9 +260,6 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 		return SubmitResult{}, ErrChatBusy
 	}
 	if s.unreachable[sessionID] != "" {
-		if position := identicalPendingPosition(s.pending[sessionID], text); requestID == "" && position > 0 {
-			return SubmitResult{Queued: true, Position: position}, nil
-		}
 		message, err := appendUser()
 		if err != nil {
 			return SubmitResult{}, err
@@ -278,9 +275,6 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 		return SubmitResult{Queued: true, Position: position}, nil
 	}
 	if _, active := s.active[sessionID]; active || item.IsRunning() {
-		if position := identicalPendingPosition(s.pending[sessionID], text); requestID == "" && position > 0 {
-			return SubmitResult{Queued: true, Position: position}, nil
-		}
 		depth := s.cfg().Run.QueueDepth
 		if depth > 0 && len(s.pending[sessionID]) >= depth {
 			return SubmitResult{}, fmt.Errorf("queue full")
@@ -800,15 +794,6 @@ func (s *Scheduler) ConnectionBusy(connectionID string) (bool, string) {
 		return false, ""
 	}
 	return true, "agent_" + role
-}
-
-func identicalPendingPosition(waiting []queuedRun, text string) int {
-	for index, entry := range waiting {
-		if entry.userMessage.Content == text {
-			return index + 1
-		}
-	}
-	return 0
 }
 
 func (s *Scheduler) deliverPendingLocked(sessionID string) []queuedRun {

@@ -214,7 +214,6 @@ type Job struct {
 	Schedule     string    `json:"schedule"`
 	Prompt       string    `json:"prompt"`
 	Skills       []string  `json:"skills,omitempty"`
-	Deliver      string    `json:"deliver,omitempty"`
 	Repeat       int       `json:"repeat,omitempty"`
 	Runs         int       `json:"runs"`
 	Next         time.Time `json:"next_run"`
@@ -241,12 +240,12 @@ type ChatRef struct {
 	Profile   string `json:"profile,omitempty"`
 }
 type Args struct {
-	Action, Schedule, Prompt, Name, Skill, JobID, Deliver string
-	Skills                                                []string
-	Repeat                                                int
-	Unattended                                            *bool
-	Owner                                                 *ChatRef
-	Check                                                 *Check // set on the page only; an empty service removes it
+	Action, Schedule, Prompt, Name, Skill, JobID string
+	Skills                                       []string
+	Repeat                                       int
+	Unattended                                   *bool
+	Owner                                        *ChatRef
+	Check                                        *Check // set on the page only; an empty service removes it
 }
 type Reply struct {
 	Job     Job    `json:"job,omitempty"`
@@ -476,7 +475,7 @@ func (m *Manager) Apply(ctx context.Context, a Args) (Reply, error) {
 			m.mu.Unlock()
 			return Reply{}, errors.New("prompt is required")
 		}
-		j := Job{ID: id(), Name: strings.TrimSpace(a.Name), Schedule: a.Schedule, Prompt: a.Prompt, Skills: append([]string(nil), a.Skills...), Deliver: a.Deliver, Repeat: a.Repeat, Next: spec.Next, Repeating: spec.Repeating}
+		j := Job{ID: id(), Name: strings.TrimSpace(a.Name), Schedule: a.Schedule, Prompt: a.Prompt, Skills: append([]string(nil), a.Skills...), Repeat: a.Repeat, Next: spec.Next, Repeating: spec.Repeating}
 		if a.Owner != nil {
 			owner := m.profileOwner(*a.Owner)
 			j.Owner = &owner
@@ -525,9 +524,6 @@ func (m *Manager) Apply(ctx context.Context, a Args) (Reply, error) {
 		}
 		if a.Skills != nil {
 			j.Skills = append([]string(nil), a.Skills...)
-		}
-		if a.Deliver != "" {
-			j.Deliver = a.Deliver
 		}
 		if a.Repeat > 0 {
 			j.Repeat = a.Repeat

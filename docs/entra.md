@@ -1,12 +1,12 @@
 # Microsoft Entra credentials
 
-Sign in from **Settings › Keys and sign-ins → Add a key or sign-in → Sign in with an account → Microsoft**. The built-in sign-in is confirmed for Microsoft Graph and Azure management, while Exchange Online remains unconfirmed and may require its own sign-in. The form supplies the Microsoft Azure CLI public client and the resource scope for known addresses. Open **Advanced** to override the tenant, public client ID, or scopes. Microsoft and the tenant determine which delegated permissions the client can obtain.
+In **Settings › Keys and sign-ins**, choose **Add a key or sign-in**. Set **Type** to **Sign in with an account (Microsoft, Google)** and **Provider** to **Microsoft**. The form starts with **microsoft** as the name and **https://graph.microsoft.com** as the address. For Microsoft Graph, choose **Sign in with browser** and complete the browser prompts.
 
-A chat that shows **Credential needed** opens the relevant Settings form. The same service call continues after the operator signs in. The chat and the tool cannot start or complete sign-in.
+A chat that shows **Credential needed** opens the relevant Settings form. The same service call continues after you sign in. The chat and the tool cannot start or complete sign-in.
 
 ## How the agent reaches Microsoft
 
-The agent reaches Microsoft one way: a service call to a Microsoft address, which agent_b signs with the saved sign-in for that address. agent_b attaches the token; the model and scripts never receive it. One-off PowerShell through `shell` and `run_script` runs as the agent's Windows account, and no stored value is placed in it. Persistent PowerShell sessions were removed (item 30d).
+The agent reaches Microsoft one way: a service call to a Microsoft address, which agent_b signs with the saved sign-in for that address. agent_b attaches the token; the model and scripts never receive it. One-off PowerShell through `shell` and `run_script` runs as the agent's Windows account, and no stored value is placed in it.
 
 ## Use a custom public client
 
@@ -31,12 +31,11 @@ with **Sign in with browser** in Settings as below.
 
 In **Settings › Keys and sign-ins**:
 
-1. Open **Add a key or sign-in → Sign in with an account → Microsoft**.
-2. Enter a credential name such as `<credential-name>`.
-3. Enter the target API origin, for example `https://<api-host>:<port>`. Tokens are attached only to this exact HTTPS scheme, host, and port.
-4. Under **Advanced**, enter `<tenant-id>`, `<public-client-id>`, and the space-separated delegated scopes, such as `<api-scope-read> <api-scope-write>`.
-5. Save the custom definition.
-6. Press **Sign in with browser**. To choose the fallback explicitly, press **Use a device code**, open the shown verification address, and enter the shown code.
+1. For a custom API, choose **Add a key or sign-in**. Set **Type** to **Sign in with an account (Microsoft, Google)** and **Provider** to **Microsoft**.
+2. Enter a **Name** and the API origin in **Address**, for example `https://<api-host>:<port>`.
+3. Under **Microsoft application details**, fill in **Tenant**, **Client ID** and **Scopes**. Separate the delegated scopes with spaces.
+4. Choose **Sign in with browser**. For a custom API the first click saves the definition. When **Entra credential added — sign in when ready** appears, choose **Sign in with browser** on the saved entry.
+5. To use a device code instead, choose **Use a device code** on the entry. Follow the verification link and enter the displayed code.
 
 Settings shows the sign-in state. **Switch account** replaces that credential's cached account. **Sign out** clears its protected token cache. When silent acquisition fails, the call requests sign-in again. A failure for a second Microsoft resource does not clear the shared account cache.
 

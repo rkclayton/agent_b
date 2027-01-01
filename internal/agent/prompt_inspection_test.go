@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -52,6 +53,7 @@ func TestEffectivePromptReflectsSerializedOriginAndScope37u(t *testing.T) {
 		name, origin, parent, grant, scope string
 		scheduled                          bool
 	}{
+		{name: "desktop", scope: "Selected workspace"},
 		{name: "phone", origin: "phone", scope: "Paired chat"},
 		{name: "helper", parent: "fixture-parent", grant: "https://service.example.test", scope: "Helper"},
 		{name: "scheduled", origin: "scheduled", scheduled: true, scope: "Unattended schedule"},
@@ -94,6 +96,15 @@ func TestEffectivePromptReflectsSerializedOriginAndScope37u(t *testing.T) {
 				ToolsEnabled: map[string]bool{"call_service": true, "cronjob": fixture.parent == ""},
 				ProjectBlock: "Private project fixture", PromptAddendum: "Private agent fixture",
 			}
+			if fixture.name == "desktop" {
+				template, err := os.ReadFile("../../prompts/system.md")
+				if err != nil {
+					t.Fatal(err)
+				}
+				runner.prompt.text = string(template)
+				chat.AgentID = cfg.DefaultAgentID()
+				chat.Role = "b"
+			}
 			ctx := t.Context()
 			if fixture.scheduled {
 				ctx = session.WithScheduledRun(ctx)
@@ -130,6 +141,23 @@ func TestEffectivePromptReflectsSerializedOriginAndScope37u(t *testing.T) {
 			}
 			if fixture.scheduled && (slices.Contains(names, "cronjob") || !strings.Contains(system, "Approvals are unavailable")) {
 				t.Fatal("unattended request described an unavailable tool or approval")
+			}
+			if fixture.name == "desktop" {
+				preview, err := runner.InspectPrompt(chat, "", "preview")
+				if err != nil {
+					t.Fatal(err)
+				}
+				count, last := preview.Sections[0].Tokens, assembled.Sections[0].Tokens
+				t.Logf("bundled preview %d, last %d", count, last)
+				if count <= 0 || count*4 < last*3 || count*4 > last*5 {
+					t.Errorf("bundled preview %d, last %d", count, last)
+				}
+				chat.ProjectBlock = strings.Repeat("Large project. ", 500)
+				chat.PromptAddendum = strings.Repeat("Agent details. ", 500)
+				larger, err := runner.InspectPrompt(chat, "", "preview")
+				if err != nil || larger.Sections[0].Tokens != count || larger.Estimated <= preview.Estimated {
+					t.Fatalf("preview counted other sections as bundled text: %v", err)
+				}
 			}
 			other := &session.Session{ID: chat.ID}
 			if _, err := runner.InspectPrompt(other, "", "last"); err == nil {

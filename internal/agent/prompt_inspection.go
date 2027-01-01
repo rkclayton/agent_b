@@ -194,7 +194,15 @@ func (r *Runner) inspection(chat *session.Session, connection *config.Connection
 			system += "\n\n" + guidance
 		}
 	} else {
-		view.Sections = append(view.Sections, PromptInspectionSection{Name: "Instructions", Source: "Bundled prompt", Tokens: budget.Categories["system"]})
+		tokens, recorded := budget.Categories["system"]
+		if !recorded && mode == "preview" {
+			// Render only the bundle. Profile, project, memory, skills and
+			// capability guidance have their own inspection rows.
+			base := chat.PromptPreviewCopy()
+			base.PromptAddendum = ""
+			tokens = inspectionEstimate(r.prompt.renderRequestParts(facts, true, connection, base, capabilities.names, "", ""))
+		}
+		view.Sections = append(view.Sections, PromptInspectionSection{Name: "Instructions", Source: "Bundled prompt", Tokens: tokens})
 	}
 	section("Agent instructions", "Agent profile", strings.TrimSpace(chat.AgentPrompt()), "[Private agent instructions omitted.]")
 	section("Project instructions", "Selected workspace", chat.ProjectBlock, "[Private project instructions omitted.]")

@@ -516,7 +516,19 @@ function createShell(options = {}) {
     for (const id of models) {
       const choice = modelChoice(connectionsList().find(value => value.id === id));
       const name = choice.name && choice.name !== "model" ? choice.name : "Choose a model";
-      const value = row(name, `${id === preferred ? "★" : ""}${id === using ? " ✓" : ""}`.trim(), choice.fullName || "Choose a model", id === using);
+      const value = row(name, "", choice.fullName || "Choose a model", id === using);
+      const marks = value.querySelector(".shell-connection-model");
+      const mark = (symbol, label, column) => {
+        const icon = node("span", "shell-model-mark");
+        icon.textContent = symbol;
+        icon.title = label;
+        icon.setAttribute("role", "img");
+        icon.setAttribute("aria-label", label);
+        icon.style.gridColumn = column;
+        marks.append(icon);
+      };
+      if (id === preferred) mark("★", "This agent's usual model", "1");
+      if (id === using) mark("✓", "In use", "2");
       value.dataset.model = id;
       value.onclick = async () => {
         try {

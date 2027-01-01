@@ -348,12 +348,19 @@ export async function queueFiles(files) {
       const uploadID = globalThis.crypto.randomUUID();
 	  const image = file.type?.startsWith("image/") ? await imageInfo(file) : {};
 	  const upload = chatState.activeUpload = { id: uploadID, sessionID: session.id, name: file.name || "attachment", display_name: file.name ? "" : "Pasted image", kind: image.previewURL ? "image" : file.name?.toLowerCase().endsWith(".pdf") ? "pdf" : "binary", page: 0, total: 0, ...image };
-	  renderComposer(session);
+	  renderComposer(store.sessions[selectedID()]);
 	  try {
         const uploaded = await uploadAttachment(file, session.id, { token: store.mutation_token, uploadID });
 		const cancelled = cancelledUploads.delete(uploadID);
-		if (!cancelled && !chatState.queuedAttachments.some((item) => item.path.toLowerCase() === uploaded.path.toLowerCase())) chatState.queuedAttachments.push({ ...uploaded, display_name: upload.display_name, width: upload.width, height: upload.height });
-        if (!cancelled) chatState.localNotice = "Attachment ready";
+        if (!cancelled) {
+          const selected = selectedID() === session.id;
+          const queue = selected ? chatState.queuedAttachments : attachmentQueues.get(session.id) || [];
+          if (!queue.some(item => item.path.toLowerCase() === uploaded.path.toLowerCase())) {
+            queue.push({ ...uploaded, display_name: upload.display_name, width: upload.width, height: upload.height });
+          }
+          attachmentQueues.set(session.id, queue);
+          chatState.localNotice = selected ? "Attachment ready" : "";
+        }
 	  } catch (error) {
 		if (!cancelledUploads.delete(uploadID)) throw error;
 	  } finally {
@@ -367,7 +374,7 @@ export async function queueFiles(files) {
   } finally {
 	chatState.activeUpload = null;
     chatState.attachmentsBusy--;
-    renderComposer(session);
+    renderComposer(store.sessions[selectedID()]);
   }
 }
 

@@ -24,13 +24,14 @@ export function virtualRange(scrollTop, viewport, total, height = rowHeight, mar
 }
 
 const element = (tag, className = "", text = "") => { const value = document.createElement(tag); value.className = className; value.textContent = text; return value; };
+const activityDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 function activityLabel(value) {
   const at = Date.parse(value), elapsed = Date.now() - at;
   if (!Number.isFinite(at)) return "";
   if (elapsed < 60 * 60 * 1000) return `${Math.max(1, Math.floor(elapsed / 60000))} min ago`;
   if (elapsed < 24 * 60 * 60 * 1000) return `${Math.floor(elapsed / 3600000)} h ago`;
   if (elapsed < 7 * 24 * 60 * 60 * 1000) return elapsed < 2 * 24 * 60 * 60 * 1000 ? "yesterday" : `${Math.floor(elapsed / 86400000)} days ago`;
-  return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return activityDate.format(at);
 }
 
 export function createChatsWindow({ openChatFolder, getTree, getSession, getSessions, onTreeAction, onDelete, onRename, onOpen, onSearch }) {
@@ -131,13 +132,13 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
     openMenu();
   };
 
-  function createRow(id) {
+  function createRow() {
     const line = element("div", "chats-window-row");
-    line.dataset.session = id;
     line.setAttribute("role", "row");
     const check = document.createElement("input");
     check.type = "checkbox";
     check.onclick = (event) => {
+      const id = view.row.id;
       const index = positions.get(id);
       const anchor = event.shiftKey ? positions.get(anchorID) ?? index : index;
       for (let at = Math.min(anchor, index); at <= Math.max(anchor, index); at++) {
@@ -151,7 +152,7 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
     };
     const name = element("button", "chats-window-name");
     name.type = "button";
-    name.onclick = () => { closeWindow(); onOpen(id); };
+    name.onclick = () => { closeWindow(); onOpen(view.row.id); };
     const folder = element("span", "chats-window-folder");
     const folderName = element("span", "chats-window-folder-label");
     folder.append(createFolderIcon(), folderName);
@@ -186,17 +187,22 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
     const { start, end } = virtualRange(list.scrollTop, list.clientHeight || 360, filtered.length);
     const rows = filtered.slice(start, end);
     const wanted = new Set(rows.map(row => row.id));
+    const reusable = [];
     for (const [id, view] of rowViews) {
       if (wanted.has(id)) continue;
       if (view.line.contains(document.activeElement)) search.focus({ preventScroll: true });
       view.line.remove();
+      // Schedule actions capture their original chat. Only recycle ordinary
+      // rows, and only within this viewport update.
+      if (!view.title.querySelector(".chat-schedule-robot")) reusable.push(view);
       rowViews.delete(id);
     }
     firstSpacer.style.height = `${start * rowHeight}px`;
     lastSpacer.style.height = `${(filtered.length - end) * rowHeight}px`;
     let cursor = firstSpacer.nextElementSibling;
     for (const row of rows) {
-      const view = rowViews.get(row.id) || createRow(row.id);
+      const view = rowViews.get(row.id) || reusable.pop() || createRow();
+      if (view.row?.id !== row.id) view.line.dataset.session = row.id;
       rowViews.set(row.id, view);
       view.row = row;
       const { line, check, name, folder, folderName, activity, more } = view;

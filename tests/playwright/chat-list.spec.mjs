@@ -286,6 +286,9 @@ test("39d sidebar folder disclosures and 736 workspace moves", async ({ browser 
     await expect(invoices).toHaveAttribute("aria-expanded", "true");
     await expect(invoices.locator('.folder-icon[data-open="true"]')).toBeVisible();
     await garden.press("Space");
+    await expect(garden).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator('.chat-list-row.selected[data-session="two"]')).toBeVisible();
+    await garden.press("Space");
     await expect(garden).toHaveAttribute("aria-expanded", "false");
     await garden.press("Enter");
     await expect(garden).toHaveAttribute("aria-expanded", "true");

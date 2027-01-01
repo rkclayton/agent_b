@@ -1604,6 +1604,12 @@ details[open] > summary.chat-work-row::before { content: "▾"; }
 }
 .chat-list :is(.chat-list-more, .chat-list-folder-new) { visibility:var(--list-actions,hidden); }
 .chat-list :is(.chat-list-name, .chat-list-folder > summary > .chat-list-folder-name) { padding-inline-end:var(--action-inset,4px); }
+/* Keep the icon reachable when the actions would cover the whole heading. */
+@container (max-width:83px) {
+  .chat-list .chat-list-folder > summary { padding:0 0 24px; min-height:52px; }
+  .chat-list .chat-list-folder > summary > :is(.chat-list-group-more,.chat-list-folder-new) { top:auto; bottom:0; transform:none; }
+  .chat-list .chat-list-folder > summary > .chat-attention-anchor > .folder-icon { width:min(28px,100cqi); }
+}
 @container (max-width:51.99px) {
   .chat-list .chat-list-folder > summary > :is(.chat-list-group-more,.chat-list-folder-new) { width:50cqi; min-width:0; right:0; padding:0; }
   .chat-list .chat-list-folder > summary > .chat-list-group-more { right:50cqi; }

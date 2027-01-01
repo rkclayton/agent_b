@@ -933,6 +933,23 @@ function createShell(options = {}) {
       if (pinned) view.element.addEventListener("toggle", view.patchWait);
       if (pinned) pinnedGroup = view.element;
       else {
+        heading.addEventListener("click", event => {
+          if (event.defaultPrevented || event.target.closest("button,input,textarea,form,.shell-menu")) return;
+          // Native summary activation also covers Enter and Space. Let it collapse
+          // the folder in view, or expand an empty folder without creating a chat.
+          const here = entriesByChat.get(store.selection.session_id)?.some(entry => entry.view === view);
+          if (here && view.element.open) return;
+          event.preventDefault();
+          view.element.open = true;
+          if (!view.rows.length) return;
+          // The selection redraws the groups before the native toggle event.
+          expandChatFolder(item.path);
+          const pick = view.rows.find(row => row.wait) || view.rows.find(row => row.live) || view.rows[0];
+          void openIndexedChat(pick.id, "", error => {
+            listError = { kind: "chat", id: pick.id, message: error.message };
+            renderChatPanel();
+          });
+        });
         view.path = item.base ? "default" : folderKey(item.path);
         folders.set(view.path, view);
         folderOrder.push(view);

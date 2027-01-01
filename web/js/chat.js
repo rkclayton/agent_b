@@ -10,7 +10,7 @@ import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { chatShown } from "./page-health.js";
 import { mountFolderChoices } from "./repositories.js";
 import { installTranscriptCopy } from "./transcript-copy.js";
-import { changeBound, renderLog } from "./chat-transcript.js";
+import { bindComposerDraft, changeBound, renderLog } from "./chat-transcript.js";
 import { loadMicAvailability, micState, queueFiles, readWithdrawnDraft, renderComposer, restoreComposerDraft, restoreWithdrawn, startDictation, stopDictation, submit, withdrawnDraftKey } from "./chat-composer.js";
 import { setAttribute, setProperty, setText } from "./chat-work.js";
 import { suppressedAdvice } from "./chat-notices.js";
@@ -148,6 +148,7 @@ function applyReadingSettings() {
 }
 
 subscribe((_state, event) => {
+  if (event.type === "selection.changed" || event.type === "snapshot") bindComposerDraft(selectedID());
   if (event.type === "selection.changed") {
     cancelMessageSearch();
     if (mounted && renderTimer) { clearTimeout(renderTimer); renderTimer = 0; }

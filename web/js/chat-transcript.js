@@ -194,17 +194,47 @@ function buildEntries(session) {
 }
 
 export function changeBound(value) {
-  const previous = selectedID();
-  if (previous) attachmentQueues.set(previous, chatState.queuedAttachments);
   setSelection("agent_b", value);
+}
+
+let composerChat = "";
+// On quota or storage failure, retain the text for the live session without
+// keeping removed chats alive.
+const unsavedText = new WeakMap();
+export function bindComposerDraft(value) {
+  if (composerChat === value || !input) return;
+  const previous = composerChat;
+  composerChat = value;
+  if (previous && chatState.queuedAttachments.length) attachmentQueues.set(previous, chatState.queuedAttachments);
   chatState.queuedAttachments = attachmentQueues.get(value) || [];
-  try {
-    const draft = sessionStorage.getItem(windowKey(`agentb.draft.${value}`));
-    if (draft !== null && !input.value) {
-      sessionStorage.removeItem(windowKey(`agentb.draft.${value}`));
-      input.value = draft;
+  const source = store.sessions[previous], target = store.sessions[value];
+  if (source && input.value) {
+    try {
+      sessionStorage.setItem(windowKey(`agentb.draft.${previous}`), input.value);
+    } catch (error) {
+      unsavedText.set(source, input.value);
+      chatState.localAlarm = true;
+      chatState.localNotice = "Draft kept in memory only: " + error.message;
     }
-  } catch { /* no draft */ }
+  }
+  if (previous) input.value = "";
+  if (!target || input.value) return;
+  if (unsavedText.has(target)) {
+    input.value = unsavedText.get(target);
+    unsavedText.delete(target);
+    return;
+  }
+  try {
+    const key = windowKey(`agentb.draft.${value}`);
+    const draft = sessionStorage.getItem(key);
+    if (draft !== null) {
+      input.value = draft;
+      sessionStorage.removeItem(key);
+    }
+  } catch (error) {
+    chatState.localAlarm = true;
+    chatState.localNotice = "Could not restore draft: " + error.message;
+  }
 }
 
 // The projection names this field agent_role; read it in one place so the

@@ -56,6 +56,7 @@ type accountRelay struct {
 	ResetAt    string `json:"reset_at"`
 }
 type accountView struct {
+	SignedOut   string       `json:"signed_out,omitempty"`
 	DeviceState string       `json:"device_state,omitempty"`
 	Email       string       `json:"email,omitempty"`
 	Relay       accountRelay `json:"relay"`
@@ -75,11 +76,12 @@ type accountPlan struct {
 	Until time.Time `json:"until,omitzero"`
 }
 type accountSession struct {
-	Token    string `json:"token"`
-	Expires  string `json:"expires_at"`
-	Sequence uint64 `json:"sequence"`
-	Origin   string `json:"origin"`
-	Replaced string `json:"replaced,omitempty"` // a phone a newer pairing took (item 3cy)
+	SignedOut string `json:"signed_out,omitempty"`
+	Token     string `json:"token"`
+	Expires   string `json:"expires_at"`
+	Sequence  uint64 `json:"sequence"`
+	Origin    string `json:"origin"`
+	Replaced  string `json:"replaced,omitempty"` // a phone a newer pairing took (item 3cy)
 }
 type accountClient struct {
 	sync.Mutex
@@ -211,7 +213,7 @@ func (a *accountClient) save() error {
 	if a.store == nil {
 		return nil
 	}
-	if a.session.Token == "" {
+	if a.session.Token == "" && a.session.SignedOut == "" {
 		return a.store.Clear()
 	}
 	raw, err := json.Marshal(a.session)
@@ -219,6 +221,27 @@ func (a *accountClient) save() error {
 		return err
 	}
 	return a.store.Write(raw)
+}
+
+// Only local sentences and fixed cause words can reach Settings and the log.
+var signOutReasons = map[string]string{
+	"token_shape":       "The saved sign-in was invalid.",
+	"session_unknown":   "The account service no longer recognizes this sign-in.",
+	"session_expired":   "Your session expired.",
+	"account_gone":      "The account no longer exists.",
+	"account_disabled":  "The account was disabled.",
+	"device_removed":    "This PC was removed from the account.",
+	"signature":         "The account service could not verify this PC.",
+	"replayed_sequence": "The account service already received this request.",
+	"invalid_session":   "The account service rejected this session.",
+}
+
+func signedOutView(session accountSession) accountView {
+	var view accountView
+	if reason := signOutReasons[session.SignedOut]; reason != "" && session.Token == "" {
+		view.SignedOut = "Signed out. " + reason + " Sign in again."
+	}
+	return view
 }
 
 type accountProblem struct {
@@ -273,12 +296,22 @@ func (c *BrokerClient) accountRequest(ctx context.Context, method, path string, 
 	reader := json.NewDecoder(io.LimitReader(response.Body, limit))
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		log.Printf("account broker request: step=response class=http status=%d duration_ms=%d", response.StatusCode, time.Since(started).Milliseconds())
-		var problem accountProblem
-		if reader.Decode(&problem) == nil {
+		var reply struct {
+			Error string `json:"error"`
+			Cause string `json:"cause"`
+		}
+		if reader.Decode(&reply) == nil {
+			problem := accountProblem{reply.Error}
 			switch problem.Code {
 			case "invalid_session":
-				if signed {
-					a.session = accountSession{}
+				if signed && response.StatusCode == http.StatusUnauthorized {
+					cause := reply.Cause
+					if signOutReasons[cause] == "" {
+						cause = "invalid_session"
+					}
+					log.Printf("account broker request: step=sign_out reason=%s", cause)
+					a.plan.Store(nil)
+					a.session = accountSession{Origin: a.base, SignedOut: cause}
 					a.stopPollingLocked()
 					if saveErr := a.save(); saveErr != nil {
 						log.Printf("operation=account step=clear_session reason=%s type=%T", failure.Code(saveErr), saveErr)
@@ -427,6 +460,7 @@ func (s *Server) accountEndpoint(w http.ResponseWriter, r *http.Request) {
 				err = errors.New("Account service sent an invalid answer.")
 				break
 			}
+			loggedIn.SignedOut = ""
 			a.session = loggedIn
 			a.session.Origin = a.base
 			a.challenge, a.provider, a.authorize = "", "", ""
@@ -536,7 +570,8 @@ func mobileAccountDevice(device accountDevice) bool {
 
 func (c *BrokerClient) accountState(ctx context.Context) (accountView, error) {
 	a := &c.account
-	view := accountView{PC: hex.EncodeToString(c.identity.KeyID()), Challenge: a.challenge != "" && time.Now().Before(a.expires)}
+	view := signedOutView(a.session)
+	view.PC, view.Challenge = hex.EncodeToString(c.identity.KeyID()), a.challenge != "" && time.Now().Before(a.expires)
 	if view.Challenge {
 		view.Provider, view.Authorize = a.provider, a.authorize
 	}
@@ -550,10 +585,11 @@ func (c *BrokerClient) accountState(ctx context.Context) (accountView, error) {
 	if err := c.accountRequest(ctx, http.MethodGet, accountPath, nil, &view, true); err != nil {
 		if a.session.Token == "" {
 			a.plan.Store(nil)
-			return view, nil
+			return signedOutView(a.session), nil
 		}
 		return view, err
 	}
+	view.SignedOut = ""
 	if view.DeviceState != "approved" {
 		a.plan.Store(nil)
 		return view, nil
@@ -563,6 +599,9 @@ func (c *BrokerClient) accountState(ctx context.Context) (accountView, error) {
 		Devices []accountDevice `json:"devices"`
 	}
 	if err := c.accountRequest(ctx, http.MethodGet, accountPath+"/devices", nil, &roster, true); err != nil {
+		if a.session.Token == "" {
+			return signedOutView(a.session), nil
+		}
 		return view, err
 	}
 	view.Devices = roster.Devices

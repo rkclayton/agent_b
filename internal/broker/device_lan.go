@@ -18,6 +18,7 @@ const planAskLimit = 10 * time.Second
 type deviceLAN struct {
 	addresses []string // the PC's, last told
 	learned   func([]string)
+	blocked   func(string)
 	skipUntil time.Time            // a LAN connection that opened no session is not tried again at once
 	push      *pushRegisterPayload // sent when the broker comes under a LAN route
 	dial      Dialer
@@ -31,6 +32,19 @@ type deviceLAN struct {
 func (d *DeviceClient) SetLAN(addresses []string, learned func([]string)) {
 	d.mu.Lock()
 	d.lan.addresses, d.lan.learned = lanAddresses(addresses), learned
+	d.mu.Unlock()
+}
+
+const (
+	LANBlockedFirewall      = "firewall"
+	LANBlockedPublicNetwork = "public_network"
+)
+
+// OnLANBlocked reports each encrypted LAN notice, including live changes.
+// An empty string clears a previous block. Pass nil to unregister.
+func (d *DeviceClient) OnLANBlocked(f func(string)) {
+	d.mu.Lock()
+	d.lan.blocked = f
 	d.mu.Unlock()
 }
 
@@ -107,10 +121,17 @@ func (d *DeviceClient) learnLAN(plaintext []byte) bool {
 	addresses := lanAddresses(notice.Addresses)
 	d.mu.Lock()
 	d.lan.addresses = addresses
-	learned := d.lan.learned
+	learned, blocked := d.lan.learned, d.lan.blocked
 	d.mu.Unlock()
 	if learned != nil {
 		learned(addresses)
+	}
+	if blocked != nil {
+		reason := notice.Blocked
+		if len(addresses) > 0 || (reason != LANBlockedFirewall && reason != LANBlockedPublicNetwork) {
+			reason = ""
+		}
+		blocked(reason)
 	}
 	return true
 }

@@ -401,6 +401,8 @@ An optional `blocked` word accompanies an empty list only on evidence that the p
 on this network. The two vectors are
 `{"v":1,"kind":"lan.address","addresses":[],"blocked":"firewall"}` and
 `{"v":1,"kind":"lan.address","addresses":[],"blocked":"public_network"}`.
+Phone clients register `DeviceClient.OnLANBlocked(func(string))` alongside
+`SetLAN`. Each notice delivers firewall, public_network or the empty string.
 Each notice replaces the previous one. Omission clears the word. After Allow the PC sends the
 current list immediately. Try it without waiting for a user action. If the offered addresses all
 fail to answer, send one encrypted unit `{"v":1,"kind":"lan.unreachable"}` for that offer.

@@ -648,9 +648,30 @@ func TestUnreachableRequiresTheOfferedSession801(t *testing.T) {
 // A phone already on a pinned channel must get the next offer in its new
 // authenticated session even if the original hello was sent over the relay.
 func TestDirectPhoneGetsBlockThenAddress801(t *testing.T) {
+	type observer interface{ OnLANBlocked(func(string)) }
 	b := newStandIn(t)
 	p := newLANPair(t, Dial(b.address))
 	p.agent.SetLANOffer(nil, "public_network")
+	client, ok := any(p.device).(observer)
+	if !ok {
+		t.Fatal("device cannot report a blocked LAN")
+	}
+	reasons := make(chan string, 16)
+	client.OnLANBlocked(func(reason string) { reasons <- reason })
+	awaitReason := func(want string) {
+		t.Helper()
+		timeout := time.After(3 * time.Second)
+		for {
+			select {
+			case got := <-reasons:
+				if got == want {
+					return
+				}
+			case <-timeout:
+				t.Fatalf("no LAN reason %q", want)
+			}
+		}
+	}
 	learned := make(chan []string, 8)
 	p.device.SetLAN(nil, func(a []string) { learned <- a })
 	p.connect(t, Dial(b.address))
@@ -663,7 +684,11 @@ func TestDirectPhoneGetsBlockThenAddress801(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("missing block notice")
 	}
+	awaitReason("public_network")
+	p.agent.SetLANOffer(nil, "firewall")
+	awaitReason("firewall")
 	p.agent.SetLANOffer([]string{p.address}, "")
+	awaitReason("")
 	timeout := time.After(3 * time.Second)
 	for {
 		select {

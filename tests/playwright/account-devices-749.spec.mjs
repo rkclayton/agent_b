@@ -31,7 +31,7 @@ test("Account is first in Account & devices and a failed launch keeps the code l
       window.open = (...args) => { window.opened.push(args); };
     });
     await context.route("**/api/broker/account", route => route.fulfill({ json: route.request().method() === "POST"
-      ? { challenge: true, provider: "google", authorize_url: address } : {} }));
+      ? { challenge: true, provider: "google", authorize_url: address } : {signed_out:"Signed out. Your session expired. Sign in again."} }));
     const page = await context.newPage();
     try {
       await page.goto(fixture.url + "?setup=skip#settings/account");
@@ -41,12 +41,21 @@ test("Account is first in Account & devices and a failed launch keeps the code l
       await expect(content.getByRole("heading", { level: 2 })).toHaveText("Account & devices");
       await expect(content.getByRole("heading", { level: 3 }).first()).toHaveText("Account");
       await expect(content.getByRole("heading", { name: "Paired phone" })).toBeVisible();
+      const reason = content.getByText("Signed out. Your session expired. Sign in again.", { exact:true });
+      await expect(reason).toBeVisible();
+      await expect(content.getByRole("button", {name:"Sign in with Google"})).toBeVisible();
+      await page.setViewportSize({width: 900,height: 700});
+      await expect(reason).toBeInViewport({ratio:1});
+      expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#settings-page .settings-content"))).toEqual([]);
+      await page.screenshot({path:info.outputPath("session-expired-900.png")});
+      await page.setViewportSize({width:1280,height:860});
       await page.evaluate(() => document.fonts.ready);
       expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#settings-page .settings-content"))).toEqual([]);
       await page.screenshot({ path: info.outputPath("account-devices-1280.png") });
       await page.goto(fixture.url + "?setup=skip#settings/sign-in");
       await expect(navigation).toHaveClass(/selected/);
       await page.getByRole("button", { name: "Sign in with Google" }).click();
+      await expect(reason).toHaveCount(0);
       expect(await page.evaluate(() => window.opened)).toEqual([[address, "_blank", "noopener"]]);
       await page.evaluate(url => window.chrome.webview.dispatchEvent(new MessageEvent("message", {
         data: { desktopBrowserFailed: url },

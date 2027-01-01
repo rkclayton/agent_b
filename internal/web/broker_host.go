@@ -187,7 +187,9 @@ func NewBrokerClient(address string, dataRoot ...string) (*BrokerClient, error) 
 			if raw, err := store.Read(); err == nil {
 				var session accountSession
 				if json.Unmarshal(raw, &session) == nil && session.Origin == client.account.base {
-					if expires, err := time.Parse(time.RFC3339, session.Expires); err == nil && time.Now().Before(expires) {
+					if session.Token == "" && signOutReasons[session.SignedOut] != "" {
+						client.account.session = session
+					} else if expires, err := time.Parse(time.RFC3339, session.Expires); err == nil && time.Now().Before(expires) {
 						client.account.session = session
 					}
 				}

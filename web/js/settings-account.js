@@ -38,6 +38,7 @@ function setAccount(value) {
   account = value || {};
   renderJoin();
   clearTimeout(timer);
+  if (account.signed_out) void refreshProviders();
   if (account.device_state) timer = setTimeout(() => void refreshAccount(redraw), 15000);
 }
 
@@ -105,7 +106,13 @@ function renderJoin() {
 async function changeAccount(body) {
   if (inFlight) await inFlight;
   try { error = ""; setAccount(await api("/api/broker/account", body)); }
-  catch (problem) { error = problem.message; }
+  catch (problem) {
+    error = problem.message;
+    if (account.device_state) {
+      const next = await api("/api/broker/account", undefined, "GET").catch(() => null);
+      if (next?.signed_out) { error = ""; setAccount(next); }
+    }
+  }
   redraw?.();
 }
 
@@ -149,7 +156,8 @@ export function renderAccountPage({html,attr,row}) {
     const others = providers.map(id => button("provider",`Sign in with ${providerNames[id]}`,id)).join("");
     const again = account.authorize_url ? row("Get the code", `<a class="account-code-link" href="${attr(account.authorize_url)}" target="_blank" rel="noopener noreferrer">Open ${providerNames[account.provider]}</a>`) : "";
     const code = again + row("Code", `<span class="account-controls"><input id="account-code" class="setting-input" aria-label="Code" inputmode="numeric" maxlength="6" autocomplete="one-time-code">${button("verify","Sign in")}${button("cancel-code","Back")}</span>`);
-    return patternGroup("Account",`${account.challenge ? code : (others ? row("Sign in", `<span class="account-controls">${others}</span>`) : "") + email}${problem}`);
+    const signedOut = account.signed_out && !account.challenge ? `<p class="settings-feedback alarm" role="status">${html(account.signed_out)}</p>` : "";
+    return patternGroup("Account",`${signedOut}${account.challenge ? code : (others ? row("Sign in", `<span class="account-controls">${others}</span>`) : "") + email}${problem}`);
   }
   const directory = desktopMachineView();
   const machineList = () => {

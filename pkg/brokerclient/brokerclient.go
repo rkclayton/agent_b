@@ -56,6 +56,9 @@ const (
 	RouteLAN    = broker.RouteLAN
 	RouteDirect = broker.RouteDirect
 	RouteRelay  = broker.RouteRelay
+	// DeviceClient.OnLANBlocked also sends an empty string when the block clears.
+	LANBlockedFirewall      = broker.LANBlockedFirewall
+	LANBlockedPublicNetwork = broker.LANBlockedPublicNetwork
 
 	DirectionAgentToDevice = broker.DirectionAgentToDevice
 	DirectionDeviceToAgent = broker.DirectionDeviceToAgent

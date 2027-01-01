@@ -1045,6 +1045,16 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	if refused := r.approveTool(ctx, s, runID, callID, name, args, eventArgs, cfg, shellStart, processStart, skillMutation); refused != nil {
 		return *refused
 	}
+	// A skill change already received an explicit answer above. Skip and
+	// Contained retain their own execution paths.
+	if mode == permissionpolicy.Ask && !skillMutation && (name == "write_file" || name == "edit_file") {
+		if pending, needed := tools.OutsideFileMutation(ctx, s, path, cfg.Shell.TrustedFolders); needed {
+			if !pending.OperatorOverrideAvailable {
+				return pending
+			}
+			return r.operatorOverride(ctx, s, runID, callID, name, path, args, cfg, false, pending)
+		}
+	}
 	var outcome tools.CallOutcome
 	if skillRead || captureRead {
 		outcome = r.callFileAsOperator(ctx, s, name, args)

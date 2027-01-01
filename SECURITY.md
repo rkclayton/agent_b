@@ -13,7 +13,12 @@ Enabling a third-party skill trusts its instructions. Scripts it names retain or
 
 ## Workspace and shell boundary
 
-Relative file tool paths start in the chat folder. Windows identity decides filesystem reach.
+Relative file tool paths start in the chat folder. In Ask mode, `write_file` and `edit_file`
+wait for folder approval before creating directories or creating, replacing or editing a file
+outside the chat folder. The check covers resolved paths, including linked directories.
+An allowed directory or applicable chat grant covers later writes. A skill change already
+approved on its own card needs one answer. Skip and Contained keep their existing behavior.
+The operating system still enforces filesystem permissions.
 
 The two saved-result names under `.agentb-tool-results` can refer to the current chat's private
 result segments in app data. The harness reads those generated segments for `read_file` without

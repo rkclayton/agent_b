@@ -93,11 +93,9 @@ func (t *identityFileTool) CallDetailed(ctx context.Context, s *session.Session,
 	// the same operator decision the service posture offers, and holds;
 	// declining leaves the refusal as the tool's result.
 	if err != nil && strings.Contains(strings.ToLower(err.Error()), "path is outside the folder") {
-		// a card widens the folder for a file that exists; for one
-		// that does not, the tool says so and no card is raised. The harness's
-		// own view decides here.
+		// Read failures on missing targets need no card.
 		if target := outsideTarget(s, t.tool.Name(), args); targetMissing(target) {
-			return missingOutside(t.tool.Name(), target)
+			return missingOutside(target)
 		} else if processCanRead(target) && t.tool.Name() != "write_file" && t.tool.Name() != "edit_file" && t.tool.Name() != "code" {
 			return CallDetail{Err: err}
 		}
@@ -140,6 +138,44 @@ func (t *identityFileTool) CallAsOperator(ctx context.Context, s *session.Sessio
 	return t.tool.Call(withSearchIdentity(withOSPathPolicy(ctx), "approved"), s, args)
 }
 
+// OutsideFileMutation checks the destination before the first tool call. An
+// allowed OS write cannot be undone by asking after it has succeeded. Check
+// the parent too: replacing a symlink changes the directory containing it.
+func OutsideFileMutation(ctx context.Context, s *session.Session, path string, trusted []config.TrustedFolder) (CallOutcome, bool) {
+	if path == "" {
+		return CallOutcome{}, false
+	}
+	root, err := s.WriteRoot(path)
+	if err != nil {
+		return CallOutcome{Content: "error: " + err.Error(), FailureClass: declaredClass(err)}, true
+	}
+	target, err := resolveForSessionTool(ctx, s, root, path)
+	if err != nil {
+		return CallOutcome{Content: "error: " + err.Error(), FailureClass: declaredClass(err)}, true
+	}
+	workspace, _ := s.WorkspaceLocation()
+	base, baseErr := session.RealPath(workspace)
+	outside := []string{}
+	for _, candidate := range []string{filepath.Dir(target), target} {
+		real, resolveErr := session.RealPath(candidate)
+		if resolveErr == nil {
+			if (baseErr == nil && within(base, real)) || trustedRootUsing(real, trusted, session.RealPath, true) != "" {
+				continue
+			}
+		} else {
+			real = candidate
+		}
+		if candidate == target {
+			real = filepath.Dir(real)
+		}
+		outside = appendUniquePath(outside, real)
+	}
+	if len(outside) == 0 {
+		return CallOutcome{}, false
+	}
+	return CallOutcome{Content: "file operation was not completed: path is outside the folder", FailureClass: FailureDenied, OperatorOverrideAvailable: true, OperatorOverrideReason: "path is outside the folder", Metadata: outsideMetadata(outside, true)}, true
+}
+
 // outsideTarget is the call's own path resolved as the tool resolves it: a
 // relative path is taken from the tool's read or write root (a d chat's is its
 // registered repository), falling back to the chat's folder.
@@ -177,14 +213,8 @@ func targetMissing(path string) bool {
 	return errors.Is(err, fs.ErrNotExist)
 }
 
-// missingOutside answers a call on a path outside the folder that does not
-// exist: a plain tool error naming the boundary, never a card. A write to a
-// new file outside the folder is refused outright, by the contract ("a
-// write can never be widened by a card"); before it, the card's operator
-// replay could create one.
-func missingOutside(name, path string) CallDetail {
-	if name == "write_file" || name == "edit_file" {
-		return CallDetail{Err: failuref(FailureDenied, "path is outside the folder and does not exist: %s; a write outside the folder is refused and there is nothing for the user to allow — write inside your folder", path)}
-	}
+// Missing outside read targets have nothing to approve. Mutations are
+// checked before execution by OutsideFileMutation.
+func missingOutside(path string) CallDetail {
 	return CallDetail{Err: failuref(FailureNotFound, "no such file or directory: %s; it is outside the folder, so there is nothing for the user to allow — check the path, or use a file inside your folder", path)}
 }

@@ -78,7 +78,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Tool unavailable | The requested tool is absent or disabled for this agent. | `error: tool %s is not available` | Settings → profiles → tools | not asked for; found 2026-12-17 |
 | Credential store files | A built-in file tool targets a reserved credential storage filename or finds one during traversal; traversal omits those entries. | `credential store rule: file tools cannot access stored credential files` | always, built-in file tools | planner, item 306 |
 | Outside the folder | A call crosses the chat’s folder boundary. An existing path can raise an approval card; a command awaiting approval does not start. | `path is outside the folder`, `command was not started` | the chat’s folder; folder approval | not asked for; found 2026-11-29 |
-| New file outside the folder | A model file tool attempts to create a file outside the chat’s folder. | `a write outside the folder is refused` | the chat’s folder | not asked for; found 2026-11-29 |
+| New file outside the folder | In Ask, `write_file` and `edit_file` wait before creating directories or creating, replacing or editing files outside the chat folder. Existing folder and chat grants apply. An approved skill change needs one answer. Skip and Contained are unchanged. | `path is outside the folder` | folder approval or Allowed Directories | you 2026-12-31 “make it ask”, item rel-1.73.102 |
 | Binary file | A text read or edit targets a binary file. | `binary file refused` | read_file, edit_file | not asked for; found 2026-11-29 |
 | Unsafe archive member | A read targets a zip member that cannot be safely addressed. | `zip member refused` | read_file | not asked for; found 2026-11-29 |
 | Undo needs a regular file | Taking an undo snapshot targets something other than a regular file. | `undo snapshot refused non-file` | file snapshots for diffs and Retry (38x) | not asked for; found 2026-11-29 |
@@ -219,7 +219,7 @@ cmd/harness 2117 86a17cc136895d0272d53425955d6a2752388a6266218bb7c7118c78a65fb5f
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1956 8b73ec4280156681767cfe81256e3f65f340801541e7906640a4792090e39937
+internal/agent 1958 3a2ebbaae8f5f14f957a2aa54f218ae043da40127c3685b78272aed162543bab
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1567 8b8d5667bc22c2e0e4662e4667bec4b1a3ea30065715118eb69311a5ce1086eb
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -265,7 +265,7 @@ internal/skills 211 9c71cff9f9e245f47726bb37735fc429c07f5c108c3a9e98351091a117e5
 internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9ae
 internal/telemetry 159 36178e9bb122028d2d61d921dd0a71e1899a5ce9345d2c87adb71d5ac3988f73
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 4062 57035d597dcce6ca6883a3191ba1e0119f231f21722642a479c325499336bf19
+internal/tools 4069 e9533115b1ba37988f2db7bfe81289e3389839bf54b49c9e3712a1c1dc557c3b
 internal/updater 358 49b214e396624ea71211071ddc9dcdaba409556286bd2a22827fe667d7ada15e
 internal/web 4856 01c2e55f9dc3b6966555c6f76936bb6019bb63d2e3eddbb0a4078820031bb117
 internal/workspace 58 fa48488f588f59b7d1b48d8bf63dae7cd61e3ad3d75fb383337314dd134c80b9

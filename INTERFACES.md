@@ -442,9 +442,9 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   a file tool's outside-folder refusal, and a `shell` command or `run_script` source naming a literal absolute path outside the chat's roots (its folder and the
   registered plan repositories; `.exe`/`.cmd`/`.bat` paths excepted),
   raise the same `<tool>.operator_override` decision (reason `path is outside the folder` or `names a path outside the folder: …`) instead of a bare refusal;
-  A file tool's target outside the folder that does not exist — a definite not-found in the current user's context (a denied stat counts as existing) — raises no decision (item 2fy):
-  the call fails with `no such file or directory: <path>; it is outside the folder …`,
-  and a `write_file`/`edit_file` to such a path fails with `path is outside the folder and does not exist: <path>; a write outside the folder is refused …`.
+  In Ask mode, `write_file` and `edit_file` raise the folder decision before any outside mutation, including creation of a missing file or parent directory.
+  Allowed directories and applicable chat grants still apply. An explicit skill approval covers that change. Skip and Contained are unchanged.
+  A missing outside read target has nothing to approve and may report `no such file or directory`.
   The shell's literal-path check classifies each outside path by its statement (item 2fz, v1.0.0): an argument of a directory change or listing (`cd`, `chdir`,
   `pushd`, `Set-Location`, `sl`, `Push-Location`, `dir`, `ls`, `gci`, `Get-ChildItem`,
   `tree`) raises no decision unless a file-reading verb or form follows it in the same source;

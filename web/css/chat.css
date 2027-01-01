@@ -61,7 +61,7 @@
 .chat-list-row > :is(.chat-list-title,.agent-chat-rename-form,.chat-list-row-error) { position:relative; }
 .chat-list-row:hover::before { background-color:rgba(232,238,244,.05); }
 .chat-list-row.selected::before { background-color:rgba(232,238,244,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.06); }
-.chat-list-folder > .chat-list-row::before { inset-inline-start:27px; }
+.chat-list .chat-list-row::before { inset-inline-start:27px; }
 .chat-list-title { --name-inset:36px; display:flex;align-items:center; min-width:0; }
 .chat-list-title .chat-list-name,.chat-list-title .chats-window-name { min-width:0; }
 .chat-list-row .chat-list-title .chat-list-name {width:100%;flex:1;}
@@ -95,13 +95,14 @@ html[data-chat-list-wrap="true"] .chat-list-group-name,
 html[data-chat-list-wrap="true"] .chat-list-folder > summary { height:calc(var(--lead-tight) * 2 + 4px); }
 html[data-chat-list-wrap="true"] .chat-list-row .chat-list-name { height:100%; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; }
 html[data-chat-list-wrap="true"] .chat-list-row .chat-list-more { height:100%; }
-/* Share the name's padding, including after a contained-mode icon. */
-.chat-list .chat-list-working { display:inline-flex; gap:calc(var(--ct) / 4); align-items:center; flex:none; inline-size:var(--name-inset); margin-inline-end:calc(-1 * var(--name-inset)); justify-content:center; pointer-events:none; color:var(--signal); }
+/* The glow ends at 26px. Keep the icon in the remaining title padding. */
+.chat-list-title > .agent-robot { margin-inline:30px -30px; }
+.chat-list .chat-list-working { order:-1; display:inline-flex; gap:2.5px; align-items:center; flex:none; inline-size:26px; margin-inline-end:-26px; justify-content:center; pointer-events:none; color:var(--signal); }
 .chat-list .chat-list-working i {
-  position:relative; width:calc(var(--ct) * 5 / 12); min-width:0; aspect-ratio:1;
+  position:relative; width:5px; min-width:0; aspect-ratio:1;
   background:currentColor; border-radius:50%; animation:scan-1 1.8s linear infinite;
 }
-.chat-list-working i::after { content:"";position:absolute;inset:calc(var(--ct) / -3);border-radius:50%;background:radial-gradient(circle,rgb(60 240 138/.6),transparent 70%); }
+.chat-list-working i::after { content:"";position:absolute;inset:-3px;border-radius:50%;background:radial-gradient(circle,rgb(60 240 138/.6),transparent 70%); }
 .chat-list .chat-list-working i:nth-child(2) { animation-name:scan-2; }
 .chat-list .chat-list-working i:nth-child(3) { animation-name:scan-3; }
 @keyframes scan-1{0%,100%{opacity:1}35%,85%{opacity:.16}}

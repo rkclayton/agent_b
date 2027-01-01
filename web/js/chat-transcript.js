@@ -201,22 +201,36 @@ let composerChat = "";
 // On quota or storage failure, retain the text for the live session without
 // keeping removed chats alive.
 const unsavedText = new WeakMap();
+let saveTimer;
+export function scheduleDraftSave() {
+  if (!saveTimer) saveTimer = setTimeout(saveComposerDraft, 100);
+}
+
+export function saveComposerDraft() {
+  clearTimeout(saveTimer);
+  saveTimer = 0;
+  const source = store.sessions[composerChat];
+  if (!source || !input) return;
+  const key = windowKey(`agentb.draft.${composerChat}`);
+  try {
+    if (input.value) sessionStorage.setItem(key, input.value);
+    else sessionStorage.removeItem(key);
+    unsavedText.delete(source);
+  } catch (error) {
+    unsavedText.set(source, input.value);
+    chatState.localAlarm = true;
+    chatState.localNotice = "Draft kept in memory only: " + error.message;
+  }
+}
+
 export function bindComposerDraft(value) {
   if (composerChat === value || !input) return;
+  saveComposerDraft();
   const previous = composerChat;
   composerChat = value;
   if (previous && chatState.queuedAttachments.length) attachmentQueues.set(previous, chatState.queuedAttachments);
   chatState.queuedAttachments = attachmentQueues.get(value) || [];
-  const source = store.sessions[previous], target = store.sessions[value];
-  if (source && input.value) {
-    try {
-      sessionStorage.setItem(windowKey(`agentb.draft.${previous}`), input.value);
-    } catch (error) {
-      unsavedText.set(source, input.value);
-      chatState.localAlarm = true;
-      chatState.localNotice = "Draft kept in memory only: " + error.message;
-    }
-  }
+  const target = store.sessions[value];
   if (previous) input.value = "";
   if (!target || input.value) return;
   if (unsavedText.has(target)) {
@@ -229,7 +243,6 @@ export function bindComposerDraft(value) {
     const draft = sessionStorage.getItem(key);
     if (draft !== null) {
       input.value = draft;
-      sessionStorage.removeItem(key);
     }
   } catch (error) {
     chatState.localAlarm = true;

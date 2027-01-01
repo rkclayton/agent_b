@@ -10,7 +10,8 @@ import { navigationSurfaceReady } from "./navigation-telemetry.js";
 import { chatShown } from "./page-health.js";
 import { mountFolderChoices } from "./repositories.js";
 import { installTranscriptCopy } from "./transcript-copy.js";
-import { bindComposerDraft, changeBound, renderLog } from "./chat-transcript.js";
+import { windowKey } from "./desktop-window.js";
+import { saveComposerDraft, scheduleDraftSave, bindComposerDraft, changeBound, renderLog } from "./chat-transcript.js";
 import { loadMicAvailability, micState, queueFiles, readWithdrawnDraft, renderComposer, restoreComposerDraft, restoreWithdrawn, startDictation, stopDictation, submit, withdrawnDraftKey } from "./chat-composer.js";
 import { setAttribute, setProperty, setText } from "./chat-work.js";
 import { suppressedAdvice } from "./chat-notices.js";
@@ -34,6 +35,8 @@ const resizeHandle = document.getElementById("chat-resize-handle");
 
 // typing in the composer stops any answer being spoken, sent or not (item 343).
 input?.addEventListener("input", () => speech.stop());
+input?.addEventListener("input", scheduleDraftSave);
+window.addEventListener("pagehide", saveComposerDraft);
 window.addEventListener("pagehide", () => speech.stop());
 export const send = document.getElementById("chat-send");
 export const notice = document.getElementById("chat-notice");
@@ -65,6 +68,32 @@ let jumpFrame = 0;
 let readingSession = "";
 const readingPositions = new Map();
 let pendingReadingPosition = null;
+const readingKey = windowKey("agentb.reading");
+let readingTimer, restoring;
+function savedReadingPosition(id) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(readingKey));
+    return saved?.id === id && Number.isFinite(saved.scroll) ? saved : null;
+  } catch { return null; }
+}
+function saveReadingPosition() {
+  readingTimer = 0;
+  if (!readingSession || pendingReadingPosition) return;
+  try {
+    if (chatState.follow) return sessionStorage.removeItem(readingKey);
+    const row = rowInView()?.closest("[data-entry-key]");
+    sessionStorage.setItem(readingKey, JSON.stringify({
+      id: readingSession, scroll: log.scrollTop, key: row?.dataset.entryKey,
+      offset: row?.getBoundingClientRect().top - log.getBoundingClientRect().top,
+    }));
+  } catch (error) {
+    chatState.localAlarm = true;
+    chatState.localNotice = "Could not save reading position: " + error.message;
+  }
+}
+function queueReadingPosition() {
+  if (!readingTimer) readingTimer = setTimeout(saveReadingPosition, 150);
+}
 let messageSearch = null;
 let highlightedSearchMessage = null;
 let searchHighlightTimer = 0;
@@ -113,6 +142,7 @@ export const jumpButton = document.getElementById("chat-jump");
 export function followNewest() {
   chatState.readingDetail = false;
   chatState.follow = true;
+  queueReadingPosition();
   chatState.scrollInputUntil = 0; // its own scroll to the end is not his scroll up
   chatState.readingAnchor = null;
 }
@@ -275,7 +305,9 @@ export function render() {
     }
     readingSession = session?.id || "";
     chatState.withdrawnDraft = session ? readWithdrawnDraft(session.id) : null;
-    pendingReadingPosition = readingPositions.get(readingSession) || null;
+    restoring?.abort();
+    restoring = null;
+    pendingReadingPosition = readingPositions.get(readingSession) || (readingSession && savedReadingPosition(readingSession));
     chatState.readingDetail = false;
     chatState.readingAnchor = null;
     chatState.follow = !pendingReadingPosition;
@@ -290,8 +322,15 @@ export function render() {
   renderComposer(session);
   if (pendingReadingPosition && session?.chat?.length) {
     const { scroll, key, offset } = pendingReadingPosition;
-    pendingReadingPosition = null;
     const row = key && log.querySelector(`[data-entry-key="${CSS.escape(key)}"]`);
+    if (key && !row && session.history_start && !restoring) {
+      const controller = restoring = new AbortController();
+      void loadHistoryEntry(session.id, key, controller.signal).catch(error => {
+        if (!controller.signal.aborted) chatState.localNotice = "Could not restore reading position: " + error.message;
+      }).finally(() => { if (!controller.signal.aborted) render(); });
+      return;
+    }
+    pendingReadingPosition = null;
     if (row) scrollTranscript(row.getBoundingClientRect().top - log.getBoundingClientRect().top - offset);
     else log.scrollTop = scroll;
   }
@@ -596,6 +635,7 @@ input.addEventListener("keydown", (event) => {
     submit();
   } else if (event.key === "Escape") {
     input.value = "";
+    saveComposerDraft();
     resize();
   }
 });
@@ -653,6 +693,7 @@ log.addEventListener("scroll", () => {
     chatState.follow = !chatState.readingDetail && atLatestBottom() && way >= 0 && (chatState.follow || way > 0);
     setProperty(jumpButton, "hidden", chatState.follow);
   }
+  if (manual) queueReadingPosition();
   if (manual) pageHistory(inputWay || Math.sign(moved));
 });
 function pageHistory(way) {

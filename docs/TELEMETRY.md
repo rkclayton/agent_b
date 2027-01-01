@@ -379,3 +379,5 @@ Linux records a missing desktop authorization program as `settings` and refused 
 `from` and `to` carry numeric versions or `unknown`. `reason` is one of `auto_update_off`, `user_postponed`, `run_in_progress`, `download_failed`, or `other`. Auto check is distinct from automatic installation. An unanswered offer does not prove a postponement. Closing or rechecking with an outstanding offer is not evidence of a stall. Only observed blockers emit this event.
 
 At most 64 local entries survive. A data purge removes them. Setup collection requires diagnostics to be on. Delivery requires consent and acknowledgement before clearing an entry. The install event keeps the existing step, class and versions. For a failed install or update with a recorded cause, install.result carries the details of the same attempt at the same time. Its acknowledgement clears that slot. Count attempts once using install. An accepted batch clears the corresponding slot. Existing install successes without a phase use step finish.
+
+Windows records window.reload locally in the launcher log. Only kind is proposed for intake. Duration stays local.

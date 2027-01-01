@@ -80,3 +80,28 @@ test("draft storage and an upload stay with the source chat through selection ch
     expect(queues).toEqual(["fixture.txt", 0]);
   } finally { await page.close(); await fixture.close(); }
 });
+
+test("reload restores a running chat's draft and reading position", async ({ browser }) => {
+  const rows = Array.from({ length: 50 }, (_, i) => ({ key: "message:" + i, type: "user", text: "Reply " + i }));
+  const active = chat("active", { chat: rows, history_total: 50, history_end: 50, run: { status: "running", run_id: "continue" } });
+  const fixture = await servePage({ selected: active.id, state: { active: active.id, sessions: { active } } });
+  const page = await browser.newPage();
+  const input = page.locator("#chat-task"), log = page.locator("#chat-log");
+  try {
+    await page.goto(fixture.url + "?setup=skip");
+    await input.fill("continue from this draft");
+    await expect(log).toContainText("Reply 49");
+    await log.hover();
+    await page.mouse.wheel(0, -700);
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("agentb.reading"))).toBeTruthy();
+    const top = await log.evaluate(el => el.scrollTop);
+    expect(top).toBeGreaterThan(0);
+    await page.reload();
+    await expect(input).toHaveValue("continue from this draft");
+    await expect.poll(() => log.evaluate(el => el.scrollTop)).toBeCloseTo(top, -1);
+    expect(await page.evaluate(async () => (await import("/static/js/bus.js")).store.sessions.active.run.status)).toBe("running");
+    await input.press("Escape");
+    await page.reload();
+    await expect(input).toHaveValue("");
+  } finally { await page.close(); await fixture.close(); }
+});

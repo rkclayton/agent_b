@@ -1223,3 +1223,7 @@ These schema 1 event types carry the normal type and at fields. No messages, add
 ```
 
 At most 64 local entries survive. A data purge removes them. Setup collection requires diagnostics to be on. Delivery requires consent and acknowledgement before clearing an entry. The existing install event reports a retained install or update using only step, class, from and to. An accepted batch clears the corresponding slot. Existing install successes without a phase use step finish.
+
+## window.reload (proposed, local only)
+
+Only field is kind, either timeout (three missed page replies) or renderer (main renderer exited). No address, script, draft or duration. Withhold until intake supports it.

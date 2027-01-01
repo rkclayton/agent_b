@@ -1,3 +1,4 @@
+import { saveComposerDraft, scheduleDraftSave } from "./chat-transcript.js";
 // split from chat.js (item 3bh): a pure move
 import { api, ignoreStatus, loadSessionHistory, store, subscribe } from "./bus.js";
 import { speech } from "./response-actions.js";
@@ -262,6 +263,7 @@ async function sendDraft(session, draft, text) {
   followNewest();
   if (!showsLatest(session)) void loadSessionHistory(session.id, false);
   input.value = "";
+  saveComposerDraft();
   chatState.queuedAttachments = [];
   attachmentQueues.set(session.id, chatState.queuedAttachments);
   chatState.localNotice = "";
@@ -273,6 +275,7 @@ async function sendDraft(session, draft, text) {
     await api("/api/message", { session_id: session.id, text, attachments: draft.attachments.map(attachmentMetadata) });
   } catch (error) {
     restoreComposerDraft(session.id, draft);
+    scheduleDraftSave();
     chatState.localNotice = `not sent · ${error.message}`;
     chatState.localAlarm = true;
     renderComposer(store.sessions[selectedID()]);

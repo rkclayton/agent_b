@@ -224,6 +224,7 @@ type point struct{ x, y int32 }
 // hostWindow is the whole of our side of the window. One per process: the
 // product is one process and one binary, and the window is a mode of it.
 type hostWindow struct {
+	watch       pageWatch
 	hwnd        uintptr
 	controller  unsafe.Pointer
 	webview     unsafe.Pointer
@@ -339,6 +340,16 @@ func isHostVisible(hwnd uintptr) bool {
 // names a Windows-owned structure convert it to a pointer, at the point of use.
 func (w *hostWindow) windowProcedure(hwnd, message, wParam, lParam uintptr) uintptr {
 	switch message {
+	case 0x0113: // WM_TIMER
+		if wParam == hostWatchTimer {
+			w.probePage()
+			return 0
+		}
+	case wmRecoverRenderer:
+		if w.watch.rendererExited {
+			w.reloadPage("renderer")
+		}
+		return 0
 	case wmNCCalcSize:
 		// BOTH forms matter. With wParam TRUE lParam is an NCCALCSIZE_PARAMS,
 		// with wParam FALSE it is a bare RECT -- and since NCCALCSIZE_PARAMS
@@ -877,6 +888,10 @@ var (
 )
 
 func (w *hostWindow) create(title string) error {
+	return w.createWindow(title, true)
+}
+
+func (w *hostWindow) createWindow(title string, show bool) error {
 	appID, _ := syscall.UTF16PtrFromString(agentBAppUserModelID)
 	if result, _, _ := procSetAppUserModelID.Call(uintptr(unsafe.Pointer(appID))); int32(result) < 0 {
 		return fmt.Errorf("setting the Agent_b AppUserModelID failed (0x%X)", uint32(result))
@@ -931,6 +946,9 @@ func (w *hostWindow) create(title string) error {
 	w.hwnd = hwnd
 	procSendMessage.Call(hwnd, wmSetIcon, 1, uintptr(icon))
 	procSendMessage.Call(hwnd, wmSetIcon, 0, uintptr(iconSmall))
+	if !show {
+		return nil
+	}
 	// A detached installed launch uses STARTF_USESHOWWINDOW/SW_HIDE to keep its
 	// console out of sight. Windows applies that startup value to the first
 	// ShowWindow call regardless of our argument; the second call is the native
@@ -982,6 +1000,7 @@ func (w *hostWindow) startWebView() error {
 		}
 		return 0
 	})
+	defer hostDebugArguments()()
 	result, _, _ := procCreateEnvironment.Call(0, uintptr(unsafe.Pointer(userDataFolder)), 0, w.environmentHandler.pointer())
 	if result != 0 {
 		return fmt.Errorf("CreateCoreWebView2EnvironmentWithOptions failed (0x%X)", uint32(result))
@@ -1040,6 +1059,7 @@ func (w *hostWindow) attach() error {
 	if result := comCall(webview, 5, uintptr(unsafe.Pointer(target))); result != 0 { // Navigate
 		return fmt.Errorf("Navigate failed (0x%X)", uint32(result))
 	}
+	w.startWatch()
 	return nil
 }
 
@@ -1062,6 +1082,7 @@ func (w *hostWindow) finish(err error) {
 }
 
 func (w *hostWindow) dispose() {
+	w.stopWatch()
 	webserver.SetWindowBrowserProcess(0)
 	if w.newWindowRequested != nil {
 		comCall(w.webview, 45, uintptr(w.newWindowToken)) // remove_NewWindowRequested

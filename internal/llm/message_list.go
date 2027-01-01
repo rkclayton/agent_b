@@ -89,6 +89,11 @@ func PrepareHistory(history []Message) ([]Message, []int) {
 	}
 	for i := 0; i < len(history); i++ {
 		m := history[i]
+		// An answer following a standalone note was generated with ContinueNote
+		// at the end of its request. Keep that position on every later turn.
+		if last := len(out) - 1; m.Role == RoleAssistant && last >= 0 && out[last].Role == RoleDeveloper && out[last].Content != ContinueNote {
+			emit(Message{Role: RoleDeveloper, Content: ContinueNote}, originalLen)
+		}
 		end := i + 1
 		for end < len(history) && movable(history[end]) {
 			end++

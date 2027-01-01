@@ -168,7 +168,34 @@ var resolveNamedPath = tools.ResolveNamedPath
 
 const promptPrefixSample = 32 << 10
 
+type prefixTool struct {
+	name   string
+	digest [sha256.Size]byte
+}
+
+// Compare whole definitions even when the sample ends inside the first one.
+// The registry fixes the maximum number and order of offered tools.
+func changedTool(before, after []prefixTool) string {
+	for i := 0; i < min(len(before), len(after)); i++ {
+		if before[i] != after[i] {
+			if len(before) > len(after) {
+				return before[i].name
+			}
+			return after[i].name
+		}
+	}
+	if len(before) > len(after) {
+		return before[len(after)].name
+	}
+	if len(after) > len(before) {
+		return after[len(before)].name
+	}
+	return ""
+}
+
 type promptPrefix struct {
+	system                        [sha256.Size]byte
+	tools                         []prefixTool
 	owner, route, digest, folders [sha256.Size]byte
 	sample                        []byte
 	size                          int
@@ -214,15 +241,39 @@ func (x *runState) recordPromptPrefix() {
 		_ = encoder.Encode(messages[0])
 		messages = messages[1:]
 	}
-	systemEnd := input.size
-	_ = encoder.Encode(x.request.Tools)
-	toolsEnd := input.size
+	var system [sha256.Size]byte
+	input.all.Sum(system[:0])
+	offered := make([]prefixTool, 0, len(x.request.Tools))
+	// Write the canonical JSON array once, hashing each encoded element
+	// before it leaves scope. No schema or message text beyond the sample.
+	if x.request.Tools == nil {
+		_ = encoder.Encode(nil)
+	} else {
+		input.Write([]byte("["))
+		for i, tool := range x.request.Tools {
+			if i > 0 {
+				input.Write([]byte(","))
+			}
+			raw, err := json.Marshal(tool)
+			if err != nil {
+				data["prompt_prefix"] = "Tool encoding failed"
+				return
+			}
+			input.Write(raw)
+			entry := prefixTool{digest: sha256.Sum256(raw)}
+			if i < len(x.toolNames) {
+				entry.name = x.toolNames[i]
+			}
+			offered = append(offered, entry)
+		}
+		input.Write([]byte("]\n"))
+	}
 	for _, message := range messages {
 		_ = encoder.Encode(message)
 	}
 	routing, _ := json.Marshal([]any{x.connection.ID, x.connection.BaseURL, x.connection.Model, x.connection.Protocol, x.request.Thinking, x.body["chat_template_kwargs"]})
 	folders, _ := json.Marshal(x.r.cfg().Shell.TrustedFolders)
-	next := promptPrefix{owner: owner, route: sha256.Sum256(routing), folders: sha256.Sum256(folders), size: input.size, sample: input.sample}
+	next := promptPrefix{system: system, tools: offered, owner: owner, route: sha256.Sum256(routing), folders: sha256.Sum256(folders), size: input.size, sample: input.sample}
 	input.all.Sum(next.digest[:0])
 	x.r.prefixMu.Lock()
 	slot := len(x.r.prefixes) - 1
@@ -254,16 +305,18 @@ func (x *runState) recordPromptPrefix() {
 	for offset < min(len(prior.sample), len(input.sample)) && prior.sample[offset] == input.sample[offset] {
 		offset++
 	}
+	tool := changedTool(prior.tools, next.tools)
 	part := "History changed"
 	switch {
 	case x.compacted:
 		part = "Context compacted"
-	case offset < systemEnd && prior.folders != next.folders:
+	case prior.system != next.system && prior.folders != next.folders:
 		part = "Trusted folders setting changed"
-	case offset < systemEnd:
+	case prior.system != next.system:
 		part = "System text changed"
-	case offset < toolsEnd:
+	case tool != "":
 		part = "Offered tools changed"
+		data["prompt_prefix_tool"] = tool
 	}
 	data["prompt_prefix"] = part
 	data["prompt_prefix_token_estimate"] = estimatedTokenCount(strings.ToValidUTF8(string(input.sample[:offset]), ""))

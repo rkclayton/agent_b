@@ -390,7 +390,7 @@ Offered tool descriptions include an effects sentence. The local `tool.call` rec
   compact is initially a no-op.
 - `model.request` [4]
   `{turn,message_count,tool_count,params:{temperature,top_p,top_k?,min_p?,presence_penalty,repeat_penalty?,max_tokens,reasoning:{control,effort?,enabled?,preserve?}},est_prompt_tokens,estimated,requested_window?,window_source?,guarded_prompt_tokens?,output_reserve?}`.
-  Ordinary runs also record optional `prompt_prefix` status and `prompt_prefix_token_estimate` of the changed prompt input. The estimate describes canonical request inputs, with `prompt_prefix_position` when the difference is beyond the retained comparison sample. The server remains the authority for cached tokens.
+  Ordinary runs also record optional `prompt_prefix` status and `prompt_prefix_token_estimate` of the changed prompt input. The estimate describes canonical request inputs, with `prompt_prefix_position` when the difference is beyond the retained comparison sample. When offered tools change, `prompt_prefix_tool` names the first differing tool in registry order. Full tool definitions are compared independently of the position sample. The server remains the authority for cached tokens.
 - `model.progress` [4] `{turn,total,cache,processed}`; `model.delta` [4] `{turn,kind:reasoning|content|tool_call,index,text}`.
   A tool-call delta also carries the safe cumulative telemetry `{call_id,name,argument_bytes,argument_tokens}` as those values become known.
   Its durable `text` remains empty and no argument fragment is emitted; the complete sanitized arguments arrive only on `model.response` and `tool.call`,

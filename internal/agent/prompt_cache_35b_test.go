@@ -25,15 +25,16 @@ import (
 // message list as sent, a runner with the real shell, remember, call_service and
 // visualization tools, and the harness's prompt_prefix reading for each request.
 type cacheRig struct {
-	t        *testing.T
-	runner   *Runner
-	item     *session.Session
-	mu       sync.Mutex
-	bodies   [][]json.RawMessage
-	prefixes []string
-	stopNext bool
-	arrived  chan struct{}
-	failures []map[string]any
+	t          *testing.T
+	runner     *Runner
+	item       *session.Session
+	mu         sync.Mutex
+	toolBodies []json.RawMessage
+	bodies     [][]json.RawMessage
+	prefixes   []string
+	stopNext   bool
+	arrived    chan struct{}
+	failures   []map[string]any
 }
 
 func newCacheRig(t *testing.T, nctx int) *cacheRig {
@@ -42,10 +43,12 @@ func newCacheRig(t *testing.T, nctx int) *cacheRig {
 	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
 		var body struct {
+			Tools    json.RawMessage   `json:"tools"`
 			Messages []json.RawMessage `json:"messages"`
 		}
 		_ = json.Unmarshal(raw, &body)
 		rig.mu.Lock()
+		rig.toolBodies = append(rig.toolBodies, body.Tools)
 		rig.bodies = append(rig.bodies, body.Messages)
 		stop, script := rig.stopNext, rig.failures
 		rig.stopNext = false

@@ -1,0 +1,6 @@
+{
+  "list": {"v":1,"kind":"request","id":"list","route":"files.list","body":{"folder":"Default","page":0}},
+  "item": {"chat":"example","label":"Summary","archived":false,"name":"note.txt","bytes":7,"modified":"2027-01-01T12:00:00Z","id":"opaque"},
+  "get": {"v":1,"kind":"request","id":"download","route":"file.get","body":{"id":"opaque","offset":0}},
+  "chunk": {"name":"note.txt","bytes":7,"sha256":"f16d05ec6b29248d2c61adb1e9263f78e4f7bace1b955014a2d17872cfe4064d","offset":0,"next":7,"content":"Zml4dHVyZQ"}
+}

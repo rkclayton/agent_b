@@ -191,6 +191,7 @@ timer web/js/chat-transcript.js 1
 timer web/js/chat.js 4
 timer web/js/chats-window.js 1
 timer web/js/desktop-machines.js 2
+timer web/js/finished-files.js 2
 timer web/js/navigation-guard.js 1
 timer web/js/page-health.js 1
 timer web/js/response-actions.js 1

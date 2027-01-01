@@ -56,7 +56,7 @@ var appMessageRoutes = map[string]struct{}{
 	"state": {}, "resync": {}, "chat.create": {}, "chat.move": {}, "chat.folder.add": {}, "chat.folder.remove": {}, "chat.folder.browse": {}, "chat.open": {}, "chat.rename": {},
 	"chat.delete": {}, "chat.close": {}, "chat.reopen": {}, "chat.archive": {}, "chat.unarchive": {},
 	"chat.archived": {}, "chat.delete.all": {}, "chat.search": {}, "notification.target": {},
-	"chat.file": {}, "capture.list": {}, "capture.send": {}, "capture.remove": {},
+	"files.list": {}, "file.get": {}, "chat.file": {}, "capture.list": {}, "capture.send": {}, "capture.remove": {},
 	"capture.flows": {}, "capture.status": {}, "capture.routes": {}, "capture.batch.deliver": {},
 	"capture.batch.status": {}, "photo.answer": {}, "chat.attachment.upload": {}, "chat.history": {},
 	"capture.review": {}, "capture.review.photo": {},
@@ -341,6 +341,8 @@ func (s *Server) executeAppMessage(deviceID string, request appRequestUnit, live
 		return s.captureBatchRequest(deviceID, request)
 	case "photo.answer":
 		return s.answerPhonePhoto(deviceID, request)
+	case "files.list", "file.get":
+		return s.phoneFinished(deviceID, request)
 	case "chat.file":
 		return s.readPhoneDelivery(deviceID, request)
 	case "chat.attachment.upload":
@@ -694,8 +696,15 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 		}
 	}
 	answer := map[string]any{"session_id": sessionID}
+	var caps []string
 	if sessionID != "" && slices.Contains(accepts, chatAgentCapability) {
-		answer["capabilities"] = []string{chatAgentCapability}
+		caps = append(caps, chatAgentCapability)
+	}
+	if slices.Contains(accepts, "files.list/1") {
+		caps = append(caps, "files.list/1")
+	}
+	if len(caps) > 0 {
+		answer["capabilities"] = caps
 	}
 	if sessionID == "" {
 		answer["patches"], answer["cursor"] = []projection.Patch{}, projection.Cursor{}

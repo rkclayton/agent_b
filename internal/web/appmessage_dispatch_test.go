@@ -707,6 +707,16 @@ func TestPairedChatParityUsesTheExistingHandlers(t *testing.T) {
 		t.Fatalf("finished delivery %+v", fresh)
 	}
 	send("chat.archive", id, 200)
+	var folder string
+	for _, row := range registry.ListEntries() {
+		if row.ID == item.ID {
+			folder = finishedGroup(row)
+		}
+	}
+	listed, _, listErr := server.finishedPage(fresh.ExchangeFolder, "device-1", folder, 0, "")
+	if listErr != nil || len(listed.Items) != 1 || !listed.Items[0].Archived {
+		t.Fatalf("archived files %+v %v", listed, listErr)
+	}
 	if b, err := os.ReadFile(fresh.Items[0].DeliveredPath); err != nil || !bytes.Equal(b, data) {
 		t.Fatal("archiving changed the finished copy", err)
 	}

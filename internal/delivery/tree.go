@@ -24,6 +24,8 @@ const stateDir = ".agentb"
 const ownerFile = ".agentb-owner"
 
 type home struct {
+	Checked                        int64
+	Count                          int
 	Dir, Next, Owner, Group, Label string
 }
 type receipt struct{ Name, Digest string }
@@ -292,6 +294,11 @@ func copyInto(r *os.Root, dir, id, source, base string, input io.Reader, size in
 	}
 	if err = writeRecord(r, path, receipt{name, digest}); err != nil {
 		return "", "", err
+	}
+	if !replace {
+		if err = incrementCount(r, id); err != nil {
+			return "", "", err
+		}
 	}
 	return name, "copied", nil
 }

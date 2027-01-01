@@ -261,6 +261,9 @@ func sortOne(exchange, r *os.Root, entry legacy, dir string, alive bool) error {
 		if filepath.Base(parent) == "older" {
 			relative = filepath.Join("older", relative)
 		} else {
+			if err = incrementCount(r, entry.ID); err != nil {
+				return err
+			}
 			if err = writeRecord(r, sourceKey(entry.ID, item.SourcePath), receipt{relative, item.SHA256}); err != nil {
 				return err
 			}

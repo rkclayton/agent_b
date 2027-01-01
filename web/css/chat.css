@@ -1796,3 +1796,52 @@ dialog.command-card.capture-review-card { width: min(1040px, calc(100vw - 32px))
 .chat-response-rows > * + :is(.chat-finished-answer,.chat-response-answer,.chat-response-prose,.chat-response-block:has(.chat-response-prose)),
 .chat-response-block > * + .chat-response-prose { margin-top:calc(var(--step) - var(--near)); }
 .chat-log > .chat-response:has(.chat-turn-end):has(+ .chat-live-status[hidden]), .chat-log > .chat-response:has(.chat-turn-end):last-child { padding-bottom:var(--turn); }
+
+/* Files shares the chat pane and its text-size setting. */
+.showing-files :is(#chat-log,#chat-budget,#chat-composer) { display:none!important; }
+.chat-list-folder > .finished-link {
+  display:flex; align-items:center; gap:8px; width:100%; padding:4px 12px 4px 36px;
+  border:0; border-radius:7px; background:transparent; color:var(--mute);
+  font:500 var(--ct)/1.45 var(--sans); cursor:pointer;
+}
+.finished-link .finished-number { margin-left:auto; }
+.finished-page { grid-column:1; grid-row:2/-1; margin-left:var(--chat-pane-start); padding:0 clamp(12px,3vw,42px) 32px; overflow:auto; min-height:0; container-type:inline-size; }
+.finished-head,.finished-heading,.finished-row { display:flex; align-items:center; gap:10px; }
+.finished-head { position:sticky; top:0; z-index:1; flex-wrap:wrap; background:var(--well); padding:18px 0 14px; border-bottom:1px solid var(--line); }
+.finished-title { font:600 calc(var(--ct) * 1.5)/1.3 var(--sans); margin:0; overflow-wrap:anywhere; }
+.finished-title:focus { outline:none; }
+.finished-page .finished-explorer,.finished-page .finished-more { margin-left:auto; cursor:pointer; background:transparent; border:1px solid var(--line); border-radius:6px; padding:5px 10px; font-size:var(--ct); }
+.finished-number,.finished-time,.finished-size,.finished-archived { color:var(--mute); font:400 var(--ct)/1.4 var(--mono); }
+.finished-error { color:var(--alarm); }
+.finished-group { padding-block:8px; border-bottom:1px solid var(--line); }
+.finished-heading { padding:8px 4px; font-weight:600; font-size:calc(var(--ct) * 1.167); cursor:pointer; }
+.finished-heading::before { content:""; width:6px; height:6px; flex:none; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); }
+.finished-group[open] > .finished-heading::before { transform:rotate(45deg); }
+.finished-label,.finished-name { overflow-wrap:anywhere; min-width:0; }
+.finished-row { border-radius:7px; gap:4px; padding-right:4px; }
+.finished-page .finished-open,.finished-page .finished-show { cursor:pointer; border:0; background:transparent; padding:6px; }
+.finished-page .finished-open { display:grid; grid-template-columns:44px minmax(0,1fr) max(72px,7em) max(92px,8em); align-items:center; text-align:left; gap:12px; min-width:0; flex:1; }
+.finished-icon { display:grid; place-items:center; width:44px; height:32px; border:1px solid var(--line); border-radius:5px; font:500 10px/1 var(--mono); color:var(--mute); }
+.finished-preview { max-width:44px; max-height:32px; }
+.finished-time,.finished-size { text-align:right; }
+.finished-page .finished-show { opacity:0; width:34px; }
+.finished-show svg { width:22px; height:21px; }
+.finished-row:is(:hover,:focus-within) .finished-show { opacity:1; }
+.finished-row:is(:hover,:focus-within),.finished-link:is([aria-current],:hover),.finished-explorer:hover { background:color-mix(in srgb,var(--ink) 7%,transparent); color:var(--ink); }
+.finished-link[hidden],.finished-page[hidden] { display:none; }
+@container (max-width:560px) {
+  .finished-time { display:none; }
+  .finished-page .finished-open { grid-template-columns:44px minmax(0,1fr) auto; gap:8px; }
+  .finished-head { gap:6px; }
+  .finished-heading { flex-wrap:wrap; }
+}
+@container (max-width:20em) {
+  .finished-page .finished-open { grid-template-columns:44px minmax(0,1fr); }
+  .finished-icon { grid-row:1/3; }
+  .finished-size { text-align:left; }
+}
+@media (forced-colors:active),(hover:none) {
+  .finished-page .finished-show { opacity:1; }
+  .finished-link[aria-current] { outline:1px solid currentColor; }
+}
+@media (max-width:560px) { .showing-files .shell-window-title { display:none; } }

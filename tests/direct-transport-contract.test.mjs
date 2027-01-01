@@ -79,7 +79,8 @@ test("the relay kind table and the vectors agree, and D9 and D10 are decided", (
   const text = readFileSync(document, "utf8");
   const vectors = JSON.parse(readFileSync(vectorsPath, "utf8"));
   const table = relayKindTable(text);
-  assert.ok(table.carried.length > 20 && table.waits.length === 12, "the table's two rows were read");
+  assert.ok(table.carried.length > 20 && table.waits.length === 13, "the table's two rows were read");
+  assert.ok(table.waits.includes("file.get") && table.carried.includes("files.list"));
   assert.ok(table.waits.includes("screen.look"), "Pocket Look waits for a direct route");
   assert.ok(table.waits.includes("capture.review.photo"), "capture review photos wait for a direct route");
   const folders = JSON.parse(readFileSync(new URL("../internal/appmessage/testdata/chat-folders-v1.json", import.meta.url), "utf8"));

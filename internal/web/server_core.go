@@ -95,6 +95,7 @@ type Server struct {
 	browserSession      string
 	installModelMu      sync.Mutex
 	browserData         func(bool) (int64, error)
+	finished            finishedState
 	openFolder          func(string) error
 	openFile            func(string) error
 	agentNet            agentNetwork
@@ -588,6 +589,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/attachments/stop", s.replayGuard(s.stopAttachment))
 	mux.HandleFunc("/api/chat-mirror/take", s.replayGuard(s.takeMirrorHTTP))
 	mux.HandleFunc("/api/exchange-files", s.exchangeFiles)
+	mux.HandleFunc("/api/exchange-files/finished", s.finishedFiles)
 	mux.HandleFunc("/api/storage-usage", s.storageUsage)
 	mux.HandleFunc("/api/operator-files", s.replayGuard(s.operatorFileState))
 	mux.HandleFunc("/api/ui-errors", s.replayGuard(s.uiError))

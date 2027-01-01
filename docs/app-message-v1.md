@@ -268,6 +268,8 @@ did not publish. `body` is the request body `INTERFACES.md` defines for that rou
 | `chat.search` | GET /api/chats/search | `{query}` — 200 {matches}, added 2026-11-30 |
 | `notification.target` | GET /api/notifications/target | `{chat_id}` — 200 `{kind,chat_id,run_id?,call_id?,at}`: what the last phone alert this PC sent for that chat was for, so a tap opens that response; 404 when none (open the chat). Added 2026-12-06 (item 344) |
 | `chat.file` | one recorded exchange delivery | `{session_id,run_id,item}` — 200 {name,bytes,sha256,content}, added 2026-11-30 |
+| `files.list` | finished files in one folder | `{folder,page}` |
+| `file.get` | direct download of a finished file | `{id,offset}` |
 | `chat.attachment.upload` | POST /api/attachments | `{session_id,name,content}` — 200 attachment receipt {path,bytes,sha256,...}, added 2026-11-30 |
 | `capture.list` | profile capture inbox | `{after?}` returns up to 50 sorted IDs and `more`; use the last ID as the next cursor. |
 | `capture.send` | submit an inbox capture to a chat | `{id,session_id,instruction}` returns the regular message receipt. Repeating a delivery to that chat returns success. |
@@ -332,6 +334,28 @@ The shared `human.happened` is the plain stop or request sentence and `human.har
 For a question card, `approve` passes its nonempty `answer` through
 the existing answer handler. The `folder` approval decision is now
 available to a paired device. Revoking the pairing ends its authority.
+
+### Finished files
+
+Include `files.list/1` in chat.open accepts. Its presence in capabilities
+enables both routes, including when session_id is empty. Omit both on old PCs.
+
+`files.list` takes the folder label from chat.open (use "Default" for
+scratch chats) and a zero-based page. Returns 200 with total, next (page
+number or null) and up to 100 items. Each item carries chat (session id),
+label, archived, name (one filename), bytes, modified (UTC RFC3339) and
+id. Groups sort by newest modification, then files newest first. Refresh
+from page zero on change. No paths are sent. An unreadable folder returns 500.
+
+`file.get` waits for direct transport as chat.file does. Send the opaque
+id unchanged and offset 0, then the returned next until next equals bytes.
+The response has the same name, bytes, sha256, offset, next and unpadded
+base64url content as a chat.file chunk. Verify the complete digest. IDs are
+specific to a paired device and PC process. On 404 refresh the list,
+on 409 retry after the other transfer, on 413 show file_too_large.
+See internal/appmessage/testdata/finished-files.json.
+
+### Delivered files
 
 `chat.file` takes a zero-based item index from that chat's recorded
 `files.delivered` event for the specified run. Current exchange records can carry `explicit: true` to identify files selected for delivery. Successful copied or

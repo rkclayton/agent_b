@@ -165,6 +165,72 @@ func TestFinishedMigration(t *testing.T) {
 		t.Fatal(again, e)
 	}
 }
+func TestFinishedPageReceipt(t *testing.T) {
+	m, root, s := testManager(t)
+	result := m.Deliver(s, "r", []Source{Page("Report", []byte("<p>hello</p>"))})
+	files, err := ListFinished(root, s.ID)
+	if err != nil || len(files) != 1 || !files[0].Page {
+		t.Fatal(files, err)
+	}
+	file, page, err := OpenFinished(root, files[0])
+	if err != nil || !page {
+		t.Fatal(err, page)
+	}
+	file.Close()
+	path := result.Items[0].DeliveredPath
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data[len(data)-1] = '!'
+	if err = os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	stamp := files[0].Modified
+	if err = os.Chtimes(path, stamp, stamp); err != nil {
+		t.Fatal(err)
+	}
+	file, page, err = OpenFinished(root, files[0])
+	if err != nil || page {
+		t.Fatal("changed page", err, page)
+	}
+	file.Close()
+}
+
+func TestFinishedListContainment(t *testing.T) {
+	m, root, s := testManager(t)
+	put(t, filepath.Join(s.Workspace, "note.txt"), "fixture")
+	r := m.Deliver(s, "r", []Source{{Path: "note.txt"}})
+	entries, err := ListFinished(root, s.ID)
+	if err != nil || len(entries) != 1 {
+		t.Fatal(err, entries)
+	}
+	bad := entries[0]
+	bad.Name = "../note.txt"
+	if _, _, err = OpenFinished(root, bad); err == nil {
+		t.Fatal("accepted traversal")
+	}
+	dir := filepath.Dir(r.Items[0].DeliveredPath)
+	outside := t.TempDir()
+	if err = os.Rename(dir, dir+"-original"); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Symlink(outside, dir); err != nil {
+		if runtime.GOOS != "windows" {
+			t.Fatal(err)
+		}
+		if b, e := quietproc.Quiet(exec.CommandContext(t.Context(), "cmd.exe", "/d", "/c", "mklink", "/J", dir, outside)).CombinedOutput(); e != nil {
+			t.Fatalf("junction: %v %s", e, b)
+		}
+	}
+	if _, _, err = OpenFinished(root, entries[0]); err == nil {
+		t.Fatal("opened link")
+	}
+	if _, err = ListFinished(root, s.ID); err == nil {
+		t.Fatal("listed link")
+	}
+}
+
 func TestFinishedFolderBoundary(t *testing.T) {
 	m, root, s := testManager(t)
 	for _, name := range []string{"..", "CON.txt", "nul ", "[ ]", "x...", "COM1", strings.Repeat("長", 500)} {

@@ -225,6 +225,12 @@ func copySource(workspace string, r *os.Root, dir, id string, source Source) Ite
 		item.Error = fmt.Sprintf("copy destination: %v", err)
 		return item
 	}
+	if source.Page != nil {
+		if err = writeRecord(r, pageKey(id, name), receipt{name, item.SHA256}); err != nil {
+			item.Error = fmt.Sprintf("record page: %v", err)
+			return item
+		}
+	}
 	item.DeliveredPath, item.ExchangePath, item.Status = filepath.Join(r.Name(), dir, name), name, status
 	return item
 }

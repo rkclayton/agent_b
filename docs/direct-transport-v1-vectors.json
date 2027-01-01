@@ -513,7 +513,8 @@
       "direct.hello",
       "phone.access",
       "phone.setting.set",
-      "phone.folder.list"
+      "phone.folder.list",
+      "files.list"
     ],
     "waits": [
       "chat.attachment.upload",
@@ -527,7 +528,8 @@
       "phone.file.pull",
       "phone.file.send",
       "screen.look",
-      "capture.review.photo"
+      "capture.review.photo",
+      "file.get"
     ],
     "error_word": "direct_route_required",
     "refused_answer": {

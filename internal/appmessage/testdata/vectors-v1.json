@@ -53,7 +53,9 @@
     "capture.batch.deliver",
     "capture.batch.status",
     "chat.permissions",
-    "chat.agent"
+    "chat.agent",
+    "files.list",
+    "file.get"
   ],
   "vectors": [
     {

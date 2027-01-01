@@ -1,3 +1,4 @@
+import { createFinishedFiles } from "./finished-files.js";
 import { api, reduce, setSelection, setSurface, store, subscribe } from "./bus.js";
 import { appRobotActivity, appRobotStatus, chatName, chatRowText, chatWaitKind, isRunning, isUnstartedChat, sessionTitle } from "./chat-lifecycle.js";
 import { addAttentionBadge, attentionKind } from "./chat-attention.js";
@@ -125,7 +126,7 @@ function createShell(options = {}) {
   listActions.append(newChatButton, searchChatsButton, scheduledChats, archivedChats);
   if (page === "chat") listActions.append(captureButton);
   const menuControllers = new WeakMap();
-  const newInFolder = path => void createChat("agent_b", null, path);
+  const newInFolder = path => { finished?.close(); void createChat("agent_b", null, path); };
   newChatButton.onclick = () => newInFolder("");
   let chatTree = { folders: [], chats: [] };
   let chatTreeLoaded = false;
@@ -209,6 +210,11 @@ function createShell(options = {}) {
     if (panel.hidden && page === "chat") menubar.after(listActions);
     else if (listTop?.isConnected && listActions.parentNode !== listTop) listTop.prepend(listActions);
   };
+  let restorePanel = false;
+  const finished = page === "chat" && !store.replay ? createFinishedFiles(api, chatList, open => {
+    if (open && innerWidth < 680 && !panel.hidden) { restorePanel = true; panel.hidden = true; applyPanel(); }
+    if (!open && restorePanel) { restorePanel = false; panel.hidden = false; applyPanel(); }
+  }) : null;
   const resizePanel = (handle) => handle.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     event.preventDefault();
@@ -928,6 +934,7 @@ function createShell(options = {}) {
     const addGroup = (item, pinned = false) => {
       const view = { item, pinned, place: pinned ? item.id : "recent", rows: [], mounted: false, waiting: { permission: 0, question: 0 } };
       view.element = pinned ? pinnedSection(item, () => mountRows(view)) : folderRow(item, view.place, chatList, () => mountRows(view));
+      if (!pinned) finished?.attach(view.element, item);
       const heading = view.element.firstElementChild;
       const badge = addAttentionBadge(heading.firstElementChild, heading);
       view.patchWait = () => badge(pinned && view.element.open ? "" : attentionKind(view.waiting));
@@ -1082,6 +1089,7 @@ function createShell(options = {}) {
 
   let chatOpenRequest = 0;
   async function openIndexedChat(id, entryKey, reportFailure) {
+    finished?.close();
     const session = store.sessions[id];
     if (!session) return;
     const request = ++chatOpenRequest;
@@ -1375,6 +1383,7 @@ function createShell(options = {}) {
   watchSchedules(renderChatPanel);
   connectSchedules(api, subscribe);
   subscribe((_state, event) => {
+    if (event.type === "files.delivered" || event.type === "config.changed") finished?.changed();
     if (event.type === "selection.changed" && store.selection.session_id && store.selection.session_id !== newRecentChatID) {
       newRecentChatID = "";
     }
@@ -1388,6 +1397,7 @@ function createShell(options = {}) {
     if (event.type === "projection.patch") {
       const operations = event.data?.operations || [];
       if (operations.some(operation => /^\/(closed|pending_approval|run(?:\/status)?)$/.test(operation.path))) updateRobotActivity(event.data.session_id);
+      if (operations.some(op => op.path === "/run/status" && op.value !== "running")) finished?.changed();
       const moved = operations.some(operation => /^\/(workspace|workspace_dir|scratch)$/.test(operation.path));
       if (moved) {
         renderChatPanel();

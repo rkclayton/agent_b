@@ -28,8 +28,19 @@ type PhotoRequest struct {
 }
 
 type photoWait struct {
+	done    <-chan struct{}
 	request PhotoRequest
 	files   []events.Attachment
+}
+
+// Stop returns before the waiter finishes its deferred cleanup.
+func (p *photoWait) canceled() bool {
+	select {
+	case <-p.done:
+		return true
+	default:
+		return false
+	}
 }
 
 func (g *Gate) WaitPhoto(ctx context.Context, chat *session.Session, runID, callID, question, pairing string, timeout time.Duration) (string, []events.Attachment, error) {
@@ -49,7 +60,7 @@ func (g *Gate) WaitPhoto(ctx context.Context, chat *session.Session, runID, call
 	}
 	wait, cleanup := g.beginWait(chat, runID, callID, approvalPhoto, StandingGrant{})
 	g.mu.Lock()
-	wait.photo = &photoWait{request: request}
+	wait.photo = &photoWait{request: request, done: ctx.Done()}
 	if g.photos == nil {
 		g.photos = make(map[string]*approvalWait)
 	}
@@ -83,7 +94,7 @@ func (g *Gate) PendingPhotos(pairing string) []PhotoRequest {
 	defer g.mu.Unlock()
 	var requests []PhotoRequest
 	for _, wait := range g.photos {
-		if request := wait.photo.request; request.Pairing == pairing && !wait.decided {
+		if request := wait.photo.request; request.Pairing == pairing && !wait.decided && !wait.photo.canceled() {
 			requests = append(requests, request)
 		}
 	}
@@ -94,7 +105,7 @@ func (g *Gate) PendingPhotos(pairing string) []PhotoRequest {
 func (g *Gate) PendingPhoto(pairing, chat, id string) (PhotoRequest, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if wait := g.photos[id]; wait != nil && !wait.decided && wait.sessionID == chat && wait.photo.request.Pairing == pairing {
+	if wait := g.photos[id]; wait != nil && !wait.decided && !wait.photo.canceled() && wait.sessionID == chat && wait.photo.request.Pairing == pairing {
 		return wait.photo.request, true
 	}
 	return PhotoRequest{}, false
@@ -104,7 +115,7 @@ func (g *Gate) AnswerPhoto(pairing, chat, id, decision string, files []events.At
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	wait := g.photos[id]
-	if wait == nil || wait.decided || wait.sessionID != chat || wait.photo.request.Pairing != pairing {
+	if wait == nil || wait.decided || wait.photo.canceled() || wait.sessionID != chat || wait.photo.request.Pairing != pairing {
 		return fmt.Errorf("photo request unavailable")
 	}
 	signal := approvalSignal{decision: decision}

@@ -84,3 +84,33 @@ func TestOlderAvailabilityProbeCannotOverwriteAnswer528(t *testing.T) {
 		t.Fatalf("late probe changed lamp: %+v", h)
 	}
 }
+
+func TestAvailabilityDeadlineIncludesSharedProbe761(t *testing.T) {
+	entered := make(chan struct{})
+	model := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-r.Context().Done()
+	}))
+	defer model.Close()
+	s := newProbeServer(t)
+	c := runnableTestConnection("selected")
+	c.BaseURL = model.URL
+	s.cfg.Connections = []config.Connection{c}
+	first, cancelFirst := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); _, _ = s.checks.Visible(first, &c) }()
+	defer func() { cancelFirst(); <-done }()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing probe")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	req := httptest.NewRequestWithContext(ctx, "POST", "/api/connections/selected/availability", nil)
+	result := httptest.NewRecorder()
+	s.connection(result, req)
+	if result.Code != http.StatusRequestTimeout {
+		t.Fatal(result.Code)
+	}
+}

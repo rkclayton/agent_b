@@ -34,6 +34,7 @@ type queuedRun struct {
 type activeRun struct {
 	cancel                context.CancelFunc
 	stopReason            string
+	stopWaiting           bool
 	runID                 string
 	done                  chan struct{}
 	userMessageID, source string
@@ -1052,6 +1053,11 @@ func (s *Scheduler) stopReason(sessionID string, all bool, requestedReason strin
 	waits := []waitRun{}
 	for id, active := range s.active {
 		if all || id == sessionID {
+			if draft != nil && active.stopWaiting {
+				stopped = append(stopped, id)
+				continue
+			}
+			active.stopWaiting = true
 			reason := requestedReason
 			if reason == "" {
 				reason = s.runner.abortReason(id, active.runID)
@@ -1060,11 +1066,9 @@ func (s *Scheduler) stopReason(sessionID string, all bool, requestedReason strin
 			s.returnPendingLocked(id)
 			item, _ := s.registry.Get(id)
 			if item != nil {
-				state := item.Snapshot().Run
-				state.Status = "stopping"
-				item.SetRun(state)
+				item.MarkStopping()
 			}
-			s.bus.Publish(events.New(events.RunStopping, id, itemRunID(item), map[string]any{"reason": reason}))
+			s.bus.Publish(events.New(events.RunStopping, id, active.runID, map[string]any{"reason": reason}))
 			active.cancel()
 			stopped = append(stopped, id)
 			waits = append(waits, waitRun{id: id, active: active, item: item, reason: reason})
@@ -1110,7 +1114,7 @@ func (s *Scheduler) stopReason(sessionID string, all bool, requestedReason strin
 		s.notifyAgentIdleLocked(agentID)
 	}
 	s.mu.Unlock()
-	for _, waiting := range waits {
+	finish := func(waiting waitRun) {
 		timer := time.NewTimer(cancellationBound)
 		select {
 		case <-waiting.active.done:
@@ -1121,6 +1125,15 @@ func (s *Scheduler) stopReason(sessionID string, all bool, requestedReason strin
 			detail := abortDetail(true)
 			s.runner.recordAbort(waiting.item, waiting.active.runID, waiting.reason, detail)
 			s.forceFinish(waiting.id, waiting.active, detail)
+		}
+	}
+	// The page needs the queued draft immediately. Service shutdown and
+	// synchronous callers still wait for cancellation to finish.
+	for _, waiting := range waits {
+		if draft != nil {
+			go finish(waiting)
+		} else {
+			finish(waiting)
 		}
 	}
 	return stopped
@@ -1412,12 +1425,6 @@ func (s *Scheduler) EndForAppClose() []string {
 	return s.stopReason("", true, "app_closed", nil)
 }
 
-func itemRunID(item *session.Session) string {
-	if item == nil {
-		return ""
-	}
-	return item.Snapshot().Run.RunID
-}
 func (s *Scheduler) Active(sessionID string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

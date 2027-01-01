@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"harness/internal/broker"
+	"harness/internal/buildinfo"
 	"harness/internal/chatstore"
 	"harness/internal/config"
 	contextmgr "harness/internal/context"
@@ -155,6 +156,9 @@ func runApplication() {
 		a.startCron()
 		a.nameRetainedChats()
 		writePortableReady(a.paths.Data)
+		if hostWindowMode {
+			go updater.PruneSetups(a.paths.Data, buildinfo.Tag)
+		}
 	}
 	if err := serve(a.cfg, a.web.Handler(), newLifetime(a.paths.Data, time.Now), a.paths.Application, a.web.BrowserBootstrapToken(), initialize); err != nil {
 		startupFatal(err)

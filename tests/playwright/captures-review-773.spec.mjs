@@ -11,9 +11,9 @@ const kinds = [
 const schema = [{ name: "vendor", type: "text" }, { name: "total", type: "number" }];
 const seed = [
   { id: "reading", name: "January paperwork", status: "received", at: "2026-12-29T16:40:00Z", photo: "invoice-02" },
-  { id: "check", name: "Northline Parts", kind: "Invoice", destination: "Invoices", status: "inbox", at: "2026-12-29T16:35:00Z", photo: "invoice-03", can_send: true, can_correct: true, can_move: true, reasons: [{ detail: "Could not find total in the photo text." }] },
+  { id: "check", name: "Birchline Supply 03", kind: "Invoice", destination: "Invoices", status: "inbox", at: "2026-12-29T16:35:00Z", photo: "invoice-03", can_send: true, can_correct: true, can_move: true, reasons: [{ detail: "Could not find total in the photo text." }] },
   { id: "offline", name: "Spruce Café", kind: "Receipt", destination: "Expenses", status: "waiting", at: stamp, photo: "receipt-03", reasons: [{ detail: "Waiting for the Expenses share." }] },
-  { id: "filed", name: "Birchline Supply", kind: "Invoice", destination: "Invoices", status: "delivered", at: "2026-12-29T15:58:00Z", photo: "invoice-01", can_correct: true, can_move: true, can_take_back: true },
+  { id: "filed", name: "Birchline Supply 01", kind: "Invoice", destination: "Invoices", status: "delivered", at: "2026-12-29T15:58:00Z", photo: "invoice-01", can_correct: true, can_move: true, can_take_back: true },
   { id: "api", name: "Sundial Lamp", kind: "Label", destination: "Stockroom", status: "delivered", at: "2026-12-29T15:45:00Z", photo: "label-01", why: "This destination can’t be taken back from here." },
   { id: "pdf", name: "Parking statement", status: "waiting", at: "2026-12-29T15:30:00Z", original: { name: "parking-december.pdf", media_type: "application/pdf" } },
 ].map((item) => ({ ...item, revision: 0 }));
@@ -104,7 +104,7 @@ test("Workflows shows the designed states and follows paired changes", async ({ 
     const search = dialog.getByRole("searchbox", { name: "Search items" });
     await expect(dialog.getByRole("combobox", { name: "Filter by workflow" }).getByRole("option", { name: "All workflows" })).toHaveCount(1);
     await expect(search).toBeFocused();
-    await expect(list.getByRole("button", { name: "Northline Parts, Needs you" })).toBeVisible();
+    await expect(list.getByRole("button", { name: "Birchline Supply 03, Needs you" })).toBeVisible();
     const tree = await dialog.ariaSnapshot();
     for (const label of ["Reading", "Needs you", "Waiting to send", "Invoice to Invoices", "Label to Stockroom"]) expect(tree).toContain(label);
     const shot = async (name) => {
@@ -113,9 +113,10 @@ test("Workflows shows the designed states and follows paired changes", async ({ 
       await dialog.screenshot({ path: info.outputPath(`capture-detail-${name}.png`) });
     };
     await shot("reading");
-    await list.getByRole("button", { name: /^Northline Parts/ }).click();
+    await list.getByRole("button", { name: /^Birchline Supply 03/ }).click();
     await expect(details.getByRole("button", { name: "Send to Invoices" })).toBeVisible();
     await expect(details.getByRole("textbox", { name: "Total" })).toHaveAttribute("aria-invalid", "true");
+    await expect(details.getByRole("textbox", { name: "Vendor" })).toHaveValue("Birchline Supply 03");
     await shot("review");
     await list.getByRole("button", { name: /^Spruce Café/ }).click();
     await expect(details.getByText("Waiting for the Expenses share.")).toBeVisible();
@@ -128,9 +129,9 @@ test("Workflows shows the designed states and follows paired changes", async ({ 
     const undoDay = list.getByRole("button", { name: "Undo 1" });
     await undoDay.focus();
     await expect(undoDay).toHaveCSS("opacity", "1");
-    await search.fill("Birchline");
-    await expect(list.getByRole("button", { name: /^Northline Parts/ })).toHaveCount(0);
-    await expect(details.getByRole("heading", { name: "Birchline Supply" })).toBeVisible();
+    await search.fill("Birchline Supply 01");
+    await expect(list.getByRole("button", { name: /^Birchline Supply 03/ })).toHaveCount(0);
+    await expect(details.getByRole("heading", { name: "Birchline Supply 01" })).toBeVisible();
     await shot("history");
     const filed = captures.get("filed");
     filed.kind = "Receipt";
@@ -138,7 +139,7 @@ test("Workflows shows the designed states and follows paired changes", async ({ 
     filed.revision++;
     record("filed", "moved", { from: "Invoice", to: "Receipt" });
     fixture.emit({ type: "capture.review.changed", data: { id: "filed", revision: filed.revision } });
-    await expect(list.getByRole("button", { name: "Birchline Supply, Receipt to Expenses" })).toBeVisible();
+    await expect(list.getByRole("button", { name: "Birchline Supply 01, Receipt to Expenses" })).toBeVisible();
     await expect(details.getByText("Alex’s phone moved it from Invoice to Receipt")).toBeVisible();
     await details.getByRole("textbox", { name: "Vendor" }).fill("Birchline Co.");
     expect(corrected.size).toBe(0);
@@ -150,11 +151,11 @@ test("Workflows shows the designed states and follows paired changes", async ({ 
     await details.getByRole("button", { name: "Put back in Expenses" }).press("Enter");
     await expect(details.getByText("Sent to Expenses")).toBeVisible();
     await list.getByRole("button", { name: "Undo 1" }).press("Enter");
-    await expect(list.getByRole("button", { name: "Birchline Supply, Needs you" })).toBeVisible();
+    await expect(list.getByRole("button", { name: "Birchline Supply 01, Needs you" })).toBeVisible();
     await list.getByRole("button", { name: "Put back 1" }).press("Enter");
-    await expect(list.getByRole("button", { name: "Birchline Supply, Receipt to Expenses" })).toBeVisible();
+    await expect(list.getByRole("button", { name: "Birchline Supply 01, Receipt to Expenses" })).toBeVisible();
     await search.fill("");
-    await list.getByRole("button", { name: /^Northline Parts/ }).click();
+    await list.getByRole("button", { name: /^Birchline Supply 03/ }).click();
     await details.getByRole("button", { name: "Delete", exact: true }).press("Enter");
     const confirm = page.getByRole("dialog", { name: "Delete this photo permanently?" });
     await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();

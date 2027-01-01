@@ -124,10 +124,22 @@ func (r *Runner) nameAfterReply(parent context.Context, item *session.Session, r
 			topic = "Folder:\n" + filepath.Base(workspace) + "\n\n"
 		}
 	}
-	response, err := llm.New(connection).Chat(ctx, llm.Request{Messages: []llm.Message{
+	client := llm.New(connection)
+	request := llm.Request{Messages: []llm.Message{
 		{Role: llm.RoleSystem, Content: chatNameInstruction},
 		{Role: llm.RoleUser, Content: topic + "Reply:\n" + reply},
-	}, MaxTokens: chatNameTokens})
+	}, MaxTokens: chatNameTokens}
+	response, err := client.Chat(ctx, request)
+	// Some servers return a null final message, or spend the entire output
+	// allowance thinking. Retry once inside the same naming deadline.
+	if err == nil && strings.TrimSpace(response.Content) == "" && ctx.Err() == nil && (response.ContentNull || response.Reasoning != "" || response.Usage.ReasoningTokens > 0 || response.FinishReason == "length") {
+		if _, allowed := item.AutomaticName(); !allowed {
+			record("skipped", "chat_renamed_or_closed", "")
+			return
+		}
+		request.MaxTokens *= 2
+		response, err = client.Chat(ctx, request)
+	}
 	if err != nil {
 		reason := "request_failed"
 		if ctx.Err() == context.DeadlineExceeded {
@@ -141,7 +153,18 @@ func (r *Runner) nameAfterReply(parent context.Context, item *session.Session, r
 	line, _, _ := strings.Cut(strings.TrimSpace(response.Content), "\n")
 	name := strings.TrimSpace(strings.Trim(line, "`\"'"))
 	if strings.EqualFold(name, "null") || firstMessageName(name) == "" {
-		record("failed", "empty_or_unusable_title", "")
+		reason := "unusable_title"
+		switch {
+		case response.FinishReason == "length":
+			reason = "title_output_limit"
+		case response.Reasoning != "" || response.Usage.ReasoningTokens > 0:
+			reason = "title_reasoning_only"
+		case response.ContentNull:
+			reason = "title_null"
+		case name == "":
+			reason = "title_empty"
+		}
+		record("failed", reason, "")
 		return
 	}
 	words := strings.Fields(name)

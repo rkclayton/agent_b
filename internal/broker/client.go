@@ -574,7 +574,8 @@ func (c *Client) Run(ctx context.Context) error {
 	backoff := time.Second
 	failures := 0
 	for ctx.Err() == nil {
-		err := c.once(ctx, work)
+		var held time.Duration
+		err := c.once(ctx, work, &held)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -587,7 +588,7 @@ func (c *Client) Run(ctx context.Context) error {
 		fatal := errors.As(err, &problem) && problem.Fatal
 		if wasConnected {
 			failures = 0
-			if !fatal {
+			if !fatal && held >= time.Minute {
 				backoff = time.Second
 			}
 			c.recordEvent("disconnected reason=" + c.safeReason(err))
@@ -625,7 +626,7 @@ func (c *Client) Run(ctx context.Context) error {
 		c.mu.Lock()
 		c.status.Reconnects++
 		c.mu.Unlock()
-		log.Printf("broker: the session dropped, reconnecting: %v", err)
+		log.Printf("broker: the session dropped, reconnecting: %v held_ms=%d wait_ms=%d", err, held.Milliseconds(), backoff.Milliseconds())
 		c.mu.Lock()
 		c.status.State = "broker unreachable"
 		c.status.LastError = err.Error()
@@ -660,7 +661,7 @@ func nextReconnectBackoff(previous time.Duration, refused bool) time.Duration {
 	return min(previous*2, 8*time.Second)
 }
 
-func (c *Client) once(ctx context.Context, work chan<- func()) (result error) {
+func (c *Client) once(ctx context.Context, work chan<- func(), held *time.Duration) (result error) {
 	dialStarted := c.now()
 	transport, err := c.dialOrLAN(ctx)
 	if err != nil {
@@ -703,6 +704,9 @@ func (c *Client) once(ctx context.Context, work chan<- func()) (result error) {
 		if err := c.authenticate(ctx, transport); err != nil {
 			return c.handshakeError("hello", helloStarted, err)
 		}
+		// Measure the authenticated broker link independently of peer and LAN changes.
+		ready := c.now()
+		defer func() { *held = c.now().Sub(ready) }()
 		c.recordEvent("connected")
 		query, err := Encode(FramePeerQuery, peerQueryPayload{PairingID: hexID(c.pairing.PairingID)})
 		if err != nil {

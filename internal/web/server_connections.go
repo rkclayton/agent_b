@@ -82,8 +82,12 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "connection not found", "connections")
 			return
 		}
-		remaining, err := s.checks.Visible(r.Context(), c)
+		// Include the wait for another viewer's in-flight probe in the deadline.
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		remaining, err := s.checks.Visible(ctx, c)
 		if err != nil {
+			log.Printf("operation=availability step=visible deadline=%t", errors.Is(err, context.DeadlineExceeded))
 			writeError(w, http.StatusRequestTimeout, "availability check interrupted", "connections")
 			return
 		}

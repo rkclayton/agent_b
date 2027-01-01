@@ -1085,6 +1085,13 @@ func (s *Session) PrivateToolResult(path string) string {
 	}
 	return "" // Existing saved results can still live beside older chats.
 }
+func (s *Session) MarkStopping() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.credentialActivity(time.Now())
+	s.Run.Status = "stopping"
+}
+
 func (s *Session) SetRun(state RunState) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

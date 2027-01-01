@@ -397,6 +397,19 @@ func nextLive(previous Snapshot, record Record) (Snapshot, Patch, error) {
 	if record.Event.Type == events.ModelDelta || record.Event.Type == events.ToolResult {
 		comparison.Chat = next.Chat
 	}
+	// A stop can finish an agent row and append a notice together. Diff
+	// those edits separately so the patch never carries the old transcript.
+	if (record.Event.Type == events.RunStopping || record.Event.Type == events.RunStopped && previous.Run.Status == "stopping") && len(next.Chat) == len(previous.Chat)+1 && next.Chat[len(previous.Chat)].Type == "notice" {
+		prefix := next
+		prefix.Chat = next.Chat[:len(previous.Chat)]
+		if record.Event.Type == events.RunStopping {
+			comparison.Chat = prefix.Chat
+		}
+		patch := diff(comparison, prefix)
+		value, _ := json.Marshal(next.Chat[len(previous.Chat)])
+		patch.Operations = append(patch.Operations, Operation{Op: "append", Path: "/chat", Value: value})
+		return next, patch, nil
+	}
 	patch := diff(comparison, next)
 	if record.Event.Type == events.ModelDelta {
 		if entry := chatTurn(next.Chat, record.Event.RunID, intValue(data["turn"])); entry != nil && stringValue(data["text"]) != "" {

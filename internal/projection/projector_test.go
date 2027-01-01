@@ -1030,3 +1030,33 @@ func TestAdjacentInstructionLoadsKeepBothEventsAndOneNotice(t *testing.T) {
 		t.Fatalf("notices %d, timeline events %d", len(state.Chat)-n, len(state.Timeline)-before)
 	}
 }
+func TestLiveStopPatchExcludesRetainedHistory761(t *testing.T) {
+	s := Empty("main")
+	s.Run = Run{Status: "running", RunID: "r1"}
+	history := strings.Repeat("old", 1<<14)
+	for i := range 1000 {
+		s.Chat = append(s.Chat, ChatEntry{Key: fmt.Sprint(i), Type: "agent", Text: history, Done: true})
+	}
+	s.Chat = append(s.Chat, ChatEntry{Key: "active", RunID: "r1", Type: "agent", Text: "unfinished"})
+	for i, kind := range []string{events.RunStopping, events.RunStopped} {
+		next, patch, err := nextLive(s, Record{Cursor: Cursor{Generation: "main.events", Offset: int64(i + 1)}, Event: events.Event{Seq: int64(i + 1), SessionID: "main", RunID: "r1", Type: kind, Data: map[string]any{"reason": "aborted_mid_tool"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(patch)
+		if err != nil || len(raw) > 8192 {
+			t.Fatal(err, len(raw))
+		}
+		found := false
+		for _, op := range patch.Operations {
+			if op.Op == "upsert" && op.Path == "/chat/active" && strings.Contains(string(op.Value), `"done":true`) {
+				found = true
+			}
+		}
+		if kind == events.RunStopped && !found {
+			t.Fatal(string(raw))
+		}
+		t.Log(kind, len(raw))
+		s = next
+	}
+}

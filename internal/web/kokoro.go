@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"harness/internal/kokoro"
 	"harness/internal/modelinstall"
 	"harness/internal/quietproc"
 )
@@ -61,14 +62,20 @@ var kokoroAssets = []modelinstall.Artifact{
 }
 
 type kokoroPack struct {
-	mu         sync.Mutex
-	downloaded atomic.Int64
-	cancel     context.CancelFunc
-	pending    chan struct{}
-	engine     *kokoroEngine
-	failure    string
-	speaking   atomic.Bool
-	closed     bool
+	mu                       sync.Mutex
+	downloaded               atomic.Int64
+	cancel                   context.CancelFunc
+	pending                  chan struct{}
+	engine                   *kokoroEngine
+	failure                  string
+	speaking                 atomic.Bool
+	closed                   bool
+	readers                  sync.WaitGroup
+	reader                   *kokoro.Reader
+	upgrading                chan struct{}
+	cancelUpgrade            context.CancelFunc
+	retryAt                  time.Time
+	wantReader, updatingRows bool
 }
 
 type kokoroEngine struct {
@@ -90,11 +97,23 @@ func (p *kokoroPack) close() {
 	p.mu.Lock()
 	p.closed = true
 	pending := p.pending
+	upgrading := p.upgrading
+	if upgrading != nil {
+		p.cancelUpgrade()
+	}
+	if p.reader != nil {
+		p.readers.Wait()
+		p.reader.Close()
+		p.reader = nil
+	}
 	if p.cancel != nil {
 		p.cancel()
 	}
 	p.stopEngine()
 	p.mu.Unlock()
+	if upgrading != nil {
+		<-upgrading
+	}
 	if pending != nil {
 		<-pending
 	}
@@ -163,7 +182,7 @@ func (s *Server) kokoroHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost && r.URL.Query().Get("action") == "warm" {
 		if strings.HasPrefix(s.ConfigSnapshot().Chat.ReadAloudVoice, "kokoro:") && kokoroSize(root) > 0 {
-			_, _ = p.start(root)
+			p.prepare(root, true)
 		}
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -175,6 +194,13 @@ func (s *Server) kokoroHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	size := kokoroSize(root)
+	if size > 0 {
+		for _, a := range voiceRows {
+			if info, err := os.Stat(filepath.Join(root, "voices", a.Name)); err == nil {
+				size += info.Size()
+			}
+		}
+	}
 	switch r.Method {
 	case http.MethodGet:
 	case http.MethodPost:
@@ -184,12 +210,7 @@ func (s *Server) kokoroHandler(w http.ResponseWriter, r *http.Request) {
 			p.cancel, p.pending, p.failure = cancel, done, ""
 			p.downloaded.Store(0)
 			go func() {
-				client := &http.Client{CheckRedirect: func(req *http.Request, via []*http.Request) error {
-					if req.URL.Scheme != "https" || len(via) >= 10 {
-						return errors.New("voice pack redirect refused")
-					}
-					return nil
-				}}
+				client := voiceClient()
 				failure := installKokoro(ctx, root, client, kokoroAssets, func(n int64) { p.downloaded.Add(n) })
 				cancelled := errors.Is(ctx.Err(), context.Canceled)
 				cancel()
@@ -200,6 +221,9 @@ func (s *Server) kokoroHandler(w http.ResponseWriter, r *http.Request) {
 				p.cancel, p.pending = nil, nil
 				close(done)
 				p.mu.Unlock()
+				if !cancelled && failure == "" {
+					p.prepare(root, false)
+				}
 			}()
 		}
 	case http.MethodDelete:
@@ -207,11 +231,27 @@ func (s *Server) kokoroHandler(w http.ResponseWriter, r *http.Request) {
 			if p.cancel != nil {
 				p.cancel()
 			}
-		} else if p.pending != nil {
+			if p.cancelUpgrade != nil {
+				p.cancelUpgrade()
+			}
+		} else if p.speaking.Load() {
+			writeJSON(w, 409, map[string]string{"error": "Stop playback before removing the voice pack."})
+			return
+		} else if p.upgrading != nil && !p.updatingRows {
+			p.cancelUpgrade()
+			writeJSON(w, 409, map[string]string{"error": "Voice pack is closing. Retry removal."})
+			return
+		} else if p.pending != nil || p.upgrading != nil {
 			writeJSON(w, 409, map[string]string{"error": "Cancel the voice pack download before removing it."})
 			return
 		} else {
 			p.stopEngine()
+			if p.reader != nil {
+				p.reader.Close()
+				p.reader = nil
+			}
+			p.retryAt = time.Time{}
+			p.wantReader = false
 			if err := os.RemoveAll(root); err != nil {
 				writeJSON(w, 500, map[string]string{"error": "Could not remove the voice pack."})
 				return
@@ -223,10 +263,14 @@ func (s *Server) kokoroHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var total int64
-	for _, asset := range kokoroAssets {
+	assets := kokoroAssets
+	if p.updatingRows {
+		assets = voiceRows
+	}
+	for _, asset := range assets {
 		total += asset.Bytes
 	}
-	writeJSON(w, 200, map[string]any{"supported": true, "size": size, "total": total, "downloaded": p.downloaded.Load(), "active": p.pending != nil, "failure": p.failure})
+	writeJSON(w, 200, map[string]any{"supported": true, "size": size, "total": total, "downloaded": p.downloaded.Load(), "active": p.pending != nil || p.updatingRows, "failure": p.failure})
 }
 
 func (p *kokoroPack) start(root string) (*kokoroEngine, error) {
@@ -307,7 +351,7 @@ func (s *Server) kokoroSpeak(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	var input struct{ Text, Voice string }
+	var input struct{ Text, Voice, End string }
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&input) != nil || len(input.Text) > 4000 || strings.TrimSpace(input.Text) == "" {
 		http.Error(w, "Kokoro reads up to 4,000 bytes at a time.", 400)
 		return
@@ -329,6 +373,10 @@ func (s *Server) kokoroSpeak(w http.ResponseWriter, r *http.Request) {
 	root := s.kokoroRoot()
 	if kokoroSize(root) == 0 {
 		http.Error(w, "Download Kokoro in Settings to use it.", http.StatusGone)
+		return
+	}
+	p.prepare(root, true)
+	if p.read(ctx, w, input.Text, input.End, input.Voice) {
 		return
 	}
 	engine, err := p.start(root)

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { copyText, createResponseActions, createSpeech, kokoroText, respondedAtLabel, speechChunks, spokenAnswer } from "./response-actions.js";
+import { copyText, createResponseActions, createSpeech, kokoroText, respondedAtLabel, speechChunks, shapedChunks, spokenAnswer } from "./response-actions.js";
 
 test("read aloud preserves rows, pauses and numbers while skipping executable text", () => {
   const node = (tagName, ...childNodes) => ({tagName, childNodes});
@@ -17,10 +17,25 @@ test("read aloud preserves rows, pauses and numbers while skipping executable te
   assert.match(spoken, /and 1 more rows\. Code block\. Image\. See report\./);
   assert.doesNotMatch(spoken, /do not read|Paper 7/);
   const words = kokoroText(spoken);
-  assert.match(words, /one thousand two hundred ninety nine dollars and fifty cents, up twelve percent since two thousand twenty four, at three forty five p m\./);
-  assert.equal(kokoroText("2026-12-17 at 08:05."), "December seventeen two thousand twenty six at eight oh five.");
+  assert.match(words, /one thousand two hundred ninety nine dollars and fifty cents, up twelve percent since two thousand twenty four, at three forty five P M\./);
+  assert.equal(kokoroText("2026-12-17 at 08:05."), "December seventeenth, two thousand twenty six at eight oh five.");
   assert.deepEqual(speechChunks(words).join(" "), words);
   assert.equal(speechChunks(words)[0], "Sample answer.");
+});
+
+test("Kokoro separates names, dates, versions, units and structural pauses", () => {
+  assert.equal(kokoroText("3:00 pm"), "three P M");
+  assert.equal(kokoroText("v0.25 O216 2am 64 2026-12-30"),
+    "version zero point twenty five O two sixteen two A M sixty four December thirtieth, two thousand twenty six");
+  assert.equal(kokoroText("“isn’t” 3×4 → e.g. localStorage.json"),
+    '"isn\'t" three by four, for example localStorage dot json');
+  const node = (tagName, ...childNodes) => ({tagName, childNodes});
+  const text = textContent => ({nodeType:3, textContent});
+  const block = node("DIV", node("H2", text("Check")), node("P",text("One sentence. More.")),
+    node("UL",node("LI",text("First")),node("LI",text("Next"))));
+  assert.equal(spokenAnswer(block), "Check. One sentence. More. First. Next.");
+  assert.deepEqual(shapedChunks(spokenAnswer(block,true)).map(x=>x.end),
+    ["paragraph", "", "paragraph", "row", "paragraph"]);
 });
 
 test("read aloud names a site, a file or code instead of spelling them out 3c6", () => {

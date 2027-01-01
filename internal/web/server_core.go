@@ -211,6 +211,9 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 	}
 	_ = removeLegacyPhoneAccess(server.profileRoot())
 	server.initModelInstaller()
+	if kokoroRuntime != "" && roots.Data != "" {
+		server.kokoro.prepare(server.kokoroRoot(), false)
+	}
 	if normalizedSaveErr != nil {
 		server.configWrite("trusted folders", normalizedSaveErr)
 	}

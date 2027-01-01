@@ -47,11 +47,20 @@ export async function syncKokoro(method = "GET", cancel = false) {
   try {
     const previous = kokoro;
     kokoro = await api("/api/speech/kokoro" + (cancel ? "?action=cancel" : ""), undefined, method);
-    if (method === "DELETE" && !cancel && previous?.size && store.config.chat?.read_aloud_voice?.startsWith("kokoro:")) {
-      speech.stop();
-      drafts.set("chat.read_aloud_voice", "");
-      draftKinds.set("chat.read_aloud_voice", "text");
-      refreshSaveStatus();
+    if (method === "DELETE" && !cancel && previous?.size && !kokoro.size) {
+      const path = "chat.read_aloud_voice";
+      const saved = store.config.chat?.read_aloud_voice || "";
+      if ((drafts.get(path) ?? saved).startsWith("kokoro:")) {
+        speech.stop();
+        if (saved.startsWith("kokoro:")) {
+          drafts.set(path, "");
+          draftKinds.set(path, "text");
+        } else {
+          drafts.delete(path);
+          draftKinds.delete(path);
+        }
+        refreshSaveStatus();
+      }
     }
     if (settingsState.open && settingsState.activeSection === "appearance") {
       if (!previous || method !== "GET" || previous.active !== kokoro.active || previous.size !== kokoro.size || previous.failure !== kokoro.failure) render();

@@ -29,7 +29,7 @@ export function spokenWords(text) {
     .replace(/(^|\s)[^\p{L}\p{N}\s]{2,}(?=\s|$)/gu, "$1");
 }
 
-export function spokenAnswer(root) {
+export function spokenAnswer(root, shaped = false) {
   const excluded = "button,[hidden],[aria-hidden='true'],.chat-code-toolbar";
   const inline = node => {
     if (node.matches?.(excluded)) return "";
@@ -59,11 +59,13 @@ export function spokenAnswer(root) {
         return sentence([name, details.join(", ")].filter(Boolean).join(": "));
       });
       if (rows.length > 8) selected.push(sentence(`and ${rows.length - 8} more rows`));
-      return selected;
+      return shaped ? [selected.join("\v")] : selected;
     }
-    return [...node.childNodes].flatMap(parts);
+    const children = [...node.childNodes].flatMap(parts);
+    if (shaped && (tag === "UL" || tag === "OL")) return [children.join("\v")];
+    return children;
   }
-  return parts(root).filter(Boolean).join(" ");
+  return parts(root).filter(Boolean).join(shaped ? "\n" : " ");
 }
 
 const smallNumbers = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ");
@@ -86,13 +88,22 @@ function numberWords(raw) {
   return words + (decimals ? " point " + digitWords(decimals) : "");
 }
 
+const ordinals = "first second third fourth fifth sixth seventh eighth ninth tenth eleventh twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth twentieth twenty-first twenty-second twenty-third twenty-fourth twenty-fifth twenty-sixth twenty-seventh twenty-eighth twenty-ninth thirtieth thirty-first".split(" ");
+
 export function kokoroText(text) {
+  text = text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+    .replace(/×/g, " by ").replace(/\s*(?:→|⇒|->)\s*/g, ", ").replace(/\be\.g\./gi, "for example")
+    .replace(/\bv(\d+(?:\.\d+)*)/gi, (_, v) => "version " + v.split(".").map(numberWords).join(" point "))
+    .replace(/\b([A-Z])(\d)(\d\d)\b/g, "$1 $2 $3")
+    .replace(/(?<!:\d)(\d)\s*([ap])m\b/gi, (_, n, half) => n + " " + half.toUpperCase() + " M")
+    .replace(/(?<=[a-z])\.(?=[a-z])/gi, " dot ")
+    .replace(/(?<=\d)(?=[a-z])|(?<=[a-z])(?=\d)/gi, " ");
   return text.replace(/(?<![\p{L}\d])(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?!\d)|(\d{1,2}):([0-5]\d)(?:[ ]*([ap])\.?m\b\.?)?|([-−])?([$£€])?(\d+(?:,\d{3})*(?:\.\d+)?)(%?)/giu,
     (match, year, month, day, hour, minute, half, minus, currency, number, percent) => {
-      if (year) return `${months[Number(month) - 1]} ${wholeNumber(Number(day))} ${numberWords(year)}`;
+      if (year) return months[Number(month) - 1] + " " + ordinals[Number(day) - 1].replace("-", " ") + ", " + numberWords(year);
       if (hour) {
         const minutes = minute === "00" ? (half ? "" : " o'clock") : (minute.startsWith("0") ? " oh " : " ") + wholeNumber(Number(minute));
-        return wholeNumber(Number(hour)) + minutes + (half ? " " + half.toLowerCase() + " m" + (match.endsWith(".") ? "." : "") : "");
+        return wholeNumber(Number(hour)) + minutes + (half ? " " + half.toUpperCase() + " M" + (match.endsWith(".") ? "." : "") : "");
       }
       const negative = minus ? "minus " : "";
       if (currency) {
@@ -139,6 +150,21 @@ export function speechChunks(text) {
   return chunks;
 }
 
+export function shapedChunks(text) {
+  const result = [];
+  for (const block of text.split("\n")) {
+    const rows = block.split("\v");
+    for (const [i, row] of rows.entries()) {
+      const chunks = speechChunks(kokoroText(row));
+      for (const [j, chunk] of chunks.entries()) {
+        const end = j + 1 < chunks.length ? "" : i + 1 < rows.length ? "row" : "paragraph";
+        result.push({ text: chunk, end });
+      }
+    }
+  }
+  return result;
+}
+
 export function createSpeech(platform = globalThis) {
   const synth = platform.speechSynthesis;
   const Utterance = platform.SpeechSynthesisUtterance;
@@ -179,16 +205,16 @@ export function createSpeech(platform = globalThis) {
     async function playKokoro() {
       try {
         await audio.resume();
-        const chunks = speechChunks(kokoroText(text));
+        const chunks = shapedChunks(text);
         const queue = [];
         let index = 0;
         const started = performance.now();
         const enqueue = () => {
           if (index >= chunks.length) return;
-          const text = chunks[index++];
+          const piece = chunks[index++];
           queue.push(Promise.resolve(queue.at(-1)).then(async previous => {
             if (signal.aborted || previous?.error) return previous || {};
-            return {buffer: await audio.decodeAudioData(await synthesize({ text, voice }, signal))};
+            return {buffer: await audio.decodeAudioData(await synthesize({ ...piece, voice }, signal))};
           }).catch(error => ({error})));
         };
         enqueue();
@@ -285,7 +311,7 @@ export function createSpeech(platform = globalThis) {
     }
     return true;
   };
-  return { available, configureKokoro: (fn, prewarm) => { synthesize = fn; warm = prewarm; }, selectVoice, localVoices, speak, stop, speakingID: () => speaking, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
+  return { available, usesKokoro: () => selected.startsWith("kokoro:"), configureKokoro: (fn, prewarm) => { synthesize = fn; warm = prewarm; }, selectVoice, localVoices, speak, stop, speakingID: () => speaking, subscribe: (listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
 }
 
 export const speech = createSpeech();
@@ -348,7 +374,7 @@ export function createResponseActions(document, { id, markdown, spoken, responde
     voice.onclick = () => {
       status.textContent = "";
       if (controller.speakingID() === id) controller.stop();
-      else controller.speak(id, typeof spoken === "function" ? spoken() : spoken);
+      else controller.speak(id, typeof spoken === "function" ? spoken(controller.usesKokoro?.()) : spoken);
     };
     const unsubscribe = controller.subscribe?.(show);
     row.dispose = () => {

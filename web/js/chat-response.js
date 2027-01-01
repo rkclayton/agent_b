@@ -232,12 +232,12 @@ function responseActionsRow(session, view, item, block, turn) {
   const previous = view.actions?.item;
   if (view.actions?.retryable !== retryable || previous?.key !== item.key || previous?.text !== item.text || previous?.responded_at !== item.responded_at) {
     view.actions?.node.dispose();
-    const spoken = () => {
+    const spoken = shaped => {
       const answer = view.blocks.get(block.key)?.answer;
-      if (answer) return spokenAnswer(answer);
+      if (answer) return spokenAnswer(answer, shaped);
       const detached = document.createElement("div");
       renderMarkdown(detached, item.text);
-      return spokenAnswer(detached);
+      return spokenAnswer(detached, shaped);
     };
     const rate = (value, trigger) => {
       const current = store.sessions[session.id];

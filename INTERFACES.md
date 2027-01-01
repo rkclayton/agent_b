@@ -690,7 +690,7 @@ Chat IDs and scheduler run IDs are opaque strings and remain stable for retained
 
 ### Local Kokoro speech
 
-The desktop browser uses GET /api/speech/kokoro for pack status, POST to start a download, and DELETE with action=cancel to cancel a download, or DELETE to remove the installed pack. Status provides supported, size, total, downloaded, active and failure, with sizes in bytes. POST /api/speech/kokoro/speak accepts text and a named voice ID and returns an audio/wav clip. It returns 410 when the pack is missing. The browser can then use the local Windows default. These endpoints use the desktop browser session and the normal mutation token for writes.
+The desktop browser uses GET /api/speech/kokoro for pack status, POST to start a download, and DELETE with action=cancel to cancel a download, or DELETE to remove the installed pack. Status provides supported, size, total, downloaded, active and failure, with sizes in bytes. POST /api/speech/kokoro/speak accepts text, a named voice ID and an optional end boundary (row or paragraph), and returns an audio/wav clip. It returns 410 when the pack is missing. The browser can then use the local Windows default. These endpoints use the desktop browser session and the normal mutation token for writes.
 
 ## Replay and keyboard
 

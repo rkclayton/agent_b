@@ -256,6 +256,8 @@ by Windows from the application directory. See `SECURITY.md` for why.
 
 ## Optional Kokoro voice pack
 
+- Ebitengine purego v0.11.3, Apache-2.0, connects the local Go reader to ONNX Runtime. The reader replaces Speech Core text preparation, fixed voice selection and audio trimming without modifying the distributed binaries. Full Hexgrad voice rows are from Kokoro-82M revision f3ff3571791e39611d31c381e3a41a3af07b4987.
+
 - Kokoro-82M model and voice embeddings by Hexgrad, Apache-2.0. The Windows and Linux packs use the Soniqo ONNX conversion.
 - Speech Core v0.0.14 by Soniqo, Apache-2.0, with Misaki English pronunciation dictionaries by Hexgrad, Apache-2.0.
 - ONNX Runtime by Microsoft, MIT, and the Microsoft Visual C++ runtime as supplied in the Speech Core Windows archive. Each platform archive's license texts and notices stay beside the runtime.

@@ -10,6 +10,7 @@ require (
 	github.com/Noooste/azuretls-client v1.13.2
 	github.com/Noooste/utls v1.3.20
 	github.com/coder/websocket v1.8.15
+	github.com/ebitengine/purego v0.11.3
 	github.com/flynn/noise v1.1.0
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/ledongthuc/pdf v0.0.0-20260907135840-6c8c28e0e8a0

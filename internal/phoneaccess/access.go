@@ -2,6 +2,7 @@ package phoneaccess
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -12,35 +13,27 @@ import (
 	"sync"
 	"time"
 
+	"harness/internal/chatstore"
 	"harness/internal/config"
 )
 
-const phoneFolderLimit = 16
-
-type phonePermission struct {
-	write   bool
-	expires time.Time
-}
-
-type phoneFolderGrant struct {
-	phonePermission
-	id, path string
-	root     *os.Root
+type phoneFolder struct {
+	id   string
+	root *os.Root
 }
 
 type Access struct {
-	mu       sync.Mutex
-	peer     string
-	profile  string
-	settings map[string]phonePermission
-	folders  map[string]*phoneFolderGrant
-	listing  phoneAccessListing
-	pull     phoneAccessTransfer
-	send     phoneAccessTransfer
-	Now      func() time.Time
-	sweep    *time.Timer
-	sweepAt  time.Time
-	host     func() Deps
+	mu      sync.Mutex
+	peer    string
+	profile string
+	folders map[string]string
+	listing phoneAccessListing
+	pull    phoneAccessTransfer
+	send    phoneAccessTransfer
+	Now     func() time.Time
+	sweep   *time.Timer
+	sweepAt time.Time
+	host    func() Deps
 }
 
 func (a *Access) clock() time.Time {
@@ -68,38 +61,11 @@ func (a *Access) clear() {
 	a.listing.clear()
 	a.pull.clear()
 	a.send.clear()
-	for _, grant := range a.folders {
-		if grant.root != nil {
-			grant.root.Close()
-		}
-	}
-	a.settings, a.folders = nil, nil
+	a.folders = nil
 	a.profile = ""
 }
 
-func (a *Access) removeFolder(id string) {
-	a.closeFolder(id)
-	delete(a.folders, id)
-}
-
-func (a *Access) closeFolder(id string) {
-	if a.listing.folder == id {
-		a.listing.clear()
-	}
-	if a.pull.folder == id {
-		a.pull.clear()
-	}
-	if a.send.folder == id {
-		a.send.clear()
-	}
-	if grant := a.folders[id]; grant != nil && grant.root != nil {
-		grant.root.Close()
-		grant.root = nil
-	}
-}
-
-// Calls hold mu. One timer releases idle files and Windows directory handles.
-// Expired folder IDs survive as bounded tombstones until regrant or revocation.
+// Calls hold mu. One timer releases idle cursors and transfer files.
 func (a *Access) scheduleSweep() {
 	if a.Now != nil {
 		return
@@ -113,11 +79,6 @@ func (a *Access) scheduleSweep() {
 	consider(a.listing.expires)
 	consider(a.pull.expires)
 	consider(a.send.expires)
-	for _, grant := range a.folders {
-		if grant.root != nil {
-			consider(grant.expires)
-		}
-	}
 	if next.IsZero() || a.sweep != nil && !next.Before(a.sweepAt) {
 		return
 	}
@@ -141,11 +102,6 @@ func (a *Access) scheduleSweep() {
 				transfer.clear()
 			}
 		}
-		for id, grant := range a.folders {
-			if !grant.expires.After(now) {
-				a.closeFolder(id)
-			}
-		}
 		a.scheduleSweep()
 	})
 	a.sweep, a.sweepAt = planned, next
@@ -164,8 +120,7 @@ type phoneSetting struct {
 	read     func(config.Config) any
 }
 
-// A new desktop control has no phone capability until it is explicitly admitted here
-// and the local operator grants it. These values have no secret-bearing representations.
+// Only settings without secret-bearing representations belong here.
 var phoneSettings = []phoneSetting{
 	{ID: "chat.text_size", Label: "Text size", Group: "Appearance", Kind: "number", Min: 9, Max: 32, read: func(c config.Config) any { n, _ := config.ChatTextPixels(c.Chat.TextSize); return n }},
 	{ID: "chat.text_color", Label: "Text colour", Group: "Appearance", Kind: "choice", Choices: config.ChatTextColors, read: func(c config.Config) any {
@@ -185,37 +140,52 @@ func phoneSettingIndex(id string) int {
 type phoneAccessFolder struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`
-	Path     string `json:"path,omitempty"`
 	Writable bool   `json:"writable"`
 }
 
-func (a *Access) listingOfGrants(cfg config.Config, local bool) map[string]any {
-	now := a.clock()
-	settings := []phoneSetting{}
-	for _, field := range phoneSettings {
-		grant, permitted := a.settings[field.ID]
-		if permitted && !grant.expires.After(now) {
-			permitted = false
-		}
-		if permitted || local {
-			field.Value = field.read(cfg)
-			field.Writable = permitted && grant.write
-			settings = append(settings, field)
-		}
+func (a *Access) catalog(d Deps) (map[string]any, error) {
+	cfg := d.Config()
+	settings := slices.Clone(phoneSettings)
+	for i, field := range settings {
+		settings[i].Value = field.read(cfg)
+		settings[i].Writable = true
 	}
+	paths := make(map[string]string)
 	folders := []phoneAccessFolder{}
-	for _, grant := range a.folders {
-		if !grant.expires.After(now) {
-			continue
+	add := func(label, path string) {
+		if !filepath.IsAbs(path) {
+			return
 		}
-		row := phoneAccessFolder{ID: grant.id, Label: filepath.Base(grant.path), Writable: grant.write}
-		if local {
-			row.Path = grant.path
+		sum := sha256.Sum256([]byte(chatstore.WorkspaceKey(path)))
+		id := hex.EncodeToString(sum[:16])
+		if _, exists := paths[id]; exists {
+			return
 		}
-		folders = append(folders, row)
+		paths[id] = path
+		folders = append(folders, phoneAccessFolder{ID: id, Label: label, Writable: true})
+	}
+	drives, err := driveRoots()
+	if err != nil {
+		return nil, err
+	}
+	for _, drive := range drives {
+		add(drive, drive)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	add("Home", home)
+	headings, err := d.Headings()
+	if err != nil {
+		return nil, err
+	}
+	for label, path := range headings {
+		add(label, path)
 	}
 	slices.SortFunc(folders, func(a, b phoneAccessFolder) int { return strings.Compare(a.Label, b.Label) })
-	return map[string]any{"settings": settings, "folders": folders}
+	a.folders = paths
+	return map[string]any{"settings": settings, "folders": folders}, nil
 }
 
 func phoneAccessID() (string, error) {
@@ -224,19 +194,16 @@ func phoneAccessID() (string, error) {
 	return hex.EncodeToString(seed[:]), err
 }
 
-// LocalInput is the PC's own change to what the paired phone may reach.
+// LocalInput is a change to a capture route.
 type LocalInput struct {
 	Action  string   `json:"action"`
 	ID      string   `json:"id"`
 	Path    string   `json:"path"`
-	Write   bool     `json:"write"`
 	Name    string   `json:"name"`
 	Formats []string `json:"formats"`
 }
 
-// Local is the PC's own phone access page: a GET lists it, a POST changes it first.
-// decode reads the POST's body and answers a body that does not decode itself, in
-// which case Local reports nothing to write.
+// Local configures capture destinations on the PC.
 func (a *Access) Local(method string, decode func(*LocalInput) bool) (status int, body any, write bool) {
 	d := a.deps()
 	a.mu.Lock()
@@ -252,107 +219,29 @@ func (a *Access) Local(method string, decode func(*LocalInput) bool) (status int
 			return 0, nil, false
 		}
 		if a.peer == "" {
-			return refuse(http.StatusConflict, "pair a phone before granting access", "phone_access")
+			return refuse(http.StatusConflict, "pair a phone before adding a capture route", "phone_access")
 		}
 		a.profile = profile
-		grant := phonePermission{write: body.Write, expires: a.clock().Add(time.Hour)}
 		switch body.Action {
-		case "grant_setting":
-			if phoneSettingIndex(body.ID) < 0 {
-				return refuse(http.StatusBadRequest, "choose an available setting", "setting")
-			}
-			if a.settings == nil {
-				a.settings = make(map[string]phonePermission)
-			}
-			a.settings[body.ID] = grant
-		case "revoke_setting":
-			delete(a.settings, body.ID)
-		case "grant_folder":
-			if err := a.grantFolder(d, body.Path, grant); err != "" {
-				return refuse(http.StatusBadRequest, err, "folder")
-			}
-		case "revoke_folder":
-			a.removeFolder(body.ID)
 		case "add_route", "remove_route":
 			// item 379: a capture route is a standing PC setting for this paired phone
 			if err := d.ChangeRoutes(a.peer, body.Action, body.ID, body.Name, body.Path, body.Formats); err != "" {
 				return refuse(http.StatusBadRequest, err, "route")
 			}
 		default:
-			return refuse(http.StatusBadRequest, "choose a phone access action", "action")
+			return refuse(http.StatusBadRequest, "choose a capture route action", "action")
 		}
 	} else if method != http.MethodGet {
 		return refuse(405, "method not allowed", "method")
 	}
-	listing := a.listingOfGrants(d.Config(), true)
-	approved := []string{}
-	for _, field := range phoneSettings {
-		if grant, ok := a.settings[field.ID]; ok && grant.expires.After(a.clock()) {
-			approved = append(approved, field.ID)
-		}
-	}
-	listing["approved"], listing["paired"] = approved, a.peer != ""
-	listing["routes"] = d.RoutesFor(a.peer)
-	return http.StatusOK, listing, true
+	return http.StatusOK, map[string]any{"paired": a.peer != "", "routes": d.RoutesFor(a.peer)}, true
 }
 
 func refuse(status int, message, field string) (int, any, bool) {
 	return status, map[string]string{"error": message, "field": field}, true
 }
 
-func (a *Access) grantFolder(d Deps, name string, permission phonePermission) string {
-	if !filepath.IsAbs(name) {
-		return "choose an absolute folder on this PC"
-	}
-	path, err := filepath.EvalSymlinks(filepath.Clean(name))
-	if err != nil {
-		return "the PC could not open that folder"
-	}
-	root, err := os.OpenRoot(path)
-	if err != nil {
-		return "the PC could not open that folder"
-	}
-	owned := false
-	defer func() {
-		if !owned {
-			root.Close()
-		}
-	}()
-	directory, err := root.Open(".")
-	if err != nil {
-		return "the PC could not open that folder"
-	}
-	path, err = phoneDirectoryPath(directory, path)
-	directory.Close()
-	if err != nil || !filepath.IsAbs(path) {
-		return "the PC could not identify that folder"
-	}
-	if ProtectedFolder(path, d.Protected...) {
-		return "choose a folder outside protected system and application data"
-	}
-	for id, old := range a.folders {
-		if !old.expires.After(a.clock()) || strings.EqualFold(old.path, path) {
-			a.removeFolder(id)
-		}
-	}
-	if len(a.folders) >= phoneFolderLimit {
-		return "revoke a folder before granting another"
-	}
-	id, err := phoneAccessID()
-	if err != nil {
-		return "the PC could not grant folder access"
-	}
-	if a.folders == nil {
-		a.folders = make(map[string]*phoneFolderGrant)
-	}
-	a.folders[id] = &phoneFolderGrant{phonePermission: permission, id: id, path: path, root: root}
-	owned = true
-	return ""
-}
-
-// ProtectedFolder is true for a folder in or around system and application data, or in or
-// around one of roots; a phone never reads or writes there, whether by a folder grant or a
-// capture route (item 379).
+// ProtectedFolder checks destinations for automatic capture routing.
 func ProtectedFolder(path string, roots ...string) bool {
 	for _, protected := range append(slices.Clone(roots), os.Getenv("SystemRoot"), os.Getenv("ProgramData"), os.Getenv("ProgramFiles"), os.Getenv("LOCALAPPDATA"), os.Getenv("APPDATA")) {
 		if protected == "" {
@@ -392,15 +281,25 @@ func (a *Access) Scoped(peer string, req Request) (int, any) {
 	if peer == "" || peer != a.peer || a.profile != "" && d.Profile != a.profile {
 		return problem(http.StatusForbidden, "phone_access_required")
 	}
+	a.profile = d.Profile
 	switch req.Route {
 	case "phone.access":
 		if !DecodeFields(req.Body, &struct{}{}) {
 			return problem(http.StatusBadRequest, "phone_access_required")
 		}
-		return answer(http.StatusOK, a.listingOfGrants(d.Config(), false))
+		listing, err := a.catalog(d)
+		if err != nil {
+			return pathFailure("catalog", err)
+		}
+		return answer(http.StatusOK, listing)
 	case "phone.setting.set":
 		return a.setSetting(d, req)
 	case "phone.folder.list", "phone.file.pull", "phone.file.send":
+		if a.folders == nil {
+			if _, err := a.catalog(d); err != nil {
+				return pathFailure("catalog", err)
+			}
+		}
 		return a.scopedFile(req)
 	}
 	return problem(http.StatusNotImplemented, "phone_access_required")
@@ -430,12 +329,8 @@ func (a *Access) setSetting(d Deps, req Request) (int, any) {
 		return problem(http.StatusBadRequest, "phone_access_required")
 	}
 	i := phoneSettingIndex(asked.Setting)
-	grant, granted := a.settings[asked.Setting]
-	if i < 0 || !granted || !grant.write {
+	if i < 0 {
 		return problem(http.StatusForbidden, "phone_access_required")
-	}
-	if !grant.expires.After(a.clock()) {
-		return problem(http.StatusForbidden, "phone_scope_expired")
 	}
 	var value any
 	if json.Unmarshal(asked.Value, &value) != nil {
@@ -454,7 +349,7 @@ func (a *Access) setSetting(d Deps, req Request) (int, any) {
 		patch = map[string]any{parts[i]: patch}
 	}
 	encoded, _ := json.Marshal(patch)
-	// A granted setting is saved as the settings page saves it, without the page's replay guard.
+	// An offered setting is saved as the settings page saves it, without the page's replay guard.
 	status, body := d.Save(encoded)
 	if status != http.StatusOK {
 		if refused, ok := body.(map[string]string); ok && status == http.StatusBadRequest && refused["field"] == field.ID {

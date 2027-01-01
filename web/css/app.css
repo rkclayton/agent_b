@@ -1813,10 +1813,10 @@ option[data-setting-face] { min-height: 26px; }
 [data-credential-search] input { max-width: 100%; min-width: 0; box-sizing: border-box; padding: var(--s1); color: var(--ink); background: var(--well); border: 1px solid var(--raised-edge); color-scheme: dark; }
  .credential-form .settings-actions { flex-wrap: wrap; gap: var(--s2); justify-content: flex-start; }
 .credential-form .settings-actions { gap: var(--s2); }
-.settings-content .phone-access-settings .setting-row select { width: auto; max-width: 100%; min-width: 0; flex: none; }
-.phone-access-settings .settings-actions { flex-wrap: wrap; justify-content: flex-start; gap: var(--s2); }
-.phone-access-settings .settings-actions button { white-space: nowrap; }
-.settings-content .phone-access-settings #phone-route-name { inline-size: 20ch; max-inline-size: 100%; flex: none; }
+.settings-content .phone-capture-routes .setting-row select { width: auto; max-width: 100%; min-width: 0; flex: none; }
+.phone-capture-routes .settings-actions { flex-wrap: wrap; justify-content: flex-start; gap: var(--s2); }
+.phone-capture-routes .settings-actions button { white-space: nowrap; }
+.settings-content .phone-capture-routes #phone-route-name { inline-size: 20ch; max-inline-size: 100%; flex: none; }
 .setting-row > div:has(> [data-action="check-update"]) { flex-wrap: wrap; }
 .settings-content .setup-score { font:500 32px/40px var(--mono); color:var(--trace); }
 .settings-content .setup-score-row { display:grid; grid-template-columns:90px minmax(40px,1fr) max-content; align-items:center; gap:8px; }
@@ -3017,7 +3017,7 @@ option[data-setting-face] { min-height: 26px; }
 .settings-pattern-card .settings-check input[type="checkbox"] { flex: none; width: 16px; height: 16px; min-width: 16px; color-scheme: dark; accent-color: var(--signal); }
 .settings-pattern-account-actions { margin-top: 24px; justify-content: flex-end; flex-wrap: wrap; }
 .settings-pattern-account-actions .alarm { color: var(--alarm); border-color: color-mix(in srgb,var(--alarm) 50%,transparent); }
-.settings-pattern-card .phone-access-settings { border: 0; margin: 0; }
+.settings-pattern-card .phone-capture-routes { border: 0; margin: 0; }
 .setting-colour-swatch { width: 14px; height: 14px; border: 1px solid var(--hairline); border-radius: 2px; flex: none; }
 .setting-colour-control { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .setting-colour-control select { min-width: 0; }

@@ -635,17 +635,11 @@ export async function runAction(event, button, action, id) {
 		if (verb === "revoke") settingsState.phoneAccess = null;
 		return render();
 	}
-  if (action === "phone-access-open") {
-    await refreshBrokerStatus();
-    return render();
-  }
-  if (["phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder", "phone-add-route", "phone-remove-route"].includes(action)) {
-    const write = sheet.querySelector("#phone-access-mode")?.value === "write";
-    const body = { action: action.slice(6).replace("-", "_"), id, write };
+  if (["phone-add-route", "phone-remove-route"].includes(action)) {
+    const body = { action: action.slice(6).replace("-", "_"), id };
     settingsState.phoneAccessError = "";
     try {
-      if (action === "phone-grant-setting") body.id = sheet.querySelector("#phone-access-setting")?.value || "";
-      if (action === "phone-grant-folder" || action === "phone-add-route") {
+      if (action === "phone-add-route") {
         const picked = await api("/api/folder-picker", {});
         if (!picked.path) return;
         body.path = picked.path;

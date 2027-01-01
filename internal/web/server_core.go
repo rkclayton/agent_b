@@ -171,9 +171,12 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 	server.captures.Use(server.captureDeps)
 	server.phone.Access.Use(func() phoneaccess.Deps {
 		return phoneaccess.Deps{
-			Profile: server.profileRoot(), Protected: []string{server.profileRoot(), server.roots.Data, server.roots.Application},
+			Profile: server.profileRoot(), Headings: func() (map[string]string, error) {
+				catalog, err := server.chats.PhoneCatalog()
+				return catalog.Paths, err
+			},
 			Config: server.ConfigSnapshot,
-			// a granted setting is saved as the settings page saves it
+			// a paired phone setting is saved as the settings page saves it
 			Save: func(encoded []byte) (int, any) {
 				var decoded map[string]any
 				out := decodeRefusal(phoneDecode(encoded, &decoded))

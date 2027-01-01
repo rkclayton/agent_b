@@ -19,7 +19,7 @@ import (
 
 func (s *Server) localPhoneAccess(w http.ResponseWriter, r *http.Request) {
 	if pairedDeviceAuthenticated(r) || !s.operatorRequestAvailable() || s.operatorOwnedRequest(r) != nil {
-		writeError(w, http.StatusForbidden, "manage phone access in local Settings", "phone_access")
+		writeError(w, http.StatusForbidden, "manage capture routes in local Settings", "phone_access")
 		return
 	}
 	status, body, write := s.phone.Access.Local(r.Method, func(in *phoneaccess.LocalInput) bool { return decode(w, r, in) })

@@ -3,34 +3,24 @@
 package phoneaccess
 
 import (
-	"errors"
 	"os"
-	"strings"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-func phoneDirectoryPath(dir *os.File, _ string) (string, error) {
-	buf := make([]uint16, 512)
-	for {
-		n, err := windows.GetFinalPathNameByHandle(windows.Handle(dir.Fd()), &buf[0], uint32(len(buf)), 0)
-		if err != nil {
-			return "", err
-		}
-		if n >= uint32(len(buf)) {
-			if n > 32768 {
-				return "", errors.New("folder path is too long")
-			}
-			buf = make([]uint16, n+1)
-			continue
-		}
-		path := windows.UTF16ToString(buf[:n])
-		if strings.HasPrefix(path, `\\?\UNC\`) {
-			return `\\` + strings.TrimPrefix(path, `\\?\UNC\`), nil
-		}
-		return strings.TrimPrefix(path, `\\?\`), nil
+func driveRoots() ([]string, error) {
+	mask, err := windows.GetLogicalDrives()
+	if err != nil {
+		return nil, err
 	}
+	roots := []string{}
+	for i := 0; i < 26; i++ {
+		if mask&(1<<i) != 0 {
+			roots = append(roots, string(rune('A'+i))+":\\")
+		}
+	}
+	return roots, nil
 }
 
 func CreateStage(_ *os.Root, dir *os.File, staging string) (*os.File, error) {
@@ -48,6 +38,9 @@ func CreateStage(_ *os.Root, dir *os.File, staging string) (*os.File, error) {
 		windows.FILE_ATTRIBUTE_NORMAL, windows.FILE_SHARE_READ, windows.FILE_CREATE,
 		windows.FILE_NON_DIRECTORY_FILE|windows.FILE_SYNCHRONOUS_IO_NONALERT, 0, 0)
 	if err != nil {
+		if code, ok := err.(windows.NTStatus); ok {
+			return nil, code.Errno()
+		}
 		return nil, err
 	}
 	return os.NewFile(uintptr(file), staging), nil

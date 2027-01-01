@@ -296,9 +296,8 @@ test("the pairing card asks once, waits for the phone and says why a try ended 3
   } finally { await fixture.context.close(); }
 });
 
-test("paired phone scope is granted and revoked only in PC Settings 36b", async ({ browser }, testInfo) => {
-  const settings = [{ id: "chat.text_size", label: "Text size", kind: "number", writable: false }];
-  const approved = [], folders = [], routes = [], actions = [];
+test("paired phone capture destinations remain in PC Settings", async ({ browser }, testInfo) => {
+  const routes = [], actions = [];
   const folder = "C:\\workspace\\fixture";
   const fixture = await thinkingFixture(browser, 1280, (path, request) => {
     if (path === "/api/broker/status") return { state: "phone connected", paired_device: "Fixture phone" };
@@ -307,27 +306,17 @@ test("paired phone scope is granted and revoked only in PC Settings 36b", async 
     if (request.method() === "POST") {
       const body = request.postDataJSON();
       actions.push(body);
-      if (body.action === "grant_setting") { approved.push(body.id); settings[0].writable = body.write; }
-      if (body.action === "grant_folder") folders.push({ id: "fixture-folder", path: body.path, writable: body.write });
-      if (body.action === "revoke_folder") folders.length = 0;
       if (body.action === "add_route") routes.push({ id: "0123456789abcdef", name: body.name, kind: "folder", folder: body.path, formats: body.formats });
       if (body.action === "remove_route") routes.length = 0;
     }
-    return { paired: true, settings, approved, folders, routes };
+    return { paired: true, routes };
   });
   try {
     const { page } = fixture;
     await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "phone" } })));
-    const scope = page.locator(".phone-access-settings");
+    const scope = page.locator(".phone-capture-routes");
     await expect(scope).toBeVisible();
-    await scope.getByRole("combobox", { name: "Phone access mode" }).selectOption("write");
-    await scope.getByRole("button", { name: "Grant", exact: true }).click();
-    await expect(scope.getByText("Read and write", { exact: true }).last()).toBeVisible();
-    await scope.getByRole("button", { name: "Choose folder…" }).first().click();
-    await expect(scope.getByText(folder, { exact: true })).toBeVisible();
-    expect(actions.map(({ action }) => action)).toEqual(["grant_setting", "grant_folder"]);
-    expect(actions.every(({ write }) => write)).toBe(true);
-    // item 379: a capture route is a name, a folder and its formats, beside the grants
+    await expect(page.getByText("Phone access", {exact:true})).toHaveCount(0);
     await scope.getByRole("textbox", { name: "Capture route name" }).fill("Receiving");
     await scope.getByRole("combobox", { name: "Capture route formats" }).selectOption("csv,json");
     await scope.getByRole("button", { name: "Choose folder…" }).last().click();
@@ -337,13 +326,11 @@ test("paired phone scope is granted and revoked only in PC Settings 36b", async 
       await page.setViewportSize({ width, height });
       await scope.locator(".setting-row").first().scrollIntoViewIfNeeded();
       expect(await scope.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
-      await page.screenshot({ path: testInfo.outputPath(`phone-access-${width}.png`) });
+      await page.screenshot({ path: testInfo.outputPath(`capture-routes-${width}.png`) });
     }
     await scope.locator(".setting-row").filter({ hasText: "Receiving" }).getByRole("button", { name: "Remove" }).click();
     expect(actions.at(-1)).toMatchObject({ action: "remove_route", id: "0123456789abcdef" });
-    await scope.locator(".setting-row").filter({ hasText: folder }).getByRole("button", { name: "Revoke" }).click();
-    await expect(scope.getByText(folder, { exact: true })).toHaveCount(0);
-    expect(actions.at(-1)).toMatchObject({ action: "revoke_folder", id: "fixture-folder" });
+    await expect(scope.getByText("Receiving",{exact:true})).toHaveCount(0);
   } finally {
     await fixture.context.close();
   }

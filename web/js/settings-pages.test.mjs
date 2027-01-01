@@ -191,18 +191,17 @@ test("About exposes only build identity and exact clock values to screenshot mas
   assert.match(page, /<time class="settings-update-checked">Never<\/time>/);
 });
 
-test("Account & devices shows Paired phone and the paired access controls as rows 3d6", () => {
+test("Account & devices shows Paired phone and capture destinations as rows 3d6", () => {
 	const context = pageContext();
 	context.brokerStatus = { state: "holding", paired_device: "Phone" };
 	const security = securityPages(context);
 	assert.equal([...security.matchAll(/<h3>Paired phone</g)].length, 1);
 	assert.match(renderSecurityPage("phone", null, context), /data-action="broker-revoke"/);
-	assert.match(security, /data-action="phone-access-open">Refresh/);
-	assert.doesNotMatch(security, /phone-access-settings|away from home|phone-enrol|phone-revoke|phone-push-toggle/i);
-	context.phoneAccess = {paired:true,approved:[],settings:[{id:"chat.text_size",label:"Text size"}],folders:[],routes:[]};
-	assert.match(renderSecurityPage("phone",null,context), /phone-access-settings[^]*data-action="phone-grant-setting"/);
-	context.brokerStatus = {state: "not paired"};
-	assert.doesNotMatch(renderSecurityPage("phone", null, context), /data-action="phone-access-open"/);
+  assert.doesNotMatch(security,/Phone access|away from home|phone-enrol|phone-revoke|phone-push-toggle/i);
+  context.phoneAccess = {paired:true,routes:[]};
+  assert.match(renderSecurityPage("phone",null,context), /phone-capture-routes[^]*data-action="phone-add-route"/);
+  context.brokerStatus = {state: "not paired"};
+  assert.doesNotMatch(renderSecurityPage("phone", null, context), /data-action="phone-add-route"/);
 	for (const action of ["broker-pair", "broker-revoke"]) assert.match(security, new RegExp(`data-action="${action}"`));
 });
 

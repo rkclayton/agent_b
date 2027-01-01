@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -82,45 +84,66 @@ func (a *Access) scopedFile(req Request) (int, any) {
 	if len(req.Body) > 800_000 || !DecodeFields(req.Body, &asked) {
 		return problem(http.StatusBadRequest, "phone_path_refused")
 	}
-	grant := a.folders[asked.Folder]
-	if grant == nil || req.Route == "phone.file.send" && !grant.write {
+	folder, ok := a.folders[asked.Folder]
+	if !ok {
 		return problem(http.StatusForbidden, "phone_access_required")
 	}
-	now := a.clock()
-	if !grant.expires.After(now) {
-		a.closeFolder(grant.id)
-		return problem(http.StatusForbidden, "phone_scope_expired")
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return pathFailure("open", err)
 	}
+	defer root.Close()
+	selected := &phoneFolder{id: asked.Folder, root: root}
+	now := a.clock()
 	path, valid := phoneRelativePath(asked.Path)
 	if !valid {
 		return problem(http.StatusForbidden, "phone_path_refused")
 	}
 	switch req.Route {
 	case "phone.folder.list":
-		return listFolder(req.ID, &a.listing, grant, path, asked.Cursor, now)
+		return listFolder(req.ID, &a.listing, selected, path, asked.Cursor, now)
 	case "phone.file.pull":
-		return pullFile(req.ID, &a.pull, grant, path, asked, now)
+		return pullFile(req.ID, &a.pull, selected, path, asked, now)
 	default:
-		return sendFile(req, &a.send, grant, path, asked, now)
+		return sendFile(req, &a.send, selected, path, asked, now)
 	}
 }
 
-func listFolder(id string, l *phoneAccessListing, grant *phoneFolderGrant, path, cursor string, now time.Time) (int, any) {
-	info, err := grant.root.Stat(path)
+func pathFailure(step string, err error) (int, any) {
+	reason := "unavailable"
+	message := "The PC could not open this path."
+	var code syscall.Errno
+	if errors.As(err, &code) {
+		message = code.Error()
+	}
+	switch {
+	case errors.Is(err, os.ErrPermission):
+		reason = "permission"
+	case errors.Is(err, os.ErrNotExist):
+		reason = "missing"
+	case errors.Is(err, os.ErrInvalid):
+		reason = "invalid"
+	}
+	log.Printf("operation=phone_files step=%s reason=%s class=unavailable type=%T", step, reason, err)
+	return http.StatusForbidden, map[string]string{"error": "phone_path_refused", "message": message}
+}
+
+func listFolder(id string, l *phoneAccessListing, selected *phoneFolder, path, cursor string, now time.Time) (int, any) {
+	info, err := selected.root.Stat(path)
 	if err != nil || !info.IsDir() {
-		return problem(http.StatusForbidden, "phone_path_refused")
+		return pathFailure("stat", err)
 	}
 	if !l.expires.After(now) {
 		l.clear()
 	}
 	if cursor == "" {
 		l.clear()
-		l.file, err = grant.root.Open(path)
+		l.file, err = selected.root.Open(path)
 		if err != nil {
-			return problem(http.StatusForbidden, "phone_path_refused")
+			return pathFailure("list", err)
 		}
-		l.folder, l.path = grant.id, path
-	} else if l.folder != grant.id || l.path != path {
+		l.folder, l.path = selected.id, path
+	} else if l.folder != selected.id || l.path != path {
 		return problem(http.StatusConflict, "phone_cursor_invalid")
 	} else if cursor == l.previous && l.page != nil {
 		return answer(http.StatusOK, l.page)
@@ -130,11 +153,11 @@ func listFolder(id string, l *phoneAccessListing, grant *phoneFolderGrant, path,
 	items, err := l.file.ReadDir(phoneAccessPageSize)
 	if err != nil && !errors.Is(err, io.EOF) {
 		l.clear()
-		return problem(http.StatusForbidden, "phone_path_refused")
+		return pathFailure("read", err)
 	}
 	entries := make([]map[string]any, 0, len(items))
 	for _, item := range items {
-		info, err := grant.root.Lstat(filepath.Join(path, item.Name()))
+		info, err := selected.root.Lstat(filepath.Join(path, item.Name()))
 		if err != nil || !info.IsDir() && !info.Mode().IsRegular() {
 			continue
 		}
@@ -160,10 +183,10 @@ func listFolder(id string, l *phoneAccessListing, grant *phoneFolderGrant, path,
 	return answer(http.StatusOK, l.page)
 }
 
-func pullFile(id string, t *phoneAccessTransfer, grant *phoneFolderGrant, path string, asked phoneAccessFileRequest, now time.Time) (int, any) {
-	info, err := grant.root.Stat(path)
+func pullFile(id string, t *phoneAccessTransfer, selected *phoneFolder, path string, asked phoneAccessFileRequest, now time.Time) (int, any) {
+	info, err := selected.root.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
-		return problem(http.StatusForbidden, "phone_path_refused")
+		return pathFailure("stat", err)
 	}
 	if !t.expires.After(now) {
 		t.clear()
@@ -173,14 +196,14 @@ func pullFile(id string, t *phoneAccessTransfer, grant *phoneFolderGrant, path s
 		if info.Size() > TransferLimit {
 			return problem(http.StatusRequestEntityTooLarge, "file_too_large")
 		}
-		source, err := grant.root.Open(path)
+		source, err := selected.root.Open(path)
 		if err != nil {
-			return problem(http.StatusForbidden, "phone_path_refused")
+			return pathFailure("open", err)
 		}
 		defer source.Close()
 		opened, err := source.Stat()
 		if err != nil || !os.SameFile(info, opened) || !opened.Mode().IsRegular() {
-			return problem(http.StatusForbidden, "phone_path_refused")
+			return pathFailure("verify", err)
 		}
 		t.file, err = TempFile()
 		if err != nil {
@@ -200,8 +223,8 @@ func pullFile(id string, t *phoneAccessTransfer, grant *phoneFolderGrant, path s
 			t.clear()
 			return problem(http.StatusInternalServerError, "phone_transfer_invalid")
 		}
-		t.folder, t.path, t.name, t.hash = grant.id, path, filepath.Base(path), hex.EncodeToString(digest.Sum(nil))
-	} else if t.file == nil || asked.Transfer != t.id || t.folder != grant.id || t.path != path || asked.Offset < 0 || asked.Offset > t.bytes {
+		t.folder, t.path, t.name, t.hash = selected.id, path, filepath.Base(path), hex.EncodeToString(digest.Sum(nil))
+	} else if t.file == nil || asked.Transfer != t.id || t.folder != selected.id || t.path != path || asked.Offset < 0 || asked.Offset > t.bytes {
 		return problem(http.StatusConflict, "phone_transfer_invalid")
 	}
 	t.expires = now.Add(5 * time.Minute)
@@ -215,20 +238,20 @@ func pullFile(id string, t *phoneAccessTransfer, grant *phoneFolderGrant, path s
 	return answer(http.StatusOK, map[string]any{"name": t.name, "bytes": t.bytes, "sha256": t.hash, "offset": asked.Offset, "next": asked.Offset + int64(len(chunk)), "transfer": t.id, "content": base64.RawURLEncoding.EncodeToString(chunk)})
 }
 
-func sendFile(req Request, t *phoneAccessTransfer, grant *phoneFolderGrant, path string, asked phoneAccessFileRequest, now time.Time) (int, any) {
+func sendFile(req Request, t *phoneAccessTransfer, selected *phoneFolder, path string, asked phoneAccessFileRequest, now time.Time) (int, any) {
 	if !t.expires.After(now) {
 		t.clear()
 	}
 	digest := sha256.Sum256(req.Body)
-	if req.ID == t.lastID && digest == t.lastDigest && t.folder == grant.id && t.path == path {
+	if req.ID == t.lastID && digest == t.lastDigest && t.folder == selected.id && t.path == path {
 		return answer(t.lastStatus, t.lastBody)
 	}
-	info, err := grant.root.Stat(path)
+	info, err := selected.root.Stat(path)
 	if err != nil || !info.IsDir() {
-		return problem(http.StatusForbidden, "phone_path_refused")
+		return pathFailure("stat", err)
 	}
 	if asked.Choice != "" {
-		if t.file == nil || !t.collision || t.folder != grant.id || t.path != path || t.id != asked.Transfer {
+		if t.file == nil || !t.collision || t.folder != selected.id || t.path != path || t.id != asked.Transfer {
 			return problem(http.StatusConflict, "phone_transfer_invalid")
 		}
 		if asked.Choice == "cancel" {
@@ -239,7 +262,7 @@ func sendFile(req Request, t *phoneAccessTransfer, grant *phoneFolderGrant, path
 			return problem(http.StatusBadRequest, "phone_path_refused")
 		}
 		t.name = asked.NewName
-		return finishSend(req.ID, digest, t, grant)
+		return finishSend(req.ID, digest, t, selected)
 	}
 	if !FileName(asked.Name) || asked.Bytes < 0 || asked.Offset < 0 {
 		return problem(http.StatusBadRequest, "phone_path_refused")
@@ -266,8 +289,8 @@ func sendFile(req Request, t *phoneAccessTransfer, grant *phoneFolderGrant, path
 			t.clear()
 			return problem(http.StatusInternalServerError, "phone_transfer_invalid")
 		}
-		t.folder, t.path, t.name, t.bytes = grant.id, path, asked.Name, asked.Bytes
-	} else if t.file == nil || t.collision || t.folder != grant.id || t.path != path || t.id != asked.Transfer || t.name != asked.Name || t.bytes != asked.Bytes {
+		t.folder, t.path, t.name, t.bytes = selected.id, path, asked.Name, asked.Bytes
+	} else if t.file == nil || t.collision || t.folder != selected.id || t.path != path || t.id != asked.Transfer || t.name != asked.Name || t.bytes != asked.Bytes {
 		return problem(http.StatusConflict, "phone_transfer_invalid")
 	} else if t.offset != asked.Offset {
 		// item 3bx: the PC holds this transfer at next; the phone resumes there
@@ -280,16 +303,16 @@ func sendFile(req Request, t *phoneAccessTransfer, grant *phoneFolderGrant, path
 	t.offset += int64(len(chunk))
 	t.expires = now.Add(5 * time.Minute)
 	if t.offset == t.bytes {
-		return finishSend(req.ID, digest, t, grant)
+		return finishSend(req.ID, digest, t, selected)
 	}
 	return rememberSend(req.ID, digest, t, http.StatusAccepted, map[string]any{"transfer": t.id, "next": t.offset})
 }
 
-func finishSend(id string, digest [32]byte, t *phoneAccessTransfer, grant *phoneFolderGrant) (int, any) {
-	location, err := grant.root.OpenRoot(t.path)
+func finishSend(id string, digest [32]byte, t *phoneAccessTransfer, selected *phoneFolder) (int, any) {
+	location, err := selected.root.OpenRoot(t.path)
 	if err != nil {
 		t.clear()
-		return problem(http.StatusForbidden, "phone_path_refused")
+		return pathFailure("destination", err)
 	}
 	defer location.Close()
 	collision := func() (int, any) {
@@ -300,19 +323,19 @@ func finishSend(id string, digest [32]byte, t *phoneAccessTransfer, grant *phone
 		return collision()
 	} else if !errors.Is(err, os.ErrNotExist) {
 		t.clear()
-		return problem(http.StatusForbidden, "phone_path_refused")
+		return pathFailure("collision", err)
 	}
 	directory, err := location.Open(".")
 	if err != nil {
 		t.clear()
-		return problem(http.StatusForbidden, "phone_path_refused")
+		return pathFailure("directory", err)
 	}
 	defer directory.Close()
 	staging := ".agentb-phone-" + t.id
 	out, err := CreateStage(location, directory, staging)
 	if err != nil {
 		t.clear()
-		return problem(http.StatusForbidden, "phone_path_refused")
+		return pathFailure("stage", err)
 	}
 	written, statErr := out.Stat()
 	defer func() {
@@ -333,7 +356,7 @@ func finishSend(id string, digest [32]byte, t *phoneAccessTransfer, grant *phone
 	}
 	if err != nil {
 		t.clear()
-		return problem(http.StatusForbidden, "phone_path_refused")
+		return pathFailure("publish", err)
 	}
 	t.file.Close()
 	t.file = nil

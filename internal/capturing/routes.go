@@ -92,7 +92,7 @@ func (c *Captures) writeRoutes(routes []Route) error {
 	return WriteMetadata(c.routesPath(), raw)
 }
 
-// routeFolder resolves a route's folder now, as a phone grant does, and refuses one that is
+// routeFolder resolves a route's folder now and refuses one that is
 // gone or in protected system and application data.
 func (c *Captures) routeFolder(folder string) (string, string) {
 	if !filepath.IsAbs(folder) {

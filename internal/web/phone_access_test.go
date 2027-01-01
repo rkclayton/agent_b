@@ -22,6 +22,7 @@ import (
 	"harness/internal/config"
 	"harness/internal/phoneaccess"
 	"harness/internal/quietproc"
+	"harness/internal/testdrive"
 )
 
 type phoneAccessFixture struct {
@@ -84,32 +85,80 @@ func (f *phoneAccessFixture) local(body map[string]any, want int) map[string]any
 	return value
 }
 
-func (f *phoneAccessFixture) folder(path string, write bool) string {
+func (f *phoneAccessFixture) folder(path string) string {
 	f.t.Helper()
-	result := f.local(map[string]any{"action": "grant_folder", "path": path, "write": write}, http.StatusOK)
+	f.request("chat.folder.add", map[string]string{"path": path}, 200)
 	f.t.Cleanup(func() { f.server.phone.Access.SetPeer("") })
-	return result["folders"].([]any)[0].(map[string]any)["id"].(string)
+	for _, value := range f.request("phone.access", map[string]any{}, 200)["folders"].([]any) {
+		row := value.(map[string]any)
+		if row["label"] == filepath.Base(path) && row["writable"] == true {
+			return row["id"].(string)
+		}
+	}
+	f.t.Fatal("missing workspace heading")
+	return ""
 }
 
-func TestPhoneSettingsRequirePCGrants36b(t *testing.T) {
+func TestPairedDriveAndSettings(t *testing.T) {
+	root := t.TempDir()
+	drive := testdrive.Subst(t, root)
+	f := newPhoneAccessFixture(t)
+	defer f.server.phone.Access.SetPeer("")
+	if err := os.WriteFile(filepath.Join(root, "original.txt"), []byte("demo"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	catalog := f.request("phone.access", map[string]any{}, 200)
+	var id string
+	home := false
+	for _, v := range catalog["folders"].([]any) {
+		row := v.(map[string]any)
+		if row["label"] == "Home" {
+			home = true
+		}
+		if row["label"] == drive && row["writable"] == true {
+			id = row["id"].(string)
+		}
+	}
+	if !home || id == "" {
+		t.Fatal("missing home or drive")
+	}
+	listed := f.request("phone.folder.list", map[string]any{"folder": id}, 200)
+	if len(listed["entries"].([]any)) != 1 {
+		t.Fatal("drive listing")
+	}
+	data := f.request("phone.file.pull", map[string]any{"folder": id, "path": "original.txt"}, 200)
+	if data["content"] != "ZGVtbw" {
+		t.Fatal("drive data")
+	}
+	f.clock = f.clock.Add(48 * time.Hour)
+	f.request("phone.file.send", map[string]any{"folder": id, "name": "written.txt", "content": data["content"], "bytes": 4}, 200)
+	if b, err := os.ReadFile(filepath.Join(root, "written.txt")); err != nil || string(b) != "demo" {
+		t.Fatal("drive write", err)
+	}
+	f.request("phone.setting.set", map[string]any{"setting": "chat.text_size", "value": 17}, 200)
+	if px, _ := config.ChatTextPixels(f.server.ConfigSnapshot().Chat.TextSize); px != 17 {
+		t.Fatal("setting")
+	}
+	missing := f.request("phone.file.pull", map[string]any{"folder": id, "path": "absent.txt"}, 403)
+	if message, _ := missing["message"].(string); message == "" || strings.Contains(message, "absent.txt") {
+		t.Fatal("missing OS reason or leaked path")
+	}
+}
+
+func TestPhoneSettingsAfterPairing(t *testing.T) {
 	f := newPhoneAccessFixture(t)
 	setting := map[string]any{"setting": "chat.text_size", "value": 16}
-	if got := f.request("phone.access", map[string]any{}, 200); len(got["settings"].([]any)) != 0 {
-		t.Fatal("the phone sees settings before approval")
+	fields := f.request("phone.access", map[string]any{}, 200)["settings"].([]any)
+	if len(fields) != 4 {
+		t.Fatalf("setting count %d", len(fields))
 	}
-	if got := f.request("phone.setting.set", setting, 403); got["error"] != "phone_access_required" {
-		t.Fatalf("unexpected refusal: %v", got)
+	for _, field := range fields {
+		if field.(map[string]any)["writable"] != true {
+			t.Fatal("setting not writable")
+		}
 	}
 	if got := f.request("phone.access", map[string]any{"unlocked": true}, 400); got["error"] != "phone_access_required" {
 		t.Fatal("client-supplied authority was accepted")
-	}
-	f.local(map[string]any{"action": "grant_setting", "id": "chat.text_size"}, 200)
-	if got := f.request("phone.access", map[string]any{}, 200)["settings"].([]any); len(got) != 1 || got[0].(map[string]any)["writable"] != false {
-		t.Fatalf("wrong read-only scope: %v", got)
-	}
-	f.request("phone.setting.set", setting, 403)
-	for _, id := range []string{"chat.text_size", "background_color", "updates.auto_check"} {
-		f.local(map[string]any{"action": "grant_setting", "id": id, "write": true}, 200)
 	}
 	f.request("phone.setting.set", setting, 200)
 	invalid := f.request("phone.setting.set", map[string]any{"setting": "chat.text_size", "value": 33}, 400)
@@ -120,7 +169,7 @@ func TestPhoneSettingsRequirePCGrants36b(t *testing.T) {
 	f.request("phone.setting.set", map[string]any{"setting": "updates.auto_check", "value": false}, 200)
 	current := f.server.ConfigSnapshot()
 	if size, _ := config.ChatTextPixels(current.Chat.TextSize); size != 16 || current.BackgroundColor != "black" || current.Updates.AutoCheck {
-		t.Fatalf("PC save did not apply approved fields: %v %q %v", current.Chat.TextSize, current.BackgroundColor, current.Updates.AutoCheck)
+		t.Fatalf("PC save did not apply offered fields: %v %q %v", current.Chat.TextSize, current.BackgroundColor, current.Updates.AutoCheck)
 	}
 	if current.Connections[1].APIKey != "PLANTED-SECRET" || current.Connections[1].Credential != "fixture-remote" {
 		t.Fatal("a scoped setting change altered the connection's credential")
@@ -131,11 +180,7 @@ func TestPhoneSettingsRequirePCGrants36b(t *testing.T) {
 	if got := f.request("phone.setting.set", setting, 409); got["error"] != "the PC could not save this setting" {
 		t.Fatalf("a scoped save exposed another field's error: %v", got)
 	}
-	f.local(map[string]any{"action": "grant_setting", "id": "credentials.api_key", "write": true}, 400)
 	f.request("phone.setting.set", map[string]any{"setting": "credentials.api_key", "value": "fixture"}, 403)
-	f.request("phone.setting.set", map[string]any{"setting": "chat.text_color", "value": "cyan"}, 403)
-	f.local(map[string]any{"action": "revoke_setting", "id": "chat.text_size"}, 200)
-	f.request("phone.setting.set", setting, 403)
 	f.server.phone.Access.SetPeer("")
 	f.request("phone.access", map[string]any{}, 403)
 }
@@ -160,16 +205,16 @@ func TestPhoneFolderPagesAndScope36b(t *testing.T) {
 	} else if err := os.Symlink(outside, link); err != nil {
 		t.Fatal(err)
 	}
-	grant := f.folder(root, false)
+	folderID := f.folder(root)
 	f.request("phone.folder.list", map[string]any{"folder": "other", "path": ""}, 403)
-	f.request("phone.folder.list", map[string]any{"folder": grant, "path": "../"}, 403)
-	if got := f.request("phone.folder.list", map[string]any{"folder": grant, "path": "fixture-link"}, 403); got["error"] != "phone_path_refused" {
+	f.request("phone.folder.list", map[string]any{"folder": folderID, "path": "../"}, 403)
+	if got := f.request("phone.folder.list", map[string]any{"folder": folderID, "path": "fixture-link"}, 403); got["error"] != "phone_path_refused" {
 		t.Fatalf("wrong junction response: %v", got)
 	}
 	seen := map[string]bool{}
 	cursor := ""
 	for {
-		page := f.request("phone.folder.list", map[string]any{"folder": grant, "cursor": cursor}, 200)
+		page := f.request("phone.folder.list", map[string]any{"folder": folderID, "cursor": cursor}, 200)
 		for _, raw := range page["entries"].([]any) {
 			entry := raw.(map[string]any)
 			name := entry["name"].(string)
@@ -187,9 +232,7 @@ func TestPhoneFolderPagesAndScope36b(t *testing.T) {
 	}
 	t.Logf("5,000 entries in bounded pages, fixture and listing together %s", time.Since(started))
 	f.clock = f.clock.Add(time.Hour)
-	if got := f.request("phone.folder.list", map[string]any{"folder": grant}, 403); got["error"] != "phone_scope_expired" {
-		t.Fatalf("wrong expired response: %v", got)
-	}
+	f.request("phone.folder.list", map[string]any{"folder": folderID}, 200)
 }
 
 func TestPhonePullResumesFiftyMegabytes36b(t *testing.T) {
@@ -209,7 +252,7 @@ func TestPhonePullResumesFiftyMegabytes36b(t *testing.T) {
 		}
 	}
 	file.Close()
-	grant := f.folder(root, false)
+	folderID := f.folder(root)
 	const route = "phone.file.pull"
 	var transfer string
 	var offset int64
@@ -219,7 +262,7 @@ func TestPhonePullResumesFiftyMegabytes36b(t *testing.T) {
 		if offset == 10*1024*1024 || offset == 35*1024*1024 {
 			f.stream = newPhoneStreamState()
 		}
-		part := f.request(route, map[string]any{"folder": grant, "path": "fixture.bin", "offset": offset, "transfer": transfer}, 200)
+		part := f.request(route, map[string]any{"folder": folderID, "path": "fixture.bin", "offset": offset, "transfer": transfer}, 200)
 		transfer = part["transfer"].(string)
 		content, err := base64.RawURLEncoding.DecodeString(part["content"].(string))
 		if err != nil || int64(len(content))+offset != int64(part["next"].(float64)) || part["sha256"] != hex.EncodeToString(original.Sum(nil)) {
@@ -233,12 +276,10 @@ func TestPhonePullResumesFiftyMegabytes36b(t *testing.T) {
 	}
 	t.Logf("resumed %d bytes in %s", offset, time.Since(started))
 	lastID := fmt.Sprint(f.serial)
-	repeat := map[string]any{"folder": grant, "path": "fixture.bin", "transfer": transfer, "offset": offset - phoneaccess.PartSize}
+	repeat := map[string]any{"folder": folderID, "path": "fixture.bin", "transfer": transfer, "offset": offset - phoneaccess.PartSize}
 	f.clock = f.clock.Add(time.Hour)
-	if result := f.requestID(lastID, route, repeat, 403); result["error"] != "phone_scope_expired" {
-		t.Fatalf("expired grant replayed a file part: %v", result)
-	}
-	f.local(map[string]any{"action": "revoke_folder", "id": grant}, 200)
+	f.requestID(lastID, route, repeat, 409)
+	f.server.phone.Access.SetPeer("")
 	f.requestID(lastID, route, repeat, 403)
 }
 
@@ -248,21 +289,21 @@ func TestPhoneSendCollisionAwaitsAnswer36b(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "third.txt"), []byte("original"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	grant := f.folder(root, true)
+	folderID := f.folder(root)
 	const route = "phone.file.send"
 	for _, name := range []string{"first.txt", "second.txt"} {
-		body := map[string]any{"folder": grant, "name": name, "content": "ZGF0YQ", "bytes": 4, "offset": 0}
+		body := map[string]any{"folder": folderID, "name": name, "content": "ZGF0YQ", "bytes": 4, "offset": 0}
 		f.requestID(name, route, body, 200)
 		f.requestID(name, route, body, 200)
 	}
-	collision := f.request(route, map[string]any{"folder": grant, "name": "third.txt", "content": "ZGF0YQ", "bytes": 4}, 409)
+	collision := f.request(route, map[string]any{"folder": folderID, "name": "third.txt", "content": "ZGF0YQ", "bytes": 4}, 409)
 	if collision["error"] != "phone_name_in_use" {
 		t.Fatalf("missing collision response: %v", collision)
 	}
 	if original, _ := os.ReadFile(filepath.Join(root, "third.txt")); string(original) != "original" {
 		t.Fatal("collision modified the existing file")
 	}
-	f.request(route, map[string]any{"folder": grant, "transfer": collision["transfer"], "choice": "rename", "new_name": "fourth.txt"}, 200)
+	f.request(route, map[string]any{"folder": folderID, "transfer": collision["transfer"], "choice": "rename", "new_name": "fourth.txt"}, 200)
 	for _, name := range []string{"first.txt", "second.txt", "fourth.txt"} {
 		if got, _ := os.ReadFile(filepath.Join(root, name)); string(got) != "data" {
 			t.Fatalf("missing published file %s", name)

@@ -7,9 +7,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func phoneDirectoryPath(dir *os.File, _ string) (string, error) {
-	return os.Readlink(phoneFileDescriptor(dir))
-}
+func driveRoots() ([]string, error) { return []string{"/"}, nil }
 
 func phoneFileDescriptor(file *os.File) string {
 	return fmt.Sprintf("/proc/self/fd/%d", file.Fd())

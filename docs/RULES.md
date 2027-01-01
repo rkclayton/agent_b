@@ -67,9 +67,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Unattended boundary | A scheduled or unattended run reaches a call that would ask you; it is denied without asking. | `[!] boundary: ` | always | not asked for; found 2026-11-29 |
 | Hook refuses | A `before_tool` hook exits 2; the call does not run. | `error: hook refused ` | hooks | not asked for; found 2026-11-29 |
 | **Your folders and files** |  |  |  |  |
-| PC-approved phone scope | A paired device requests a setting or folder beyond its current PC grant. | `phone_access_required` · Grant the specific read or write in local Account & devices settings. | Settings → Account & devices → Phone access | planner, item 36b |
-| Phone grant expired | A scoped request or continuation arrives after its local grant expires. | `phone_scope_expired` · Renew access on the PC. | Settings → Account & devices → Phone access | planner, item 36b |
-| Phone path refused | A scoped request names an invalid, unavailable or out-of-scope relative path. | `phone_path_refused` · Choose an accessible path within the approved folder. | Approved folder | planner, item 36b |
+| Phone path refused | A paired request names an invalid or unavailable relative path. | `phone_path_refused` · Choose an accessible path within the selected folder. | Selected folder | planner, item 36b |
 | Phone folder cursor expired or changed | A folder page cannot continue its original cursor. | `phone_cursor_invalid` · Open the folder again. | Phone folder view | planner, item 36b |
 | Phone transfer cursor expired or changed | A part cannot continue its original file transfer. | `phone_transfer_invalid` · Start the transfer again. | Phone file view | planner, item 36b |
 | Phone file name collision | A completed upload has a destination name that already exists. | `phone_name_in_use` · Give the upload a new name or cancel. | Phone file view | planner, item 36b |
@@ -249,7 +247,7 @@ internal/notifications 107 10f5b9ee91d9b461d5fa98bba78098e291e97ce43bf649f6b0c87
 internal/ocr 101 99fe6e125fc5bd866ddd80611514fdffe579246f67f6ba302aef6bae4870b7de
 internal/operatorfiles 89 b5129eb54d877441adf7e214750087a3269e85498fa130551df8405f7078205d
 internal/permissionpolicy 16 e428529c4d97ff1d3c88d702bd1e6a9fa3467304aeb8568839a209a6159ac8ef
-internal/phoneaccess 231 acb84461c451ccd5161cfd6cd90c38cdaef643b70e355048fedccae8b37c0de1
+internal/phoneaccess 228 fdaccfca0d78f6fe1ad58996e87eec59252d4754f2aa54cb6f2eb1fcb233d57f
 internal/probe 166 a15a73b65b71cc64f717ce2bc18910cd43c79b2a715eaa0373830e80e46549e2
 internal/profiles 140 e1fcd9138f8d87a85917ee2a855e742502d46c9940cbe2c822ba744c8874226e
 internal/projection 574 0e5b5528727266ddd6a53031caf78e7e77cdfa6b3579d0294430ee0be2a47b14
@@ -266,6 +264,6 @@ internal/testdelivery 10 dd9916f2b9595d3ae8a3b22f35b8a3b69489d13c5cb2d84109fbe68
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 4070 a1f03e356f81c2df83cf85b3d4d1f1e2adc2ac934bf6889f026293c5b822c3da
 internal/updater 371 aa1a4047ecf516803002f385f09dfabbf6326afd83fd7fd24e46c70f43033952
-internal/web 4996 23c9058069e2b41af5df0c988110e95845458428e4e2beca76045313d589c9af
+internal/web 4996 acb6d8fa4367db264f2de804f36fbaf45c415213c68cc6f0b6a5ecd1ee6c69cf
 internal/workspace 58 fa48488f588f59b7d1b48d8bf63dae7cd61e3ad3d75fb383337314dd134c80b9
 -->

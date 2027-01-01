@@ -782,7 +782,7 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 }
 
 // saveSettings applies one settings patch. operator says whether the person at this PC
-// asked; scopedPhone is a paired phone's save of a setting it was granted.
+// asked; scopedPhone is a paired phone's save of an offered setting.
 func (s *Server) saveSettings(patch map[string]any, operator func() error, scopedPhone bool) reply {
 	if refused, ok := s.operatorConfigRefusal(patch, operator); !ok {
 		return refused

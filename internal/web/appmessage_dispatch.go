@@ -225,7 +225,7 @@ func (s *Server) dispatchMeasured(deviceID string, unit []byte, live *phoneStrea
 		return s.appProblem(request.ID, http.StatusForbidden, "needs_pro")
 	}
 	if phoneaccess.Route(request.Route) {
-		// The scope is checked on every part, including retries after revocation.
+		// The pairing is checked on every part, including retries after revocation.
 		return responseUnit(request.ID)(s.phone.Access.Scoped(deviceID, phoneaccess.Request{ID: request.ID, Route: request.Route, Body: request.Body}))
 	}
 	if request.Route == "clipboard.get" || request.Route == "clipboard.set" || request.Route == "screen.look" {

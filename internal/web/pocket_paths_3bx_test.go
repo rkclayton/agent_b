@@ -60,22 +60,22 @@ func TestUploadsFromOnePhoneRunSideBySideAndResume3bx(t *testing.T) {
 func TestAnAbandonedFilesSendDoesNotBlockTheNext3bx(t *testing.T) {
 	f := newPhoneAccessFixture(t)
 	root := t.TempDir()
-	grant := f.folder(root, true)
+	folderID := f.folder(root)
 	const route = "phone.file.send"
-	f.request(route, map[string]any{"folder": grant, "name": "abandoned.txt", "bytes": 8, "offset": 0, "content": b64("half")}, 202)
-	f.request(route, map[string]any{"folder": grant, "name": "next.txt", "bytes": 4, "offset": 0, "content": b64("data")}, 200)
+	f.request(route, map[string]any{"folder": folderID, "name": "abandoned.txt", "bytes": 8, "offset": 0, "content": b64("half")}, 202)
+	f.request(route, map[string]any{"folder": folderID, "name": "next.txt", "bytes": 4, "offset": 0, "content": b64("data")}, 200)
 	if got, _ := os.ReadFile(filepath.Join(root, "next.txt")); string(got) != "data" {
 		t.Fatalf("the next send was not written: %q", got)
 	}
 	if _, err := os.Stat(filepath.Join(root, "abandoned.txt")); !os.IsNotExist(err) {
 		t.Fatal("the abandoned send was published")
 	}
-	begun := f.request(route, map[string]any{"folder": grant, "name": "resumed.txt", "bytes": 8, "offset": 0, "content": b64("resu")}, 202)
-	again := f.request(route, map[string]any{"folder": grant, "name": "resumed.txt", "bytes": 8, "offset": 0, "transfer": begun["transfer"], "content": b64("resu")}, 409)
+	begun := f.request(route, map[string]any{"folder": folderID, "name": "resumed.txt", "bytes": 8, "offset": 0, "content": b64("resu")}, 202)
+	again := f.request(route, map[string]any{"folder": folderID, "name": "resumed.txt", "bytes": 8, "offset": 0, "transfer": begun["transfer"], "content": b64("resu")}, 409)
 	if again["next"] != float64(4) || again["transfer"] != begun["transfer"] {
 		t.Fatalf("a repeated part was not told where the PC is: %v", again)
 	}
-	f.request(route, map[string]any{"folder": grant, "name": "resumed.txt", "bytes": 8, "offset": 4, "transfer": begun["transfer"], "content": b64("med!")}, 200)
+	f.request(route, map[string]any{"folder": folderID, "name": "resumed.txt", "bytes": 8, "offset": 4, "transfer": begun["transfer"], "content": b64("med!")}, 200)
 	if got, _ := os.ReadFile(filepath.Join(root, "resumed.txt")); string(got) != "resumed!" {
 		t.Fatalf("resumed file %q", got)
 	}

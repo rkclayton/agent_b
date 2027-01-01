@@ -42,10 +42,6 @@ export async function change(event) {
     return;
   }
   if (settingsState.protectedSelect === event.target) settingsState.protectedSelect = null;
-  if (event.target.matches("#phone-access-mode, #phone-access-setting")) {
-    actionDrafts.set(event.target.id, event.target.value);
-    return;
-  }
   if (event.target.matches("#connector-kind")) {
     actionDrafts.set("connector-kind", event.target.value);
     return render();

@@ -31,10 +31,9 @@ func (p *Phone) Close() {
 
 // Deps is what phone access uses from the rest of the program.
 type Deps struct {
-	// Profile is the current profile's root; Protected are the folders a phone never reaches.
-	Profile   string
-	Protected []string
-	Config    func() config.Config
+	Profile  string
+	Headings func() (map[string]string, error)
+	Config   func() config.Config
 	// Save saves an encoded settings patch as the settings page does.
 	Save         func(patch []byte) (int, any)
 	ChangeRoutes func(peer, action, id, name, path string, formats []string) string

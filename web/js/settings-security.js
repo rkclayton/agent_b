@@ -253,27 +253,14 @@ function brokerRows(context) {
 	${row("Device", `<span class="account-status">${paired}</span>`)}
 	${lanLabel ? row("Local network", `<span class="account-status">${lanLabel}</span>${status.lan === "blocked" || status.lan_upgrade ? '<button type="button" data-action="broker-lan-allow">Allow</button>' : ""}`) : ""}
 	${status.log_path ? `<details class="account-status pairing-log"><summary>Pairing log</summary><a href="${attr(pairingLogHref)}">Open pairing log</a> · ${html(status.log_path)}</details>` : ""}
-	${phoneAccessRows(context)}${feedback(brokerMessage, brokerAlarm)}`, offer.code ? "" : `<button type="button" data-action="broker-pair">${status.codeHidden ? "Show code" : "Pair a phone"}</button>`);
+	${captureRouteRows(context)}${feedback(brokerMessage, brokerAlarm)}`, offer.code ? "" : `<button type="button" data-action="broker-pair">${status.codeHidden ? "Show code" : "Pair a phone"}</button>`);
 }
 
-function phoneAccessRows({ phoneAccess, phoneAccessError, actionDrafts }) {
+function captureRouteRows({ phoneAccess, phoneAccessError, actionDrafts }) {
   if (!brokerStatus.paired_device) return "";
-  const button = row("Phone access", '<button type="button" data-action="phone-access-open">Refresh</button>');
   const error = feedback(phoneAccessError, true);
-  if (!phoneAccess?.paired) return button + error;
-  const approved = new Set(phoneAccess.approved || []);
-  const settings = phoneAccess.settings || [], folders = phoneAccess.folders || [];
-  const revoke = (id, kind) => `<button type="button" data-action="phone-revoke-${kind}" data-id="${attr(id)}">Revoke</button>`;
-  const grantRow = (label, item, kind) => row(label, `<span class="settings-actions"><span>${item.writable ? "Read and write" : "Read"}</span>${revoke(item.id, kind)}</span>`);
-  const selected = actionDrafts?.get("phone-access-setting");
-  const write = actionDrafts?.get("phone-access-mode") === "write";
-  const options = settings.map((item) => `<option value="${attr(item.id)}"${item.id === selected ? " selected" : ""}>${html(item.label)}</option>`).join("");
-  return button + `<div class="phone-access-settings settings-pattern-card">
-    ${row("Access for one hour", `<select id="phone-access-mode" aria-label="Phone access mode"><option value="read">Read</option><option value="write"${write ? " selected" : ""}>Read and write</option></select>`)}
-    ${row("Setting", `<span class="settings-actions"><select id="phone-access-setting" aria-label="Phone setting">${options}</select><button type="button" data-action="phone-grant-setting">Grant</button></span>`)}
-    ${settings.filter((item) => approved.has(item.id)).map((item) => grantRow(item.label, item, "setting")).join("")}
-    ${row("Folder", '<button type="button" data-action="phone-grant-folder">Choose folder…</button>')}
-    ${folders.map((item) => grantRow(item.path, item, "folder")).join("")}
+  if (!phoneAccess?.paired) return error;
+  return `<div class="phone-capture-routes settings-pattern-card">
     ${row("Capture route", `<span class="settings-actions"><input id="phone-route-name" aria-label="Capture route name" maxlength="48" value="${attr(actionDrafts?.get("phone-route-name") || "")}"><select id="phone-route-formats" aria-label="Capture route formats">${[["csv", "CSV"], ["json", "JSON"], ["csv,json", "CSV and JSON"]].map(([value, label]) => `<option value="${value}"${actionDrafts?.get("phone-route-formats") === value ? " selected" : ""}>${label}</option>`).join("")}</select><button type="button" data-action="phone-add-route">Choose folder…</button></span>`)}
     ${(phoneAccess.routes || []).map((item) => row(item.name, `<span class="settings-actions"><span>${html(item.folder)} · ${html(item.formats.join(", ").toUpperCase())}</span><button type="button" data-action="phone-remove-route" data-id="${attr(item.id)}">Remove</button></span>`)).join("")}</div>` + error;
 }
@@ -310,7 +297,7 @@ export const securityActions = actionTable([
   "trusted-folder-delete", "trusted-folder-save", "trusted-folder-cancel", "registered-folder-remove", "untrusted-operator-toggle", "contained-toggle",
   "open-setup", "session-tool-toggle",
   "broker-pair", "broker-confirm", "broker-revoke", "broker-cancel", "broker-lan-allow",
-  "phone-access-open", "phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder", "phone-add-route", "phone-remove-route",
+  "phone-add-route", "phone-remove-route",
   "credential-open-add", "credential-edit", "credential-cancel-add", "credential-add", "credential-entra-add", "credential-google-add", "credential-sign-in",
   "credential-device-code", "credential-sign-out", "credential-remove",
 ]);

@@ -44,70 +44,31 @@ function about() {
   const signatureStatus = store.signature?.status;
   const signatureWord = !signatureStatus ? "signature unverified" : signatureStatus === "Valid" ? "signed" : "unsigned";
   const update = store.update || {};
- // AN ERROR IS SHOWN WHETHER OR NOT AN UPDATE IS STILL OFFERED.
-  //
-  // The operator pressed Update, saw "downloading and verifying", and was returned
- // to "available" with nothing said. This line is why: the error branch
-  // sat BELOW the available branch, so a failed install — which leaves the update
-  // available, because it is still available — could never reach it. The reason is
-  // the updater's own words and it stays until the next check replaces it.
-  const failure = update.error
-    ? update.available
-      // The version stays named in the line, so the reason does not cost the
-      // reader the one fact the line used to carry. No new control is added.
-      ? `${update.version} available · update failed · ${update.error}`
-      : `Check failed · ${update.error}`
-    : "";
- // THE OUTCOME IS STATED WHERE THE CONTROL WAS.
-  //
- // The operator's update to worked, and he reported it as a failure: his
-  // window closed under him and the new one came back on the old chat with nothing
-  // saying what had happened. The instance reading this line IS the result of that
-  // update, and the updater read the installer's own finish before this page loaded,
-  // so the row can say so until the next check replaces it.
-  const outcome = update.outcome || null;
-  const outcomeAt = outcome?.at ? new Date(outcome.at) : null;
-  const outcomeTime = outcomeAt && !Number.isNaN(outcomeAt.getTime())
-    ? outcomeAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-    : "";
- // AND THE VERSION THAT DID NOT CHANGE IS SAID IN THOSE WORDS. An
-  // install can finish and leave this window serving the old build — it did, on
-  // 2026-09-26, and the operator was eleven releases behind before a report told
-  // him. (c): every one of these names the install it is about.
-  const outcomeWhere = outcome?.application_root ? ` · ${outcome.application_root}` : "";
-  const outcomeLine = !outcome ? ""
-    : outcome.running
-      ? `${outcome.version} was installed${outcomeTime ? ` at ${outcomeTime}` : ""}, but this window is still running ${outcome.running} — the version did not change here${outcomeWhere}`
-      : outcome.ok
-        ? `updated to ${outcome.version}${outcomeTime ? ` at ${outcomeTime}` : ""}${outcomeWhere}`
-        : `update to ${outcome.version || "the new version"} failed at ${outcome.phase || "install"}: ${outcome.error}${outcome.transcript && !String(outcome.error || "").includes(outcome.transcript) ? ` · ${outcome.transcript}` : ""}${outcomeWhere}`;
-  // (c): a warning is a note under the outcome, not the result. The migration line
-  // the installer wrote after the finish is the one this exists for.
-  const notes = Array.isArray(outcome?.warnings) ? outcome.warnings : [];
-  const noteMarkup = notes.map((note) => `<span class="settings-update-note">${html(note)}</span>`).join("");
-  // (a): ONE WAIT ELEMENT, and the line on it is the stage in hand — download with
-  // bytes of total, verify, stopping, the installer's own phases, restart. The seat
-  // is filled by settings.js, because the element is built, not written as markup.
+  const outcome = update.outcome;
   const waiting = update.installing || (update.step && !update.error);
-  // (b): HOW FAR BEHIND, where he already looks. One published release is one thing
-  // he did not get, so it is a count of releases and not a difference of versions.
-  const behind = Number(update.releases_behind || 0);
-  const behindText = behind > 1 ? ` · ${behind} releases behind` : behind === 1 ? " · 1 release behind" : "";
-  // (d): an updater that is switched off says so rather than checking silently
-  // forever. Check now still works, because asking once is not the same as asking
-  // every hour.
-  const status = waiting ? (update.line || "starting the update")
-    : update.checking ? "Checking…"
-    : failure ? failure
-    : outcome?.ok === false ? outcomeLine
-    : update.enabled === false ? "update checks are off"
-    : update.available ? `${update.version} available${behindText}${runInSession() ? " · waits for the run to end" : ""}${update.notes ? ` · ${update.notes}` : ""}`
-    : outcomeLine ? outcomeLine
-    : update.checked_at ? "Up to date" : update.enabled === false ? "update checks are off" : "Not checked yet";
+  const checkFailed = update.error && !update.available && !outcome;
+  const installFailed = outcome?.ok === false || (update.error && !checkFailed);
+  const fraction = update.total > 0 ? " " + Math.floor((update.processed || 0) * 100 / update.total) + "%" : "";
+  const progress = {
+    downloading: "Downloading" + fraction,
+    verifying: "Checking the file",
+    restarting: "Restarting",
+  };
+  const status = waiting ? progress[update.step] || "Installing"
+    : outcome?.running ? "Restart agent_b to finish"
+    : installFailed ? "Update failed"
+    : outcome?.ok ? "Updated to " + outcome.version
+    : update.available ? update.version + (runInSession() ? ", waits for the run to end" : " available")
+    : update.enabled === false ? "Checks are off"
+    : checkFailed ? "—" : update.checked_at ? "Up to date" : "Not checked yet";
+  const detail = waiting ? "" : outcome?.running || (installFailed && (update.error || outcome?.error));
   const installAction = update.available
-    ? `<button type="button" data-action="install-update" ${update.installing ? "disabled" : ""}>${update.installing ? "Starting…" : "Update"}</button>`
+    ? `<button type="button" data-action="install-update" ${update.installing ? "disabled" : ""}>Update</button>`
     : "";
-  const checked = update.checked_at ? new Date(update.checked_at).toLocaleString() : "never";
+  const checked = update.checked_at ? new Date(update.checked_at).toLocaleString([], {
+    year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
+  }) : "Never";
+  const reason = text => text ? `<span class="update-reason">${html(text)}</span>` : "";
   const started = store.server_started_at ? new Date(store.server_started_at).toLocaleString() : "unknown";
   const install = headlessInstall || patternGroup("This install",`${row("Version", `<code class="settings-build-text">${html(`${tag} · ${commit}${build.dirty ? " · dirty" : ""} · ${signatureWord}`)}</code>`)}
     ${row("Release notes", '<a class="release-notes-link" href="/api/release-history" target="_blank" rel="noopener noreferrer">GitHub Releases</a>')}
@@ -115,8 +76,8 @@ function about() {
     ${signInRow()}`);
   return install + patternGroup("Updates",`
     ${toggle("updates.auto_check", "Check for updates", store.config.updates?.auto_check !== false)}
-    ${row("Checked", `<span>checked <time class="settings-update-checked">${html(checked)}</time></span><button type="button" data-action="check-update" ${update.checking ? "disabled" : ""}>${update.checking ? "Checking…" : "Check now"}</button>`, update.error ? "invalid" : "")}
-    ${row("Update", `<span${waiting ? ` data-update-wait="1" data-update-line="${attrOf(status)}" data-update-processed="${Number(update.processed || 0)}" data-update-total="${Number(update.total || 0)}"` : ""}>${html(status)}</span>${outcomeLine && update.available && status !== outcomeLine ? `<span class="settings-update-note">${html(outcomeLine)}</span>` : ""}${noteMarkup}${installAction}`, (update.error || outcome?.ok === false || outcome?.running) ? "invalid" : "")}
+    ${row("Checked", `<span class="update-value">${checkFailed ? "Check failed" : `<time class="settings-update-checked">${html(checked)}</time>`}</span><button type="button" data-action="check-update" ${update.checking ? "disabled" : ""}>${update.checking ? "Checking…" : "Check now"}</button>${reason(checkFailed && update.error)}`, "update-row" + (checkFailed ? " invalid" : ""))}
+    ${row("Update", `<span class="update-value"${waiting ? ` data-update-wait="1" data-update-line="${attrOf(status)}" data-update-processed="${Number(update.processed || 0)}" data-update-total="${Number(update.total || 0)}"` : ""}>${html(status)}</span>${installAction}${reason(detail)}`, "update-row" + (detail ? " invalid" : ""))}
     `) + diagnosticsGroup();
 }
 export function renderAboutPage(context) {

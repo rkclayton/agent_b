@@ -25,9 +25,12 @@ test("About exposes attach-aware timestamps, release note, and operator actions"
   });
   assert.match(html, /updates\.auto_check/);
   assert.doesNotMatch(html, /api\.github\.com/);
-  assert.match(html, /v1\.5\.0 available · Distribution release/);
+  assert.match(html, /v1\.5\.0 available/);
+  assert.doesNotMatch(html, /Distribution release/);
+  assert.match(html, /api\/release-history/);
 	assert.match(html, /server started .*v1\.4\.0/);
-	assert.match(html, /checked /);
+	assert.match(html, /settings-update-checked/);
+  assert.doesNotMatch(html, /checked <time/);
 	assert.match(html, /data-action="check-update"/);
   assert.match(html, /data-action="install-update"/);
   assert.match(settings, /action: "install", session_id: store\.selection\?\.session_id \|\| ""/);
@@ -65,5 +68,5 @@ test("About awaits signature verification and keeps a failed update reason visib
   store.signature = { status: "Valid" };
   const html = renderAboutPage(context);
   assert.match(html, / · signed<\/code>/);
-  assert.match(html, /update to v1\.5\.0 failed at install: Verification refused the change\./);
+  assert.match(html, /Update failed<[^]*update-reason">Verification refused the change\./);
 });

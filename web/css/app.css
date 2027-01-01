@@ -3124,3 +3124,20 @@ option[data-setting-face] { min-height: 26px; }
   .settings-pattern-card .choice-row button + button { border-inline-start: 0; border-top: 1px solid var(--hairline); }
   .settings-pattern-header { align-items: flex-start; flex-wrap: wrap; }
 }
+
+.settings-content .settings-pattern-card > .setting-row.update-row {
+  grid-template-columns: 56px minmax(0,1fr) 82px;
+  align-items: center;
+  gap: 6px;
+  max-width: 390px;
+  font: 13px/20px var(--sans);
+}
+.settings-pattern-card > .update-row > div { display: contents; }
+.update-row .update-value { white-space: nowrap; }
+.update-row .update-reason { grid-column: 1 / -1; overflow-wrap: anywhere; color: var(--alarm); }
+.update-row .wait-meter { gap: 1px; }
+.update-row .wait-cell { width: 3px; }
+@media (max-width: 480px) {
+  .settings-content .settings-pattern-card > .setting-row.update-row { padding-inline: 6px; gap: 4px; font-size: 12px; }
+  .update-row .wait { gap: 4px; }
+}

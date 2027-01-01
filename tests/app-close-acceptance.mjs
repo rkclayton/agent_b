@@ -137,7 +137,7 @@ test("an update waits for the run: its row says so, and Update during a run asks
   await page.getByRole("button", { name: "File", exact: true }).click();
   await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
   await page.locator(".settings-nav button", { hasText: "About" }).click();
-  await page.locator(".settings-content").getByText("v9.9.9 available · waits for the run to end").waitFor({ timeout: 15000 });
+  await page.locator(".settings-content").getByText("v9.9.9, waits for the run to end").waitFor({ timeout: 15000 });
 });
 
 test("a process ended with a run open is recorded as app_ended by the next start, and the next run is told 36r", async () => {

@@ -237,7 +237,10 @@ const fakeHandler = async (request, response) => {
 		return stream(response, { content: "REAL CLOCK JOBS CREATED" });
 	}
 	if (user.includes("acceptance: cron loud")) return stream(response, { content: "REAL CLOCK LOUD ANSWER" });
-	if (user.includes("acceptance: cron silent")) return stream(response, { content: "[SILENT]" });
+	if (user.includes("acceptance: cron silent")) {
+		if (hasToolAfterLatestUser(body)) return stream(response, { content: "[SILENT]" });
+		return stream(response, { tool_calls: [{ index: 0, id: "quiet-clock", type: "function", function: { name: "schedule_state", arguments: JSON.stringify({action:"nothing_to_report"}) } }] }, "tool_calls");
+	}
 	const joined = (body.messages || []).map((message) => String(message.content || "")).join("\n");
 	const indexedSkill = name => joined.split("\n").map(line => line.split(" | ")[0]).find(path => path.startsWith("skill:/") && path.endsWith("/" + name + "/SKILL.md"));
 	// Item 37y: a scheduled run carries its skill's own folder as "STATE FOLDER: <state>/<skill>"

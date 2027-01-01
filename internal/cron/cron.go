@@ -273,13 +273,10 @@ type Result struct {
 	Replayed     bool       `json:"-"`
 }
 
-// SilentReply is the older way a job said it had nothing to report. A reply that is
-// exactly this and nothing else still counts, so jobs people wrote keep working.
+// SilentReply is the display fallback for a structured nothing_to_report action.
 const SilentReply = "[SILENT]"
 
-func IsSilentReply(answer string) bool { return strings.TrimSpace(answer) == SilentReply }
-
-func (r Result) Silent() bool { return !r.Failed && (r.Quiet || IsSilentReply(r.Answer)) }
+func (r Result) Silent() bool { return !r.Failed && r.Quiet }
 
 type Runner func(context.Context, Job) Result
 type Manager struct {

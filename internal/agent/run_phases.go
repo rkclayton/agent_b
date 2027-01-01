@@ -45,6 +45,7 @@ type runState struct {
 	answeredThisRun                           bool
 	offeredTitle                              bool
 	emptyReplyTaskNudges                      int
+	usedTool, remindedAfterEmpty              bool
 	lastTasksForEmptyReply                    []events.TaskItem
 	lastNudgedOpenTasks                       []events.TaskItem
 	startTasks                                []events.TaskItem // item 3c9: the list as the run found it; carried-over tasks are not reminded
@@ -983,7 +984,11 @@ func (x *runState) readAnswer() runOutcome {
 	}
 	x.points.afterReply(x.response.Content, len(x.toolCalls), x.shareOfUsable())
 	rawToolCalls := append([]events.ToolCall(nil), x.toolCalls...)
+	if len(rawToolCalls) > 0 || strings.TrimSpace(x.response.Content) != "" {
+		x.remindedAfterEmpty = false
+	}
 	if len(rawToolCalls) > 0 {
+		x.usedTool = true
 		x.emptyReplyTaskNudges, x.lastTasksForEmptyReply = 0, nil
 	}
 	x.s.RecordModelTurn()
@@ -1005,7 +1010,7 @@ func (x *runState) readAnswer() runOutcome {
 		reasoningTokens, reasoningTokensEstimated = x.response.Usage.ReasoningTokens, false
 	}
 	x.durableToolCalls = sanitizedToolCalls(x.toolCalls)
-	silent := x.ownedSchedule && len(x.toolCalls) == 0 && (x.occurrence.NothingToReport() || cron.IsSilentReply(x.response.Content))
+	silent := x.ownedSchedule && len(x.toolCalls) == 0 && x.occurrence.NothingToReport()
 	if silent {
 		x.s.SetScheduleSilent(cmp.Or(strings.TrimSpace(x.response.Content), cron.SilentReply))
 		x.response.Content = ""
@@ -1088,6 +1093,18 @@ func (x *runState) readAnswer() runOutcome {
 		emptyReply := strings.TrimSpace(finalContent) == ""
 		shouldNudge := len(open) > 0 && (emptyReply || !slices.Equal(x.lastNudgedOpenTasks, open))
 		if emptyReply && len(open) == 0 {
+			if x.usedTool && !x.remindedAfterEmpty {
+				const line = "Your last reply held no answer and no tool call. Go on with the next step, or give your answer."
+				message, _ := r.makeMessage(x.ctx, x.connection, llm.RoleHarness, line, "task_nudge", x.turn)
+				if x.ctx.Err() != nil {
+					return x.stop(x.contextStop(x.turn, "cancellation requested"))
+				}
+				x.s.Append(message)
+				r.bus.Publish(events.New(events.MessageAppended, x.s.ID, x.runID, map[string]any{"message": message}))
+				x.remindedAfterEmpty = true
+				x.points.RepliesWithoutToolCall++
+				return runAgainOutcome
+			}
 			if reasoning := strings.TrimSpace(visibleReasoning); reasoning != "" {
 				finalContent = reasoning + "\n\n[answer taken from the model's reasoning]"
 				stopReason, stopDetail = "reply_empty_reasoning_shown", "reply empty — reasoning shown"

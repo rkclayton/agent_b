@@ -26,8 +26,8 @@ Reviewed on 2026-12-17.
 | Model error | The model server returns an ordinary model error, or a tool call still lacks an ID, name or valid argument object after stream recovery. Empty arguments mean {}. | `model_error` | connection | not asked for; found 2026-12-17 |
 | Stream recovery exhausted | The model stream is empty or interrupted and the inference reaches its attempt or time limit. Continue uses the retained chat and completed tool results. | `model_stream_exhausted` | connection timeout | planner, item 37q |
 | Model unreachable | The configured model server cannot be reached. Messages waiting on that connection resume when its probe succeeds or the chat switches to another connection. | `model_unreachable` | connection | you 2026-12-27 “im just trying to swithc to a working model and the harness wont le tme”, item 3dk |
-| Reasoning-only reply | The model returns reasoning but no final reply. | `reply_empty_reasoning_shown` | always | not asked for; found 2026-12-17 |
-| Reply empty | The model returns no usable reply. | `reply_empty` | always | not asked for; found 2026-12-17 |
+| Reasoning-only reply | The model returns reasoning but no final reply. After a tool call with no open task, the harness asks once before this fallback. | `reply_empty_reasoning_shown` | always | not asked for; found 2026-12-17 |
+| Reply empty | The model returns no usable reply. After a tool call with no open task, the harness asks once before this fallback. | `reply_empty` | always | not asked for; found 2026-12-17 |
 | **Scheduling** |  |  |  |  |
 | Connection unavailable | A scheduled or queued run has no runnable connection. | `connection_not_runnable` | connection | not asked for; found 2026-12-17 |
 | Schedule timeout | A scheduled run reaches its configured duration. | `cron_timeout` | Settings → schedules → run time | not asked for; found 2026-12-17 |
@@ -219,7 +219,7 @@ cmd/harness 2117 86a17cc136895d0272d53425955d6a2752388a6266218bb7c7118c78a65fb5f
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1945 0789c368daf73d882fcd07c35380aeca65f02be287bf2361b95422206fb7c643
+internal/agent 1948 62c4dd2241de23ccf4b4235c93ebbd2c0d8723efc0b985e23545b8fbf05b7b33
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1517 d579e9f936575dbcb39472b506c0c5d38e22a4aa713dbee3e4deb703ea1d9bc4
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -232,7 +232,7 @@ internal/config 530 5b8b7f30756f5b1b6b4dcd933344dbf679e7082d03dd3476be5cf1107e0f
 internal/connections 87 c3706351abf255ff3d6d46ed45ec193eb1af862a17181cf711ad1a931ccb8a3f
 internal/context 186 1d184b1019a4147c16473f08da93f16ee13f808051b508dbe6e939bf8681f9be
 internal/credential 382 059538942571440e2c1d64cbec8d3eeca9787734eddb8c0d69008d076444388e
-internal/cron 341 14c8bbd118bfcbff955392d1dc87d6b870c8654ecb1c9cf32442508d9e4d1cd8
+internal/cron 340 b2870845d5a8fe0e59abf230084b5046599b4dd2af6b1082aa8e9d94206807bf
 internal/delivery 55 f89a66b1c416b3db429b988e238201c481183d637ddf5dd27b988035f7c236a5
 internal/detection 7 e7c2e41758898ae3032dfe954173e2263e65db625bbf517c0c56199865721d3e
 internal/direct 245 7d7fdd8eefa18a9cb095458afa97373d4174338e7f0a8bab352f3b84445de622

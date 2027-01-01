@@ -73,6 +73,12 @@ func TestActionsNamesAndAtomicStore2qs(t *testing.T) {
 	}
 }
 
+func TestQuietDeliveryRequiresState(t *testing.T) {
+	if (Result{Answer: " [SILENT]\n"}).Silent() || (Result{Failed: true, Quiet: true}).Silent() || !(Result{Quiet: true}).Silent() {
+		t.Fatal("quiet delivery must come from a successful explicit action")
+	}
+}
+
 func TestTickMissedSilentFailureDedupeAndRepeat2qs(t *testing.T) {
 	now := base
 	runs, notices, retained := []string{}, []string{}, []string{}
@@ -80,7 +86,7 @@ func TestTickMissedSilentFailureDedupeAndRepeat2qs(t *testing.T) {
 		runs = append(runs, j.Name)
 		switch j.Prompt {
 		case "quiet":
-			return Result{Answer: " [SILENT]\n"}
+			return Result{Answer: "Nothing new", Quiet: true}
 		case "bad":
 			return Result{Failed: true, Failure: "same failure", Answer: "[SILENT]"}
 		default:

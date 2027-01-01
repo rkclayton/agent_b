@@ -464,7 +464,7 @@ func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 	var requests atomic.Int32
 	var fixture atomic.Pointer[scheduledRuns]
 	modelInputs := make(chan string, 1)
-	answers := []string{"First answer", "[SILENT]", "Third answer", "After restart"}
+	answers := []string{"First answer", "Quiet report", "[SILENT]", "After restart"}
 	for len(answers) < 51 {
 		answers = append(answers, fmt.Sprintf("Later answer %d", len(answers)+1))
 	}
@@ -521,7 +521,15 @@ func TestScheduledJobShowsOnlyItsAsk327(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	manager := cron.New(root, func() time.Time { return now }, runs.run)
+	manager := cron.New(root, func() time.Time { return now }, func(ctx context.Context, j cron.Job) cron.Result {
+		result := runs.run(ctx, j)
+		if result.Silent() {
+			t.Error("answer text suppressed delivery")
+		}
+		// Simulate the structured quiet result at the legacy runner boundary.
+		result.Quiet = requests.Load() == 2
+		return result
+	})
 	manager.SetHooks(nil, runs.finish)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()

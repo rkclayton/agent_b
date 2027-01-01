@@ -96,7 +96,7 @@ html[data-chat-list-wrap="true"] .chat-list-folder > summary { height:calc(var(-
 html[data-chat-list-wrap="true"] .chat-list-row .chat-list-name { height:100%; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; white-space:normal; }
 html[data-chat-list-wrap="true"] .chat-list-row .chat-list-more { height:100%; }
 /* The glow ends at 26px. Keep the icon in the remaining title padding. */
-.chat-list-title > .agent-robot { margin-inline:30px -30px; }
+.chat-list-title > .chat-live-robot.permission-contained { margin-inline:30px -30px; }
 .chat-list .chat-list-working { order:-1; display:inline-flex; gap:2.5px; align-items:center; flex:none; inline-size:26px; margin-inline-end:-26px; justify-content:center; pointer-events:none; color:var(--signal); }
 .chat-list .chat-list-working i {
   position:relative; width:5px; min-width:0; aspect-ratio:1;

@@ -159,6 +159,10 @@ func stopBrowser(statePath, profile string, state browserState, kept ...bool) {
 // called: started with "browser watch …" it would run every test again (item 3ce).
 var startsHelpers = true
 
+// keptBrowserHandshakeTimeout is how long one instance may stay silent on its pipe before it
+// counts as not answering; the never-answers test shortens it, the product keeps 30 s.
+var keptBrowserHandshakeTimeout = 30 * time.Second
+
 func browserPaths(cwd string) (string, string) {
 	hash := sha256.Sum256([]byte(strings.ToLower(filepath.Clean(cwd))))
 	root := filepath.Join(os.TempDir(), "agentb-browser", hex.EncodeToString(hash[:8]))
@@ -203,7 +207,7 @@ func startKeptBrowser(statePath, profile, cwd string) (browserState, *browserPip
 	// once. A browser that exits, reports a class or answers never restarts, so a
 	// genuinely broken one still fails here on its first attempt.
 	for attempt := 1; ; attempt++ {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), keptBrowserHandshakeTimeout)
 		_, err := pipe.call(ctx, "", "Browser.getVersion", nil)
 		cancel()
 		if err == nil {
@@ -410,7 +414,9 @@ func readBrowserState(path string) (browserState, error) {
 	return state, err
 }
 
-func findEdge() (string, error) { return hostplatform.FindBrowser() }
+// findEdge is a variable so the never-answers test can inject its own silent browser; the
+// product value is unchanged.
+var findEdge = func() (string, error) { return hostplatform.FindBrowser() }
 
 func browserPageURL(ctx context.Context, port int) (string, error) {
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/json/list", port), nil)

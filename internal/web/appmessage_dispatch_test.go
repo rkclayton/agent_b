@@ -30,6 +30,7 @@ import (
 	"harness/internal/llm"
 	"harness/internal/projection"
 	"harness/internal/session"
+	"harness/internal/testdelivery"
 	"harness/internal/tools"
 )
 
@@ -1434,7 +1435,7 @@ func TestProductPhoneCasesMatchVectors(t *testing.T) {
 
 	workspace, exchange := t.TempDir(), t.TempDir()
 	cfg.Deliver.Mode, cfg.Deliver.ExchangeFolder = config.DeliverModeFolder, exchange
-	manager := delivery.New(server.bus, func() config.Config { return cfg })
+	manager := delivery.New(server.bus, testdelivery.Guard(t, func() config.Config { return cfg }))
 	if err := os.WriteFile(filepath.Join(workspace, "fixture.txt"), []byte("fixture\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

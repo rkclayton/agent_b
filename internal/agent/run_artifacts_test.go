@@ -15,6 +15,7 @@ import (
 	"harness/internal/delivery"
 	"harness/internal/events"
 	"harness/internal/session"
+	"harness/internal/testdelivery"
 	"harness/internal/tools"
 )
 
@@ -236,7 +237,7 @@ $bitmap.Dispose()`
 		t.Fatalf("raster metadata: %v", raster.Metadata)
 	}
 	created := files[0].(map[string]any)
-	result := delivery.New(nil, func() config.Config { return cfg }).Deliver(item, "raster-run", []delivery.Source{{Path: "render.png", Bytes: created["bytes"].(int64)}})
+	result := delivery.New(nil, testdelivery.Guard(t, func() config.Config { return cfg })).Deliver(item, "raster-run", []delivery.Source{{Path: "render.png", Bytes: created["bytes"].(int64)}})
 	if len(result.Items) != 1 || result.Items[0].SourcePath != "render.png" || result.Items[0].Status != "copied" {
 		t.Fatalf("delivery=%+v", result)
 	}

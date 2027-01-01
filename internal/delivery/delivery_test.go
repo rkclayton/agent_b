@@ -8,6 +8,7 @@ import (
 	"harness/internal/config"
 	"harness/internal/events"
 	"harness/internal/session"
+	"harness/internal/testdelivery"
 )
 
 func TestExchangeCopyCollisionAndSHA256Dedupe(t *testing.T) {
@@ -33,7 +34,7 @@ func TestExchangeCopyCollisionAndSHA256Dedupe(t *testing.T) {
 	bus := events.NewBus()
 	stream, unsubscribe := bus.Subscribe()
 	defer unsubscribe()
-	manager := New(bus, func() config.Config { return cfg })
+	manager := New(bus, testdelivery.Guard(t, func() config.Config { return cfg }))
 	s := &session.Session{ID: "main", Workspace: workspace}
 
 	first := manager.Deliver(s, "r1", []Source{{Path: "reports/final.txt", Bytes: 10}})
@@ -71,7 +72,7 @@ func TestNoFilesProducesNoDeliveryEventOrExchangeFolder(t *testing.T) {
 			bus := events.NewBus()
 			stream, unsubscribe := bus.Subscribe()
 			defer unsubscribe()
-			result := New(bus, func() config.Config { return cfg }).Deliver(&session.Session{ID: "main", Workspace: workspace}, "r1", nil)
+			result := New(bus, testdelivery.Guard(t, func() config.Config { return cfg })).Deliver(&session.Session{ID: "main", Workspace: workspace}, "r1", nil)
 			if result.Mode != mode || len(result.Items) != 0 {
 				t.Fatalf("result=%+v", result)
 			}
@@ -96,7 +97,7 @@ func TestFileConfiguredFolderOnlyModeStillCopies2k2(t *testing.T) {
 	cfg := config.Defaults(workspace)
 	cfg.Deliver.Mode = config.DeliverModeFolder
 	cfg.Deliver.ExchangeFolder = exchange
-	result := New(nil, func() config.Config { return cfg }).Deliver(&session.Session{ID: "main", Workspace: workspace}, "r1", []Source{{Path: "result.txt"}})
+	result := New(nil, testdelivery.Guard(t, func() config.Config { return cfg })).Deliver(&session.Session{ID: "main", Workspace: workspace}, "r1", []Source{{Path: "result.txt"}})
 	if result.Mode != config.DeliverModeFolder || len(result.Items) != 1 || result.Items[0].Status != "copied" {
 		t.Fatalf("folder-only delivery=%+v", result)
 	}

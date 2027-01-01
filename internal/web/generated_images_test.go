@@ -25,6 +25,7 @@ import (
 	"harness/internal/events"
 	"harness/internal/projection"
 	"harness/internal/session"
+	"harness/internal/testdelivery"
 	"harness/internal/tools"
 )
 
@@ -65,7 +66,7 @@ func TestPhoneImageOutputSurvivesReopenAndUsesDirectChunks37d(t *testing.T) {
 				t.Fatal(err)
 			}
 			runner := agent.NewRunner(server.bus, tools.New(imageTool), prompt, server.Connection, server.ConfigSnapshot)
-			manager := delivery.New(server.bus, server.ConfigSnapshot)
+			manager := delivery.New(server.bus, testdelivery.Guard(t, server.ConfigSnapshot))
 			runner.SetDeliverer(func(chat *session.Session, run string, sources []delivery.Source) delivery.Result {
 				return manager.Deliver(chat, run, sources)
 			})

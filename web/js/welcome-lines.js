@@ -158,7 +158,7 @@ const word = [
 export function welcomeMark(doc) {
   const ns = "http://www.w3.org/2000/svg";
   const svg = doc.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "-6 0 231 70"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "chat-welcome-mark");
+  svg.setAttribute("viewBox", "-6 0 224 70"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("class", "chat-welcome-mark");
   for (const [x, d] of word) {
     const letter = doc.createElementNS(ns, "path");
     letter.setAttribute("d", d); letter.setAttribute("transform", `translate(${x})`);
@@ -169,7 +169,7 @@ export function welcomeMark(doc) {
   for (const [id, className] of [["capital-b", "chat-welcome-letter"], ["underscore", "chat-welcome-signal"]]) {
     const part = doc.createElementNS(ns, "use");
     part.setAttribute("href", "/static/assets/mark.svg#" + id);
-    part.setAttribute("transform", "translate(190 12) scale(" + 40 / 13 + ") translate(-6 -4)");
+    part.setAttribute("transform", "translate(180 12) scale(" + 40 / 13 + ") translate(-6 -4)");
     part.setAttribute("class", className);
     svg.append(part);
   }

@@ -48,6 +48,7 @@ function about() {
   const waiting = update.installing || (update.step && !update.error);
   const checkFailed = update.error && !update.available && !outcome;
   const installFailed = outcome?.ok === false || (update.error && !checkFailed);
+  const failure = installFailed ? "Update failed" : "";
   const fraction = update.total > 0 ? " " + Math.floor((update.processed || 0) * 100 / update.total) + "%" : "";
   const progress = {
     downloading: "Downloading" + fraction,
@@ -56,14 +57,17 @@ function about() {
   };
   const status = waiting ? progress[update.step] || "Installing"
     : outcome?.running ? "Restart agent_b to finish"
-    : installFailed ? "Update failed"
+    : failure ? failure
     : outcome?.ok ? "Updated to " + outcome.version
     : update.available ? update.version + (runInSession() ? ", waits for the run to end" : " available")
     : update.enabled === false ? "Checks are off"
     : checkFailed ? "—" : update.checked_at ? "Up to date" : "Not checked yet";
   const detail = waiting ? "" : outcome?.running || (installFailed && (update.error || outcome?.error));
+  const retryDescription = update.available && update.error
+    ? `aria-description="${attrOf(`${update.version} available · update failed · ${update.error}`)}"`
+    : "";
   const installAction = update.available
-    ? `<button type="button" data-action="install-update" ${update.installing ? "disabled" : ""}>Update</button>`
+    ? `<button type="button" data-action="install-update" ${retryDescription} ${update.installing ? "disabled" : ""}>Update</button>`
     : "";
   const checked = update.checked_at ? new Date(update.checked_at).toLocaleString([], {
     year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",

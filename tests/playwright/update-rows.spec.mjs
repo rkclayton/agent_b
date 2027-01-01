@@ -44,6 +44,7 @@ test("About keeps updates on one line and complete reasons below", async ({ brow
         expect(await group.innerText()).toContain(status);
         expect(await group.innerText()).not.toMatch(/ZZZ|migration-note|private-folder|releases behind|:57/);
         await expect(group.locator('[data-action="install-update"]')).toHaveCount(state.available ? 1 : 0);
+        if (name === "failed") await expect(group.locator('[data-action="install-update"]')).toHaveAccessibleDescription(version + " available · update failed · " + reason);
         const problems = await group.evaluate(group => {
           const errors = [];
           for (const row of [...group.querySelectorAll(".setting-row")].slice(-2)) {

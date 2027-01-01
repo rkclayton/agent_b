@@ -569,6 +569,34 @@ func (c *BrokerClient) accountState(ctx context.Context) (accountView, error) {
 	return view, nil
 }
 
+// Account approval follows verified pairing and binds the exact two keys.
+func (c *BrokerClient) approveScannedPhone(ctx context.Context, p broker.Pairing) error {
+	c.account.Lock()
+	defer c.account.Unlock()
+	view, err := c.accountState(ctx)
+	if err != nil || view.DeviceState != "approved" {
+		return err
+	}
+	for _, d := range view.Devices {
+		if !mobileAccountDevice(d) || d.Identity.ID != hex.EncodeToString(p.DeviceKeyID) {
+			continue
+		}
+		if d.Identity.Signing != base64.RawURLEncoding.EncodeToString(p.DeviceSigning) || d.Identity.Agreement != base64.RawURLEncoding.EncodeToString(p.DeviceAgreement) {
+			return errors.New("account phone keys differ")
+		}
+		c.mu.Lock()
+		if c.pairing != nil && bytes.Equal(c.pairing.PairingID, p.PairingID) && d.Name != "" {
+			c.device = d.Name
+		}
+		c.mu.Unlock()
+		if d.Approved != "" {
+			return nil
+		}
+		return c.accountRequest(ctx, http.MethodPost, accountPath+"/devices/"+d.Identity.ID+"/decision", map[string]bool{"approve": true}, nil, true)
+	}
+	return nil
+}
+
 // reconcileAccountPairing ends a pairing whose phone left the account and, with
 // autoLink, offers one to an approved phone.
 func (c *BrokerClient) reconcileAccountPairing(ctx context.Context, view *accountView, autoLink bool) {

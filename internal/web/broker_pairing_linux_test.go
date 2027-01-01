@@ -35,11 +35,9 @@ func TestLinuxPairingQRAndKeySurviveRestart361(t *testing.T) {
 		switch frame.Type {
 		case broker.FramePairBegin:
 			transport.incoming <- encodedFrame(t, broker.FramePairWaiting, map[string]string{"expires_at": time.Now().Add(time.Minute).UTC().Format(time.RFC3339)})
-			transport.incoming <- encodedFrame(t, broker.FramePairPeer, map[string]string{
-				"pairing_id": id, "peer_key_id": hex.EncodeToString(phone.KeyID()),
-				"peer_ed25519_public": base64.RawURLEncoding.EncodeToString(phone.SigningPublic()),
-				"peer_x25519_public":  base64.RawURLEncoding.EncodeToString(phone.AgreementPublic()),
-			})
+
+		case broker.FramePairProof:
+			transport.incoming <- encodedFrame(t, broker.FrameError, map[string]any{"code": "scan_proof", "detail": "proof_unexpected", "fatal": false})
 		case broker.FramePairConfirm:
 			transport.incoming <- encodedFrame(t, broker.FramePairComplete, map[string]string{"pairing_id": id})
 		}
@@ -48,17 +46,6 @@ func TestLinuxPairingQRAndKeySurviveRestart361(t *testing.T) {
 	server.broker = client
 	if _, err := client.BeginPairing(); err != nil {
 		t.Fatal(err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		offer, _ := client.PairingOffer()
-		if offer.Fingerprint != "" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("phone fingerprint never appeared")
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 	page := httptest.NewRecorder()
 	server.brokerStatus(page, httptest.NewRequest(http.MethodGet, "/api/broker", nil))
@@ -70,6 +57,13 @@ func TestLinuxPairingQRAndKeySurviveRestart361(t *testing.T) {
 	if err != nil || code != view.Offer.Code || !bytes.Equal(public, client.IdentityKey()) {
 		t.Fatal("QR did not contain the active pairing link")
 	}
+	transport.incoming <- encodedFrame(t, broker.FramePairPeer, map[string]string{
+		"pairing_id": id, "peer_key_id": hex.EncodeToString(phone.KeyID()),
+		"peer_ed25519_public": base64.RawURLEncoding.EncodeToString(phone.SigningPublic()),
+		"peer_x25519_public":  base64.RawURLEncoding.EncodeToString(phone.AgreementPublic()),
+	})
+	shownOffer(t, client)
+	deadline := time.Now().Add(5 * time.Second)
 	if offer, _ := client.PairingOffer(); !client.ConfirmPairing(offer.PairingID) {
 		t.Fatal("the shown offer was not confirmed")
 	}

@@ -69,6 +69,7 @@ const (
 	FramePairPeer       = broker.FramePairPeer
 	FramePairConfirm    = broker.FramePairConfirm
 	FramePairComplete   = broker.FramePairComplete
+	FramePairProof      = broker.FramePairProof
 	FramePushRegister   = broker.FramePushRegister
 	FrameSessionInit    = broker.FrameSessionInit
 	FrameSessionResp    = broker.FrameSessionResp

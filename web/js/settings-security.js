@@ -224,7 +224,7 @@ function brokerRows(context) {
 	].filter(Boolean).join(" · ");
 	const pairingLogHref = status.log_path ? encodeURI(`file:///${status.log_path.replaceAll("\\", "/")}`) : "";
 	const paired = status.paired_device
-		? `${html(status.paired_device)}<button type="button" data-action="broker-revoke" data-confirm="the paired phone">Unpair</button>`
+		? `<span>Paired with ${html(status.paired_device)}</span> <button type="button" data-action="broker-revoke" data-confirm="the paired phone">Remove</button>`
 		: "none paired";
 	const lanLabel = {
 		on: "On",
@@ -239,21 +239,21 @@ function brokerRows(context) {
 	}[status.lan];
 	return patternGroup("Paired phone",`
 	${row("Connection", `<span class="account-status"><span class="lamp ${lamp}"></span>${html(state)}${route ? ` · ${html(route)}` : ""}${status.broker_build ? ` · build ${html(status.broker_build)}` : ""}${connectionEvidence ? `<small>${connectionEvidence}</small>` : ""}</span>`)}
-	${offer.code ? row("Pairing",
-		// THE QR IS THE PAIRING DISPLAY. "this code is waaay too long its
-		// insane" — the code is unchanged, because its length is its margin and three
-		// repositories agree on it; what changed is that he never types it. The code
-		// stays beneath in small plain text for a phone with no camera.
-		// the square stays until the phone pairs or he presses Cancel, and
-		// a code the broker expires is replaced under it without a blank moment. Cancel
-		// is this row's own button, reading differently while a pairing is under way.
-		`<span class="pairing-offer"><span>agent_b for <a href="https://play.google.com/apps/testing/app.agentb.android" target="_blank" rel="noopener noreferrer">Android</a> or iPhone</span>${status.replaces ? "<span>Free plan: pairing a new phone replaces the paired one.</span>" : ""}${offer.qr ? `<img class="pairing-qr" src="${attr(offer.qr)}" width="220" height="220" alt="Pairing QR code">` : ""}<span class="account-status mono pairing-code">${html(offer.code)}</span><button type="button" data-action="broker-cancel">Cancel</button></span>`) : ""}
-	${status.pairing_ended ? row("Last try", `<span class="account-status">${html(status.pairing_ended)}</span>`) : ""}
-	${offer.fingerprint ? row("Fingerprint", `<span class="account-status mono">${html(offer.fingerprint)}</span>${offer.confirmed ? '<span class="account-status">Waiting for the phone</span>' : `<button type="button" data-action="broker-confirm" data-id="${attr(offer.pairing_id)}">They match</button>`}`) : ""}
+	${offer.code ? row("Pairing", `<span class="pairing-offer">
+    ${status.replaces ? "<span>Free plan: pairing a new phone replaces the paired one.</span>" : ""}
+    ${offer.confirmed ? "<span>Waiting for the phone</span>" : offer.fingerprint ?
+      `<span>Check that both screens show the same fingerprint.</span>
+       <strong class="pairing-number mono">${html(offer.fingerprint)}</strong>
+       <button type="button" data-action="broker-confirm" data-id="${attr(offer.pairing_id)}">They match</button>` :
+      `<span>Scan with agent_b for <a href="https://play.google.com/apps/testing/app.agentb.android" target="_blank" rel="noopener noreferrer">Android</a> or iPhone.</span>
+       ${offer.qr ? `<a href="${attr(offer.link || "#")}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer"><img class="pairing-qr" src="${attr(offer.qr)}" width="220" height="220" alt="Pairing QR code"></a>` : ""}
+       <span class="account-status mono pairing-code">${html(offer.code)}</span>`}
+    <button type="button" data-action="broker-cancel">Cancel</button></span>`) : ""}
+  ${status.pairing_ended ? row("Last try", `<span class="account-status">${html(status.pairing_ended)}</span>`) : ""}
 	${row("Device", `<span class="account-status">${paired}</span>`)}
 	${lanLabel ? row("Local network", `<span class="account-status">${lanLabel}</span>${status.lan === "blocked" || status.lan_upgrade ? '<button type="button" data-action="broker-lan-allow">Allow</button>' : ""}`) : ""}
 	${status.log_path ? `<details class="account-status pairing-log"><summary>Pairing log</summary><a href="${attr(pairingLogHref)}">Open pairing log</a> · ${html(status.log_path)}</details>` : ""}
-	${pocketRows(context)}${phoneAccessRows(context)}${feedback(brokerMessage, brokerAlarm)}`, offer.code ? "" : '<button type="button" data-action="broker-pair">Pair a phone</button>');
+	${pocketRows(context)}${phoneAccessRows(context)}${feedback(brokerMessage, brokerAlarm)}`, offer.code ? "" : `<button type="button" data-action="broker-pair">${status.codeHidden ? "Show code" : "Pair a phone"}</button>`);
 }
 
 function pocketRows(context) {

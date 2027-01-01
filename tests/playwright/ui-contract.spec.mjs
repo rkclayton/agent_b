@@ -225,7 +225,9 @@ test("the phone's route and the local network permission are shown 3ct", async (
     await expect(page.getByText("Blocked by Windows")).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("phone-blocked.png") });
     await page.getByRole("button", { name: "Allow", exact: true }).click();
-    await expect(page.getByText("the phone can connect on the local network")).toBeVisible();
+    await expect(page.locator(".setting-row").filter({ hasText: "Local network" }).getByText("On", { exact: true })).toBeVisible();
+    await expect(page.getByText("Phone connected · lan", { exact: true })).toBeVisible();
+    await expect(page.locator("[data-action=broker-lan-allow]")).toHaveCount(0);
     await expect(page.getByText("Blocked by Windows")).toHaveCount(0);
     expect(actions).toEqual(["lan-allow"]);
     await page.screenshot({ path: testInfo.outputPath("phone-on.png") });
@@ -235,12 +237,13 @@ test("the phone's route and the local network permission are shown 3ct", async (
 test("the pairing card asks once, waits for the phone and says why a try ended 3dg", async ({ browser }, testInfo) => {
   test.setTimeout(120_000);
   const sent = [], qr = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Crect width='220' height='220' fill='white'/%3E%3C/svg%3E";
-  const fresh = { code: "ABCD-EFGH-JKMN", qr, complete: false }, shown = { ...fresh, fingerprint: "11111 22222 33333 44444", pairing_id: "000102030405060708090a0b0c0d0e0f" };
+  const fresh = { code: "ABCD-EFGH-JKMN", qr, complete: false }, shown = { ...fresh, fingerprint: "1111 2222 3333 4444 5555 6666 7777 8888 9999 ABCD", pairing_id: "000102030405060708090a0b0c0d0e0f" };
   let status = { state: "not paired" };
   const fixture = await thinkingFixture(browser, 1280, (path, request) => {
     if (path === "/api/broker/status") return status;
     if (path === "/api/broker") {
       const body = request.postDataJSON(); sent.push(body);
+      if (body.action === "hide") { status = {state:"not paired"}; return {ok:true}; }
       status = body.action === "pair" ? { state: "not paired", offer: shown } : { ...status, offer: { ...shown, confirmed: true } };
       return body.action === "confirm" ? { ok: true, confirmed: true } : shown;
     }
@@ -250,9 +253,14 @@ test("the pairing card asks once, waits for the phone and says why a try ended 3
     const { page } = fixture;
     const shot = async (name) => { for (const width of [304, 1280]) { await page.setViewportSize({ width, height: 860 }); await page.screenshot({ path: testInfo.outputPath(`${name}-${width}.png`) }); } };
     await page.evaluate(() => document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "phone" } })));
+    await page.setViewportSize({ width: 900, height: 700 });
     await page.getByRole("button", { name: "Pair a phone", exact: true }).click();
     const match = page.getByRole("button", { name: "They match", exact: true });
-    await expect(match).toBeVisible();
+    await expect(match).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText(shown.fingerprint, { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(".pairing-qr")).toHaveCount(0);
+    expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#settings-page .settings-content"))).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath("compare-900.png") });
     await shot("fingerprints");
     await match.click();
     await expect(page.getByText("Waiting for the phone", { exact: true })).toBeVisible();
@@ -263,7 +271,7 @@ test("the pairing card asks once, waits for the phone and says why a try ended 3
       ["connection", "The connection ended before the phone was paired. Try again."], ["refused", "The phone could not be paired. Try again."]]) {
       status = { state: "not paired", last_error: "raw words for the record", pairing_ended: words, offer: fresh };
       await expect(page.getByText(words, { exact: true })).toBeVisible({ timeout: 5000 });
-      await expect(page.getByText("11111 22222 33333 44444")).toHaveCount(0);
+      await expect(page.getByText(shown.fingerprint)).toHaveCount(0);
       await expect(page.getByText("raw words for the record")).toHaveCount(0);
       await shot(name);
     }
@@ -271,6 +279,20 @@ test("the pairing card asks once, waits for the phone and says why a try ended 3
     await expect(page.getByText(status.pairing_ended, { exact: true })).toBeVisible({ timeout: 5000 });
     await expect(page.getByRole("button", { name: "Pair a phone", exact: true })).toBeVisible();
     await shot("plan-limit");
+    const link = "https://agentb.app/pair#c=fixture&k=fixture&s=fixture";
+    status = { state: "not paired", offer: { ...fresh, link } };
+    await page.setViewportSize({ width: 900, height: 700 });
+    await expect(page.locator("a:has(.pairing-qr)")).toHaveAttribute("href", link);
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await expect.poll(() => sent.at(-1)).toEqual({ action: "hide" });
+    await expect(page.locator(".pairing-qr")).toHaveCount(0);
+    await expect(page.getByRole("button", {name:"Show code"})).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath("hidden.png")});
+    status = { state: "phone connected", paired_device: "Alex’s phone" };
+    await expect(page.getByText("Paired with Alex’s phone", {exact:true})).toBeVisible();
+    await expect(page.locator("[data-action=broker-revoke]")).toHaveText("Remove");
+    expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, "#settings-page .settings-content"))).toEqual([]);
+    await page.screenshot({path:testInfo.outputPath("paired.png")});
   } finally { await fixture.context.close(); }
 });
 

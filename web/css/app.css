@@ -2772,7 +2772,18 @@ option[data-setting-face] { min-height: 26px; }
  whole at the smallest window allows (a 304 px client). It is drawn on white
  because a QR reader needs the quiet zone and the contrast the format assumes; this is
  the one white rectangle in the product and it is white for a machine, not a person. */
-.pairing-offer { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
+@container (min-width: 621px) {
+  .settings-content .settings-pattern-card > .setting-row:has(.pairing-offer, [data-action="broker-revoke"]) {
+    grid-template-columns: max-content minmax(0, 1fr);
+    align-items: start;
+  }
+  .settings-pattern-card > .setting-row:has(.pairing-offer, [data-action="broker-revoke"]) > div { justify-content: flex-start; }
+  .pairing-offer:has(.pairing-qr) { display: grid; grid-template-columns: min(220px, 52vh) minmax(0, 1fr); column-gap: 16px; align-content: center; justify-items: start; }
+  .pairing-offer > a:has(.pairing-qr) { grid-column: 1; grid-row: 1 / span 5; }
+}
+.pairing-offer > a { max-width: 100%; }
+.pairing-number { font-size: 1.4em; overflow-wrap: anywhere; max-width: 30ch; line-height: 1.4; }
+.pairing-offer { min-width: 0; max-width: 100%; display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
 .pairing-qr {
   /* Sized to the cell it is in rather than to the viewport, so the narrowest window the
      frame allows shows it whole instead of clipping it. The encoder already draws the

@@ -83,7 +83,8 @@ type BrokerClient struct {
 	notifyMu       sync.Mutex
 	// the pairing runs until it succeeds or the operator cancels. cancel is
 	// closed by CancelPairing and is the only thing besides success that ends it.
-	cancel chan struct{}
+	cancel     chan struct{}
+	hiddenCode chan struct{}
 	// the server whose handlers answer the phone, and the paired session's stop.
 	server        *Server
 	stopSession   context.CancelFunc
@@ -445,6 +446,8 @@ func pairingFrameName(kind byte) string {
 		return "PAIR_WAITING"
 	case broker.FramePairPeer:
 		return "PAIR_PEER"
+	case broker.FramePairProof:
+		return "PAIR_PROOF"
 	case broker.FramePairConfirm:
 		return "PAIR_CONFIRM"
 	case broker.FramePairComplete:
@@ -541,6 +544,11 @@ func (c *BrokerClient) PairingOffer() (broker.PairingOffer, bool) {
 // The first offer is returned synchronously, so the page has something to draw at once.
 func (c *BrokerClient) BeginPairing() (broker.PairingOffer, error) {
 	c.mu.Lock()
+	if c.cancel != nil && c.cancel == c.hiddenCode && c.offer == nil {
+		close(c.cancel)
+		c.cancel = nil
+	}
+	c.hiddenCode = nil
 	if c.cancel != nil {
 		select {
 		case <-c.cancel:
@@ -557,7 +565,9 @@ func (c *BrokerClient) BeginPairing() (broker.PairingOffer, error) {
 	if err != nil {
 		c.recordPairing("outcome " + refusalText(err))
 		c.mu.Lock()
-		c.offer, c.cancel = nil, nil
+		if c.cancel == cancel {
+			c.offer, c.cancel = nil, nil
+		}
 		c.mu.Unlock()
 		return broker.PairingOffer{}, err
 	}
@@ -584,7 +594,16 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 	c.mu.Lock()
 	// REPLACED IN PLACE: the new offer is written over the old one, so there is never a
 	// moment when the page would find nothing to draw.
-	c.offer = &broker.PairingOffer{Code: code}
+	if c.cancel != cancel || c.hiddenCode == cancel {
+		if c.cancel == cancel {
+			c.cancel = nil
+		}
+		c.mu.Unlock()
+		_ = transport.Close(1000, "cancelled")
+		return broker.PairingOffer{}, context.Canceled
+	}
+	scan := broker.NewScanSecret()
+	c.offer = &broker.PairingOffer{Code: code, Scan: scan}
 	c.step = nil
 	published := *c.offer
 	c.mu.Unlock()
@@ -598,7 +617,7 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 			ended := false
 			for {
 				message, receiveErr := transport.Receive(context.Background())
-				if frame, err := broker.Decode(message); !ended && (receiveErr != nil || err == nil && frame.Type == broker.FrameError) {
+				if frame, err := broker.Decode(message); !ended && (receiveErr != nil || err == nil && frame.Type == broker.FrameError && !broker.IsLegacyScan(frame)) {
 					ended = true
 					close(over)
 				}
@@ -655,7 +674,7 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 		}
 		var shown broker.PairingOffer
 		var refused error
-		pairing, pairErr := broker.BeginPairing(pairingTraceTransport{Transport: transport, record: c.recordPairing}, c.identity, code, receive, func(offer broker.PairingOffer) bool {
+		pairing, pairErr := broker.BeginScanPairing(pairingTraceTransport{Transport: transport, record: c.recordPairing}, c.identity, code, scan, receive, func(offer broker.PairingOffer) bool {
 			if shown.PairingID != "" {
 				return false // one code, one phone
 			}
@@ -667,6 +686,14 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 				c.mu.Unlock()
 				return false
 			default:
+			}
+			if offer.ScanVerified {
+				offer.Confirmed = true
+				c.offer, c.step, c.ended = &offer, nil, ""
+				c.mu.Unlock()
+				refused = c.askTicket(offer.DeviceKeyID)
+				close(confirmed)
+				return refused == nil
 			}
 			c.offer, c.step, c.ended = &offer, step, ""
 			c.mu.Unlock()
@@ -751,8 +778,38 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 			c.mu.Unlock()
 			c.recordPairing("outcome paired")
 			c.startSession(pairing)
+			if shown.ScanVerified {
+				if err := c.approveScannedPhone(context.Background(), pairing); err != nil {
+					c.recordPairing("account approval failed")
+					c.mu.Lock()
+					if c.pairing != nil && bytes.Equal(c.pairing.PairingID, pairing.PairingID) {
+						c.ended = "Phone paired. Account approval failed. Check your account."
+					}
+					c.mu.Unlock()
+				}
+			}
 			return
 		}
+		if errors.Is(pairErr, broker.ErrScanProof) {
+			c.mu.Lock()
+			if c.cancel == cancel {
+				c.offer, c.cancel, c.step = nil, nil, nil
+				c.ended = "Scan verification failed. Pair the phone again."
+			}
+			c.mu.Unlock()
+			c.recordPairing("outcome refused: scan proof failed")
+			return
+		}
+		c.mu.Lock()
+		if c.hiddenCode == cancel {
+			if c.cancel == cancel {
+				c.cancel, c.offer, c.step = nil, nil, nil
+			}
+			c.mu.Unlock()
+			c.recordPairing("hidden code ended")
+			return
+		}
+		c.mu.Unlock()
 		outcome := refusalText(pairErr)
 		word, text := pairingEnd(pairErr, shown)
 		c.recordPairing("outcome " + outcome + " reason=" + word)
@@ -799,6 +856,19 @@ func (c *BrokerClient) beginOnce(cancel chan struct{}) (broker.PairingOffer, err
 	}()
 
 	return published, nil
+}
+
+// A tap opens another app. Hide the QR and suppress renewal, but let
+// that app finish the exchange before the broker's original expiry.
+func (c *BrokerClient) hideCode() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.cancel != nil && c.offer != nil {
+		c.hiddenCode = c.cancel
+		if c.offer.Scan != nil {
+			c.offer = nil
+		}
+	}
 }
 
 // CancelPairing is the operator taking the square away. it and success are

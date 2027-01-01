@@ -690,33 +690,35 @@ func TestDeviceDeliveryEnds2y7(t *testing.T) {
 // PEER goes only to an endpoint that sent PEER_QUERY, on the other's AUTH and close; and
 // pairing is v0's PAIR_BEGIN, PAIR_WAITING, PAIR_PEER, PAIR_CONFIRM, PAIR_COMPLETE.
 type standInBroker struct {
-	deadline   time.Duration
-	expiry     time.Duration
-	address    string
-	mu         sync.Mutex
-	wg         sync.WaitGroup         // every goroutine the stand-in spawns: the expiry ticker and each connection handler
-	done       chan struct{}          // closed by cleanup; inject functions select on it to unblock at test end
-	ends       map[string]*standInEnd // by HELLO role
-	subscribed map[string]bool
-	sessionUp  bool
-	intents    map[string]*standInIntent // undelivered, by message id
-	pairing    map[string]*standInPair   // by role, while pairing
-	pairingID  string
-	forwarded  map[string]time.Time // ciphertext sent to the agent, by message id
-	frames     map[string]int       // "<role> 0x<type>" for every frame a client sent
-	sent       map[string]int       // "<role> 0x<type>" for every frame the stand-in sent
-	inject     func(role string, frame Frame)
-	swallow    string          // a role whose CIPHERTEXT the broker loses without a word
-	lose       map[string]bool // "<role> 0x<type>": the next such frame is lost (item 2wr)
-	worstAck   time.Duration
-	acks       int
-	holds      int
-	closes     []string
-	events     []string      // the device's event lines
-	registers  []string      // "<role> <raw payload>" for each PUSH_REGISTER (item 2ww)
-	refusePush bool          // answer a device's PUSH_REGISTER with a nonfatal ERROR
-	ackHold    chan struct{} // past ackPass agent ACKs, the rest wait until it is closed
-	ackPass    int
+	deadline    time.Duration
+	expiry      time.Duration
+	address     string
+	mu          sync.Mutex
+	wg          sync.WaitGroup         // every goroutine the stand-in spawns: the expiry ticker and each connection handler
+	done        chan struct{}          // closed by cleanup; inject functions select on it to unblock at test end
+	ends        map[string]*standInEnd // by HELLO role
+	subscribed  map[string]bool
+	sessionUp   bool
+	intents     map[string]*standInIntent // undelivered, by message id
+	swapRole    string
+	observePair func(Frame)
+	pairing     map[string]*standInPair // by role, while pairing
+	pairingID   string
+	forwarded   map[string]time.Time // ciphertext sent to the agent, by message id
+	frames      map[string]int       // "<role> 0x<type>" for every frame a client sent
+	sent        map[string]int       // "<role> 0x<type>" for every frame the stand-in sent
+	inject      func(role string, frame Frame)
+	swallow     string          // a role whose CIPHERTEXT the broker loses without a word
+	lose        map[string]bool // "<role> 0x<type>": the next such frame is lost (item 2wr)
+	worstAck    time.Duration
+	acks        int
+	holds       int
+	closes      []string
+	events      []string      // the device's event lines
+	registers   []string      // "<role> <raw payload>" for each PUSH_REGISTER (item 2ww)
+	refusePush  bool          // answer a device's PUSH_REGISTER with a nonfatal ERROR
+	ackHold     chan struct{} // past ackPass agent ACKs, the rest wait until it is closed
+	ackPass     int
 }
 
 type standInEnd struct {
@@ -904,8 +906,27 @@ func (b *standInBroker) presence(role string, connected bool) {
 }
 
 func (b *standInBroker) pair(end *standInEnd, frame Frame) {
+	b.mu.Lock()
+	observe := b.observePair
+	b.mu.Unlock()
+	if observe != nil {
+		observe(frame)
+	}
+	if frame.Type == FramePairProof {
+		b.mu.Lock()
+		target := b.pairing["agent"].end
+		if target == end {
+			target = b.pairing["device"].end
+		}
+		b.mu.Unlock()
+		var payload map[string]string
+		_ = DecodeInto(frame.Payload, &payload)
+		b.send("pairing", target, FramePairProof, payload)
+		return
+	}
 	if frame.Type == FramePairBegin {
 		var begin struct {
+			Proof     string `json:"proof,omitempty"`
 			Role      string `json:"role"`
 			Signing   string `json:"ed25519_public"`
 			Agreement string `json:"x25519_public"`
@@ -914,6 +935,9 @@ func (b *standInBroker) pair(end *standInEnd, frame Frame) {
 		}
 		_ = DecodeInto(frame.Payload, &begin)
 		b.mu.Lock()
+		if begin.Role == b.swapRole {
+			begin.Agreement = base64.RawURLEncoding.EncodeToString(make([]byte, 32))
+		}
 		b.pairing[begin.Role] = &standInPair{end: end, signing: begin.Signing, agreement: begin.Agreement}
 		agent, device := b.pairing["agent"], b.pairing["device"]
 		b.mu.Unlock()
@@ -950,6 +974,9 @@ func (b *standInBroker) pair(end *standInEnd, frame Frame) {
 	pairingID := b.pairingID
 	b.mu.Unlock()
 	if len(confirmed) == 2 {
+		b.mu.Lock()
+		clear(b.pairing)
+		b.mu.Unlock()
 		for _, pair := range confirmed {
 			b.send("pairing", pair.end, FramePairComplete, pairCompletePayload{PairingID: pairingID})
 		}
@@ -1040,7 +1067,7 @@ func (b *standInBroker) serve(ws *websocket.Conn) {
 			present := b.ends[otherRole(role)] != nil
 			b.mu.Unlock()
 			b.send(role, end, FramePeer, peerPayload{PairingID: query.PairingID, Connected: present})
-		case FramePairBegin, FramePairConfirm:
+		case FramePairBegin, FramePairProof, FramePairConfirm:
 			b.pair(end, frame)
 		case FrameError:
 			b.send(role, end, FrameError, ErrorPayload{Code: "malformed", Detail: "unexpected_frame", Fatal: true})

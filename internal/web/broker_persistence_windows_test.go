@@ -288,6 +288,8 @@ func TestSuccessfulPairingWritesItsFrameSequenceAndOutcome2op(t *testing.T) {
 		case broker.FramePairBegin:
 			transport.incoming <- encodedFrame(t, broker.FramePairWaiting, map[string]any{"expires_at": "2026-09-30T16:00:00Z"})
 			transport.incoming <- encodedFrame(t, broker.FramePairPeer, map[string]any{"pairing_id": hex.EncodeToString(pairingID), "peer_key_id": hex.EncodeToString(device.KeyID()), "peer_ed25519_public": base64.RawURLEncoding.EncodeToString(device.SigningPublic()), "peer_x25519_public": base64.RawURLEncoding.EncodeToString(device.AgreementPublic())})
+		case broker.FramePairProof:
+			transport.incoming <- encodedFrame(t, broker.FrameError, map[string]any{"code": "scan_proof", "detail": "proof_unexpected", "fatal": false})
 		case broker.FramePairConfirm:
 			transport.incoming <- encodedFrame(t, broker.FramePairComplete, map[string]any{"pairing_id": hex.EncodeToString(pairingID)})
 		}

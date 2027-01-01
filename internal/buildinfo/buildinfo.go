@@ -14,7 +14,7 @@ import (
 var (
 	Commit          string
 	Dirty           string
-	Tag             = "v1.105.0"
+	Tag             = "v1.106.0"
 	ReleaseIdentity = "agentb-release-identity:development"
 	// PortableReleaseKey is the hex-encoded public key that signs the macOS and Linux update
 	// manifests. Changing it strands every installed copy that pins the old one.

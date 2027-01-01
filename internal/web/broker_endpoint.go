@@ -93,13 +93,14 @@ func (s *Server) brokerStatus(w http.ResponseWriter, r *http.Request) {
 		response.Replaces = client.replacesPhone()
 		response.PairingEnded = client.pairingEnded()
 	}
-	if offer, ok := host.PairingOffer(); ok {
+	if offer, ok := host.PairingOffer(); ok && !pairedDeviceAuthenticated(r) {
 		// while a code is LIVE the page gets the link as a QR code. It is
 		// built here, for this response, and kept nowhere: (c) says the link is never
 		// stored and never logged, and a value that exists only in one response body
 		// cannot be either.
-		if offer.Code != "" {
-			if link, image, err := pairingQR(offer.Code, host.IdentityKey()); err == nil {
+		w.Header().Set("Cache-Control", "no-store")
+		if offer.Code != "" && offer.PairingID == "" {
+			if link, image, err := pairingQR(offer.Code, host.IdentityKey(), offer.Scan); err == nil {
 				offer.Link, offer.QR = link, image
 			} else {
 				response.PairingEnded = s.operationFailure("link", "Pair phone", "draw QR code", err)
@@ -137,6 +138,11 @@ func (s *Server) brokerAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeReply(w, s.setPocketSwitch(body.Peer, body.Part, *body.Enabled))
+	case "hide":
+		if c, ok := host.(*BrokerClient); ok {
+			c.hideCode()
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	case "pair":
 		offer, err := host.BeginPairing()
 		if err != nil {
@@ -198,11 +204,14 @@ func (s *Server) brokerAction(w http.ResponseWriter, r *http.Request) {
 // BSD-3-Clause from the Go Authors, no network and no cgo in the package imported here.
 // Medium correction, because this is read off a screen at arm's length rather than
 // printed on a box.
-func pairingQR(code string, identityKey []byte) (string, string, error) {
+func pairingQR(code string, identityKey []byte, scan ...*broker.ScanSecret) (string, string, error) {
 	if len(identityKey) != 32 {
 		return "", "", errors.New("the identity key is not 32 bytes")
 	}
 	link := broker.PairingLink(code, identityKey)
+	if len(scan) > 0 && scan[0] != nil {
+		link = scan[0].Link(code, identityKey)
+	}
 	encoded, err := qr.Encode(link, qr.M)
 	if err != nil {
 		return "", "", err

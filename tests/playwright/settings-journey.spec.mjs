@@ -944,7 +944,7 @@ test("Phone shows all four wire states and follows presence without a reload", a
 		status = { state: "not paired" };
 		return route.fulfill({ json: {} });
 	});
-	const unpair = page.getByRole("button", { name: "Unpair", exact: true });
+	const unpair = page.getByRole("button", { name: "Remove", exact: true }).and(page.locator("[data-action=broker-revoke]"));
 	const confirmation = page.locator("[data-card=confirm]");
 	await unpair.click();
 	await expect(confirmation).toHaveCount(1);

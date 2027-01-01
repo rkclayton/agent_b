@@ -31,8 +31,32 @@ export async function refreshMeasurement(id) {
 // Keep watching for the whole time Settings is open so an absent phone becomes present,
 // or a live phone becomes absent, without a reload.
 
+let hiddenFor = null;
+export function hidePairingCode() {
+  const status = settingsState.brokerStatus;
+  if (!status?.offer?.code || status.offer.hidden) return;
+  status.offer.hidden = true;
+  if (!status.offer.pairing_id) {
+    hiddenFor = status.paired_device || "";
+    delete status.offer;
+    status.codeHidden = true;
+  }
+  if (settingsState.open && settingsState.activeSection === "devices") render();
+  void api("/api/broker", { action: "hide" }, "POST", { keepalive: true }).catch(error => {
+    settingsState.brokerMessage = error.message;
+    settingsState.brokerAlarm = true;
+  });
+}
+
+function hideIfBackground() {
+  if (document.hidden || !document.hasFocus()) hidePairingCode();
+}
+
 export function watchBrokerPairing() {
 	if (settingsState.brokerWatch) return;
+  window.addEventListener("blur", hidePairingCode);
+  window.addEventListener("pagehide", hidePairingCode);
+  document.addEventListener("visibilitychange", hideIfBackground);
 	settingsState.brokerWatch = setInterval(async () => {
 		await refreshBrokerStatus();
 		if (settingsState.open && settingsState.activeSection === "devices") render();
@@ -101,7 +125,13 @@ export async function watchCredentialSignIn(name) {
 export async function refreshBrokerStatus(openNetwork = false) {
 	try { settingsState.brokerStatus = await api("/api/broker/status", undefined, "GET", openNetwork ? { headers: { "X-AgentB-Network": "open" } } : {}); }
 	catch { settingsState.brokerStatus = { state: "unknown" }; }
-	if (settingsState.open && settingsState.brokerStatus.offer) watchBrokerPairing();
+	if (settingsState.brokerStatus.offer) {
+    hiddenFor = null;
+    if (!settingsState.open || settingsState.activeSection !== "devices") hidePairingCode();
+    else { watchBrokerPairing(); if (!settingsState.brokerStatus.offer.pairing_id) hideIfBackground(); }
+  }
+  if (hiddenFor !== (settingsState.brokerStatus.paired_device || "")) hiddenFor = null;
+  settingsState.brokerStatus.codeHidden = hiddenFor !== null;
 	if (settingsState.activeSection === "devices") await refreshPhoneAccess();
 }
 

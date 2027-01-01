@@ -26,6 +26,7 @@ const (
 	FramePairPeer       = 0x12
 	FramePairConfirm    = 0x13
 	FramePairComplete   = 0x14
+	FramePairProof      = 0x15
 	FrameSessionInit    = 0x18
 	FrameSessionResp    = 0x19
 	FrameSessionFinish  = 0x1a

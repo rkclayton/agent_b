@@ -16,9 +16,8 @@ import (
 
 // PAIRING FROM SETTINGS, PAIR_BEGIN-first.
 //
-// This AgentB begins the pairing and shows the operator the code; his phone types it in.
-// The code authorizes the exchange and is not input to any key. What he compares on the
-// two screens afterwards is the fingerprint, and nothing routes until both ends confirm.
+// A scan proves both endpoints hold the link secret. Typed codes and older
+// peers still use the fingerprint. Both paths sign the same transcript.
 
 // crockford is the unambiguous alphabet the code is written in.
 const crockford = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -102,6 +101,7 @@ func TranscriptHash(pairingID []byte, agentSigning ed25519.PublicKey, agentAgree
 }
 
 type pairBeginPayload struct {
+	Proof    string `json:"proof,omitempty"`
 	Role     string `json:"role"`
 	Ed25519  string `json:"ed25519_public"`
 	X25519   string `json:"x25519_public"`
@@ -143,7 +143,9 @@ type revokePayload struct {
 // PairingOffer is what Settings shows while a pairing is under way: the code to type
 // into the phone, and — once the phone has arrived — the fingerprint to compare.
 type PairingOffer struct {
-	Code string `json:"code"`
+	Scan         *ScanSecret `json:"-"`
+	ScanVerified bool        `json:"-"`
+	Code         string      `json:"code"`
 	// the link and its QR, present only while the code is live and kept
 	// nowhere. They are not persisted with an offer; the endpoint fills them per
 	// response.
@@ -156,7 +158,7 @@ type PairingOffer struct {
 	// Confirmed is true once the person has said the fingerprints match: this end waits
 	// for the phone's and asks nothing more (item 3dg).
 	Confirmed bool `json:"confirmed,omitempty"`
-	Complete    bool   `json:"complete"`
+	Complete  bool `json:"complete"`
 }
 
 // BeginPairing runs the agent's half of the flow over one transport: PAIR_BEGIN with
@@ -168,7 +170,7 @@ func BeginPairing(transport Transport, identity Identity, code string, receive f
 	if err != nil {
 		return Pairing{}, err
 	}
-	return beginPairing(transport, identity, code, raw, nil, receive, confirm)
+	return beginPairing(transport, identity, code, raw, nil, nil, receive, confirm)
 }
 
 // BeginPairingForDevice pairs with one known device; confirm runs before PAIR_CONFIRM.
@@ -176,11 +178,12 @@ func BeginPairingForDevice(transport Transport, identity Identity, code, peer []
 	if len(code) != 20 || len(peer) != 16 {
 		return Pairing{}, errors.New("invalid account pairing offer")
 	}
-	return beginPairing(transport, identity, "", code, peer, receive, confirm)
+	return beginPairing(transport, identity, "", code, peer, nil, receive, confirm)
 }
 
-func beginPairing(transport Transport, identity Identity, code string, raw, expectedPeer []byte, receive func() (Frame, error), confirm func(PairingOffer) bool) (Pairing, error) {
+func beginPairing(transport Transport, identity Identity, code string, raw, expectedPeer []byte, scan *ScanSecret, receive func() (Frame, error), confirm func(PairingOffer) bool) (Pairing, error) {
 	begin, err := Encode(FramePairBegin, pairBeginPayload{
+		Proof:    scan.scheme(),
 		Role:     "agent",
 		Ed25519:  base64.RawURLEncoding.EncodeToString(identity.SigningPublic()),
 		X25519:   base64.RawURLEncoding.EncodeToString(identity.AgreementPublic()),
@@ -209,6 +212,9 @@ func beginPairing(transport Transport, identity Identity, code string, raw, expe
 			offer.ExpiresAt = waiting.ExpiresAt
 
 		case FramePairPeer:
+			if pairing.PairingID != nil {
+				return Pairing{}, errors.New("pairing: second peer")
+			}
 			var peer PairPeerPayload
 			if err := DecodeInto(frame.Payload, &peer); err != nil {
 				return Pairing{}, err
@@ -232,6 +238,9 @@ func beginPairing(transport Transport, identity Identity, code string, raw, expe
 			// The broker told us an id for those keys; it is derived here rather than
 			// believed, because a key id that does not match its keys is a broker
 			// substituting an endpoint.
+			if len(pairingID) != 16 || hexID(pairingID) != peer.PairingID || len(deviceSigning) != 32 || len(deviceAgreement) != 32 {
+				return Pairing{}, errors.New("pairing: invalid peer")
+			}
 			derived := KeyIDFor(deviceSigning, deviceAgreement)
 			if hexID(derived) != hexID(peerKeyID) {
 				return Pairing{}, errors.New("pairing: the peer key id does not match the peer keys")
@@ -243,12 +252,19 @@ func beginPairing(transport Transport, identity Identity, code string, raw, expe
 			offer.PairingID, offer.DeviceKeyID = peer.PairingID, derived
 			offer.Fingerprint = Fingerprint(identity.SigningPublic(), identity.AgreementPublic(), deviceSigning, deviceAgreement)
 
-			// THE OPERATOR'S COMPARISON. Nothing is confirmed until he says the two
-			// screens match.
-			if confirm != nil && !confirm(offer) {
+			transcript := TranscriptHash(pairingID, identity.SigningPublic(), identity.AgreementPublic(), deviceSigning, deviceAgreement)
+			if scan != nil {
+				offer.ScanVerified, err = scan.exchange(transport, "agent", "device", peer.PairingID, transcript, receive)
+				if err != nil {
+					return Pairing{}, err
+				}
+				if offer.ScanVerified {
+					offer.Fingerprint = ""
+				}
+			}
+			if (scan != nil && confirm == nil) || (confirm != nil && !confirm(offer)) {
 				return Pairing{}, errors.New("pairing: the user did not confirm the fingerprint")
 			}
-			transcript := TranscriptHash(pairingID, identity.SigningPublic(), identity.AgreementPublic(), deviceSigning, deviceAgreement)
 			confirmFrame, err := Encode(FramePairConfirm, pairConfirmPayload{
 				PairingID:      peer.PairingID,
 				TranscriptHash: hexID(transcript),
@@ -268,6 +284,9 @@ func beginPairing(transport Transport, identity Identity, code string, raw, expe
 			}
 			if len(pairing.PairingID) == 0 {
 				return Pairing{}, errors.New("pairing: completed without a peer")
+			}
+			if complete.PairingID != offer.PairingID {
+				return Pairing{}, errors.New("pairing: wrong completion id")
 			}
 			return pairing, nil
 
@@ -389,7 +408,7 @@ func PairingLink(code string, agentSigning []byte) string {
 func ReadPairingLink(link string) (string, []byte, error) {
 	parsed, err := url.Parse(strings.TrimSpace(link))
 	if err != nil {
-		return "", nil, fmt.Errorf("pairing link: %w", err)
+		return "", nil, errors.New("pairing link: invalid URL")
 	}
 	if parsed.Scheme != "https" || parsed.Host != "agentb.app" || parsed.Path != "/pair" {
 		return "", nil, errors.New("pairing link: not an agentb.app pairing link")

@@ -183,13 +183,41 @@ func deviceSend(t Transport, kind byte, payload any) error {
 // agentSigning, when set, is the key a scanned pairing link carried, and a PC whose key
 // differs is refused (item 2wq).
 func (d *DeviceClient) BeginPair(ctx context.Context, dial Dialer, code string, agentSigning []byte) (string, error) {
+	return d.beginPair(ctx, dial, code, agentSigning, nil)
+}
+
+// BeginPairLink completes a verified scan including ticket checks. A nonempty
+// fingerprint requires manual comparison followed by ConfirmPair.
+func (d *DeviceClient) BeginPairLink(ctx context.Context, dial Dialer, link string) (string, error) {
+	code, key, err := ReadPairingLink(link)
+	if err != nil {
+		return "", err
+	}
+	scan, err := readScan(link)
+	if err != nil {
+		return "", err
+	}
+	return d.beginPair(ctx, dial, code, key, scan)
+}
+
+func (d *DeviceClient) beginPair(ctx context.Context, dial Dialer, code string, agentSigning []byte, scan *ScanSecret) (string, error) {
 	d.endPairing()
 	t, err := d.dialDevice(ctx, dial)
 	if err != nil {
 		return "", err
 	}
 	b64, id := base64.RawURLEncoding, d.identity
-	if err := deviceSend(t, FramePairBegin, map[string]string{"role": "device", "ed25519_public": b64.EncodeToString(id.SigningPublic()), "x25519_public": b64.EncodeToString(id.AgreementPublic()), "code": code}); err != nil {
+	owned := true
+	defer func() {
+		if owned {
+			_ = t.Close(1000, "refused")
+		}
+	}()
+	begin := map[string]string{"role": "device", "ed25519_public": b64.EncodeToString(id.SigningPublic()), "x25519_public": b64.EncodeToString(id.AgreementPublic()), "code": code}
+	if scan != nil {
+		begin["proof"] = scan.scheme()
+	}
+	if err := deviceSend(t, FramePairBegin, begin); err != nil {
 		return "", err
 	}
 	var peer PairPeerPayload
@@ -200,17 +228,33 @@ func (d *DeviceClient) BeginPair(ctx context.Context, dial Dialer, code string, 
 	signing, _ := b64.DecodeString(peer.Ed25519)
 	agreement, _ := b64.DecodeString(peer.X25519)
 	keyID := KeyIDFor(signing, agreement)
-	if hexID(keyID) != peer.PeerKeyID || len(pairingID) != 16 {
-		_ = t.Close(1000, "refused")
+	if hexID(keyID) != peer.PeerKeyID || len(pairingID) != 16 || hexID(pairingID) != peer.PairingID || len(signing) != 32 || len(agreement) != 32 {
 		return "", errors.New("pairing: the peer key id does not match the peer keys")
 	}
 	if agentSigning != nil && !bytes.Equal(agentSigning, signing) {
-		_ = t.Close(1000, "refused")
 		return "", errors.New("pairing: the PC's key is not the one scanned")
 	}
+	verified := false
+	if scan != nil {
+		hash := TranscriptHash(pairingID, signing, agreement, id.SigningPublic(), id.AgreementPublic())
+		verified, err = scan.exchange(t, "device", "agent", peer.PairingID, hash, func() (Frame, error) {
+			raw, err := t.Receive(ctx)
+			if err != nil {
+				return Frame{}, err
+			}
+			return Decode(raw)
+		})
+		if err != nil {
+			return "", err
+		}
+	}
+	owned = false
 	d.mu.Lock()
 	d.pairing = &devicePairing{link: t, peerID: peer.PairingID, agent: Pairing{PairingID: pairingID, DeviceKeyID: keyID, DeviceSigning: signing, DeviceAgreement: agreement}}
 	d.mu.Unlock()
+	if verified {
+		return "", d.ConfirmPair(ctx)
+	}
 	return Fingerprint(signing, agreement, id.SigningPublic(), id.AgreementPublic()), nil
 }
 
@@ -256,6 +300,9 @@ func (d *DeviceClient) ConfirmPair(ctx context.Context) error {
 	}
 	if err := <-answered; err != nil {
 		return err
+	}
+	if complete.PairingID != p.peerID {
+		return errors.New("pairing: wrong completion id")
 	}
 	d.mu.Lock()
 	d.agent = a

@@ -56,7 +56,8 @@ func TestAccountV1SigningVectorsAndEnvelope399(t *testing.T) {
 func TestAccountSignInApprovalRemovalAndDeleteKeepQR399(t *testing.T) {
 	identity := broker.Identity{SigningSeed: bytes.Repeat([]byte{11}, 32), Agreement: bytes.Repeat([]byte{12}, 32)}
 	pc := hex.EncodeToString(identity.KeyID())
-	peer := strings.Repeat("a", 32)
+	mobile := broker.Identity{SigningSeed: bytes.Repeat([]byte{13}, 32), Agreement: bytes.Repeat([]byte{14}, 32)}
+	peer := hex.EncodeToString(mobile.KeyID())
 	const email = "someone@example.org"
 	const fixtureToken = "synthetic-account-session"
 	var signed int
@@ -101,7 +102,7 @@ func TestAccountSignInApprovalRemovalAndDeleteKeepQR399(t *testing.T) {
 		case "GET /v1/account/devices":
 			devices := []accountDevice{{Identity: accountIdentity{ID: pc}, Name: "Fixture PC", Kind: "windows", Approved: "now"}}
 			if !removed {
-				phone := accountDevice{Identity: accountIdentity{ID: peer}, Name: "Fixture phone", Kind: "android"}
+				phone := accountDevice{Identity: accountIdentity{ID: peer, Signing: base64.RawURLEncoding.EncodeToString(mobile.SigningPublic()), Agreement: base64.RawURLEncoding.EncodeToString(mobile.AgreementPublic())}, Name: "Fixture phone", Kind: "android"}
 				if approved {
 					phone.Approved = "now"
 				}
@@ -148,6 +149,20 @@ func TestAccountSignInApprovalRemovalAndDeleteKeepQR399(t *testing.T) {
 	if view.Email != email || view.Relay.MonthBytes != 123 || len(view.Devices) != 2 || !view.Paired {
 		t.Fatalf("account view: %+v", view)
 	}
+	scan := broker.Pairing{DeviceKeyID: mobile.KeyID(), DeviceSigning: mobile.SigningPublic(), DeviceAgreement: identity.AgreementPublic()}
+	if err := client.approveScannedPhone(t.Context(), scan); err == nil {
+		t.Fatal("account accepted different phone keys")
+	}
+	scan.DeviceAgreement = mobile.AgreementPublic()
+	if err := client.approveScannedPhone(t.Context(), scan); err != nil {
+		t.Fatal(err)
+	}
+	fixtureMu.Lock()
+	if !approved {
+		t.Error("scanned phone was not approved")
+	}
+	approved = false
+	fixtureMu.Unlock()
 	client.accountRelayUntil = time.Date(2099, 1, 2, 0, 0, 0, 0, time.UTC)
 	if got := client.relayAllowance(); !strings.Contains(got, "Jan 2, 00:00 UTC") {
 		t.Fatal(got)

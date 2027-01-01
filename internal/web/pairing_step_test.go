@@ -3,8 +3,14 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +25,8 @@ type pairingBroker struct {
 	incoming chan []byte
 	closed   bool
 	confirms int
+	badProof bool
+	proof    string
 	begun    func()               // once PAIR_WAITING was answered
 	answer   func(*pairingBroker) // on PAIR_CONFIRM
 }
@@ -41,6 +49,19 @@ func (b *pairingBroker) Send(raw []byte) error {
 	case broker.FramePairBegin:
 		b.push(broker.FramePairWaiting, map[string]any{"expires_at": time.Now().Add(time.Minute).UTC().Format(time.RFC3339)})
 		b.begun()
+	case broker.FramePairProof:
+		b.mu.Lock()
+		bad, proof := b.badProof, b.proof
+		b.mu.Unlock()
+		if proof != "" {
+			b.push(broker.FramePairProof, map[string]any{"pairing_id": standInPairingID, "proof": proof})
+			return nil
+		}
+		if bad {
+			b.push(broker.FramePairProof, map[string]any{"pairing_id": standInPairingID, "proof": strings.Repeat("A", 43)})
+			return nil
+		}
+		b.push(broker.FrameError, map[string]any{"code": "scan_proof", "detail": "proof_unexpected", "fatal": false})
 	case broker.FramePairConfirm:
 		b.mu.Lock()
 		b.confirms++
@@ -86,6 +107,94 @@ const standInPairingID = "000102030405060708090a0b0c0d0e0f"
 func (b *pairingBroker) offerPhone(phone broker.Pairing) {
 	b.push(broker.FramePairPeer, map[string]any{"pairing_id": standInPairingID, "peer_key_id": hex.EncodeToString(phone.DeviceKeyID),
 		"peer_ed25519_public": base64.RawURLEncoding.EncodeToString(phone.DeviceSigning), "peer_x25519_public": base64.RawURLEncoding.EncodeToString(phone.DeviceAgreement)})
+}
+
+func TestScanTapCanFinishAfterFocusMoves(t *testing.T) {
+	c, phone, dialed := pairingPC(t, "free", "", phoneCompletes)
+	defer func() { _ = c.CancelPairing(); c.mu.Lock(); c.stopSessionLocked(); c.mu.Unlock() }()
+	o, err := c.BeginPairing()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := <-dialed
+	_, fragment, _ := strings.Cut(o.Scan.Link(o.Code, c.IdentityKey()), "&s=")
+	key, err := base64.RawURLEncoding.DecodeString(fragment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := hex.DecodeString(standInPairingID)
+	m := hmac.New(sha256.New, key)
+	m.Write([]byte("agentb/scan-proof/v1\x00device\x00"))
+	m.Write(broker.TranscriptHash(id, c.identity.SigningPublic(), c.identity.AgreementPublic(), phone.DeviceSigning, phone.DeviceAgreement))
+	b.mu.Lock()
+	b.proof = base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+	b.mu.Unlock()
+	c.hideCode()
+	b.offerPhone(phone)
+	until(t, "verified phone did not pair", func() bool { return c.Status().PairedDevice != "" })
+	if b.confirmed() != 1 || c.ConfirmPairing(standInPairingID) {
+		t.Fatal("wrong scan confirmation count")
+	}
+	if _, ok := c.PairingOffer(); ok {
+		t.Fatal("spent scan still offered")
+	}
+}
+
+func TestScanSecretIsEphemeralAndHiddenCodeStops(t *testing.T) {
+	c, phone, dialed := pairingPC(t, "free", "", phoneCompletes)
+	c.pairingLog = filepath.Join(t.TempDir(), "pair.log")
+	first, err := c.BeginPairing()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := <-dialed
+	link, image, err := pairingQR(first.Code, c.IdentityKey(), first.Scan)
+	if err != nil || decodeQRPNG(t, image) != link {
+		t.Fatal("QR link did not survive")
+	}
+	_, secret, ok := strings.Cut(link, "&s=")
+	if !ok || len(secret) != 43 {
+		t.Fatal("missing scan secret")
+	}
+	c.hideCode()
+	b.push(broker.FrameError, map[string]any{"code": "pending_expired"})
+	until(t, "hidden code still active", func() bool { b.mu.Lock(); defer b.mu.Unlock(); return b.closed })
+	if _, ok := c.PairingOffer(); ok {
+		t.Fatal("hidden offer still published")
+	}
+	second, err := c.BeginPairing()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CancelPairing()
+	if first.Code == second.Code || strings.Contains(second.Scan.Link(second.Code, c.IdentityKey()), secret) {
+		t.Fatal("code or secret reused")
+	}
+	b = <-dialed
+	b.mu.Lock()
+	b.badProof = true
+	b.mu.Unlock()
+	b.offerPhone(phone)
+	until(t, "bad proof did not end pairing", func() bool { return strings.Contains(c.pairingEnded(), "Scan verification failed") })
+	if b.confirmed() != 0 || c.Status().PairedDevice != "" {
+		t.Fatal("bad proof accepted")
+	}
+	raw, err := os.ReadFile(c.pairingLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, offer := range []broker.PairingOffer{first, second} {
+		_, marker, _ := strings.Cut(offer.Scan.Link(offer.Code, c.IdentityKey()), "&s=")
+		snapshot, err := json.Marshal([]any{offer, c.Status(), phone})
+		if err != nil || bytes.Contains(snapshot, []byte(marker)) || bytes.Contains(raw, []byte(marker)) {
+			t.Fatal("secret outside live link")
+		}
+	}
+	select {
+	case <-dialed:
+		t.Fatal("renewed hidden or rejected code")
+	case <-time.After(2200 * time.Millisecond):
+	}
 }
 
 func phoneCompletes(b *pairingBroker) {

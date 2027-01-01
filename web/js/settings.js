@@ -29,7 +29,7 @@ import { click } from "./settings-actions.js";
 import { blur, change, clearConnectorEditor } from "./settings-change.js";
 import { addAgentForm, addModelForm, chooseNewServer, listConnectionModels, newModelStatus, samplingLimits, suggestModels, updateNewModelControl, updateNewSampling } from "./settings-new-model.js";
 import { budgetShownChanged, imageSkillsVisible, imageTimingVisible, refreshAbout, refreshImageReadiness, refreshImageTiming, saveImageTimeout } from "./settings-images.js";
-import { refreshBrokerStatus, refreshCredentials, refreshNotificationStatus, refreshSignInStart, refreshStorage, watchBrokerPairing } from "./settings-refresh.js";
+import { hidePairingCode, refreshBrokerStatus, refreshCredentials, refreshNotificationStatus, refreshSignInStart, refreshStorage, watchBrokerPairing } from "./settings-refresh.js";
 import { settingsState } from "./settings-state.js";
 export { perProfileSections } from "./settings-navigation.js";
 
@@ -468,6 +468,7 @@ export function closeSettings(surface = "chat") {
   if (!settingsState.connectorBusy) clearConnectorEditor();
   settingsState.trustedFolderEditor = null;
   actionDrafts.delete("trusted-folder-path");
+  hidePairingCode();
   if (settingsState.brokerWatch) {
     clearInterval(settingsState.brokerWatch);
     settingsState.brokerWatch = null;
@@ -620,6 +621,11 @@ export function render(force = false) {
   if (focusNode?.matches(".settings-nav button:not(.selected)") && priorView !== renderedSettingsView) focusNode = sheet.querySelector(".settings-nav button.selected");
   restoringSettingsFocus = true;
   focusNode?.focus({ preventScroll: true });
+  if (settingsState.activeSection !== "devices") hidePairingCode();
+  const pairing = sheet.querySelector(".pairing-offer");
+  const pairingStep = pairing?.querySelector("[data-action=broker-confirm]")?.dataset.id || (pairing ? "code" : "");
+  if (pairingStep && sheet.dataset.pairingStep !== pairingStep) pairing.scrollIntoView({ block: "nearest" });
+  sheet.dataset.pairingStep = pairingStep;
   restoringSettingsFocus = false;
   refreshSaveStatus();
   if (settingsState.revealCredentialError) {

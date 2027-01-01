@@ -789,6 +789,14 @@ The listing requires the page session and mutation token. There is no stored SSH
 Both require the operator page's session cookie and mutation token, and both refuse a phone-authenticated request. Services default to an empty object.
 `broker.url` defaults to the address built into the build and is not a setting: it is absent from `/api/broker/status` and from Settings,
 so the page neither shows nor edits it. The status carries `route` (`lan`, `direct` or `relay`) while the phone is connected and `lan` (`on`, or `blocked` when Windows Firewall has no rule for the app);
+A requested phone code has a QR and link only while unclaimed. See
+`docs/pairing-link-v1.md` for the single-use secret and PAIR_PROOF.
+`POST /api/broker {action:"hide"}` hides the code and stops renewal.
+The current scan can finish until the broker expires the code.
+Phone clients call `DeviceClient.BeginPairLink(ctx, dial, link)` on the entire link.
+An empty fingerprint and nil error mean the ticketed pairing completed.
+A nonempty fingerprint needs comparison and `ConfirmPair`.
+
 `POST /api/broker {action:"confirm",pairing_id}` accepts the fingerprints of the offer with that `pairing_id`, once, and only while `/api/broker/status` shows its `fingerprint` without `confirmed`. It answers `{ok:true,confirmed}`; at any other time `confirmed` is false and nothing is kept. A confirmed offer waits one minute for the phone. `pairing_ended` on the status is the plain reason the last pairing ended; it goes when a phone is offered, a pairing begins or completes, or he cancels.
 
 `POST /api/broker {action:"lan-allow"}` asks Windows once for permission to add that rule. State `paused` means this PC's plan token has expired. `/api/broker/status` gives `route` (`lan`, `direct` or, on the Pro plan only, `relay`) once a connected phone's route has settled, and `route_settling:true` until then. A `broker.url` written into the file still wins, for tests and for anyone running their own broker.

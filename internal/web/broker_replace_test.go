@@ -59,6 +59,8 @@ func TestANewPhoneReplacesTheOldOnFree3cy(t *testing.T) {
 		case broker.FramePairBegin:
 			link.incoming <- encodedFrame(t, broker.FramePairPeer, broker.PairPeerPayload{PairingID: hex.EncodeToString(newID), PeerKeyID: hex.EncodeToString(phone.KeyID()),
 				Ed25519: base64.RawURLEncoding.EncodeToString(phone.SigningPublic()), X25519: base64.RawURLEncoding.EncodeToString(phone.AgreementPublic())})
+		case broker.FramePairProof:
+			link.incoming <- encodedFrame(t, broker.FrameError, map[string]any{"code": "scan_proof", "detail": "proof_unexpected", "fatal": false})
 		case broker.FramePairConfirm:
 			note("confirm")
 			link.incoming <- encodedFrame(t, broker.FramePairComplete, map[string]any{"pairing_id": hex.EncodeToString(newID)})

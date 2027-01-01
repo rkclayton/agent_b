@@ -23,6 +23,20 @@ Both values are in the **fragment**. A fragment is never sent to a server, so op
 browser — which is what happens when a phone with no app scans it — reaches `agentb.app` with the
 path only and nothing else. That is the whole reason the fragment is used.
 
+## Scan proof (server protocol v1)
+
+New codes append `&s=<secret>` to the fragment. Each secret is 32 fresh random
+bytes in unpadded base64url. Keep it only for this code. Never send it in a
+request, display it as text, log it or persist it. Treat a photograph like a key.
+The PC shows a code on request and renews it only while the pairing page has focus.
+
+Use DeviceClient.BeginPairLink with the entire link. Both clients advertise
+hmac-sha256-v1 and exchange PAIR_PROOF over the existing pairing transcript
+before the usual ticket and signature checks. An empty fingerprint with no
+error means pairing completed. A nonempty fingerprint needs comparison and
+ConfirmPair. Only a legacy link, a typed code or the broker's nonfatal
+scan_proof/proof_unexpected leads to comparison. A failed proof ends the attempt.
+
 ## Reading one
 
 A reader:
@@ -30,7 +44,7 @@ A reader:
 1. Accepts the link only when the scheme is `https`, the host is `agentb.app` and the path is
    `/pair`.
 2. Parses the fragment as `&`-separated `name=value` pairs.
-3. Requires `c` and `k`. **Ignores every other field**, including ones added later — an unknown
+3. Requires `c` and `k`. Scan readers validate a single optional `s`. Each reader ignores unknown fields, including ones added later — an unknown
    field is not an error, which is what makes this version number able to stay 1.
 4. Decodes `k` as unpadded base64url and requires exactly 32 bytes.
 5. Uses `c` as the broker pairing code, unchanged.

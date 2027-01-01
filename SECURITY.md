@@ -98,6 +98,13 @@ Model-connection API keys are not stored in `harness.json`. A connection keeps a
 the corresponding value is kept in the platform credential store (Windows user-scope DPAPI or Linux and macOS account-only file permissions) and read into the in-memory connection when configuration loads.
 Masked API responses and configuration events expose only `•••• set`, and request/event logs do not contain the key.
 
+A live phone QR includes a fresh, single-use secret in the link fragment.
+Both clients verify role-specific HMAC-SHA-256 proofs over the pairing ID
+and all four public keys before signing. A failed scan ends pairing. Older
+clients and typed codes require manual comparison. Treat the live QR as a
+key. A photographed code can authorize a phone. Ticket checks still apply.
+Account linking remains a separate path that trusts the account service.
+
 The desktop broker identity and completed phone pairing are durable so an update or restart does not require pairing again.
 Each is a separate named platform-protected credential under the operator data root, using the same credential-store write, replacement,
 and read-back path as connection credentials. The protected blobs are available to code running as the same Windows user;

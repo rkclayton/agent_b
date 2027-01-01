@@ -37,6 +37,7 @@ type issuedIDs struct {
 }
 
 type Registry struct {
+	FinishedChanged  func(ListEntry, bool)
 	profileGate      sync.RWMutex
 	deferred         map[string]*deferredChat
 	mu               sync.Mutex
@@ -1030,6 +1031,9 @@ func (r *Registry) RenameBy(id, label, by string) error {
 	}
 	s.mu.Unlock()
 	r.bus.Publish(events.New(events.SessionRenamed, id, "", map[string]any{"session_id": id, "label": label, "by": by, "provisional": provisional}))
+	if r.FinishedChanged != nil {
+		r.FinishedChanged(s.listEntry(), false)
+	}
 	return nil
 }
 func (r *Registry) SetConnection(id, connectionID string) error {
@@ -1573,6 +1577,9 @@ func (r *Registry) Delete(id string) (events.SessionInventory, error) {
 	r.mu.Lock()
 	delete(r.sessions, id)
 	r.mu.Unlock()
+	if r.FinishedChanged != nil {
+		r.FinishedChanged(s.listEntry(), true)
+	}
 	return inventory, nil
 }
 

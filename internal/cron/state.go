@@ -60,6 +60,9 @@ type StateReply struct {
 }
 
 type Artifact struct {
+	Page     []byte `json:"-"`
+	Existing bool   `json:"existing,omitempty"`
+	Offline  bool   `json:"offline,omitempty"`
 	Path     string `json:"path"`
 	Bytes    int64  `json:"bytes"`
 	Digest   string `json:"sha256,omitempty"`

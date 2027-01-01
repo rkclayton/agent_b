@@ -1,20 +1,28 @@
 package delivery
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
+	"time"
+	"unicode/utf8"
 
+	"harness/internal/chatstore"
 	"harness/internal/config"
 	"harness/internal/events"
+	"harness/internal/frame"
 	"harness/internal/session"
 	"harness/internal/tools"
 )
 
 type Source struct {
+	Existing bool   `json:"-"`
+	Page     []byte `json:"-"`
 	Path     string `json:"path"`
 	Bytes    int64  `json:"bytes"`
 	Explicit bool   `json:"-"`
@@ -39,8 +47,11 @@ type Result struct {
 }
 
 type Manager struct {
-	bus *events.Bus
-	cfg func() config.Config
+	Profile     func() string
+	Style       func() string
+	FolderLabel func(string) string
+	bus         *events.Bus
+	cfg         func() config.Config
 }
 
 func New(bus *events.Bus, cfg func() config.Config) *Manager {
@@ -68,7 +79,9 @@ func (m *Manager) Deliver(s *session.Session, runID string, sources []Source) Re
 		} else {
 			result.ExchangeFolder = folder
 			for _, source := range sources {
-				result.Items = append(result.Items, copySource(s.Workspace, folder, source))
+				if item, keep := m.copy(s, folder, source); keep {
+					result.Items = append(result.Items, item)
+				}
 			}
 		}
 	}
@@ -78,30 +91,112 @@ func (m *Manager) Deliver(s *session.Session, runID string, sources []Source) Re
 	return result
 }
 
-func copySource(workspace, folder string, source Source) Item {
+func ChatKey(id string, created time.Time) string {
+	if created.IsZero() {
+		return id
+	}
+	return id + "@" + created.UTC().Format(time.RFC3339Nano)
+}
+func Page(title string, body []byte) Source {
+	title = chatstore.SanitizeName(title)
+	for len(title) > 140 {
+		_, size := utf8.DecodeLastRuneInString(title)
+		title = title[:len(title)-size]
+	}
+	return Source{Path: title + ".html", Page: body, Explicit: true}
+}
+
+func (m *Manager) copy(s *session.Session, folder string, source Source) (Item, bool) {
+	workspace, scratch := s.WorkspaceLocation()
+	label, _ := s.AutomaticName()
+	id := ChatKey(s.ID, s.CreatedAt)
+	if source.Page != nil {
+		style := ""
+		if m.Style != nil {
+			style = m.Style()
+		}
+		source.Page = frame.OfflinePage(strings.TrimSuffix(source.Path, ".html"), style, source.Page)
+	}
+	group := "Default"
+	if !scratch {
+		group = filepath.Base(workspace)
+		if m.FolderLabel != nil {
+			group = m.FolderLabel(workspace)
+		}
+	}
 	item := Item{SourcePath: source.Path, Bytes: source.Bytes, Status: "failed"}
-	resolved, err := tools.Resolve(workspace, source.Path)
+	treeMu.Lock()
+	defer treeMu.Unlock()
+	r, err := tree(folder, true)
 	if err != nil {
-		item.Error = "source is outside the folder"
-		return item
+		item.Error = fmt.Sprintf("open finished files: %v", err)
+		return item, true
 	}
-	input, err := os.Open(resolved)
+	defer r.Close()
+	if !scratch && source.Page == nil {
+		if !document(source.Path) {
+			return item, false
+		}
+		if source.Existing {
+			var old receipt
+			if err := readRecord(r, sourceKey(id, source.Path), &old); os.IsNotExist(err) {
+				return item, false
+			} else if err != nil {
+				item.Error = err.Error()
+				return item, true
+			}
+		}
+	}
+	h, err := place(r, id, group, label)
 	if err != nil {
-		item.Error = fmt.Sprintf("open source: %v", err)
-		return item
+		item.Error = fmt.Sprintf("prepare finished directory: %v", err)
+		return item, true
 	}
-	defer input.Close()
-	info, err := input.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		item.Error = "source is not a regular file"
-		return item
+	return copySource(workspace, r, h.Dir, id, source), true
+}
+
+func document(path string) bool {
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".txt", ".md", ".rtf", ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".csv", ".tsv", ".ods", ".odt", ".odp", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".svg", ".avif", ".html", ".htm", ".xhtml":
+		return true
+	}
+	return false
+}
+
+func copySource(workspace string, r *os.Root, dir, id string, source Source) Item {
+	item := Item{SourcePath: source.Path, Bytes: source.Bytes, Status: "failed"}
+	base := filepath.Base(source.Path)
+	identity := source.Path
+	var input io.ReadSeeker
+	if source.Page != nil {
+		input = bytes.NewReader(source.Page)
+		item.Bytes = int64(len(source.Page))
+		identity = "page:" + source.Path
+	} else {
+		resolved, err := tools.Resolve(workspace, source.Path)
+		if err != nil {
+			item.Error = "source is outside the folder"
+			return item
+		}
+		file, err := os.Open(resolved)
+		if err != nil {
+			item.Error = fmt.Sprintf("open source: %v", err)
+			return item
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			item.Error = "source is not a regular file"
+			return item
+		}
+		item.Bytes = info.Size()
+		input = file
 	}
 	hash := sha256.New()
 	if _, err := io.Copy(hash, input); err != nil {
 		item.Error = fmt.Sprintf("hash source: %v", err)
 		return item
 	}
-	item.Bytes = info.Size()
 	item.SHA256 = fmt.Sprintf("%x", hash.Sum(nil))
 	if source.SHA256 != "" && (source.SHA256 != item.SHA256 || source.Bytes != item.Bytes) {
 		item.Error = "source changed since the verified write"
@@ -111,47 +206,13 @@ func copySource(workspace, folder string, source Source) Item {
 		item.Error = fmt.Sprintf("rewind source: %v", err)
 		return item
 	}
-	base := filepath.Base(resolved)
-	for suffix := 1; ; suffix++ {
-		name := collisionName(base, suffix)
-		target := filepath.Join(folder, name)
-		if existing, err := fileSHA256(target); err == nil {
-			if existing == item.SHA256 {
-				item.DeliveredPath, item.ExchangePath, item.Status = target, name, "identical"
-				return item
-			}
-			continue
-		} else if !os.IsNotExist(err) {
-			item.Error = fmt.Sprintf("inspect destination: %v", err)
-			return item
-		}
-		output, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-		if os.IsExist(err) {
-			continue
-		}
-		if err != nil {
-			item.Error = fmt.Sprintf("create destination: %v", err)
-			return item
-		}
-		copied := sha256.New()
-		count, copyErr := io.Copy(io.MultiWriter(output, copied), io.LimitReader(input, item.Bytes+1))
-		if copyErr == nil && (count != item.Bytes || fmt.Sprintf("%x", copied.Sum(nil)) != item.SHA256) {
-			copyErr = fmt.Errorf("source changed during copy")
-		}
-		if copyErr == nil {
-			copyErr = output.Sync()
-		}
-		if closeErr := output.Close(); copyErr == nil {
-			copyErr = closeErr
-		}
-		if copyErr != nil {
-			_ = os.Remove(target)
-			item.Error = fmt.Sprintf("copy destination: %v", copyErr)
-			return item
-		}
-		item.DeliveredPath, item.ExchangePath, item.Status = target, name, "copied"
+	name, status, err := copyInto(r, dir, id, identity, base, input, item.Bytes, item.SHA256)
+	if err != nil {
+		item.Error = fmt.Sprintf("copy destination: %v", err)
 		return item
 	}
+	item.DeliveredPath, item.ExchangePath, item.Status = filepath.Join(r.Name(), dir, name), name, status
+	return item
 }
 
 func collisionName(base string, suffix int) string {
@@ -160,20 +221,7 @@ func collisionName(base string, suffix int) string {
 	}
 	extension := filepath.Ext(base)
 	stem := base[:len(base)-len(extension)]
-	return fmt.Sprintf("%s (%d)%s", stem, suffix, extension)
-}
-
-func fileSHA256(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+	return fmt.Sprintf("%s-%d%s", stem, suffix, extension)
 }
 
 func SortedSources(values map[string]Source) []Source {

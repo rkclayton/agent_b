@@ -23,6 +23,12 @@ func (r *Registry) withIdleChatWorkspace(id string, draft bool, update func(List
 	if !exists {
 		return ErrChatMoveMissing
 	}
+	moved := false
+	defer func() {
+		if moved && r.FinishedChanged != nil {
+			r.FinishedChanged(item.listEntry(), false)
+		}
+	}()
 	item.mu.Lock()
 	defer item.mu.Unlock()
 	switch {
@@ -44,6 +50,7 @@ func (r *Registry) withIdleChatWorkspace(id string, draft bool, update func(List
 	if _, err := r.bus.PublishWithError(events.New(events.SessionUpdated, id, "", data)); err != nil {
 		return err
 	}
+	moved = true
 	item.Workspace, item.Scratch, item.WorkspaceMissing = destination, scratch, false
 	item.ProjectBlock, item.ProjectFiles, item.ProjectNotes, item.ProjectRoots = "", nil, nil, nil
 	item.MemoryBlock, item.MemoryPath = "", ""

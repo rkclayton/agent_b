@@ -80,6 +80,13 @@ export function renderResponse(session, entry) {
     view.deliveryCount = entry.items.length;
     view.deliveryEvent = entry.run?.delivery;
     view.delivered = filesFromResponse(entry.items, view.deliveryEvent);
+    const failures=(view.deliveryEvent?.items || []).filter(item=>item.status==="failed");
+    view.deliveryErrors=failures.map(item=>{
+      const issue=document.createElement("div");
+      issue.className="chat-notice alarm";
+      issue.textContent="Could not save "+item.source_path+" to finished files. "+(item.error || "Check the destination folder.");
+      return issue;
+    });
   }
   const orderedDelivery = entry.items.some(item => item?.type === "tool" && item.result?.visualization);
   const remainingFiles = new Set(view.delivered || []);
@@ -161,6 +168,7 @@ export function renderResponse(session, entry) {
     view.actions.node.dispose();
     view.actions = null;
   }
+  if (!active && view.deliveryErrors?.length) nodes.push(...view.deliveryErrors);
   if (!active && remainingFiles.size) {
     nodes.push(renderDeliveredFiles(session, view, Array.from(remainingFiles)));
   }

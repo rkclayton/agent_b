@@ -120,6 +120,15 @@ func (a *harnessApp) wireTools() {
 	a.runner.BindDelegate(delegateTool)
 	a.runner.SetSessionRenamer(a.registry.RenameBy)
 	deliveryManager := delivery.New(a.bus, a.web.ConfigSnapshot)
+	a.finished = deliveryManager
+	deliveryManager.Profile = a.web.ProfileRoot
+	deliveryManager.FolderLabel = a.web.FinishedFolderLabel
+	deliveryManager.Style = a.web.FinishedStyle
+	a.registry.FinishedChanged = func(row session.ListEntry, deleted bool) {
+		if err := deliveryManager.Follow(row, deleted); err != nil {
+			log.Printf("finished files: update directory deleted=%t: %v", deleted, err)
+		}
+	}
 	a.runner.SetDeliverer(func(item *session.Session, runID string, files []delivery.Source) delivery.Result {
 		return deliveryManager.Deliver(item, runID, files)
 	})

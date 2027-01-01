@@ -335,6 +335,11 @@ func (s *Server) openDelivered(w http.ResponseWriter, r *http.Request, file bool
 	} else if body.Scope == "exchange" {
 		var err error
 		root, err = s.ConfigSnapshot().ResolvedExchangeFolder()
+		if err == nil && body.SessionID != "" && s.registry != nil {
+			if chat, ok := s.registry.Get(body.SessionID); ok {
+				body.Path, err = delivery.ResolveName(root, delivery.ChatKey(chat.ID, chat.CreatedAt), body.Path)
+			}
+		}
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error(), "deliver.exchange_folder")
 			return
@@ -507,7 +512,11 @@ func (s *Server) readPhoneDelivery(deviceID string, request appRequestUnit) []by
 		return missing()
 	}
 	defer root.Close()
-	file, err := root.Open(name)
+	rel, err := delivery.ResolveName(exchange, delivery.ChatKey(chat.ID, chat.CreatedAt), name, item.SHA256)
+	if err != nil {
+		return missing()
+	}
+	file, err := root.Open(rel)
 	if err != nil {
 		return missing()
 	}

@@ -24,6 +24,7 @@ import (
 	attachmentfile "harness/internal/attachment"
 	"harness/internal/capture"
 	"harness/internal/config"
+	"harness/internal/delivery"
 	"harness/internal/events"
 	"harness/internal/failure"
 	"harness/internal/ocr"
@@ -571,6 +572,26 @@ func (s *Server) exchangeFiles(w http.ResponseWriter, r *http.Request) {
 	root, err := s.ConfigSnapshot().ResolvedExchangeFolder()
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error(), "deliver.exchange_folder")
+		return
+	}
+	if ids := r.URL.Query()["count"]; len(ids) > 0 {
+		total := 0
+		for _, id := range ids {
+			if s.registry == nil {
+				continue
+			}
+			item, ok := s.registry.Get(id)
+			if !ok {
+				continue
+			}
+			n, err := delivery.Count(root, delivery.ChatKey(id, item.CreatedAt))
+			if err != nil {
+				writeError(w, 500, "Could not count finished files", "count")
+				return
+			}
+			total += n
+		}
+		writeJSON(w, 200, map[string]int{"count": total})
 		return
 	}
 	if selected := r.URL.Query().Get("path"); selected != "" {

@@ -222,6 +222,6 @@ test("Delete says what it does and works on a running chat (2py)", async () => {
   const windowSource = await readFile(new URL("./chats-window.js", import.meta.url), "utf8");
   assert.match(windowSource, /export const DELETE_CHAT_QUESTION = \{ say: "Delete this chat permanently\?", message: "Memory notes from this chat are kept\.", confirmLabel: "Delete", danger: true \};/);
   assert.match(shell, /button\("Delete", "Delete", "chat-list-menu-action alarm"\)/);
-  assert.match(shell, /remove\.onclick = async \(\) => \{ menuControllers\.get\(menu\)\?\.close\(\); if \(await requestConfirmation\(DELETE_CHAT_QUESTION\.say, \{ \.\.\.DELETE_CHAT_QUESTION, detail: scheduleDeleteMessage\(session\.id, DELETE_CHAT_QUESTION\.message\), anchor: more \}\)\) void deleteChat\(session\); \}/);
+  assert.match(shell, /remove\.onclick = async \(\) => \{ menuControllers\.get\(menu\)\?\.close\(\); if \(await requestConfirmation\(DELETE_CHAT_QUESTION\.say, \{ \.\.\.DELETE_CHAT_QUESTION, detail: await finishedDeleteMessage\(\[session\.id\],scheduleDeleteMessage\(session\.id, DELETE_CHAT_QUESTION\.message\)\), anchor: more \}\)\) void deleteChat\(session\); \}/);
   assert.doesNotMatch(shell, /Stop it before deleting the chat/);
 });

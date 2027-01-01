@@ -70,7 +70,7 @@
 | A chat is created, named or reopens | Records its title, folder, transcript and activity. Restoring old records can rebuild disposable indexes and repair conflicting IDs. | Chats, Storage and manual naming. |
 | You pin or unpin a chat | Writes its membership in Pinned. The stored category format remains available to older clients. | Pin and Unpin in the chat list and View all. |
 | You or a paired phone open or create a chat in a working folder, or remove its heading | A paired phone can browse and create directories with your filesystem permissions. The app keeps the desktop's folder headings in the chat store. Removing a heading preserves its files, chats, and registered access. | The chat list. |
-| A tool or delivery produces files | Records the resulting work, keeps undo data where available, and copies delivered files when the configured delivery mode calls for it. | Chat, Undo file changes and file delivery settings. |
+| A tool or delivery produces files | Records the resulting work, keeps undo data where available, and copies finished files by chat when the configured delivery mode calls for it. The directory follows a move or rename and goes to the system trash on deletion. Startup sorts recorded flat copies and retries pending moves. | Chat, Undo file changes and file delivery settings. |
 | A delivered PDF preview loads | Writes bounded temporary render files and removes them when the preview request finishes. | Chat file preview. |
 | The model saves a folder note or a tool result exceeds its window | Notes and saved large results live in app data for chosen folders. First access can copy older repository notes, leaving their original files intact. | Memory and the saved-result reference in Chat. |
 | A run reads a saved result or needs to recover from a tool failure | A bounded chat record keeps the cursor and evidence references. A later request in the same chat can continue from the first unseen unit. | Tool receipts, the retained chat journal, and the compaction timeline detail. |
@@ -266,7 +266,9 @@ write internal/credential/replace_other.go 1
 write internal/credential/store.go 5
 write internal/cron/settlement.go 2
 write internal/cron/state.go 4
-write internal/delivery/delivery.go 3
+write internal/delivery/delivery.go 1
+write internal/delivery/migrate.go 1
+write internal/delivery/recycle_other.go 5
 write internal/events/jsonl.go 12
 write internal/events/retained.go 10
 write internal/hostplatform/atomic_unix.go 1

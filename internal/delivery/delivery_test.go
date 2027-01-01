@@ -24,7 +24,17 @@ func TestExchangeCopyCollisionAndSHA256Dedupe(t *testing.T) {
 	if err := os.WriteFile(source, []byte("new result"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	base := filepath.Join(exchange, "final.txt")
+	root, err := tree(exchange, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := place(root, "main", filepath.Base(workspace), "")
+	root.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(exchange, "Files", h.Dir)
+	base := filepath.Join(dir, "final.txt")
 	if err := os.WriteFile(base, []byte("existing result"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -38,10 +48,10 @@ func TestExchangeCopyCollisionAndSHA256Dedupe(t *testing.T) {
 	s := &session.Session{ID: "main", Workspace: workspace}
 
 	first := manager.Deliver(s, "r1", []Source{{Path: "reports/final.txt", Bytes: 10}})
-	if len(first.Items) != 1 || first.Items[0].Status != "copied" || first.Items[0].ExchangePath != "final (2).txt" {
+	if len(first.Items) != 1 || first.Items[0].Status != "copied" || first.Items[0].ExchangePath != "final-2.txt" {
 		t.Fatalf("first delivery=%+v", first)
 	}
-	copyPath := filepath.Join(exchange, "final (2).txt")
+	copyPath := filepath.Join(dir, "final-2.txt")
 	if got, err := os.ReadFile(copyPath); err != nil || string(got) != "new result" {
 		t.Fatalf("collision copy=%q err=%v", got, err)
 	}
@@ -50,10 +60,10 @@ func TestExchangeCopyCollisionAndSHA256Dedupe(t *testing.T) {
 	}
 
 	second := manager.Deliver(s, "r2", []Source{{Path: "reports/final.txt", Bytes: 10}})
-	if len(second.Items) != 1 || second.Items[0].Status != "identical" || second.Items[0].ExchangePath != "final (2).txt" {
+	if len(second.Items) != 1 || second.Items[0].Status != "identical" || second.Items[0].ExchangePath != "final-2.txt" {
 		t.Fatalf("second delivery=%+v", second)
 	}
-	if _, err := os.Stat(filepath.Join(exchange, "final (3).txt")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, "final-3.txt")); !os.IsNotExist(err) {
 		t.Fatalf("dedupe created an extra copy: %v", err)
 	}
 	firstEvent, secondEvent := <-stream, <-stream
@@ -101,7 +111,7 @@ func TestFileConfiguredFolderOnlyModeStillCopies2k2(t *testing.T) {
 	if result.Mode != config.DeliverModeFolder || len(result.Items) != 1 || result.Items[0].Status != "copied" {
 		t.Fatalf("folder-only delivery=%+v", result)
 	}
-	if got, err := os.ReadFile(filepath.Join(exchange, "result.txt")); err != nil || string(got) != "folder only" {
+	if got, err := os.ReadFile(filepath.Join(exchange, "Files", component(filepath.Base(workspace)), "chat", "result.txt")); err != nil || string(got) != "folder only" {
 		t.Fatalf("folder-only copy=%q err=%v", got, err)
 	}
 }

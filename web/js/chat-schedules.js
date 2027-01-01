@@ -69,6 +69,21 @@ export function scheduleSummary(id) {
   return { count: jobs.length, status: running ? "running" : paused ? "paused" : "scheduled", next };
 }
 
+export async function finishedDeleteMessage(ids,message){
+  if(!api) return message;
+  try {
+    let total=0;
+    for(let i=0;i<ids.length;i+=40){
+      const query=new URLSearchParams();
+      for(const id of ids.slice(i,i+40))query.append("count",id);
+      const result=await api("/api/exchange-files?"+query,undefined,"GET");
+      if(!Number.isSafeInteger(result.count))throw new Error("count unavailable");
+      total+=result.count;
+    }
+    return total ? message+" "+total+" finished "+(total===1?"file":"files")+" will be deleted." : message;
+  } catch { return message+" Finished files will be deleted. Count unavailable."; }
+}
+
 export function scheduleDeleteMessage(id, message) {
   const { count } = scheduleSummary(id);
   return count ? `${message} ${count} ${count === 1 ? "schedule will" : "schedules will"} be deleted.` : message;

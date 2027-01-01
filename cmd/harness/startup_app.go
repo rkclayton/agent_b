@@ -5,6 +5,7 @@ import (
 	"harness/internal/config"
 	"harness/internal/credential"
 	"harness/internal/cron"
+	"harness/internal/delivery"
 	"harness/internal/events"
 	"harness/internal/memory"
 	"harness/internal/notifications"
@@ -44,6 +45,7 @@ type harnessApp struct {
 	operatorFiles       *operatorfiles.Manager
 	statsManager        *stats.Manager
 	renderer            *agent.PromptRenderer
+	finished            *delivery.Manager
 	fileUndo            *tools.FileUndoStore
 	cronManager         *cron.Manager
 	runner              *agent.Runner

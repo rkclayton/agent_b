@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -115,6 +116,7 @@ type runState struct {
 }
 
 type runToolResult struct {
+	existed         bool
 	attachments     []events.Attachment
 	call            events.ToolCall
 	durableCall     events.ToolCall
@@ -1222,6 +1224,15 @@ func (x *runState) runRawTool(item *runToolResult) {
 		if !background {
 			r.setFlightTool(x.s.ID, x.runID, x.turn, item.durableCall, item.args)
 		}
+		if item.call.Name == "write_file" || item.call.Name == "edit_file" {
+			item.existed = true
+			if path, ok := item.args["path"].(string); ok {
+				if resolved, err := tools.Resolve(x.s.Workspace, path); err == nil {
+					_, err = os.Lstat(resolved)
+					item.existed = !os.IsNotExist(err)
+				}
+			}
+		}
 		outcome := r.executeTool(ctx, x.s, x.runID, item.call.ID, item.call.Name, item.args)
 		item.content, item.ok, item.operatorContext = outcome.Content, outcome.OK, outcome.UserContext
 		item.category, item.untrusted, item.metadata = outcome.Category, outcome.Untrusted, outcome.Metadata
@@ -1620,7 +1631,7 @@ func (x *runState) cleanupDelivery(reason, detail *string, turns int) {
 				sources := deliveryCandidates(x.produced, x.deliveryAnswer)
 				artifacts := make([]cron.Artifact, 0, len(sources))
 				for _, source := range sources {
-					artifacts = append(artifacts, cron.Artifact{Path: source.Path, Bytes: source.Bytes, Digest: source.SHA256, Explicit: source.Explicit})
+					artifacts = append(artifacts, cron.Artifact{Path: source.Path, Bytes: source.Bytes, Digest: source.SHA256, Explicit: source.Explicit, Existing: source.Existing, Offline: source.Page != nil, Page: source.Page})
 				}
 				x.occurrence.KeepArtifacts(artifacts)
 			}

@@ -17,7 +17,7 @@ import "./app-close.js";
 import { createAgentRobot, updateAgentRobot } from "./agent-robot.js";
 import { createChatsWindow, DELETE_CHAT_QUESTION } from "./chats-window.js";
 import { createCaptureReview } from "./captures.js";
-import { connectSchedules, createTimerIcon, patchScheduleRobot, scheduleDeleteMessage, scheduleSummary, watchSchedules } from "./chat-schedules.js";
+import { connectSchedules, createTimerIcon, patchScheduleRobot, finishedDeleteMessage, scheduleDeleteMessage, scheduleSummary, watchSchedules } from "./chat-schedules.js";
 import { agentKey, assignedConnection, modelChoice } from "./panel-lifetime.js";
 import { mountAccountJoin } from "./settings-account.js";
 import { agentNetworkUnseen, onAgentNetwork, refreshAgentNetworkBadge } from "./agent-network.js";
@@ -870,7 +870,7 @@ function createShell(options = {}) {
         };
         const archiveLabel = row._meta.archived ? "Unarchive" : "Archive";
         const archive = button(archiveLabel, archiveLabel, "chat-list-menu-action"); archive.onclick = () => { menuControllers.get(menu)?.close(); void act({ action:row._meta.archived ? "restore" : "archive", id:session.id }, false, { kind:"chat", id:session.id }); };
-        const remove = button("Delete", "Delete", "chat-list-menu-action alarm"); remove.onclick = async () => { menuControllers.get(menu)?.close(); if (await requestConfirmation(DELETE_CHAT_QUESTION.say, { ...DELETE_CHAT_QUESTION, detail: scheduleDeleteMessage(session.id, DELETE_CHAT_QUESTION.message), anchor: more })) void deleteChat(session); };
+        const remove = button("Delete", "Delete", "chat-list-menu-action alarm"); remove.onclick = async () => { menuControllers.get(menu)?.close(); if (await requestConfirmation(DELETE_CHAT_QUESTION.say, { ...DELETE_CHAT_QUESTION, detail: await finishedDeleteMessage([session.id],scheduleDeleteMessage(session.id, DELETE_CHAT_QUESTION.message)), anchor: more })) void deleteChat(session); };
         menu.append(rename, pin, locationAction(session.id, openChatFolder, () => menuControllers.get(menu)?.close()), node("hr")); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); openListMenu = menu; revealMenu(menu, more);
       };
       if (renaming) {

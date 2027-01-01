@@ -116,6 +116,9 @@ func completedOutputs(outputs []declaredOutput) map[string]any {
 				evidence["root_id"] = output.rootID
 			}
 			evidence["explicit"] = true
+			if output.info != nil {
+				evidence["existing"] = true
+			}
 			seen[key] = true
 			files = append(files, evidence)
 		}

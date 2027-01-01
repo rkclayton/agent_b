@@ -95,11 +95,51 @@ func (a *harnessApp) onProfileChanged(nextRoot string) error {
 	}
 	a.web.SetWorkspaceState(nextWorkspaceManager, a.memoryManager)
 	a.scheduled.setProfile(nextRoot)
+	a.restoreFinished(nextRoot, nextLogDir)
 	if err := a.cronManager.SetProfileRoot(nextRoot); err != nil {
 		return err
 	}
 	a.web.ApplyTelemetry()
 	return nil
+}
+
+func (a *harnessApp) restoreFinished(profile, logs string) {
+	if a.finished == nil {
+		return
+	}
+	if err := a.finished.RetryRetirements(profile); err != nil {
+		log.Printf("finished files: retry recycling: %v", err)
+	}
+	if err := a.web.RefreshFinishedFolders(); err != nil {
+		log.Printf("finished files: folder labels: %v", err)
+	}
+	rows := a.registry.ListEntries()
+	for _, row := range rows {
+		if err := a.finished.Follow(row, false); err != nil {
+			log.Printf("finished files: retry directory: %v", err)
+		}
+	}
+	root, err := a.web.ConfigSnapshot().ResolvedExchangeFolder()
+	if err != nil {
+		log.Printf("finished files: exchange: %v", err)
+		return
+	}
+	paths, err := a.writers.DurableChatPaths()
+	if err != nil {
+		log.Printf("finished files: read journals: %v", err)
+		return
+	}
+	operational, err := filepath.Glob(filepath.Join(logs, "*.jsonl"))
+	if err != nil {
+		log.Printf("finished files: find logs: %v", err)
+		return
+	}
+	result, err := a.finished.Migrate(root, profile, append(paths, operational...), rows)
+	if err != nil {
+		log.Printf("finished files: migration after %d chat and %d older moves: %v", result.Chats, result.Older, err)
+	} else if result.Chats+result.Older > 0 {
+		log.Printf("finished files: sorted %d chat, %d older, %d untouched", result.Chats, result.Older, result.Untouched)
+	}
 }
 
 // restoreAtStartup cleans a first run's leftover chat folders, or restores the retained chats

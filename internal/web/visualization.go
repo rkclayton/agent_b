@@ -116,6 +116,10 @@ const frameHelper = `(()=>{const say=m=>parent.postMessage(Object.assign({abFram
 	`addEventListener("message",e=>{if(e.source!==parent||e.data!=="answer.tables")return;let left=4<<20;try{const tables=[];let heading="";for(const t of document.querySelectorAll("h1,h2,h3,h4,h5,h6,table,figure.ab-chart")){if(t.matches("h1,h2,h3,h4,h5,h6")){heading=t.textContent;continue}if(tables.length>=64)throw Error();const name=(t.querySelector("caption,figcaption")?.textContent||heading).slice(0,128);if(t.matches("figure.ab-chart,table.ab-table"))tables.push({name,filled:true});else tables.push({name,rows:Array.from(t.rows,r=>Array.from(r.cells,c=>{const s=c.textContent;if((left-=s.length+8)<0)throw Error();return s}))})}parent.postMessage({abTables:1,tables},"*")}catch{parent.postMessage({abTables:1},"*")}});` +
 	`addEventListener("click",e=>{const a=e.target.closest&&e.target.closest("a[href]");if(!a)return;e.preventDefault();if(e.isTrusted)say({open:a.href})},true)})()`
 
+func (s *Server) FinishedStyle() string                  { return s.frameStyle() }
+func (s *Server) FinishedFolderLabel(path string) string { return s.chats.FinishedFolderLabel(path) }
+func (s *Server) RefreshFinishedFolders() error          { _, err := s.chats.PhoneCatalog(); return err }
+
 var frameStyleOnce struct {
 	sync.Once
 	css string

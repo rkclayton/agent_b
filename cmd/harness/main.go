@@ -152,6 +152,7 @@ func runApplication() {
 	})
 	initialize := func() {
 		a.restoreAtStartup()
+		a.restoreFinished(a.profileRoot, a.logDir)
 		a.web.StartCaptureWatch()
 		a.startCron()
 		a.nameRetainedChats()

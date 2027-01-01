@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"harness/internal/delivery"
+	"harness/internal/frame"
 )
 
 const maxRunArtifactCandidates = 256
@@ -37,11 +38,23 @@ func (x *runState) recordArtifact(name string, bytes int64, explicit bool, diges
 	}
 	previous, known := x.produced[key]
 	if known || len(x.produced) < maxRunArtifactCandidates {
-		x.produced[key] = delivery.Source{Path: name, Bytes: bytes, Explicit: explicit || previous.Explicit, SHA256: digest}
+		x.produced[key] = delivery.Source{Path: name, Bytes: bytes, Explicit: explicit || previous.Explicit, SHA256: digest, Existing: previous.Existing}
 	}
 }
 
 func (x *runState) recordToolOutput(item *runToolResult) {
+	if record, ok := item.metadata["visualization"].(map[string]any); ok && len(x.produced) < maxRunArtifactCandidates {
+		if markup, ok := record["html"].(string); ok && markup != "" {
+			if src, _ := item.args["html"].(string); src != "" {
+				if f, err := frame.BuildDisplay(src, frame.Source{}); err == nil && len(f.Errors) == 0 {
+					markup = f.HTML
+				}
+			}
+			title, body := frame.StaticBody(markup)
+			page := delivery.Page(title, body)
+			x.produced["page:"+page.Path] = page
+		}
+	}
 	file, _ := item.metadata["file"].(map[string]any)
 	files, _ := item.metadata["files"].([]any)
 	var receipts []string
@@ -54,7 +67,14 @@ func (x *runState) recordToolOutput(item *runToolResult) {
 		digest, _ := entry["sha256"].(string)
 		location, _ := entry["location"].(string)
 		if location != "approved" {
+			key := artifactPathKey(name)
+			_, known := x.produced[key]
 			x.recordArtifact(name, size, explicitArtifact(item.call.Name, item.args, entry, single), digest)
+			if source, ok := x.produced[key]; ok && !known {
+				source.Existing = item.existed || entry["existing"] == true
+				x.produced[key] = source
+			}
+			delete(entry, "existing")
 		}
 		if digest != "" {
 			folder := "this chat's folder"

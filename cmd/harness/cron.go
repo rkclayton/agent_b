@@ -324,7 +324,11 @@ func (r *scheduledRuns) finish(job cron.Job, result cron.Result, keep bool) {
 			r.web.WithScheduleOwner(*job.Owner, func(item *session.Session) {
 				sources := make([]delivery.Source, 0, len(result.Artifacts))
 				for _, artifact := range result.Artifacts {
-					sources = append(sources, delivery.Source{Path: artifact.Path, Bytes: artifact.Bytes, SHA256: artifact.Digest, Explicit: artifact.Explicit})
+					if artifact.Offline && artifact.Page == nil {
+						log.Printf("scheduled delivery: offline body unavailable on receipt replay")
+						continue
+					}
+					sources = append(sources, delivery.Source{Path: artifact.Path, Bytes: artifact.Bytes, SHA256: artifact.Digest, Explicit: artifact.Explicit, Existing: artifact.Existing, Page: artifact.Page})
 				}
 				r.deliver(item, result.RunID, sources)
 			})

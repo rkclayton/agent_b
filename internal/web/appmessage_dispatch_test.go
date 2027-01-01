@@ -696,6 +696,27 @@ func TestPairedChatParityUsesTheExistingHandlers(t *testing.T) {
 	if !bytes.Contains(chunk.Body, []byte("Zml4dHVyZQ")) {
 		t.Errorf("chunk response = %s", chunk.Body)
 	}
+	cfg := server.ConfigSnapshot()
+	cfg.Deliver.Mode = config.DeliverModeBoth
+	manager := delivery.New(server.bus, testdelivery.Guard(t, func() config.Config { return cfg }))
+	if err := os.WriteFile(filepath.Join(item.Workspace, "new.txt"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	fresh := manager.Deliver(item, "finished-run", []delivery.Source{{Path: "new.txt"}})
+	if len(fresh.Items) != 1 || fresh.Items[0].ExchangePath != "new.txt" {
+		t.Fatalf("finished delivery %+v", fresh)
+	}
+	send("chat.archive", id, 200)
+	if b, err := os.ReadFile(fresh.Items[0].DeliveredPath); err != nil || !bytes.Equal(b, data) {
+		t.Fatal("archiving changed the finished copy", err)
+	}
+	send("chat.unarchive", id, 200)
+	for _, run := range []string{"r1", "finished-run"} {
+		got := send("chat.file", map[string]any{"session_id": item.ID, "run_id": run, "item": 0}, 200)
+		if !bytes.Contains(got.Body, []byte("Zml4dHVyZQ")) {
+			t.Fatalf("phone %s: %s", run, got.Body)
+		}
+	}
 	part := send("chat.attachment.upload", map[string]any{"session_id": item.ID, "name": "chunk.txt", "bytes": 7, "offset": 0, "content": "Zml4"}, 202)
 	final := send("chat.attachment.upload", map[string]any{"session_id": item.ID, "name": "chunk.txt", "bytes": 7, "offset": 3, "transfer": part.ID, "content": "dHVyZQ"}, 200)
 	if !bytes.Contains(final.Body, []byte("chunk.txt")) {

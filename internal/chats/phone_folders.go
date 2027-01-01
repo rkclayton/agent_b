@@ -74,6 +74,15 @@ func (s *Chats) PhoneCatalog() (PhoneFolders, error) {
 	return f, nil
 }
 
+func (s *Chats) FinishedFolderLabel(path string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if label := s.phoneLabels[chatstore.WorkspaceKey(path)]; label != "" {
+		return label
+	}
+	return filepath.Base(path)
+}
+
 // PhoneRowFolder resolves a newly created chat without rebuilding the list.
 func (s *Chats) PhoneRowFolder(id, legacy string) string {
 	if s.registry != nil {

@@ -42,13 +42,12 @@ var dropped = Classification{Sent: false}
 func sent(fields ...string) Classification { return Classification{Fields: fields, Sent: true} }
 
 // Item 3bq, proposed in docs/telemetry-trace.md: the PC builds approval.wait's decided_by
-// and one chat.open per chat opened, with these words only. Neither leaves until the
-// intake admits it; then decided_by joins approval.wait's list and chat.open is sent.
+// and one chat.open per chat opened. Windows sends only its three admitted fields.
 //
 // Proposed fields are built and never sent: the intake refuses a field it has not admitted,
 // and with it the whole batch. When it admits one, the field leaves Proposed and joins its
 // type's sent list and vector.
-var Proposed = map[string][]string{"approval.wait": {"decided_by"}, "run.stopped": {"end"}}
+var Proposed = map[string][]string{"chat.open": {"from", "route", "sent", "bytes", "ready_ms", "handoff_ms", "outcome"}, "approval.wait": {"decided_by"}, "run.stopped": {"end"}}
 
 // RunEnd is item 3cd's end class of one run. A failed run's cause is its reason.
 func RunEnd(reason string) string {
@@ -191,8 +190,7 @@ var allowList = map[string]Classification{
 	// projection.patch and snapshot are the same material: the whole conversation
 	// as a client reads it. Dropped, emphatically.
 	"projection.patch": dropped, "snapshot": dropped,
-	// item 3bq: proposed, built by the PC, sent once the intake admits it
-	"chat.open": dropped,
+	"chat.open": sent("ms", "source", "status"),
 	// item 3cd: the same
 	"app.speed": dropped,
 	// the recorder reads it; the name is the model's own word.

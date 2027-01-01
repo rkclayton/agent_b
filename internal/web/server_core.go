@@ -127,7 +127,7 @@ type Server struct {
 	trayClosePending    atomic.Bool
 	startedAt           string
 	chats               chats.Chats
-	agentChangeMu       sync.Mutex
+	agentChangeMu       sync.RWMutex
 	fileUndo            *tools.FileUndoStore
 	languageSetup       *tools.LanguageSetup
 	skillAuthorMu       sync.Mutex

@@ -311,6 +311,10 @@ func (s *Server) QueueStartupTelemetry(eventType, at string, data map[string]any
 // queueRunTelemetry is the recorder's sink ): with the switch off
 // there is no sender, and the event goes nowhere.
 func (s *Server) queueRunTelemetry(eventType string, data map[string]any) {
+	// The intake admits chat.open only from Windows.
+	if eventType == events.ChatOpen && runtime.GOOS != "windows" {
+		return
+	}
 	s.telemetry.mu.Lock()
 	state := s.telemetry.state
 	s.telemetry.mu.Unlock()

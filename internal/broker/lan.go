@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"harness/internal/direct"
@@ -135,7 +136,7 @@ func (c *lanChannel) write() {
 		c.room.Broadcast()
 		c.mu.Unlock()
 		if err != nil {
-			_ = c.closeBy("unknown")
+			_ = c.closeBy(lanIOEnd("write", err))
 			return
 		}
 	}
@@ -157,7 +158,24 @@ func lanReadEnd(err error) string {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return "peer"
 	}
-	return "unknown"
+	return lanIOEnd("read", err)
+}
+
+func lanIOEnd(step string, err error) string {
+	var n net.Error
+	switch {
+	case errors.As(err, &n) && n.Timeout():
+		return step + "_timeout"
+	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.Errno(10054)):
+		return step + "_reset"
+	case errors.Is(err, syscall.ECONNABORTED), errors.Is(err, syscall.Errno(10053)):
+		return step + "_aborted"
+	case errors.Is(err, net.ErrClosed), errors.Is(err, io.ErrClosedPipe):
+		return step + "_closed"
+	case errors.Is(err, syscall.EPIPE):
+		return step + "_broken_pipe"
+	}
+	return step + "_failed"
 }
 
 func (c *lanChannel) start(receive func([]byte)) {
@@ -173,6 +191,7 @@ func (c *lanChannel) start(receive func([]byte)) {
 				}
 				length := binary.BigEndian.Uint32(size[:])
 				if length > direct.MaxMessageSize {
+					end = "read_oversize"
 					return
 				}
 				frame := make([]byte, length)

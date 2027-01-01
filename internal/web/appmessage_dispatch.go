@@ -68,11 +68,12 @@ var appMessageRoutes = map[string]struct{}{
 }
 
 type appRequestUnit struct {
-	V     int             `json:"v"`
-	Kind  string          `json:"kind"`
-	ID    string          `json:"id"`
-	Route string          `json:"route"`
-	Body  json.RawMessage `json:"body"`
+	opening *phoneOpening
+	V       int             `json:"v"`
+	Kind    string          `json:"kind"`
+	ID      string          `json:"id"`
+	Route   string          `json:"route"`
+	Body    json.RawMessage `json:"body"`
 }
 
 type appResponseUnit struct {
@@ -97,11 +98,13 @@ type appRequestReply struct {
 	answer []byte
 }
 type appRequestCache struct {
-	mu      sync.Mutex
-	entries map[appRequestKey]*list.Element
-	order   list.List
-	bytes   int
-	now     func() time.Time
+	execution sync.RWMutex
+	pending   map[appRequestKey]chan struct{}
+	mu        sync.Mutex
+	entries   map[appRequestKey]*list.Element
+	order     list.List
+	bytes     int
+	now       func() time.Time
 }
 
 func (c *appRequestCache) removeOldest() {
@@ -112,12 +115,38 @@ func (c *appRequestCache) removeOldest() {
 	c.order.Remove(e)
 }
 
-// Execution is serialized with lookup: concurrent duplicates share one result,
-// without an unbounded collection of in-flight requests. Each expiry/eviction
-// removes one entry; no collection is rebuilt on a request path.
+// Mutations retain their original order. Separate chat reads can overlap,
+// including cache misses, but a retry waits for its own original result.
 func (c *appRequestCache) run(pairing, id string, execute func() []byte) ([]byte, bool) {
+	c.execution.Lock()
+	defer c.execution.Unlock()
+	return c.lookup(pairing, id, execute)
+}
+
+func (c *appRequestCache) open(pairing, id string, execute func() []byte) ([]byte, bool) {
+	c.execution.RLock()
+	defer c.execution.RUnlock()
+	return c.lookup(pairing, id, execute)
+}
+
+func (c *appRequestCache) lookup(pairing, id string, execute func() []byte) ([]byte, bool) {
+	key := appRequestKey{pairing, sha256.Sum256([]byte(id))}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	for {
+		wait := c.pending[key]
+		if wait == nil && len(c.pending) < appRequestLimit {
+			break
+		}
+		if wait == nil {
+			for _, wait = range c.pending {
+				break
+			}
+		}
+		c.mu.Unlock()
+		<-wait
+		c.mu.Lock()
+	}
 	now := time.Now()
 	if c.now != nil {
 		now = c.now()
@@ -125,11 +154,26 @@ func (c *appRequestCache) run(pairing, id string, execute func() []byte) ([]byte
 	for e := c.order.Front(); e != nil && now.Sub(e.Value.(appRequestReply).at) >= appRequestLifetime; e = c.order.Front() {
 		c.removeOldest()
 	}
-	key := appRequestKey{pairing, sha256.Sum256([]byte(id))}
 	if e := c.entries[key]; e != nil {
 		return append([]byte(nil), e.Value.(appRequestReply).answer...), true
 	}
-	answer := execute()
+	if c.pending == nil {
+		c.pending = make(map[appRequestKey]chan struct{})
+	}
+	c.pending[key] = make(chan struct{})
+	answer := func() []byte {
+		c.mu.Unlock()
+		defer func() {
+			c.mu.Lock()
+			close(c.pending[key])
+			delete(c.pending, key)
+		}()
+		return execute()
+	}()
+	now = time.Now()
+	if c.now != nil {
+		now = c.now()
+	}
 	size := len(answer) + len(pairing) + 32
 	if size <= appRequestBytes {
 		for len(c.entries) >= appRequestLimit || c.bytes+size > appRequestBytes {
@@ -164,7 +208,11 @@ func phoneCreateNamesFolder(request appRequestUnit) bool {
 }
 
 func (s *Server) dispatchAppMessage(deviceID string, unit []byte, live *phoneStreamState) []byte {
-	var request appRequestUnit
+	return s.dispatchMeasured(deviceID, unit, live, nil)
+}
+
+func (s *Server) dispatchMeasured(deviceID string, unit []byte, live *phoneStreamState, opening *phoneOpening) []byte {
+	request := appRequestUnit{opening: opening}
 	if err := json.Unmarshal(unit, &request); err != nil {
 		s.recordCause("request", "Receive message", "decode", "parse", "parse", err)
 		return s.appProblem("", http.StatusBadRequest, "the unit is not valid JSON")
@@ -201,7 +249,11 @@ func (s *Server) dispatchAppMessage(deviceID string, unit []byte, live *phoneStr
 			cacheID = fmt.Sprintf("%s:%x", request.ID, digest)
 		}
 	}
-	answer, cached := s.appRequests.run(deviceID, cacheID, func() []byte { return s.executeAppMessage(deviceID, request, live) })
+	run := s.appRequests.run
+	if request.Route == "chat.open" {
+		run = s.appRequests.open
+	}
+	answer, cached := run(deviceID, cacheID, func() []byte { return s.executeAppMessage(deviceID, request, live) })
 	if cached && live != nil && !live.opened() {
 		// A failed delivery resets transport subscription state. Re-prime it from
 		// the original answer, without running the request or reading new state.
@@ -607,8 +659,8 @@ func (s *Server) phoneState(c caller, selected string) reply {
 }
 
 func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState) []byte {
-	s.agentChangeMu.Lock()
-	defer s.agentChangeMu.Unlock()
+	s.agentChangeMu.RLock()
+	defer s.agentChangeMu.RUnlock()
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(request.Body, &fields); err != nil {
 		return s.appProblem(request.ID, http.StatusBadRequest, "the chat.open body is not an object")
@@ -653,7 +705,10 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 	if s.projector == nil || s.writers == nil {
 		return s.appProblem(request.ID, http.StatusNotFound, "chat not found")
 	}
-	current, source, status := s.openChatTimed(sessionID, "phone", phoneOpen)
+	current, _, source, status := s.openProjectedChatFrom(sessionID, phoneOpen)
+	if request.opening != nil {
+		request.opening.source = source
+	}
 	if status == "error" {
 		return s.appProblem(request.ID, http.StatusInternalServerError, "could not read chat history")
 	}
@@ -688,15 +743,17 @@ func (s *Server) dispatchChatOpen(request appRequestUnit, live *phoneStreamState
 	bounded := s.firstScreenSessions(map[string]projection.Snapshot{sessionID: sessions[sessionID]}, sessionID)[sessionID]
 	bounded = phoneaccess.StatusSnapshot(bounded)
 	if have != nil && have.Generation == current.Cursor.Generation && have.Offset <= current.Cursor.Offset {
-		base, err := projection.ProjectFileState(source.Path, have.Offset)
-		if err == nil && base.Cursor == *have {
-			end, patches, tailErr := projection.ProjectTailPatches(source.Path, have.Offset, base)
+		snapshotBytes, _ := json.Marshal(bounded)
+		var patches []projection.Patch
+		if current.Cursor.Offset-have.Offset <= int64(len(snapshotBytes)) {
+			patches = s.projector.RecentPatches(sessionID, *have, current.Cursor)
+		}
+		if len(patches) > 0 {
 			for i, patch := range patches {
 				patches[i] = phoneaccess.StatusPatch(patch, permissions)
 			}
 			patchBytes, _ := json.Marshal(patches)
-			snapshotBytes, _ := json.Marshal(bounded)
-			if tailErr == nil && end.Cursor == current.Cursor && len(patchBytes) < len(snapshotBytes) {
+			if len(patchBytes) < len(snapshotBytes) {
 				answer["patches"], answer["cursor"] = patches, current.Cursor
 				if live != nil {
 					live.prepare(epoch, current.Cursor)

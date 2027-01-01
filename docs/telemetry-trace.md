@@ -375,16 +375,24 @@ Proposed (item 3bq), built by the PC and NOT SENT until the intake admits it (an
 {"type":"approval.wait","at":"2026-12-21T00:00:05Z","card_kind":"write_file","seconds":4,"outcome":"answered","decided_by":"skip"}
 ```
 
-### `chat.open` (proposed)
+### `chat.open`
 
-Item 3bq. One per chat a person opens by name, on the PC or from a phone, built
-by the PC and NOT SENT until the intake admits the type. `ms` is the time to
-have the chat, rounded up to a power of two; `source` is `journal` (its
-transcript was read) or `cache` (already held); `status` is `ok`, `not_loaded`
-(no such chat) or `error`; `from` is `pc` or `phone`. No chat id, path or name.
+Windows sends one record per chat opened. `ms` is the elapsed milliseconds rounded
+up to a power of two (through handoff on a phone). `source` is `journal` or
+`cache`. `status` is `ok`, `not_loaded` or `error`. Never include a chat identifier.
+
+```json vector:chat.open
+{"type":"chat.open","at":"2026-12-21T00:00:05Z","ms":256,"source":"journal","status":"ok"}
+```
+
+Proposed additions, withheld at the sender, are `from` (pc or phone) and for
+phones `route` (lan, direct, relay), `sent` (unchanged, patches, screen, none),
+`bytes` (response unit size), `ready_ms` and `handoff_ms` (elapsed since receipt)
+and `outcome` (sent, returned, rejected, direct_required, failed). Handoff is
+local submission, never a receipt or a measurement of drawing on a handset.
 
 ```json proposed-vector:chat.open
-{"type":"chat.open","at":"2026-12-21T00:00:05Z","ms":256,"source":"journal","status":"ok","from":"phone"}
+{"type":"chat.open","at":"2026-12-21T00:00:05Z","ms":256,"source":"journal","status":"ok","from":"phone","route":"lan","sent":"screen","bytes":51200,"ready_ms":134,"handoff_ms":170,"outcome":"sent"}
 ```
 
 ### `app.speed` (proposed)
@@ -1144,6 +1152,7 @@ field the allow-list does not keep is dropped in `internal/telemetry` before it 
 | `model.behaviour` | `empty_replies`, `unparseable_tool_calls`, `unoffered_tool_calls`, `cut_by_length`, `thinking_only_answers` |
 | `budget.drift` | `max_pct` |
 | `compaction` | `count`, `kind`, `trigger`, `before`, `after`, `outcomes` |
+| `chat.open` | `ms`, `source`, `status` (Windows only) |
 | `approval.wait` | `card_kind`, `seconds`, `outcome`, `outside_kind`, `purpose_present` |
 | `model.refused` | `status`, `error_type`, `connection_kind`, `count` |
 | `connection.state` | `from`, `to`, `cause` |

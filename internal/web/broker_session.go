@@ -102,6 +102,16 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 			}
 			return nil
 		}
+		if request.Route == "chat.open" {
+			opening := phoneOpening{source: "cache"}
+			answer := server.dispatchMeasured(device, plaintext, live, &opening)
+			ready := time.Since(started)
+			live.journal.request(request, answer, started)
+			route := client.Route()
+			result := deliverPhoneAnswer(handlerSink{client}, server, request.ID, answer, live)
+			opening.record(server, live.trace, request, answer, result, route, ready, time.Since(started))
+			return result
+		}
 		answer := server.dispatchAppMessage(device, plaintext, live)
 		live.journal.request(request, answer, started)
 		if request.Route == "capture.review.photo" {

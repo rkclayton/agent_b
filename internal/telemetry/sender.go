@@ -196,6 +196,12 @@ func (s *Sender) Observe(eventType, at string, data map[string]any) bool {
 	}
 	picked := Pick(class, data)
 	switch eventType {
+	case "chat.open":
+		source, _ := picked["source"].(string)
+		status, _ := picked["status"].(string)
+		if !firstRunWord(source, "cache", "journal") || !firstRunWord(status, "ok", "not_loaded", "error") || !retryMillis(picked["ms"]) {
+			return false
+		}
 	case "first_run.step", "first_run.score":
 		if !ValidFirstRun(eventType, picked) {
 			picked = nil

@@ -155,7 +155,7 @@ fatal stderr without absolute program counters stays local and is not sent.
 ### The flight recorder's events
 
 `trace`, `run.summary`, `model.perf`, `tool.perf`, `model.behaviour`,
-`budget.drift`, `compaction`, `approval.wait`, `model.refused`,
+`budget.drift`, `compaction`, `chat.open`, `approval.wait`, `model.refused`,
 `connection.state`, `update`, `settings.shape`, `header.state`, `chat.restore_failed`,
 `app.start`, `app.lifecycle`, `page.health`, `link.health`, `link.session`, `link.handshake`,
 `direct.attempt`, `startup.stopped`, `first_run.step`, `first_run.score`, `route.use`, `install`, `resource`, `feature.use`, `model.retry`, `model_retry`, `run.not_sent` and
@@ -178,7 +178,7 @@ classification is explicit rather than implied by absence. The classification
 test in `internal/telemetry` fails if the product emits a type this document has
 not named in either list.
 
-`chat.open` (item 3bq) is built by the PC for each chat a person opens and is proposed in [the trace schema](telemetry-trace.md); it is dropped until the intake admits it. So is `app.speed` (item 3cd), one an hour.
+Windows sends `chat.open` with bucketed elapsed milliseconds, source and status only. Phone timing details and origin await intake support in [the trace schema](telemetry-trace.md). `app.speed` (item 3cd) remains withheld.
 
 Dropped: `model.delta`, `model.progress`, `model.request`, `model.response`,
 `model.unreachable`, `model.reachable`, `model.busy`, `model.tool_call_fault`,

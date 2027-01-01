@@ -34,7 +34,10 @@ type Deps struct {
 	Profile   string
 	Protected []string
 	// Lock is held while captures change what an agent may see.
-	Lock         *sync.Mutex
+	Lock interface {
+		sync.Locker
+		TryLock() bool
+	}
 	Offers       func() []skills.Skill
 	Kinds        func() []skills.Skill
 	RouteModel   func() *config.Connection

@@ -31,6 +31,7 @@ var ErrMissingHistory = errors.New("chat journal has no transcript for a nonempt
 // folded once and emitted as versioned projection patches.
 type Store struct {
 	mu          sync.RWMutex
+	recent      recentChanges
 	states      map[string]Snapshot
 	sources     map[string]events.LogCursor
 	initialized map[string]bool
@@ -51,6 +52,7 @@ func NewStore() *Store {
 func (s *Store) SeedChatList(state Snapshot, load func() (Snapshot, error)) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.recent.forget(state.ID)
 	s.states[state.ID], s.initialized[state.ID] = state, true
 	s.deferred[state.ID] = &deferredProjection{load: load}
 }
@@ -156,7 +158,11 @@ func (s *Store) Apply(event events.Event, cursor events.LogCursor) {
 		entry = nil
 	}
 	if !s.initialized[event.SessionID] {
-		if len(s.subscribers) == 0 || event.Type != events.SessionCreated {
+		if len(s.subscribers) == 0 {
+			s.recent.beforeSubscription(event, fromLogCursor(cursor))
+			return
+		}
+		if event.Type != events.SessionCreated {
 			return
 		}
 		s.states[event.SessionID] = Empty(event.SessionID)
@@ -191,6 +197,9 @@ func (s *Store) Apply(event events.Event, cursor events.LogCursor) {
 	next.Stale, next.StaleReason = false, ""
 	delete(s.stale, event.SessionID)
 	s.states[event.SessionID] = next
+	if entry == nil {
+		s.recent.add(patch)
+	}
 	s.broadcastLocked(patch)
 }
 
@@ -493,6 +502,7 @@ func (s *Store) snapshotValuesLocked(sources map[string]events.LogCursor) map[st
 
 func (s *Store) Delete(sessionID string) {
 	s.mu.Lock()
+	s.recent.forget(sessionID)
 	delete(s.states, sessionID)
 	delete(s.sources, sessionID)
 	delete(s.initialized, sessionID)

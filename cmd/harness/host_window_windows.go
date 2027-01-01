@@ -926,10 +926,17 @@ func (w *hostWindow) createWindow(title string, show bool) error {
 		defer recoverCrash("host window procedure", crashLauncherLine)
 		return w.windowProcedure(hwnd, message, wParam, lParam)
 	})
-	class := wndClassEx{wndProc: w.windowProc, instance: syscall.Handle(instance), className: className, cursor: syscall.Handle(cursor), icon: icon, iconSm: iconSmall}
+	// Windows owns the class brush after successful registration. COLORREF is BGR.
+	gdi := syscall.NewLazyDLL("gdi32.dll")
+	brush, _, err := gdi.NewProc("CreateSolidBrush").Call(0x14100d)
+	if brush == 0 {
+		return fmt.Errorf("create host background brush: %w", err)
+	}
+	class := wndClassEx{background: syscall.Handle(brush), wndProc: w.windowProc, instance: syscall.Handle(instance), className: className, cursor: syscall.Handle(cursor), icon: icon, iconSm: iconSmall}
 	class.size = uint32(unsafe.Sizeof(class))
 	atom, _, _ := procRegisterClassEx.Call(uintptr(unsafe.Pointer(&class)))
 	if atom == 0 {
+		gdi.NewProc("DeleteObject").Call(brush)
 		return fmt.Errorf("registering the host window class failed")
 	}
 	w.classAtom = atom
@@ -1006,6 +1013,24 @@ func (w *hostWindow) startWebView() error {
 		}
 		return 0
 	})
+	// Set the initial surface before controller creation as well as the
+	// controller property below, so even the first unpainted frame is dark.
+	const key = "WEBVIEW2_DEFAULT_BACKGROUND_COLOR"
+	old, exists := os.LookupEnv(key)
+	if err := os.Setenv(key, "FF0D1014"); err != nil {
+		log.Printf("WebView2 initial background: %v", err)
+	}
+	defer func() {
+		var err error
+		if exists {
+			err = os.Setenv(key, old)
+		} else {
+			err = os.Unsetenv(key)
+		}
+		if err != nil {
+			log.Printf("WebView2 background restore: %v", err)
+		}
+	}()
 	defer hostDebugArguments()()
 	result, _, _ := procCreateEnvironment.Call(0, uintptr(unsafe.Pointer(userDataFolder)), 0, w.environmentHandler.pointer())
 	if result != 0 {
@@ -1023,6 +1048,18 @@ func (w *hostWindow) attach() error {
 		return fmt.Errorf("get_CoreWebView2 failed (0x%X)", uint32(result))
 	}
 	w.webview = webview
+	// ICoreWebView2Controller2::put_DefaultBackgroundColor takes four
+	// bytes by value, in memory order A, R, G, B.
+	var controller2 unsafe.Pointer
+	backgroundIID := guid{0xC979903E, 0xD4CA, 0x4228, [8]byte{0x92, 0xEB, 0x47, 0xEE, 0x3F, 0xA9, 0x6E, 0xAB}}
+	if hr := comCall(w.controller, 0, uintptr(unsafe.Pointer(&backgroundIID)), uintptr(unsafe.Pointer(&controller2))); hr == 0 && controller2 != nil {
+		if code := comCall(controller2, 27, 0x14100dff); code != 0 {
+			log.Printf("WebView2 background failed (0x%X)", uint32(code))
+		}
+		comRelease(controller2)
+	} else {
+		log.Printf("WebView2 Controller2 unavailable (0x%X)", uint32(hr))
+	}
 	var browser uint32
 	if comCall(webview, 37, uintptr(unsafe.Pointer(&browser))) == 0 { // get_BrowserProcessId
 		webserver.SetWindowBrowserProcess(browser)

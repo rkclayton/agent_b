@@ -39,10 +39,12 @@ function wireFolders(shell) { return shell; }
 function wireTabStrip(shell) { return shell; }
 function wireTopBar(shell) {
   const initialScale = window.devicePixelRatio || 1;
-  let resolution;
+  let resolution, appliedScale;
   const sync = () => {
+    if (resolution?.matches && appliedScale === window.devicePixelRatio) return;
     resolution?.removeEventListener("change",sync);
     const scale = window.devicePixelRatio || 1;
+    appliedScale = scale;
     document.documentElement.style.setProperty("--header-scale",String(initialScale/scale));
     document.documentElement.style.setProperty("--device-scale", String(scale));
     resolution=matchMedia(`(resolution: ${scale}dppx)`);
@@ -186,7 +188,6 @@ function createShell(options = {}) {
     }).observe(chatList);
     const observer = new ResizeObserver(updateEtching);
     for (const target of [box, composer, chatPanel, document.body]) if (target) observer.observe(target);
-    window.addEventListener("resize", updateEtching);
     new MutationObserver(updateEtching).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   }
 

@@ -65,13 +65,13 @@ func TestOpenTasksRemindOnlyAfterChanges748(t *testing.T) {
 				}
 				if emptyFirst && turn == 2 {
 					body, _ := io.ReadAll(r.Body)
-					if !bytes.Contains(body, []byte("2 tasks still open")) || !bytes.Contains(body, []byte("Carry on, mark them done, or stop if the person asked you to; use ask if you need an answer.")) || bytes.Contains(body, []byte("answer taken from the model")) {
+					if !bytes.Contains(body, []byte("Tasks still open:")) || !bytes.Contains(body, []byte("First task")) || !bytes.Contains(body, []byte("Second task")) || bytes.Count(body, []byte("There is room to go on.")) != 1 || !bytes.Contains(body, []byte("Carry on, mark them done, or stop if the person asked you to; use ask if you need an answer.")) || bytes.Contains(body, []byte("answer taken from the model")) {
 						t.Error("the next request must have the reminder without a promoted answer")
 					}
 				}
 				if strings.HasSuffix(tc.name, "tool") && turn == 2 {
 					body, _ := io.ReadAll(r.Body)
-					if !bytes.Contains(body, []byte("tasks still open")) || !bytes.Contains(body, []byte("[harness note]")) {
+					if !bytes.Contains(body, []byte("Tasks still open")) || !bytes.Contains(body, []byte("[harness note]")) {
 						t.Error("the next request did not include the framed reminder")
 					}
 					args := `{"action":"read"}`
@@ -111,6 +111,9 @@ func TestOpenTasksRemindOnlyAfterChanges748(t *testing.T) {
 				}
 				if message.Category == "task_nudge" {
 					nudges++
+					if !strings.HasPrefix(message.Content, "Tasks still open: ") || strings.Count(message.Content, "There is room to go on.") != 1 || (emptyFirst && strings.ContainsAny(message.Content, "0123456789")) {
+						t.Errorf("unexpected reminder wording %q", message.Content)
+					}
 					if message.Role != "harness" || strings.Contains(message.Content, "First task") != emptyFirst {
 						t.Fatalf("unexpected reminder: %+v", message)
 					}

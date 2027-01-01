@@ -1154,7 +1154,7 @@ func (x *runState) readAnswer() runOutcome {
 			for i, task := range open {
 				names[i] = strconv.QuoteToGraphic(task.Text)
 			}
-			line := fmt.Sprintf("%d tasks still open: %s. Carry on, mark them done, or stop if the person asked you to; use ask if you need an answer.", len(open), strings.Join(names, ", "))
+			line := fmt.Sprintf("Tasks still open: %s. There is room to go on. Carry on, mark them done, or stop if the person asked you to; use ask if you need an answer.", strings.Join(names, ", "))
 			message, _ := r.makeMessage(x.ctx, x.connection, llm.RoleHarness, line, "task_nudge", x.turn)
 			if x.ctx.Err() != nil {
 				return x.stop(x.contextStop(x.turn, "cancellation requested"))

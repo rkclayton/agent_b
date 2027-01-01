@@ -41,7 +41,7 @@ test("a final answer after an unchanged task reminder finishes without a failure
     const final = Object.values((await app.getState()).sessions).find(session => session.run?.last_stop_reason === "done");
     expect(final).toBeDefined();
     expect(calls).toBe(4);
-    await expect(page.getByText(/1 tasks still open: "Verify fixture"/)).toHaveCount(1);
+    await expect(page.getByText(/Tasks still open: "Verify fixture"\. There is room to go on\./)).toHaveCount(1);
     await expect(page.locator('[data-card="stop"]')).toHaveCount(0);
     await expect(page.locator("#chat-log")).not.toContainText("stopped making progress");
     await page.screenshot({ path: info.outputPath("finished-with-open-task-1280.png") });

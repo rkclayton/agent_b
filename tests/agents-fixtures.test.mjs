@@ -16,7 +16,7 @@ const checks = {
 };
 test("agents-1 valid fixtures match every documented record shape", async () => { const f = await load("valid"); assert.deepEqual(Object.keys(f).sort(), Object.keys(checks).sort()); for (const [n,c] of Object.entries(checks)) assert.ok(c(f[n]), n); });
 test("agents-1 invalid fixtures fail for every documented reason", async () => { const f = await load("invalid"); assert.deepEqual(Object.keys(f).sort(), Object.keys(checks).sort()); for (const [n,c] of Object.entries(checks)) { assert.match(f[n]._reason, /\S/); assert.equal(Boolean(c(f[n])), false, `${n}: ${f[n]._reason}`); } });
-test("the shipped baseline changes only the approved learning instruction since v1.92.0", async () => {
+test("the shipped baseline adds only the approved learning and condensing instructions since v1.92.0", async () => {
   const fixture = async name => (await readFile(new URL(`../docs/agents-fixtures/${name}`, import.meta.url), "utf8")).replace(/\r\n/g, "\n");
   const historic = await fixture("baseline.txt");
   assert.equal(createHash("sha256").update(historic).digest("hex"), "b10379a98c66906fd172170e700ade3d839fcdda47d5c238173655ca27366c50");
@@ -30,6 +30,9 @@ test("the shipped baseline changes only the approved learning instruction since 
     "Save corrections, stated preferences and lasting facts you had to discover. When you finish work you would repeat, write or update a skill for it. When a listed skill fits the task, read it before you start. Leave one-off results in the chat, and do not save again what is already saved."
   ));
   assert.equal(createHash("sha256").update(current).digest("hex"), "f8c6492647b2864d56a0eb97f6bfb4b7927910b02aa50a669a50011bb303a36a");
-  assert.equal(shipped, current);
+  const next = await fixture("baseline-v1.106.0.txt");
+  assert.equal(next, current.replace("Current working directory:", "When this chat grows large, agent_b automatically condenses older work so the run can continue. It keeps the current task, tracks open tasks separately and retains recent work as space allows. Large work can start at any point.\nCurrent working directory:"));
+  assert.equal(createHash("sha256").update(next).digest("hex"), "d618ad4ee6d649be6d666b89642cbda89786f40912e70cee30ee2cb7a4fa92a4");
+  assert.equal(shipped, next);
   assert.deepEqual([...prompt.matchAll(/\{\{([a-z_]+)\}\}/g)].map(x => x[1]), ["workspace","network_boundary","media_capabilities","agent","project","memory","date","os_context"]);
 });

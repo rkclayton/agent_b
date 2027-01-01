@@ -256,7 +256,7 @@ func TestScheduledFinalFailurePublishesOneNotice2zj(t *testing.T) {
 		return cron.Result{Failed: true, Retryable: true, Failure: "model unavailable", Answer: "fixture reply"}
 	})
 	manager.SetHooks(nil, runs.finish)
-	created, err := manager.Apply(context.Background(), cron.Args{Action: "create", Name: "fixture job", Schedule: "every 2h", Deliver: "origin", Prompt: "fixture"})
+	created, err := manager.Apply(context.Background(), cron.Args{Action: "create", Name: "fixture job", Schedule: "every 2h", Prompt: "fixture"})
 	if err != nil {
 		t.Fatal(err)
 	}

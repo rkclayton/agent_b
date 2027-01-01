@@ -37,6 +37,27 @@ test("the approved icon is copied whole and carries every Windows size 2u5", () 
   assert.match(installer, /SHChangeNotify\(0x08000000, 0,/);
 });
 
+test("every platform build takes its icon from the one mark drawing and names it whole", () => {
+  const mark = "web/assets/mark.svg";
+  const builds = {
+    mac: fs.readFileSync(path.join(repository, "tools", "build-macos-desktop.mjs"), "utf8"),
+    linux: fs.readFileSync(path.join(repository, "tools", "build-linux-desktop.mjs"), "utf8"),
+    windows: fs.readFileSync(path.join(repository, "tools", "build-icon.mjs"), "utf8"),
+  };
+  // A committed second copy of the drawing beside a build script is the drift this refuses.
+  assert.doesNotMatch(builds.mac, /base64[^\n]*icon|icon[^\n]*base64/, "the Mac bundle carries no embedded copy of the drawing");
+  for (const [platform, source] of Object.entries(builds))
+    assert.match(source, /mark\.svg/, platform + " must draw its icon from the one drawing at " + mark);
+  // The manifest and the file written must agree, or macOS substitutes its generic app sheet.
+  const named = builds.mac.match(/<key>CFBundleIconFile<\/key><string>([\w.]+)<\/string>/)?.[1];
+  assert.equal(named, "Agent_b.icns");
+  const written = [...builds.mac.matchAll(/path\.join\(resources, "([\w.]+)"\)/g)].map((m) => m[1]);
+  assert.deepEqual(written, [named], "the icon written must carry exactly the name the manifest gives");
+  const workflow = fs.readFileSync(path.join(repository, ".github", "workflows", "macos-desktop.yml"), "utf8");
+  assert.match(workflow, new RegExp("test -s [^\\n]*" + named.replace(".", "\\.")), "the hosted check must prove the named icon is in the bundle");
+});
+
+
 test("only the three newest staged versions are kept, by version and not by name", () => {
   const names = ["v0.69.0", "v0.70.0", "v0.69.1", "v0.9.0", "v0.10.0", "notes", "v1.0"];
   assert.deepEqual(stagedToRemove(names), ["v0.10.0", "v0.9.0"]);

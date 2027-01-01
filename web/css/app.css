@@ -2777,7 +2777,7 @@ option[data-setting-face] { min-height: 26px; }
     grid-template-columns: max-content minmax(0, 1fr);
     align-items: start;
   }
-  .settings-pattern-card > .setting-row:has(.pairing-offer, [data-action="broker-revoke"]) > div { justify-content: flex-start; }
+  .settings-pattern-card > .setting-row > div:has(> .pairing-offer, > .account-status [data-action="broker-revoke"]) { justify-content: flex-start; }
   .pairing-offer:has(.pairing-qr) { display: grid; grid-template-columns: min(220px, 52vh) minmax(0, 1fr); column-gap: 16px; align-content: center; justify-items: start; }
   .pairing-offer > a:has(.pairing-qr) { grid-column: 1; grid-row: 1 / span 5; }
 }

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"harness/internal/broker"
-	"harness/internal/hostplatform"
 
 	"rsc.io/qr"
 )
@@ -57,14 +56,12 @@ func (s *Server) brokerHost() BrokerHost {
 type brokerStatusResponse struct {
 	LANUpgrade bool `json:"lan_upgrade,omitempty"`
 	broker.Status
-	Pocket          pocketSwitches       `json:"pocket"`
-	PocketClipboard bool                 `json:"pocket_clipboard"`
-	PocketLook      bool                 `json:"pocket_look"`
-	Offer           *broker.PairingOffer `json:"offer,omitempty"`
-	RelayAllowance  string               `json:"relay_allowance,omitempty"`
-	PairingEnded    string               `json:"pairing_ended,omitempty"` // why the last pairing ended, in plain words (item 3dg)
-	Replaces        bool                 `json:"replaces,omitempty"`      // a new pairing takes the phone's place (item 3cy)
-	LAN             string               `json:"lan,omitempty"`           // fixed listener or Windows profile state
+
+	Offer          *broker.PairingOffer `json:"offer,omitempty"`
+	RelayAllowance string               `json:"relay_allowance,omitempty"`
+	PairingEnded   string               `json:"pairing_ended,omitempty"` // why the last pairing ended, in plain words (item 3dg)
+	Replaces       bool                 `json:"replaces,omitempty"`      // a new pairing takes the phone's place (item 3cy)
+	LAN            string               `json:"lan,omitempty"`           // fixed listener or Windows profile state
 }
 
 func (s *Server) brokerStatus(w http.ResponseWriter, r *http.Request) {
@@ -77,9 +74,7 @@ func (s *Server) brokerStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response.Status = host.Status()
-	response.Pocket = s.pocketSwitches(s.phone.Access.Peer())
-	response.PocketClipboard = hostplatform.PocketClipboardAvailable()
-	response.PocketLook = hostplatform.PocketScreenAvailable()
+
 	if client, ok := host.(*BrokerClient); ok {
 		response.Status = client.shownRoute(response.Status)
 		response.RelayAllowance = client.relayAllowance()
@@ -118,10 +113,7 @@ func (s *Server) brokerAction(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Action  string `json:"action"`
-		Peer    string `json:"peer,omitempty"`
 		Pairing string `json:"pairing_id,omitempty"`
-		Part    string `json:"part,omitempty"`
-		Enabled *bool  `json:"enabled,omitempty"`
 	}
 	if !decode(w, r, &body) {
 		return
@@ -132,12 +124,6 @@ func (s *Server) brokerAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch body.Action {
-	case "pocket-switch":
-		if pairedDeviceAuthenticated(r) || !s.operatorRequestAvailable() || s.operatorOwnedRequest(r) != nil || body.Enabled == nil {
-			writeReply(w, problem(403, "local_settings_required"))
-			return
-		}
-		writeReply(w, s.setPocketSwitch(body.Peer, body.Part, *body.Enabled))
 	case "hide":
 		if c, ok := host.(*BrokerClient); ok {
 			c.hideCode()
@@ -193,7 +179,6 @@ func (s *Server) brokerAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.phone.Access.SetPeer("")
-		s.clearPocketSwitches()
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	default:
 		writeError(w, http.StatusBadRequest, "unknown broker action "+strconv.Quote(body.Action), "action")

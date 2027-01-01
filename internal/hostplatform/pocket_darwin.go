@@ -48,7 +48,20 @@ func ReadPocketScreen(display int) (PocketScreen, error) {
 	// read through its Objective-C object: deepUnwrap does not unwrap it on
 	// current macOS, and the console key carries the CGS spelling.
 	script := `ObjC.import('AppKit'); ObjC.import('CoreGraphics'); ObjC.import('ImageIO');
-function capture(){const session=ObjC.castRefToObject($.CGSessionCopyCurrentDictionary());if(!session||!session.count)return 'no_screen';const onConsole=session.objectForKey('kCGSSessionOnConsoleKey');const loginDone=session.objectForKey('kCGSessionLoginDoneKey');if(!onConsole||!onConsole.boolValue||!loginDone||!loginDone.boolValue)return 'no_screen';const locked=session.objectForKey('CGSSessionScreenIsLocked');if(locked&&locked.boolValue)return 'screen_locked';const screens=$.NSScreen.screens;const index=DISPLAY_INDEX;if(!screens.count)return 'no_screen';if(index<1||index>screens.count)return 'invalid_body';const id=ObjC.unwrap(screens.objectAtIndex(index-1).deviceDescription.objectForKey('NSScreenNumber'));const original=$.CGDisplayCreateImage(id);if(!original)return 'no_screen';const rep=$.NSBitmapImageRep.alloc.initWithCGImage(original);const input=rep.representationUsingTypeProperties($.NSBitmapImageFileTypeJPEG,$.NSDictionary.dictionary);const source=$.CGImageSourceCreateWithData(input,null);const thumbnail=$.CGImageSourceCreateThumbnailAtIndex(source,0,$({'kCGImageSourceCreateThumbnailFromImageAlways':true,'kCGImageSourceThumbnailMaxPixelSize':2560}));if(!thumbnail)return 'no_screen';const result=$.NSBitmapImageRep.alloc.initWithCGImage(thumbnail);const data=result.representationUsingTypeProperties($.NSBitmapImageFileTypeJPEG,$({'NSImageCompressionFactor':0.8}));if(data.length>4194304)return 'no_screen';return JSON.stringify({width:result.pixelsWide,height:result.pixelsHigh,display:index,displays:screens.count,content:ObjC.unwrap(data.base64EncodedStringWithOptions(0))});} capture();`
+function capture(){const session=ObjC.castRefToObject($.CGSessionCopyCurrentDictionary());if(!session||!session.count)return 'no_screen';const onConsole=session.objectForKey('kCGSSessionOnConsoleKey');const loginDone=session.objectForKey('kCGSessionLoginDoneKey');if(!onConsole||!onConsole.boolValue||!loginDone||!loginDone.boolValue)return 'no_screen';const locked=session.objectForKey('CGSSessionScreenIsLocked');if(locked&&locked.boolValue)return 'screen_locked';const screens=$.NSScreen.screens;const index=DISPLAY_INDEX;if(!screens.count)return 'no_screen';const list=[];
+for(let i=0;i<screens.count;i++){
+ const s=screens.objectAtIndex(i),scale=s.backingScaleFactor,size=s.frame.size;
+ list.push({display:i+1,primary:i===0,scale:scale,width:Math.round(size.width*scale),height:Math.round(size.height*scale)});
+}
+if(index===0)return JSON.stringify({screens:list});
+if(index<1||index>screens.count)return 'invalid_body';
+const id=ObjC.unwrap(screens.objectAtIndex(index-1).deviceDescription.objectForKey('NSScreenNumber'));
+const original=$.CGDisplayCreateImage(id);
+if(!original)return 'no_screen';
+const rep=$.NSBitmapImageRep.alloc.initWithCGImage(original);
+const data=rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG,$.NSDictionary.dictionary);
+list[index-1].width=rep.pixelsWide;list[index-1].height=rep.pixelsHigh;
+return JSON.stringify({width:rep.pixelsWide,height:rep.pixelsHigh,display:index,displays:screens.count,screens:list,content:ObjC.unwrap(data.base64EncodedStringWithOptions(0))});} capture();`
 	cmd := exec.Command("/usr/bin/osascript", "-l", "JavaScript", "-e", replacePocketDisplay(script, strconv.Itoa(display)))
 	PrepareCommand(cmd)
 	out, err := cmd.Output()
@@ -59,7 +72,7 @@ function capture(){const session=ObjC.castRefToObject($.CGSessionCopyCurrentDict
 	if err != nil {
 		return PocketScreen{}, err
 	}
-	if allowed, known := ScreenRecordingAllowed(); known && !allowed {
+	if allowed, known := ScreenRecordingAllowed(); display != 0 && known && !allowed {
 		return PocketScreen{}, errors.New("recording_refused")
 	}
 	return screen, nil

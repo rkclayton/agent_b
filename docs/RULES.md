@@ -142,9 +142,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Phone alert waits | An alert for the paired phone is held until its chat has been out of sight for 5 minutes, on the phone and on this PC. Opening the chat again first, or answering the card, ends it. After agent_b starts, the wait counts from the start. | none; the alert comes later or not at all | always | you 2026-12-22 “make it after chat has been closed for 5 minutes”; item 3cm |
 | Phone photo request | The agent calls `ask_photo`. The linked phone can send a photo, say it is queued, or decline. Stop or two minutes without an answer ends the wait. | No phone linked. / Photo is on its way. / Photo declined. / No photo answer arrived. | the agent's configured toolset | planner, item 35p |
 | Phone transfer size | A phone declares an upload above 500 MB or requests a delivered file above 500 MB. | 413 file_too_large | phone transfer | not asked for; found 2026-12-17 |
-| Pocket clipboard | A paired phone can read or set the clipboard when the local switch for that pairing is on. A private clipboard is not shared. | `clipboard_off`, `clipboard_busy`, `private` | Settings → Account & devices → Clipboard | you 2026-12-23 “i want most of what you say”, item 3d9 |
 | Pocket plan | A Free pairing requests a Pocket tool: Capture, Files, Scan, Clipboard, Tasks, Places, Look, Network or the Share-menu target. Ordinary chat and approving by fingerprint remain available. | `needs_pro` | account plan | you 2026-12-23 “anything that is not considered a normal chat function”, item 3d9 |
-| Pocket Look | A paired phone can request one current screenshot on a direct route when the local switch for that pairing is on. | `look_off`, `direct_route_required`, `screen_locked`, `no_screen` | Settings → Account & devices → Look | you 2026-12-23 “i want most of what you say”, item 3d9 |
 | Phone network reading | The agent asks the paired phone for its network reading. The person chooses Send or Don't send; two minutes ends the request. | The phone network request expired. | the agent's configured toolset | you 2026-12-23 “a network option could pull whatever network info we can glean”, item 3d9 |
 | Confirm on phone | A policy approval sent from the paired phone requires its confirmation flag when the local switch is on. Denials stay available. | `confirmation_required` | Settings → Permissions | you 2026-12-23 “i want most of what you say”, item 3d9 |
 | Paired file size | An inline download exceeds 4 MiB or an inline upload exceeds the lower of 4 MiB and the desktop attachment limit. | 413 | attachment settings and broker framing | not asked for; found 2026-12-17 |
@@ -241,7 +239,7 @@ internal/events 480 a220d0a0f325b5459a8c1ea2917a5713497d073999a1dc5cc3dcea6add5c
 internal/failure 37 354b70159b5fe59643370ee710d3f6bc02389acb853553a7a9d7081de9b12064
 internal/frame 279 c4391a8e7b7bb97b6fb01feb45c51cc8acf81f0e3ddb7c6eef6d8840ee0f1096
 internal/google 76 89183382ec5aff817f541d98c54e2656fb87493d1723fd6e032e0cf1fc9f92af
-internal/hostplatform 279 0133d99094ee405821749e86eda81f694efe6dde29517c61dd9c72e434fd6e57
+internal/hostplatform 282 ec36200cdd142ab8546d3ecf9a75752bd526806f97147a27a17e48a1d025e94d
 internal/kokoro 162 e6ee42c7901d6755c80af4a290186d6b9f2b2448b2759f17d52eb7e4596262f0
 internal/llm 362 3f2aedc1541fd74fa7aaf4e7060f079a5b7d2d2b8073e20883e81512d5e119c6
 internal/mcp 54 a522edeaf928e9f40a849c2e46f7cbb1f4121604ab42ab97523ace42bd3a1e00
@@ -268,6 +266,6 @@ internal/testdelivery 10 dd9916f2b9595d3ae8a3b22f35b8a3b69489d13c5cb2d84109fbe68
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 4070 a1f03e356f81c2df83cf85b3d4d1f1e2adc2ac934bf6889f026293c5b822c3da
 internal/updater 371 aa1a4047ecf516803002f385f09dfabbf6326afd83fd7fd24e46c70f43033952
-internal/web 5008 0300fc22b00666899e6f7d9a7e20b73497ec5b2ce67165700fa132f2b040b901
+internal/web 4996 23c9058069e2b41af5df0c988110e95845458428e4e2beca76045313d589c9af
 internal/workspace 58 fa48488f588f59b7d1b48d8bf63dae7cd61e3ad3d75fb383337314dd134c80b9
 -->

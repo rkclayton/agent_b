@@ -321,7 +321,6 @@ write internal/web/kokoro.go 8
 write internal/web/measure.go 2
 write internal/web/phone_journal.go 4
 write internal/web/phone_photo.go 1
-write internal/web/pocket_switches.go 1
 write internal/web/pocket_tasks.go 5
 write internal/web/server_actions.go 1
 write internal/web/server_connections.go 2

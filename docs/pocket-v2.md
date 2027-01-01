@@ -20,9 +20,9 @@ the PC can read any of it.
 | `task.remove` | request | phone | nothing | carried |
 | `task.run` | request | phone | nothing; the chat it starts asks as any chat does | carried |
 | `place.event` | request | phone | nothing; as `task.run` | carried |
-| `clipboard.set` | request | phone | the Clipboard switch | carried |
-| `clipboard.get` | request | phone | the Clipboard switch | carried |
-| `screen.look` | request | phone | the Look switch | waits for a direct route |
+| `clipboard.set` | request | phone | current pairing | carried |
+| `clipboard.get` | request | phone | current pairing | carried |
+| `screen.look` | request | phone | current pairing | waits for a direct route |
 | `network.request` | event | PC | the agent called its tool; the person allows it on the phone | carried |
 | `network.answer` | request | phone | an open `network.request` | carried |
 | `network.closed` | event | PC | | carried |
@@ -33,8 +33,7 @@ A name that is not here is not accepted. "Waits" is the rule of
 [direct-transport-v1](direct-transport-v1.md) section 7.1: over the relay it is answered 409
 `direct_route_required`. The LAN counts as direct.
 
-The two switches are on the PC, in Settings › Account & devices under the paired phone. Both are off until
-the person at the PC turns them on, they belong to that pairing, and a phone cannot change them.
+Clipboard and Look are available to the current Pro pairing when supported by the platform.
 
 **Unknown fields.** A request body with a field this page does not name is refused 400
 `invalid_body` and nothing is done. A phone ignores fields it does not know in what the PC sends.
@@ -44,7 +43,6 @@ the person at the PC turns them on, they belong to that pairing, and a phone can
 | Status | `error` | Meaning |
 |---|---|---|
 | 400 | `invalid_body` | a field is missing, unknown, too long or of the wrong type |
-| 403 | `clipboard_off`, `look_off` | that switch is off for this phone |
 | 404 | `task_not_found`, `agent_not_found`, `request_not_found` | it is gone; ask for the list again |
 | 403 | `needs_pro` | this pairing is Free; see "Plan" |
 | 409 | `task_changed` | someone edited the task since this phone read it |
@@ -73,12 +71,12 @@ The plan is the one in the pairing's plan token. Before it answers `needs_pro` t
 Body `{}`. A phone asks after each connect. 501 means an older PC: hide the whole of Pocket v2.
 
 ```json
-{"v":1,"parts":["tasks","places","clipboard","look","network","confirm"],"clipboard":false,"look":false,"confirm":false}
+{"v":1,"parts":["tasks","places","clipboard","look","network","confirm"],"clipboard":true,"look":true,"look_version":2,"confirm":false}
 ```
 
 - `parts`: what this version of the PC can do. A phone hides a part that is missing.
-- `clipboard`, `look`: the two switches for this phone. When off, the phone shows the row with
-  "Turn on in Settings › Account & devices on the PC".
+- `clipboard`, `look` indicate platform support. Hide unavailable actions.
+- `look_version: 2` indicates native PNG and the screen list below. Older PCs omit this field.
 - `confirm`: the Settings › Permissions switch.
 
 `pocket.changed`, data `{}`, is sent when any of these or the task list changes. Ask again for
@@ -169,15 +167,27 @@ is shown on the phone and kept nowhere after its screen closes.
 One picture of the PC's screen, now. Only this request starts it: the PC never sends one by
 itself, there is no stream, and the agent cannot ask for one through it.
 
-`screen.look`, body `{"display"?}`: a number from 1; the main display when absent.
+Look version 2 uses the same direct-only `screen.look` route. Ask with
+`{"list":true}` for metadata only. The reply is `{"screens":[{"display":1,"width":2560,"height":1440,"scale":1.25,"primary":true}]}`.
+Use the returned one-based display index. Dimensions are native pixels and
+scale is the number of pixels per logical unit. Refresh the list after a
+display change. Listing never takes a picture.
+
+On a tap send `{}` for the primary screen or `{"display":2}` for one
+chosen screen. The answer includes the same screen list.
 
 ```json
-{"mime":"image/jpeg","width":2560,"height":1440,"display":1,"displays":2,"at":"2026-12-23T17:42:00-06:00","content":"<unpadded base64url>"}
+{"mime":"image/png","width":2560,"height":1440,"display":1,"displays":1,"screens":[{"display":1,"width":2560,"height":1440,"scale":1.25,"primary":true}],"at":"2026-12-23T17:42:00-06:00","content":"<unpadded base64url>"}
 ```
 
-The picture is at most 2,560 pixels on its long side and 4 MiB decoded. `displays` is how many
-there are. A `display` that does not exist is 400 `invalid_body`. A locked PC answers
-`screen_locked`, and one with nobody signed in `no_screen`.
+The PNG is lossless and never resized. Oversize responses use the existing
+app-message-v1 ordered `part` units as byte tiles. Concatenate decoded chunks
+in index order and verify total_bytes and sha256 before parsing the response
+and decoding content. No second capture or request per tile. Older PCs
+return JPEG. Unknown index or mixed list and display is 400 `invalid_body`.
+A locked PC answers 409 `screen_locked`, a refused recording permission
+`recording_refused`, no session or an unusable screen `no_screen`.
+Other screens remain selectable.
 
 The PC keeps no copy. A phone keeps none either, unless the person saves it or sends it to a chat.
 

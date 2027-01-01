@@ -50,7 +50,7 @@ type Server struct {
 	appRequests          appRequestCache
 	pocketReceiptOrder   []string
 	pocketReceiptsLoaded bool
-	pocketSwitchMu       sync.Mutex
+	pocketDesktopMu      sync.Mutex
 	pocketDesktopOps     *pocketDesktopOps
 	mu                   sync.RWMutex
 	cfg                  *config.Config

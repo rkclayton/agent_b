@@ -230,7 +230,7 @@ func (s *Server) dispatchMeasured(deviceID string, unit []byte, live *phoneStrea
 	}
 	if request.Route == "clipboard.get" || request.Route == "clipboard.set" || request.Route == "screen.look" {
 		// Private desktop reads never enter the general response cache, and the
-		// current pairing's switch is checked even for a repeated request.
+		// current pairing is checked even for a repeated request.
 		return s.phoneReply(request.ID, s.pocketDesktop(deviceID, request))
 	}
 	if (request.Route == "chat.move" || request.Route == "chat.folder.add" || request.Route == "chat.folder.remove" || request.Route == "chat.folder.browse" || phoneCreateNamesFolder(request)) && !s.phone.Access.ChatFolderScope(deviceID) {

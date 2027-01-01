@@ -1,8 +1,14 @@
 package web
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
+	"math/rand/v2"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -66,14 +72,8 @@ func TestPocketTasksAndDesktop3d9(t *testing.T) {
 		},
 	}
 	state := f.request("pocket.state", map[string]any{}, 200)
-	if state["clipboard"] != false || state["look"] != false {
+	if state["clipboard"] != true || state["look"] != true || state["look_version"] != float64(2) {
 		t.Fatal(state)
-	}
-	f.request("clipboard.get", map[string]any{}, 403)
-	f.request("screen.look", map[string]any{}, 403)
-	peer := pocketPeer("fixture-phone")
-	if s.setPocketSwitch(peer, "clipboard", true).status != 200 || s.setPocketSwitch(peer, "look", true).status != 200 {
-		t.Fatal("switch save")
 	}
 	f.request("clipboard.set", map[string]any{"text": "fixture"}, 200)
 	if got := f.request("clipboard.get", map[string]any{}, 200)["text"]; got != "fixture" {
@@ -83,14 +83,9 @@ func TestPocketTasksAndDesktop3d9(t *testing.T) {
 	if captured != 2 {
 		t.Fatal(captured)
 	}
-	if s.setPocketSwitch(peer, "clipboard", false).status != 200 {
-		t.Fatal("switch off")
-	}
-	f.request("clipboard.get", map[string]any{}, 403)
 	s.phone.Access.SetPeer("another-phone")
-	if got := s.pocketSwitches("another-phone"); got.Clipboard || got.Look {
-		t.Fatal(got)
-	}
+	f.request("clipboard.get", map[string]any{}, 403)
+	f.request("screen.look", map[string]any{}, 403)
 	s.phone.Access.SetPeer("fixture-phone")
 	newTask := map[string]any{"name": "Task", "agent_id": s.ConfigSnapshot().DefaultAgentID(), "text": "Say ready"}
 	task := f.request("task.save", newTask, 201)
@@ -115,20 +110,80 @@ func TestPocketScreenRecordingRefusalSaysSo3m9(t *testing.T) {
 	s := f.server
 	s.pocketDesktopOps = &pocketDesktopOps{
 		clipboardAvailable: func() bool { return true }, screenAvailable: func() bool { return true },
-		readClipboard: func() (hostplatform.PocketClipboard, error) { return hostplatform.PocketClipboard{}, nil },
+		readClipboard:  func() (hostplatform.PocketClipboard, error) { return hostplatform.PocketClipboard{}, nil },
 		writeClipboard: func(string) error { return nil },
 		readScreen: func(display int) (hostplatform.PocketScreen, error) {
 			return hostplatform.PocketScreen{}, fmt.Errorf("recording_refused")
 		},
 	}
-	peer := pocketPeer("fixture-phone")
-	if s.setPocketSwitch(peer, "look", true).status != 200 {
-		t.Fatal("switch save")
-	}
 	result := f.request("screen.look", map[string]any{}, 409)
 	if result["error"] != "recording_refused" {
 		t.Fatal(result)
 	}
+}
+
+func TestPocketNativePNGParts(t *testing.T) {
+	f := newPhoneAccessFixture(t)
+	screens := []hostplatform.PocketDisplay{{Display: 1, Width: 1920, Height: 1080, Scale: 1, Primary: true}, {Display: 2, Width: 2560, Height: 1440, Scale: 1.25}}
+	img := image.NewRGBA(image.Rect(0, 0, 2560, 1440))
+	rng := rand.New(rand.NewPCG(45, 33))
+	for i := 0; i < len(img.Pix); i += 4 {
+		n := rng.Uint32()
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = byte(n), byte(n>>8), byte(n>>16), 255
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, img); err != nil {
+		t.Fatal(err)
+	}
+	captures := 0
+	f.server.pocketDesktopOps = &pocketDesktopOps{screenAvailable: func() bool { return true }, readScreen: func(index int) (hostplatform.PocketScreen, error) {
+		if index == 0 {
+			return hostplatform.PocketScreen{Screens: screens}, nil
+		}
+		if index == 1 {
+			return hostplatform.PocketScreen{}, fmt.Errorf("screen_locked")
+		}
+		if index != 2 {
+			return hostplatform.PocketScreen{}, fmt.Errorf("invalid_body")
+		}
+		captures++
+		return hostplatform.PocketScreen{Screens: screens, MIME: "image/png", Display: index, Displays: 2, Width: 2560, Height: 1440, Content: base64.RawURLEncoding.EncodeToString(data.Bytes())}, nil
+	}}
+	list := f.request("screen.look", map[string]any{"list": true}, 200)
+	if captures != 0 || list["content"] != nil || list["screens"].([]any)[1].(map[string]any)["scale"] != 1.25 {
+		t.Fatal("list", list)
+	}
+	f.request("screen.look", map[string]any{"list": true, "display": 2}, 400)
+	f.request("screen.look", map[string]any{"display": 3}, 400)
+	if f.request("screen.look", map[string]any{}, 409)["error"] != "screen_locked" {
+		t.Fatal("primary")
+	}
+	unit := f.server.dispatchAppMessage("fixture-phone", []byte(`{"v":1,"kind":"request","id":"png","route":"screen.look","body":{"display":2}}`), f.stream)
+	var parts [][]byte
+	sink := deviceSinkFunc(func(raw []byte) error {
+		if len(raw) > appWireMax {
+			t.Fatal("oversize part")
+		}
+		parts = append(parts, raw)
+		return nil
+	})
+	if deliverPhoneAnswer(sink, f.server, "png", unit, f.stream) != nil || len(parts) < 2 || captures != 1 {
+		t.Fatal("not tiled")
+	}
+	joined, err := appReassemble(parts)
+	if err != nil || !bytes.Equal(joined, unit) {
+		t.Fatal("reassembly", err)
+	}
+	var response struct{ Body hostplatform.PocketScreen }
+	if json.Unmarshal(joined, &response) != nil {
+		t.Fatal("response")
+	}
+	shot := response.Body
+	got, err := base64.RawURLEncoding.DecodeString(shot.Content)
+	if err != nil || !bytes.Equal(got, data.Bytes()) || shot.MIME != "image/png" || shot.Width != 2560 || shot.Height != 1440 || shot.Display != 2 {
+		t.Fatal("image")
+	}
+	t.Logf("2560x1440 synthetic PNG %d bytes, unit %d bytes, %d parts", len(got), len(unit), len(parts))
 }
 
 func TestPocketPlaceReceiptBound3d9(t *testing.T) {

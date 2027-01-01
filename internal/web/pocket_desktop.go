@@ -22,20 +22,17 @@ func (s *Server) pocketPlatform() pocketDesktopOps {
 }
 
 func (s *Server) pocketDesktop(device string, request appRequestUnit) reply {
-	s.pocketSwitchMu.Lock()
-	defer s.pocketSwitchMu.Unlock()
-	if s.phone.Access.Peer() != device {
+	s.pocketDesktopMu.Lock()
+	defer s.pocketDesktopMu.Unlock()
+	if device == "" || s.phone.Access.Peer() != device {
 		return problem(403, "phone_access_required")
 	}
-	settings := s.pocketSwitches(device)
+
 	platform := s.pocketPlatform()
 	switch request.Route {
 	case "clipboard.get", "clipboard.set":
 		if !platform.clipboardAvailable() {
 			return problem(501, "unknown_route")
-		}
-		if !settings.Clipboard {
-			return problem(403, "clipboard_off")
 		}
 		if request.Route == "clipboard.get" {
 			if !decodePhoneFields(request.Body, &struct{}{}) {
@@ -43,6 +40,7 @@ func (s *Server) pocketDesktop(device string, request appRequestUnit) reply {
 			}
 			result, err := platform.readClipboard()
 			if err != nil {
+				s.recordCause("request", "Clipboard", "read", "clipboard_busy", "unavailable", err)
 				return problem(409, "clipboard_busy")
 			}
 			return jsonReply(200, result)
@@ -54,6 +52,7 @@ func (s *Server) pocketDesktop(device string, request appRequestUnit) reply {
 			return problem(400, "invalid_body")
 		}
 		if err := platform.writeClipboard(in.Text); err != nil {
+			s.recordCause("request", "Clipboard", "write", "clipboard_busy", "unavailable", err)
 			return problem(409, "clipboard_busy")
 		}
 		return jsonReply(200, map[string]any{})
@@ -61,17 +60,17 @@ func (s *Server) pocketDesktop(device string, request appRequestUnit) reply {
 		if !platform.screenAvailable() {
 			return problem(501, "unknown_route")
 		}
-		if !settings.Look {
-			return problem(403, "look_off")
-		}
 		var in struct {
+			List    bool `json:"list,omitempty"`
 			Display *int `json:"display,omitempty"`
 		}
-		if !decodePhoneFields(request.Body, &in) || (in.Display != nil && *in.Display < 1) {
+		if !decodePhoneFields(request.Body, &in) || (in.Display != nil && (in.List || *in.Display < 1)) {
 			return problem(400, "invalid_body")
 		}
 		display := 1
-		if in.Display != nil {
+		if in.List {
+			display = 0
+		} else if in.Display != nil {
 			display = *in.Display
 		}
 		shot, err := platform.readScreen(display)
@@ -79,13 +78,20 @@ func (s *Server) pocketDesktop(device string, request appRequestUnit) reply {
 			if err.Error() == "invalid_body" {
 				return problem(400, "invalid_body")
 			}
-			if err.Error() == "screen_locked" {
-				return problem(409, "screen_locked")
+			reason := "no_screen"
+			switch err.Error() {
+			case "screen_locked", "recording_refused":
+				reason = err.Error()
 			}
-			if err.Error() == "recording_refused" {
-				return problem(409, "recording_refused")
+			step := "capture"
+			if in.List {
+				step = "list"
 			}
-			return problem(409, "no_screen")
+			s.recordCause("request", "Look", step, reason, "unavailable", err)
+			return problem(409, reason)
+		}
+		if in.List {
+			return jsonReply(200, map[string]any{"screens": shot.Screens})
 		}
 		return jsonReply(200, shot)
 	}

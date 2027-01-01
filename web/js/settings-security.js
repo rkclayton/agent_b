@@ -253,17 +253,7 @@ function brokerRows(context) {
 	${row("Device", `<span class="account-status">${paired}</span>`)}
 	${lanLabel ? row("Local network", `<span class="account-status">${lanLabel}</span>${status.lan === "blocked" || status.lan_upgrade ? '<button type="button" data-action="broker-lan-allow">Allow</button>' : ""}`) : ""}
 	${status.log_path ? `<details class="account-status pairing-log"><summary>Pairing log</summary><a href="${attr(pairingLogHref)}">Open pairing log</a> · ${html(status.log_path)}</details>` : ""}
-	${pocketRows(context)}${phoneAccessRows(context)}${feedback(brokerMessage, brokerAlarm)}`, offer.code ? "" : `<button type="button" data-action="broker-pair">${status.codeHidden ? "Show code" : "Pair a phone"}</button>`);
-}
-
-function pocketRows(context) {
-  const status = brokerStatus || {};
-  if (!status.pocket?.peer) return "";
-  const rows = [["clipboard", "Clipboard"], ["look", "Look"]].filter(([part]) => status[`pocket_${part}`]).map(([part, label]) => {
-    const on = context.pendingValue(`pocket:${part}`, !!status.pocket[part]);
-    return row(label, `<button type="button" role="switch" aria-label="${label}" aria-checked="${on}" class="switch ${on ? "on" : ""}" data-action="pocket-switch" data-id="${part}"></button>`);
-  }).join("");
-  return rows;
+	${phoneAccessRows(context)}${feedback(brokerMessage, brokerAlarm)}`, offer.code ? "" : `<button type="button" data-action="broker-pair">${status.codeHidden ? "Show code" : "Pair a phone"}</button>`);
 }
 
 function phoneAccessRows({ phoneAccess, phoneAccessError, actionDrafts }) {
@@ -320,7 +310,6 @@ export const securityActions = actionTable([
   "trusted-folder-delete", "trusted-folder-save", "trusted-folder-cancel", "registered-folder-remove", "untrusted-operator-toggle", "contained-toggle",
   "open-setup", "session-tool-toggle",
   "broker-pair", "broker-confirm", "broker-revoke", "broker-cancel", "broker-lan-allow",
-  "pocket-switch",
   "phone-access-open", "phone-grant-setting", "phone-revoke-setting", "phone-grant-folder", "phone-revoke-folder", "phone-add-route", "phone-remove-route",
   "credential-open-add", "credential-edit", "credential-cancel-add", "credential-add", "credential-entra-add", "credential-google-add", "credential-sign-in",
   "credential-device-code", "credential-sign-out", "credential-remove",

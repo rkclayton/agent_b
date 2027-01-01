@@ -20,7 +20,7 @@ test("Account is first in Account & devices and a failed launch keeps the code l
     },
     api: {
       "/api/broker/account/methods": { providers: ["google"] },
-      "/api/broker/status": { state: "not paired", pc_name: "Studio-PC", paired_device: "Alex’s phone", offer },
+      "/api/broker/status": { state: "not paired", pc_name: "Studio-PC", paired_device: "Alex’s phone", pocket:{peer:"fixture"}, pocket_look:true, pocket_clipboard:true, offer },
     },
   });
   try {
@@ -41,6 +41,7 @@ test("Account is first in Account & devices and a failed launch keeps the code l
       await expect(content.getByRole("heading", { level: 2 })).toHaveText("Account & devices");
       await expect(content.getByRole("heading", { level: 3 }).first()).toHaveText("Account");
       await expect(content.getByRole("heading", { name: "Paired phone" })).toBeVisible();
+      await expect(content.getByRole("switch", {name:/^(Look|Clipboard)$/})).toHaveCount(0);
       const reason = content.getByText("Signed out. Your session expired. Sign in again.", { exact:true });
       await expect(reason).toBeVisible();
       await expect(content.getByRole("button", {name:"Sign in with Google"})).toBeVisible();

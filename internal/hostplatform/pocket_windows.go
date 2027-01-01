@@ -64,20 +64,38 @@ func ReadPocketScreen(display int) (PocketScreen, error) {
 	// Capture in a non-activating process, with no temporary image file.
 	script := `$ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; using System.Text; public static class PocketDesktop { [DllImport("user32.dll")] public static extern IntPtr OpenInputDesktop(uint a,bool b,uint c); [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr a); [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern bool GetUserObjectInformation(IntPtr a,int b,StringBuilder c,int d,out int e); }'
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition 'using System; using System.Runtime.InteropServices; using System.Text; public static class PocketDesktop {
+[DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr value);
+[DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(System.Drawing.Point pt,uint flags);
+[DllImport("shcore.dll")] static extern int GetScaleFactorForMonitor(IntPtr monitor,out int percent);
+public static double Scale(System.Drawing.Point pt){int percent;return GetScaleFactorForMonitor(MonitorFromPoint(pt,2),out percent)==0 ? percent/100.0 : 1.0;}
+ [DllImport("user32.dll")] public static extern IntPtr OpenInputDesktop(uint a,bool b,uint c); [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr a); [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern bool GetUserObjectInformation(IntPtr a,int b,StringBuilder c,int d,out int e); }'
 if ([Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { 'no_screen'; exit }
 $desktop=[PocketDesktop]::OpenInputDesktop(0,$false,1)
 if ($desktop -eq [IntPtr]::Zero) { 'screen_locked'; exit }
 try {$name=New-Object Text.StringBuilder 256; $needed=0; if (-not [PocketDesktop]::GetUserObjectInformation($desktop,2,$name,512,[ref]$needed) -or $name.ToString() -ne 'Default') { 'screen_locked'; exit }} finally {[PocketDesktop]::CloseDesktop($desktop)|Out-Null}
+# The Forms bounds and the capture must use the same physical pixels.
+if ([PocketDesktop]::SetThreadDpiAwarenessContext([IntPtr](-4)) -eq [IntPtr]::Zero) { 'no_screen'; exit }
 $screens=@([Windows.Forms.Screen]::AllScreens | Sort-Object Primary -Descending)
 if ($screens.Count -eq 0) { 'no_screen'; exit }
+$list=@(for($i=0;$i -lt $screens.Count;$i++){
+ $s=$screens[$i];$b=$s.Bounds
+ @{display=$i+1;width=$b.Width;height=$b.Height;scale=[PocketDesktop]::Scale($b.Location);primary=$s.Primary}
+})
 $index=DISPLAY_INDEX
+if ($index -eq 0) { @{screens=$list}|ConvertTo-Json -Depth 4 -Compress;exit }
 if ($index -lt 1 -or $index -gt $screens.Count) { 'invalid_body'; exit }
 $bounds=$screens[$index-1].Bounds
-$factor=[Math]::Min(1,2560.0/[Math]::Max($bounds.Width,$bounds.Height))
-$width=[Math]::Max(1,[int]($bounds.Width*$factor)); $height=[Math]::Max(1,[int]($bounds.Height*$factor))
-$original=New-Object Drawing.Bitmap($bounds.Width,$bounds.Height); $scaled=New-Object Drawing.Bitmap($width,$height)
-try {$graphics=[Drawing.Graphics]::FromImage($original);try {$graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)} finally {$graphics.Dispose()};$graphics=[Drawing.Graphics]::FromImage($scaled);try {$graphics.DrawImage($original,0,0,$width,$height)} finally {$graphics.Dispose()};$stream=New-Object IO.MemoryStream;try {$scaled.Save($stream,[Drawing.Imaging.ImageFormat]::Jpeg); if($stream.Length -gt 4194304){'no_screen';exit}; @{width=$width;height=$height;display=$index;displays=$screens.Count;content=[Convert]::ToBase64String($stream.ToArray())}|ConvertTo-Json -Compress}finally{$stream.Dispose()}}finally{$original.Dispose();$scaled.Dispose()}`
+$original=New-Object Drawing.Bitmap($bounds.Width,$bounds.Height)
+try {
+ $graphics=[Drawing.Graphics]::FromImage($original)
+ try {$graphics.CopyFromScreen($bounds.Location,[Drawing.Point]::Empty,$bounds.Size)} finally {$graphics.Dispose()}
+ $stream=New-Object IO.MemoryStream
+ try {
+  $original.Save($stream,[Drawing.Imaging.ImageFormat]::Png)
+  @{width=$bounds.Width;height=$bounds.Height;display=$index;displays=$screens.Count;screens=$list;content=[Convert]::ToBase64String($stream.ToArray())}|ConvertTo-Json -Depth 4 -Compress
+ }finally{$stream.Dispose()}
+}finally{$original.Dispose()}`
 	// DISPLAY_INDEX is an integer supplied by the decoded request.
 	script = replacePocketDisplay(script, strconv.Itoa(display))
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script)

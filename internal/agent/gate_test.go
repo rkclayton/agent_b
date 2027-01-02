@@ -252,7 +252,7 @@ func TestSkillShellWriteRaisesSameCardWhenApprovalModeIsOff2vh(t *testing.T) {
 	if err := runner.gate.Decide(item.ID, "shell", "deny"); err != nil {
 		t.Fatal(err)
 	}
-	if outcome := <-done; outcome.OK || outcome.Content != "error: call denied by user" {
+	if outcome := <-done; outcome.OK || outcome.Content != commandDeniedByPerson {
 		t.Fatalf("shell outcome=%+v", outcome)
 	}
 }
@@ -455,7 +455,7 @@ func TestProcessStartAsksExactlyWhenShellAsks(t *testing.T) {
 				t.Fatal(err)
 			}
 			<-stream
-			if outcome := <-done; outcome.OK || !strings.Contains(outcome.Content, "denied") {
+			if outcome := <-done; outcome.OK || outcome.FailureClass != ClassDenied || outcome.Content != commandDeniedByPerson {
 				t.Fatalf("outcome=%+v", outcome)
 			}
 		})

@@ -968,6 +968,19 @@ func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, cal
 	}
 	processStart := name == "process" && args["action"] == "start"
 	shellStart := name == "shell" || processStart
+	if shellStart || name == "run_script" {
+		choice := &commandDecision{name: name, args: args}
+		ctx = context.WithValue(ctx, commandDecisionKey{}, choice)
+		defer func() {
+			if choice.denied && !final.OK {
+				if final.Metadata["harness_note"] != nil {
+					final.Content = commandDeniedByPerson + "\n" + final.Content
+				} else {
+					final.Content = commandDeniedByPerson
+				}
+			}
+		}()
+	}
 	if name == "shell" || name == "run_script" || name == "search" || name == "search_text" || name == "image" {
 		ctx = r.withToolProgress(ctx, s, runID, name, func() map[string]any { return args })
 	}

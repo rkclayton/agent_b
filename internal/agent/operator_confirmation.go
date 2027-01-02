@@ -13,6 +13,15 @@ import (
 	"harness/internal/tools"
 )
 
+const commandDeniedByPerson = "The person said no to this command. Do not ask for it again; go on without it or say what you could not do."
+
+type commandDecisionKey struct{}
+type commandDecision struct {
+	name   string
+	args   map[string]any
+	denied bool
+}
+
 type operatorReviewOwnerKey struct{}
 
 type operatorReviewOwner struct {
@@ -140,6 +149,9 @@ func (r *Runner) reviewOperatorInvocation(ctx context.Context, chat *session.Ses
 		decision, err := r.waitOperatorReview(wait, chat, runID, callID+":untrusted-operator", invocation.Tool+".operator_override", args)
 		if err != nil {
 			return err
+		}
+		if decision == "deny" && !chat.Unattended {
+			return errors.New(commandDeniedByPerson)
 		}
 		if !approvalGranted(decision) {
 			return errors.New("your confirmation is required to run this after reading untrusted content")

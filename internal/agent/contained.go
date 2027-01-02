@@ -118,8 +118,11 @@ func (r *Runner) containedRunAsUser(ctx context.Context, s *session.Session, run
 	key := policyChatKey(name, args)
 	if !r.hasPolicyChatGrant(s.ID, "contained-user:"+key) {
 		decision, err := r.gate.WaitBoundaryDecision(ctx, s, runID, callID+":operator", name+".operator_override", approval)
-		if err != nil || !approvalGranted(decision) {
-			return tools.CallOutcome{FailureClass: ClassDenied, Content: "Run as you was denied."}
+		if err != nil {
+			return tools.CallOutcome{FailureClass: ClassDenied, Content: "Run as you confirmation interrupted: " + err.Error()}
+		}
+		if !approvalGranted(decision) {
+			return tools.CallOutcome{FailureClass: ClassDenied, Content: "Run as you was not approved."}
 		}
 		if decision == "session" {
 			r.grantPolicyChat(s.ID, "contained-user:"+key)

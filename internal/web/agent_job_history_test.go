@@ -152,3 +152,37 @@ func TestAgentJobRestoreReply(t *testing.T) {
 		t.Fatal("wrong restored origin")
 	}
 }
+
+func TestAgentJobDeniedCommand(t *testing.T) {
+	s, a, _ := twoAgents(t)
+	b, err := s.registry.Create("Report", "beta", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := &s.agentNet
+	run := &agentMailRun{chat: b.ID, mail: events.AgentMail{From: "Alpha", FromChat: a.ID, Hop: 1, Limit: 4}}
+	n.runs["job"] = run
+	n.commandDenied("job", "shell", "git status --short")
+	b.Append(events.Message{ID: "reply", Role: "assistant", Content: "I checked the other files."})
+	s.agentRunEnded(b, "job", "done", "")
+	eventually(t, "denial reported", func() bool { return len(mailIn(a)) == 1 && !a.IsRunning() })
+	for _, m := range a.MessagesCopy() {
+		if m.AgentMail != nil && strings.Contains(m.Content, "The person said no to this command: shell \"git status --short\"") && strings.Contains(m.Content, "other files") {
+			return
+		}
+	}
+	t.Fatal("missing denied command")
+}
+
+func TestAgentJobDenialBound(t *testing.T) {
+	r := &agentMailRun{}
+	n := agentNetwork{runs: map[string]*agentMailRun{"job": r}}
+	for range 1000 {
+		n.commandDenied("job", "shell", strings.Repeat("x", 2000))
+	}
+	report := r.reportDenials("")
+	if len(r.denied) != 8 || !strings.Contains(report, "992 more") || len(report) > 4600 {
+		t.Fatal(len(report))
+	}
+	t.Logf("1000 denials, %d reported bytes", len(report))
+}

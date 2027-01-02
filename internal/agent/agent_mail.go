@@ -40,6 +40,11 @@ func (s *Scheduler) AddRunEnded(ended func()) {
 	}
 }
 
+// SetCommandDenied observes only a person's decision, after the card is answered.
+func (r *Runner) SetCommandDenied(report func(runID, tool, command string)) {
+	r.gate.onCommandDenied = report
+}
+
 // SetAgentMail decides, before the model is called, whether a run another agent's message
 // started goes on. A sentence ends the run with it.
 func (r *Runner) SetAgentMail(admit func(context.Context, *session.Session, string, events.Message) string) {

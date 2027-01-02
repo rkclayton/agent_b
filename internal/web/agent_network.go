@@ -50,11 +50,13 @@ type agentLetter struct {
 }
 
 type agentMailRun struct {
-	message string
-	chat    string
-	mail    events.AgentMail
-	why     string // why it ran with no answer from the person; "" when they answered
-	replied bool
+	message     string
+	chat        string
+	mail        events.AgentMail
+	why         string // why it ran with no answer from the person; "" when they answered
+	denied      []string
+	extraDenied int
+	replied     bool
 }
 
 func (s *Server) AgentNetworkOn() bool {
@@ -69,6 +71,7 @@ func (s *Server) startAgentNetwork() {
 	if n.pro == nil {
 		n.pro = func() bool { client, ok := s.brokerHost().(*BrokerClient); return ok && client.paidPlan() }
 	}
+	s.runner.SetCommandDenied(n.commandDenied)
 	s.runner.SetAgentMail(s.admitAgentMail)
 	s.scheduler.SetRunEnded(s.agentRunEnded)
 }
@@ -198,6 +201,11 @@ func (s *Server) talkToAgent(ctx context.Context, chat *session.Session, name, t
 	attachments, err := s.agentMailFiles(ctx, chat, peer, files)
 	if err != nil {
 		return "", err
+	}
+	if run != nil && mail.Reply {
+		n.mu.Lock()
+		text = run.reportDenials(text)
+		n.mu.Unlock()
 	}
 	if err := s.sendAgentMail(peer, chat, mail, text, attachments); err != nil {
 		return "", err
@@ -414,6 +422,7 @@ func (s *Server) finishAgentJob(chat *session.Session, run *agentMailRun, reason
 	if reason != "done" || answer == "" {
 		answer = strings.TrimSpace("The job did not finish. " + detail)
 	}
+	answer = run.reportDenials(answer)
 	reply := events.AgentMail{From: snapshot.AgentName, FromID: snapshot.AgentID, FromChat: chat.ID, FromTitle: snapshot.Label, Hop: run.mail.Hop + 1, Limit: s.ConfigSnapshot().AgentNetwork.Hops(), Reply: true}
 	if s.agentHopRefusal(reply, chat.ID, run.mail.FromChat) != nil {
 		return
@@ -421,6 +430,36 @@ func (s *Server) finishAgentJob(chat *session.Session, run *agentMailRun, reason
 	if err := s.sendAgentMail(run.mail.FromChat, chat, reply, answer, nil); err != nil {
 		s.agentNetworkLine(chat.ID, "The reply could not be delivered to "+run.mail.From+": "+err.Error()+".")
 	}
+}
+
+func (n *agentNetwork) commandDenied(runID, tool, command string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	run := n.runs[runID]
+	if run == nil || run.mail.Reply {
+		return
+	}
+	if len(run.denied) >= 8 {
+		run.extraDenied++
+		return
+	}
+	if len(command) > 512 {
+		command = strings.ToValidUTF8(command[:512], "") + "…"
+	}
+	run.denied = append(run.denied, tool+" "+fmt.Sprintf("%q", command))
+}
+
+func (r *agentMailRun) reportDenials(answer string) string {
+	if len(r.denied) == 0 {
+		return answer
+	}
+	for _, command := range r.denied {
+		answer += "\nThe person said no to this command: " + command
+	}
+	if r.extraDenied > 0 {
+		answer += fmt.Sprintf("\nThe person denied %d more commands.", r.extraDenied)
+	}
+	return strings.TrimSpace(answer)
 }
 
 // ChangeSkillFor writes or deletes a skill of the calling agent or of another one here, and

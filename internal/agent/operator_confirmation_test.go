@@ -42,6 +42,8 @@ func TestOperatorConfirmationProtectsShellAndScriptAfterUntrustedInput(t *testin
 			shell := tools.NewShell(cfg.Shell)
 			runner := &Runner{bus: bus, tools: tools.New(shell, tools.NewRunScript(shell)), cfg: func() config.Config { return cfg }}
 			runner.gate = NewGate(bus, runner.cfg)
+			var reports []string
+			runner.SetCommandDenied(func(run, tool, command string) { reports = append(reports, run+":"+tool+":"+command) })
 			chat := &session.Session{ID: "exposed", Workspace: root, Run: session.RunState{Status: "running"}, ToolsEnabled: map[string]bool{name: true}}
 			chat.MarkExternalContentSeen()
 			marker := filepath.Join(root, "review-marker.txt")
@@ -75,6 +77,10 @@ func TestOperatorConfirmationProtectsShellAndScriptAfterUntrustedInput(t *testin
 				}
 				select {
 				case outcome := <-done:
+					const no = "The person said no to this command. Do not ask for it again; go on without it or say what you could not do."
+					if strings.Contains(outcome.Content, no) != (decision == "deny") {
+						t.Fatalf("decision %s misreported %q", decision, outcome.Content)
+					}
 					if outcome.OK != (decision == "once") {
 						t.Fatalf("decision %s produced %+v", decision, outcome)
 					}
@@ -93,6 +99,9 @@ func TestOperatorConfirmationProtectsShellAndScriptAfterUntrustedInput(t *testin
 				} else {
 					checkAbsent()
 				}
+			}
+			if len(reports) != 1 || reports[0] != "run:"+name+":"+commandText(args) {
+				t.Fatal(reports)
 			}
 			chat.Unattended = true
 			if outcome := runner.executeTool(t.Context(), chat, "run", "unattended", name, args); outcome.OK {
@@ -268,5 +277,41 @@ func TestCommandPurposeBounds(t *testing.T) {
 	}
 	if got := commandPurpose(map[string]any{"purpose": "a\x00b‏c\r\n\td"}); got != "abc d" {
 		t.Fatalf("control and direction characters: %q", got)
+	}
+}
+
+func TestPersonDeniesChangedAndNextMessageCommands(t *testing.T) {
+	cfg := config.Defaults(t.TempDir())
+	cfg.Approval.Mode = config.ApprovalModeAll
+	bus := events.NewBus()
+	stream, off := bus.Subscribe()
+	defer off()
+	runner := &Runner{bus: bus, tools: tools.New(tools.NewShell(cfg.Shell)), cfg: func() config.Config { return cfg }}
+	runner.gate = NewGate(bus, runner.cfg)
+	chat := &session.Session{ID: "chat", Workspace: t.TempDir(), ToolsEnabled: map[string]bool{"shell": true}}
+	for i, command := range []string{"echo one", "echo two", "echo one"} {
+		run := "first"
+		if i == 2 {
+			chat.AppendUser(events.Message{ID: "later", Role: "user", Content: "Check again"})
+			run = "next"
+		}
+		id := string(rune('a' + i))
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		done := make(chan tools.CallOutcome, 1)
+		go func() { done <- runner.executeTool(ctx, chat, run, id, "shell", map[string]any{"command": command}) }()
+		card := waitOperatorCard(t, ctx, stream)
+		if card.Data.(map[string]any)["call_id"] != id {
+			cancel()
+			t.Fatal(card)
+		}
+		if err := runner.gate.Decide(chat.ID, id, "deny"); err != nil {
+			cancel()
+			t.Fatal(err)
+		}
+		got := <-done
+		cancel()
+		if got.OK || got.Content != commandDeniedByPerson {
+			t.Fatal(got)
+		}
 	}
 }

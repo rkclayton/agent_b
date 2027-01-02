@@ -114,6 +114,7 @@ const (
 )
 
 type Gate struct {
+	onCommandDenied  func(runID, tool, command string)
 	connection       func(string) (*config.Connection, bool)
 	mu               sync.Mutex
 	sequenceMu       sync.Mutex
@@ -581,6 +582,14 @@ func (g *Gate) awaitDecision(ctx context.Context, s *session.Session, runID, cal
 			return "dismissed", ctx.Err()
 		}
 	case signal = <-wait.decision:
+	}
+	if signal.decision == "deny" && !signal.automatic && (wait.scopeKind == approvalOperatorOnce || wait.scopeKind == approvalShellScopes || wait.scopeKind == approvalPolicyScopes || wait.scopeKind == approvalFileScopes) {
+		if command, ok := ctx.Value(commandDecisionKey{}).(*commandDecision); ok {
+			command.denied = true
+			if g.onCommandDenied != nil {
+				g.onCommandDenied(runID, command.name, commandText(command.args))
+			}
+		}
 	}
 	if !signal.logged {
 		decision := signal.decision

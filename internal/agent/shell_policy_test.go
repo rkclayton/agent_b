@@ -302,7 +302,7 @@ func TestDeniedShellPolicyExecutesNothing(t *testing.T) {
 	}
 	select {
 	case outcome := <-done:
-		if outcome.OK || !strings.Contains(outcome.Content, "denied by user") || outcome.UserContext {
+		if outcome.OK || outcome.Content != commandDeniedByPerson || outcome.UserContext {
 			t.Fatalf("denied outcome=%+v", outcome)
 		}
 	case <-time.After(2 * time.Second):

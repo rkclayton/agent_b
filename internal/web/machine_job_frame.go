@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 
 	"harness/internal/broker"
 	"harness/internal/phoneaccess"
@@ -28,6 +29,7 @@ var errMachineOff = errors.New("Waiting for the other machine.")
 var errJobVersion = errors.New("peer does not support agent jobs")
 
 type machineFrame struct {
+	Card   *machineCard `json:"card,omitempty"`
 	Op     string       `json:"op"`
 	ID     string       `json:"id"`
 	Agent  string       `json:"agent,omitempty"`
@@ -80,6 +82,12 @@ func (f machineFrame) parts() []machinePart {
 
 func (f machineFrame) valid() bool {
 	if !validDesktopKeyID(f.ID) {
+		return false
+	}
+	if f.Op == "card" {
+		return f.Card != nil && f.Agent == "" && f.Task == nil && len(f.Data) == 0 && !f.End && f.Index == 0 && f.Offset == 0 && f.Card.valid()
+	}
+	if f.Card != nil {
 		return false
 	}
 	if f.Op == "chunk" {
@@ -148,6 +156,8 @@ func (m machineMessage) valid(role string) bool {
 }
 
 type jobPipe struct {
+	cardMu       sync.Mutex
+	lastCard     string
 	ctx          context.Context
 	peer, roster string
 	verified     func() bool

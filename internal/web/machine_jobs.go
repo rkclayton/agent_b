@@ -40,8 +40,9 @@ type machinePolicy struct {
 }
 
 type machineJobs struct {
-	member func(string, string) bool
-	s      *Server
+	directory machineDirectory
+	member    func(string, string) bool
+	s         *Server
 	// All indexes below are protected by agentNet.delivery.
 	peers   map[string]*jobPipe
 	active  map[string]string
@@ -210,6 +211,10 @@ func (m *machineJobs) receive(p *jobPipe, frame desktopFrame) error {
 	}
 	n := &m.s.agentNet
 	n.delivery.Lock()
+	if f.Card != nil {
+		n.delivery.Unlock()
+		return m.rememberCard(p, *f.Card)
+	}
 	j, reply, err := m.accept(p, f)
 	n.delivery.Unlock()
 	if err != nil {

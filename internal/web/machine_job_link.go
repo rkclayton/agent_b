@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log"
+	"time"
 
 	"harness/internal/broker"
 )
@@ -71,7 +72,22 @@ func (l *desktopLease) attachJob(route func() string) {
 		return err == nil && ticket.Roster == roster && (ticket.Host == peer || ticket.Opener == peer)
 	}
 	if l.job.CompareAndSwap(nil, p) {
-		go m.connected(p)
+		go func() {
+			m.connected(p)
+			tick := time.NewTicker(30 * time.Second)
+			defer tick.Stop()
+			for {
+				select {
+				case <-p.ctx.Done():
+					return
+				case <-tick.C:
+					if !p.allowed() {
+						return
+					}
+					m.publishCard(p)
+				}
+			}
+		}()
 	}
 }
 
@@ -95,6 +111,7 @@ func (m *machineJobs) connected(p *jobPipe) {
 	m.peers[p.peer] = p
 	jobs := n.spool.ordered()
 	n.delivery.Unlock()
+	m.publishCard(p)
 	for _, rec := range jobs {
 		if rec.Cross == nil || rec.Cross.Peer != p.peer || rec.Cross.Roster != p.roster {
 			continue
@@ -163,6 +180,7 @@ func (c *BrokerClient) revokeMachineJobsLocked() {
 func (m *machineJobs) revoke(roster string, members map[string]broker.DesktopMember) {
 	n := &m.s.agentNet
 	n.delivery.Lock()
+	m.forgetCards(roster, members)
 	var stop []string
 	for peer, p := range m.peers {
 		if _, ok := members[peer]; !ok || p.roster != roster {

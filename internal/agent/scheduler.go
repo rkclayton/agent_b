@@ -1393,6 +1393,12 @@ type RunInSession struct {
 	Working   time.Duration
 }
 
+func (s *Scheduler) Busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.active) > 0
+}
+
 func (s *Scheduler) RunsInSession() []RunInSession {
 	s.mu.Lock()
 	defer s.mu.Unlock()

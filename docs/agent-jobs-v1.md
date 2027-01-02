@@ -22,6 +22,12 @@ The sender saves a submitted task before attempting delivery. Each receiver reco
 
 ## Vectors
 
+### Machine discovery
+
+A `card` frame carries a fresh id and one AgentCard on a negotiated job link. Its name must match the signed member. Its interface is the fixed local machine binding. Skills name public agents. The description is the shared Good for line. The metadata holds system, processor, RAM, graphics and VRAM, free disk (bytes), catalog models and loaded state, known programs, default agent, busy and whether this peer can send work. Unknown facts are omitted. Names and the Good for line are shared labels. Keep private details out of them.
+
+No folder names, file names, addresses, user names, keys, chats or other machines are collected. No broker directory receives cards. Each peer keeps the last observation and its local receipt time for disconnected machines. A roster removal invalidates that entry. Busy is advisory. The model chooses a destination and the receiving machine applies its current policy.
+
 The objects below are a card and decoded frame payloads, in order. The example file contains the three bytes `abc`.
 
 ```json

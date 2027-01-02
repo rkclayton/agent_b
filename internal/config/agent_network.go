@@ -8,8 +8,10 @@ import (
 // AgentNetwork is item 3cj, experimental and off by default: agents on this install talk
 // to each other, send each other jobs and change skills. Every part has its own setting.
 type AgentNetwork struct {
-	Enabled        bool `json:"enabled,omitempty"`
-	DesktopEnabled bool `json:"desktop_enabled"`
+	GoodFor        string          `json:"good_for,omitempty"`
+	OfferLocal     map[string]bool `json:"offer_local,omitempty"`
+	Enabled        bool            `json:"enabled,omitempty"`
+	DesktopEnabled bool            `json:"desktop_enabled"`
 	// Incoming is what happens to a job another agent sends; ByAgent overrides it for one
 	// receiving agent, by its id. Empty is the default, ask and then run.
 	Incoming string            `json:"incoming,omitempty"`

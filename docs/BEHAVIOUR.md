@@ -181,6 +181,7 @@ timer internal/web/broker_removal.go 1
 timer internal/web/broker_session.go 1
 timer internal/web/desktop_link.go 1
 timer internal/web/kokoro.go 1
+timer internal/web/machine_job_link.go 1
 timer internal/web/server_core.go 1
 timer internal/web/server_state.go 4
 timer internal/web/telemetry.go 1
@@ -323,6 +324,7 @@ write internal/web/broker_host.go 4
 write internal/web/chat_mirror.go 2
 write internal/web/folder_windows.go 2
 write internal/web/kokoro.go 8
+write internal/web/machine_directory.go 4
 write internal/web/machine_jobs.go 3
 write internal/web/measure.go 2
 write internal/web/phone_journal.go 4

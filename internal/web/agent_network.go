@@ -85,9 +85,13 @@ func (s *Server) startAgentNetwork() {
 
 // AgentNetworkTool is the one tool, offered only while the network is on.
 func (s *Server) AgentNetworkTool() tools.TalkToAgent {
-	return tools.TalkToAgent{On: s.AgentNetworkOn, Send: s.talkToAgent, Names: func() []string {
+	return tools.TalkToAgent{On: s.AgentNetworkOn, Send: s.talkToAgent, Machines: s.jobMachines, Cards: s.jobCards, Names: func() []string {
 		var names []string
-		for _, one := range s.ConfigSnapshot().Agents {
+		cfg := s.ConfigSnapshot()
+		for _, one := range cfg.Agents {
+			if one.Private || !cfg.AgentNetwork.OfferLocal[one.StableID()] {
+				continue
+			}
 			names = append(names, one.Name)
 		}
 		return names
@@ -123,6 +127,9 @@ func (s *Server) talkToAgent(ctx context.Context, chat *session.Session, name, t
 				return "", err
 			}
 			return "Sent to " + name + ".", nil
+		}
+		if out, ok, err := jobs.routeCard(chat, name, text, files); ok {
+			return out, err
 		}
 	}
 	cfg := s.ConfigSnapshot()

@@ -90,6 +90,7 @@ try {
   await post("/api/repositories", { path: workspace });
   const reply = await post("/api/sessions", { label: "Prompt fixture", repository: workspace });
   const id = reply.session.id;
+  await post("/api/chats/tree", { action: "workspace-heading-remember", id });
   const route = "/api/prompt-inspection?session=" + encodeURIComponent(id);
   const unauthorized = await fetch(harness.base + route);
   assert.equal(unauthorized.status, 401);
@@ -119,25 +120,45 @@ try {
     !JSON.stringify(last).includes(workspace.replaceAll("\\", "\\\\")) && !JSON.stringify(last).includes(question));
 
   const beforeViewing = requests.length;
+  let opened;
+  await page.route("**/api/open-folder/chat", route => {
+    const action = route.request().postDataJSON();
+    if (action.instructions === "path") return route.continue();
+    opened = action;
+    return route.fulfill({ status: 204 });
+  });
+  const row = page.locator(".chat-list-row").first();
+  await row.hover({ timeout: 5000 });
+  await row.locator(".chat-list-more").click();
+  const file = page.getByRole("button", { name: "Open AGENTS.md", exact: true });
+  await expect(file).toHaveAttribute("title", join(workspace, "AGENTS.md"));
+  assert.equal(await file.evaluate(node => node.previousElementSibling.textContent), "Open file location");
+  await file.click();
+  await expect(file).toBeHidden();
+  assert.deepEqual(opened, { session_id: id, instructions: "open" });
   await page.getByRole("button", { name: "File", exact: true }).click();
   await page.getByRole("menuitem", { name: "Settings…", exact: true }).click();
-  await page.locator('.settings-nav [data-id="advanced"]').click();
-  const trigger = page.getByRole("button", { name: "View effective prompt" });
+  await page.locator('.settings-nav [data-id="about"]').click();
+  const trigger = page.getByRole("button", { name: "View opening prompt" });
   await trigger.click();
-  const panel = page.getByRole("dialog", { name: "Effective prompt" });
-  await expect(panel.getByText("Regenerated preview", { exact: true })).toBeVisible();
-  await panel.getByRole("checkbox", { name: "Last assembled" }).check();
-  await expect(panel.getByText("Last assembled request", { exact: true })).toBeVisible();
-  await expect(panel.getByText("411", { exact: true })).toBeVisible();
-  await panel.getByLabel("Inspect agent").selectOption({ label: "Alternate" });
-  await expect(panel.getByText("Alternate", { exact: true }).last()).toBeVisible();
-  await expect(panel.getByText(/visualization ·/)).toHaveCount(0);
-  await panel.getByLabel("Inspect agent").selectOption("");
+  const panel = page.getByRole("dialog", { name: "Opening prompt" });
   await expect(panel.getByText(/visualization ·/)).toBeVisible();
+  await expect(panel.getByText("Capability guidance", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("checkbox")).toHaveCount(0);
+  await expect(panel.getByRole("combobox")).toHaveCount(0);
+  const text = await panel.innerText();
+  for (const privateText of [projectMarker, agentMarker, workspace, question, "Workspace memory", "Project instructions", "Last assembled request"]) {
+    assert.ok(!text.includes(privateText), privateText);
+  }
+  const alternateResponse = await request.get(harness.base + route + "&agent=alternate&view=preview");
+  assert.ok(alternateResponse.ok(), await alternateResponse.text());
+  const { prompt: alternate } = await alternateResponse.json();
+  assert.equal(alternate.agent, "Alternate");
+  assert.ok(!alternate.tools.some(tool => tool.name === "visualization"));
   for (const [width, height] of [[304, 254], [1280, 860], [1920, 1080]]) {
     await page.setViewportSize({ width, height });
     assert.equal(await panel.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
-    await expect(panel.getByRole("button", { name: "Back to Advanced" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: "Close" })).toBeVisible();
     await page.screenshot({ path: join(evidence, "prompt-" + width + ".png") });
   }
   await page.keyboard.press("Escape");

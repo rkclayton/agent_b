@@ -206,7 +206,9 @@ func (r *Runner) inspection(chat *session.Session, connection *config.Connection
 	}
 	section("Agent instructions", "Agent profile", strings.TrimSpace(chat.AgentPrompt()), "[Private agent instructions omitted.]")
 	section("Project instructions", "Selected workspace", chat.ProjectBlock, "[Private project instructions omitted.]")
-	section("Workspace memory", "Selected workspace", memoryPromptLine(workspaceMemory), "[Private workspace memory omitted.]")
+	if mode != "opening" {
+		section("Workspace memory", "Selected workspace", memoryPromptLine(workspaceMemory), "[Private workspace memory omitted.]")
+	}
 	section("Agent and workspace facts", "Retained memory", memoryFacts, "[Private retained facts omitted.]")
 	if facts.Workspace != "" {
 		system = strings.ReplaceAll(system, facts.Workspace, "[selected workspace]")
@@ -227,7 +229,7 @@ func (r *Runner) inspection(chat *session.Session, connection *config.Connection
 	for _, schema := range capabilities.schemas {
 		view.Tools = append(view.Tools, inspectionTool(schema))
 	}
-	if mode == "preview" {
+	if mode == "preview" || mode == "opening" {
 		view.Estimated = estimatedSystem
 		for _, tool := range view.Tools {
 			view.Estimated += tool.Tokens
@@ -236,10 +238,49 @@ func (r *Runner) inspection(chat *session.Session, connection *config.Connection
 	return view
 }
 
+// openingPrompt uses a fresh session and only the bundled template. In particular
+// it must never consult a selected chat, trusted folders or a model override.
+func (r *Runner) openingPrompt() (PromptInspection, error) {
+	settings := r.cfg()
+	id := "agent_b"
+	profile, ok := settings.Agent(id)
+	if !ok {
+		id = settings.DefaultAgentID()
+		profile, ok = settings.Agent(id)
+	}
+	if !ok {
+		return PromptInspection{}, errors.New("The default agent is unavailable.")
+	}
+	chat := &session.Session{Role: "b", AgentID: id, ToolsEnabled: make(map[string]bool)}
+	for _, name := range profile.Toolset {
+		chat.ToolsEnabled[name] = true
+	}
+	var model config.Connection
+	if connection, ok := settings.AgentConnection(id, "b"); ok && connection != nil {
+		model = *connection
+	}
+	model.SystemPromptOverride = ""
+	caps := r.effectiveRequestCapabilities(context.Background(), chat, &model, settings, false, false)
+	r.prompt.mu.RLock()
+	renderer := PromptRenderer{text: r.prompt.text}
+	r.prompt.mu.RUnlock()
+	system := renderer.renderRequestParts(caps.EffectiveRequestFacts, true, &model, chat, caps.names, "", "")
+	budget := events.Budget{Categories: map[string]int{"system": inspectionEstimate(system)}}
+	if caps.guidance != "" {
+		system += "\n\n" + caps.guidance
+	}
+	view := r.inspection(chat, &model, caps, system, caps.guidance, "", budget, "opening", true)
+	view.Assembled = time.Time{}
+	return view, nil
+}
+
 // InspectPrompt never starts a run and requires only the in-memory chat and settings.
 func (r *Runner) InspectPrompt(original *session.Session, agentID, mode string) (PromptInspection, error) {
 	if r.prompt == nil {
 		return PromptInspection{}, errors.New("Prompt inspection is unavailable.")
+	}
+	if mode == "opening" {
+		return r.openingPrompt()
 	}
 	last, hasLast := r.promptViews.last(original)
 	if mode == "last" {

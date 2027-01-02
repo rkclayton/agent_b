@@ -23,9 +23,12 @@ func (s *Server) promptInspection(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query()
 	id, agentID, mode := query.Get("session"), query.Get("agent"), query.Get("view")
-	if len(id) > 160 || len(agentID) > 160 || mode != "" && mode != "preview" && mode != "last" {
+	if len(id) > 160 || len(agentID) > 160 || mode != "" && mode != "preview" && mode != "last" && mode != "opening" {
 		writeError(w, http.StatusBadRequest, "Choose a valid chat, agent and prompt view.", "")
 		return
+	}
+	if mode == "opening" {
+		id, agentID = "", ""
 	}
 	selected, loaded := s.registry.Loaded(id)
 	if id != "" && !loaded {
@@ -38,6 +41,10 @@ func (s *Server) promptInspection(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if mode == "opening" {
+		writeJSON(w, http.StatusOK, map[string]any{"prompt": view})
+		return
+	}
 	options := make([]map[string]string, 0)
 	for _, profile := range s.ConfigSnapshot().Agents {
 		options = append(options, map[string]string{"id": profile.StableID(), "name": profile.Name})

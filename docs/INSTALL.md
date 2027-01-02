@@ -43,7 +43,7 @@ Connections are entered again; their keys are still in the credential store unde
 ## Settings pages
 
 <!-- agent-help: Settings pages -->
-Open **File → Settings**. Configure and test models in **Models** and edit instructions in **Agents**. Manage skills and tools in **Agents → Skills & Tools**. **Credentials** holds sign-ins, keys and connectors. **Permissions** owns command confirmation and folder access. Use **Storage** for folders and retained results, **Phone** for pairing and access, and **Advanced → View effective prompt** for the current request instructions and offered tools.
+Open **File → Settings**. Configure and test models in **Models** and edit instructions in **Agents**. Manage skills and tools in **Agents → Skills & Tools**. **Credentials** holds sign-ins, keys and connectors. **Permissions** owns command confirmation and folder access. Use **Storage** for folders and retained results, **Phone** for pairing and access, and **About → View opening prompt** for the shared instructions, capability guidance and tools. To read a local chat’s project instructions, choose **Open AGENTS.md** in its menu. The command shows the name of the closest loaded instructions file.
 
 Use the live execution context in the prompt and the tool result to tell which identity ran a command. Commands use the current user's PATH and file access. A skipped test is a separate verification outcome.
 

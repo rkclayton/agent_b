@@ -651,6 +651,35 @@ func (s *Session) Touch(path string) {
 	s.LastSeen[FileKey(path)] = time.Now().UTC()
 }
 
+func (s *Session) InstructionFile() string {
+	s.mu.Lock()
+	dir, pending, exclude, owner := s.Workspace, s.projectPending, s.projectExclude, s.Owner
+	files := append([]string(nil), s.ProjectFiles...)
+	s.mu.Unlock()
+	if owner == "phone" || !filepath.IsAbs(dir) {
+		return ""
+	}
+	if pending {
+		files = workspaceinfo.AncestorInstructions(dir, exclude)
+	}
+	// LoadInstructions orders ancestors from the root down.
+	for i := len(files) - 1; i >= 0; i-- {
+		path := files[i]
+		switch filepath.Base(path) {
+		case "AGENT_B.md", "AGENTS.md", "CLAUDE.md":
+		default:
+			continue
+		}
+		if !LexicalPathWithin(filepath.Dir(path), dir, true) {
+			continue
+		}
+		if st, err := os.Lstat(path); err == nil && st.Mode().IsRegular() {
+			return path
+		}
+	}
+	return ""
+}
+
 // PrepareProject initializes the selected folder context on the first run after
 // restore. The run owns the folder through cleanup and no registry lock is held.
 func (s *Session) PrepareProject() (workspaceinfo.Instructions, bool, error) {

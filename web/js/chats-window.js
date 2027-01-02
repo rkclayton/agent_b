@@ -34,7 +34,7 @@ function activityLabel(value) {
   return activityDate.format(at);
 }
 
-export function createChatsWindow({ openChatFolder, getTree, getSession, getSessions, onTreeAction, onDelete, onRename, onOpen, onSearch }) {
+export function createChatsWindow({ openChatFolder, chatInstructions, getTree, getSession, getSessions, onTreeAction, onDelete, onRename, onOpen, onSearch }) {
   const backdrop = element("div", "chats-window-backdrop"); backdrop.hidden = true;
   const sheet = element("section", "chats-window"); sheet.hidden = true; sheet.setAttribute("aria-label", "Chats"); sheet.setAttribute("aria-hidden", "true");
   const head = element("header", "chats-window-head"); const title = element("strong", "", "Chats"); const close = element("button", "chats-window-close", "×"); close.type = "button"; close.title = "Dismiss Chats"; close.setAttribute("aria-label","Close Chats"); head.append(title, close);
@@ -116,7 +116,8 @@ export function createChatsWindow({ openChatFolder, getTree, getSession, getSess
       anchor.setAttribute("aria-expanded", "true");
       activeRowMenu = { id: row.id, menu, controller };
     };
-    const location = locationAction(row.id, openChatFolder, () => { if (activeRowMenu?.menu === menu) activeRowMenu.controller.close(); });
+    const location = locationAction(row.id, openChatFolder, () => { if (activeRowMenu?.menu === menu) activeRowMenu.controller.close(); },
+      session.owner === "phone" ? null : chatInstructions, () => activeRowMenu?.controller.reposition());
     if (row.archived) { const restore=element("button","chat-list-menu-action","Unarchive"), del=element("button","chat-list-menu-action alarm","Delete"); restore.type=del.type="button"; restore.onclick=()=>void runTree({action:"restore",id:row.id}); del.onclick=async()=>{if(await requestConfirmation(DELETE_CHAT_QUESTION.say, { ...DELETE_CHAT_QUESTION, detail: await finishedDeleteMessage([row.id],scheduleDeleteMessage(row.id, DELETE_CHAT_QUESTION.message)), anchor }))try{await onDelete(row.id);refresh();}catch(error){errors.set(row.id,error.message);refresh();}}; menu.append(restore,location,del); openMenu(); return; }
     const [renameLabel, archiveLabel, deleteLabel] = ["Rename", "Archive", "Delete"];
     const pinned = (meta.categories || []).includes("pinned");

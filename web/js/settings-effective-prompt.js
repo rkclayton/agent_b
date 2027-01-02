@@ -12,70 +12,26 @@ const make = (tag, value, className) => {
 };
 
 export function renderEffectivePromptEntry() {
-  return '<button type="button" class="btn" data-action="effective-prompt">View effective prompt</button>';
+  return '<button type="button" class="btn" data-action="effective-prompt">View opening prompt</button>';
 }
 
-export function openEffectivePrompt(trigger, sessionID) {
-  const controls = make("div", null, "effective-prompt-controls");
-  const agentLabel = make("label", "Agent");
-  const agent = make("select");
-  agent.setAttribute("aria-label", "Inspect agent");
-  const current = make("option", sessionID ? "Selected chat’s agent" : "Default agent");
-  current.value = "";
-  agent.append(current);
-  agentLabel.append(agent);
-  const last = make("label", "Last assembled");
-  const lastToggle = make("input");
-  lastToggle.type = "checkbox";
-  last.prepend(lastToggle);
-  controls.append(agentLabel, last);
+export function openEffectivePrompt(trigger) {
   const state = make("p", "Loading…");
   state.setAttribute("role", "status");
   const body = make("div", null, "effective-prompt-body");
   let request = 0;
-  const dialog = openCard(document, { who: "Prompt view", say: "Effective prompt", className: "card-wide", content: [controls, state, body],
+  const dialog = openCard(document, { who: "Prompt view", say: "Opening prompt", className: "card-wide", content: [state, body],
     trigger: null, onClose: () => {
       request++;
       (trigger.isConnected ? trigger : document.querySelector('[data-action="effective-prompt"]'))?.focus({ preventScroll: true });
     } });
   const load = async () => {
     const serial = ++request;
-    lastToggle.disabled = Boolean(agent.value) || !sessionID;
-    const query = new URLSearchParams({
-      session: sessionID || "", agent: agent.value, view: lastToggle.checked && !lastToggle.disabled ? "last" : "preview",
-    });
-    state.textContent = "Loading…";
-    body.replaceChildren();
     try {
-      const data = await api("/api/prompt-inspection?" + query, undefined, "GET");
+      const {prompt: view} = await api("/api/prompt-inspection?view=opening", undefined, "GET");
       if (serial !== request || !dialog.open) return;
-      if (agent.options.length === 1) {
-        for (const profile of data.agents || []) {
-          const option = make("option", profile.name);
-          option.value = profile.id;
-          agent.append(option);
-        }
-      }
-      const view = data.prompt;
-      state.textContent = view.kind === "preview" ? "Regenerated preview" : "Last assembled request";
-      const summary = make("dl", null, "effective-prompt-facts");
-      const fact = (name, value) => {
-        if (value) summary.append(make("dt", name), make("dd", value));
-      };
-      fact("Agent", view.agent);
-      fact("Model", view.model);
-      fact("Provider", view.provider);
-      fact("Scope", view.scope);
-      fact("Role", view.role);
-      fact("Tool identity", view.identity);
-      fact("Ask about", view.approval);
-      if (view.kind === "last_assembled") fact("Assembled", new Date(view.assembled).toLocaleString());
-      fact("Estimated tokens", view.estimated_tokens?.toLocaleString());
-      if (view.measured_tokens > 0) fact("Measured tokens", view.measured_tokens.toLocaleString());
-      body.append(summary);
-      const instructions = make("details");
-      instructions.open = true;
-      instructions.append(make("summary", "Rendered instructions"));
+      state.textContent = "~" + view.estimated_tokens.toLocaleString() + " tokens";
+      const instructions = make("section");
       instructions.append(make("pre", view.instructions));
       const sections = make("dl", null, "effective-prompt-facts");
       for (const section of view.sections || []) {
@@ -83,10 +39,6 @@ export function openEffectivePrompt(trigger, sessionID) {
       }
       instructions.append(sections);
       body.append(instructions);
-      const skills = make("details");
-      skills.append(make("summary", "Skill index · " + view.skills_state));
-      if (view.skills) skills.append(make("pre", view.skills));
-      body.append(skills);
       const tools = make("section");
       tools.append(make("h3", "Offered tools"));
       for (const tool of view.tools || []) {
@@ -100,10 +52,5 @@ export function openEffectivePrompt(trigger, sessionID) {
       if (serial === request && dialog.open) state.textContent = error.message;
     }
   };
-  agent.onchange = () => {
-    lastToggle.checked = false;
-    void load();
-  };
-  lastToggle.onchange = () => void load();
   void load();
 }

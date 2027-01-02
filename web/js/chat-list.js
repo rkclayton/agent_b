@@ -90,14 +90,26 @@ export function panelDrag(state, delta, available) {
   return { width: next <= 4 ? 0 : next, hidden: next <= 4 };
 }
 
-export function locationAction(id, openFolder, close) {
+export function locationAction(id, openFolder, close, instructions, reposition) {
+  const button = openAction("Open file location", () => openFolder(id), close);
+  if (instructions) void instructions(id, "path").then(({path}) => {
+    if (!path || !button.isConnected || button.parentElement.hidden) return;
+    const file = openAction("Open " + path.split(/[\\/]/).pop(), () => instructions(id, "open"), close);
+    file.title = path;
+    button.after(file);
+    reposition?.();
+  }).catch(error => { button.title = "Instructions unavailable. " + error.message; });
+  return button;
+}
+
+function openAction(label, open, close) {
   const button = document.createElement("button");
   button.type = "button"; button.className = "chat-list-menu-action chat-location";
   button.dataset.menuReveal = "";
-  button.textContent = "Open file location";
+  button.textContent = label;
   button.onclick = async () => {
     button.disabled = true;
-    try { await openFolder(id); if (button.isConnected) close(); }
+    try { await open(); if (button.isConnected) close(); }
     catch (error) {
       button.textContent = button.title = error.message;
       button.classList.add("alarm");

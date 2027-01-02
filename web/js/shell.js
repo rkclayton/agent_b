@@ -140,9 +140,10 @@ function createShell(options = {}) {
   let listTop = null;
   const optimisticNames = new Map();
   const displayedName = (session) => optimisticNames.get(session.id) || chatName(session);
+  const chatInstructions = remoteWindow ? null : (session_id, instructions) => api("/api/open-folder/chat", {session_id, instructions});
   const openChatFolder = session_id => api("/api/open-folder/chat", {session_id});
   const chatsWindow = createChatsWindow({
-    openChatFolder,
+    openChatFolder, chatInstructions,
     getTree: () => chatTree,
     getSession: (id) => store.sessions[id],
     getSessions: () => store.sessions,
@@ -893,7 +894,8 @@ function createShell(options = {}) {
         const archiveLabel = row._meta.archived ? "Unarchive" : "Archive";
         const archive = button(archiveLabel, archiveLabel, "chat-list-menu-action"); archive.onclick = () => { menuControllers.get(menu)?.close(); void act({ action:row._meta.archived ? "restore" : "archive", id:session.id }, false, { kind:"chat", id:session.id }); };
         const remove = button("Delete", "Delete", "chat-list-menu-action alarm"); remove.onclick = async () => { menuControllers.get(menu)?.close(); if (await requestConfirmation(DELETE_CHAT_QUESTION.say, { ...DELETE_CHAT_QUESTION, detail: await finishedDeleteMessage([session.id],scheduleDeleteMessage(session.id, DELETE_CHAT_QUESTION.message)), anchor: more })) void deleteChat(session); };
-        menu.append(rename, pin, locationAction(session.id, openChatFolder, () => menuControllers.get(menu)?.close()), node("hr")); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); openListMenu = menu; revealMenu(menu, more);
+        menu.append(rename, pin, locationAction(session.id, openChatFolder, () => menuControllers.get(menu)?.close(),
+          store.replay || session.owner === "phone" ? null : chatInstructions, () => revealMenu(menu, more)), node("hr")); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); openListMenu = menu; revealMenu(menu, more);
       };
       if (renaming) {
         row.append(renameEditor(session));

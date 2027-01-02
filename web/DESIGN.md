@@ -82,7 +82,7 @@ An operator-requested connector add, edit, or remove uses that same card shape. 
 | Agents → Details | Agent identity, model assignment, opening instructions and agent reasoning preferences. Connect a model opens setup inline. Legacy model prompt templates use the documented upgrade compatibility path. |
 | Agents → Skills, Tools | Per-agent on and off, in the menus of the agent's card. The master Skills switch retains individual selections while off. |
 | Agents → Memory | Scoped memory facts, the insertion token limit and the private-write control. Shared facts remain readable. |
-| About | Version, updates, diagnostics, experimental controls and View effective prompt. The prompt view distinguishes the regenerated preview from the redacted last assembled request. |
+| About | Version, updates, diagnostics, experimental controls and View opening prompt. The prompt view shows the bundled instructions, capability guidance and tools independently of chat selection. |
 
 The Settings rail is the page navigator. In-page controls keep the current page and the current agent or model context. Related fields can use three columns in a wide pane and stack in a narrow pane.
 

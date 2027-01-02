@@ -210,7 +210,7 @@ export async function runAction(event, button, action, id) {
     discardConnectionDrafts([...drafts.keys()]);contextDrafts.clear();pendingActions.clear();settingsState.webhookDraft="";
     settingsState.settingsSaveMessage="";settingsState.settingsSaveAlarm=false;return render();
   }
-	if (action === "effective-prompt") return void openEffectivePrompt(button, store.selection.session_id || store.active);
+	if (action === "effective-prompt") return void openEffectivePrompt(button);
 	if (action === "delete-all-chats") {
     settingsState.storageDeleteResult = "";
     errors.delete("chat_root");

@@ -13,7 +13,7 @@ function telemetry() {
 }
 
 function diagnosticsGroup() {
-  return patternGroup("Diagnostics",telemetry()+row("Export diagnostics",'<button type="button" data-action="export-diagnostics">Export diagnostics</button>')+(effectivePromptEntry ? row("Effective prompt",effectivePromptEntry) : ""));
+  return patternGroup("Diagnostics",telemetry()+row("Export diagnostics",'<button type="button" data-action="export-diagnostics">Export diagnostics</button>')+(effectivePromptEntry ? row("Opening prompt",effectivePromptEntry) : ""));
 }
 
 // item 36r: an update never restarts the app under a run in session.

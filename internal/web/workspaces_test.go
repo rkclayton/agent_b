@@ -123,6 +123,41 @@ func TestNewSessionsUseScratchOrARegisteredRepository308(t *testing.T) {
 		if got := call(http.MethodPost, route, map[string]string{"session_id": response.Session.ID, "path": bound}); got.Code != 400 || opened != "" {
 			t.Fatal("path accepted")
 		}
+		child := filepath.Join(bound, "child")
+		if err := os.Mkdir(child, 0755); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct{ id, dir, want string }{
+			{"own", bound, filepath.Join(bound, "AGENTS.md")},
+			{"inherited", child, filepath.Join(bound, "AGENTS.md")},
+			{"none", root, ""},
+			{"alternate", child, filepath.Join(child, "AGENT_B.md")},
+		} {
+			if tc.id == "alternate" {
+				if err := os.WriteFile(tc.want, []byte("alternate"), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			saved := repositoryResponse.Session
+			saved.ID, saved.Workspace, saved.WorkspaceDir = tc.id, tc.dir, tc.dir
+			item, err := registry.Restore(saved)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, action := range []string{"path", "open"} {
+				opened = ""
+				got := call(http.MethodPost, route, map[string]string{"session_id": item.ID, "instructions": action})
+				if action == "path" {
+					var body map[string]string
+					if got.Code != 200 || json.Unmarshal(got.Body.Bytes(), &body) != nil || body["path"] != tc.want || opened != "" {
+						t.Fatalf("%s lookup: %d %s", tc.id, got.Code, got.Body)
+					}
+				} else if opened != tc.want || tc.want != "" && got.Code != 204 || tc.want == "" && got.Code != 404 {
+					t.Fatalf("%s open: %d %s %s", tc.id, got.Code, opened, got.Body)
+				}
+			}
+		}
+		opened = ""
 		moved := bound + "-moved"
 		if err := os.Rename(bound, moved); err != nil {
 			t.Fatal(err)

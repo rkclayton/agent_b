@@ -221,7 +221,8 @@ func (s *Server) openChatFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
-		ID string `json:"session_id"`
+		ID           string `json:"session_id"`
+		Instructions string `json:"instructions,omitempty"`
 	}
 	if !decode(w, r, &request) {
 		return
@@ -233,6 +234,30 @@ func (s *Server) openChatFolder(w http.ResponseWriter, r *http.Request) {
 	item, ok := s.registry.Get(request.ID)
 	if !ok {
 		writeError(w, 404, "Chat not found.", "session_id")
+		return
+	}
+	if request.Instructions != "" {
+		if pairedDeviceAuthenticated(r) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		switch request.Instructions {
+		case "path":
+			writeJSON(w, 200, map[string]string{"path": item.InstructionFile()})
+		case "open":
+			path := item.InstructionFile()
+			if path == "" {
+				writeError(w, 404, "Instructions file unavailable. Reopen the menu.", "session_id")
+				return
+			}
+			if err := s.openFile(path); err != nil {
+				writeError(w, 500, "Could not open instructions: "+err.Error(), "session_id")
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			writeError(w, 400, "Unknown instructions action.", "instructions")
+		}
 		return
 	}
 	path, _ := item.WorkspaceLocation()
@@ -402,7 +427,14 @@ func (s *Server) openDelivered(w http.ResponseWriter, r *http.Request, file bool
 	writeJSON(w, http.StatusOK, map[string]string{"path": body.Path})
 }
 
+var openMarkdown func(string) error
+
 func openWithDefaultApplication(path string) error {
+	if openMarkdown != nil && filepath.Ext(path) == ".md" {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			return openMarkdown(path)
+		}
+	}
 	var command *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":

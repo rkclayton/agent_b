@@ -11,7 +11,7 @@ const toolWords = {
   web_search: "web search", delegate: "helper",
   cronjob: "scheduled job", code: "code navigation", image: "image", todo: "task list", process: "process", remember: "saving a memory",
   search: "search", recall: "recall", ask: "question", visualization: "chart", ask_photo: "photo request", ask_network: "network reading",
-  agent_skill: "instruction change",
+  agent_skill: "instruction change", screen_picture: "screen picture",
 };
 
 export function pendingWords(data = {}) {

@@ -147,21 +147,15 @@ async function capture(exe, evidence, only = "") {
       };
       assert.equal(await page.locator('.settings-nav [data-id="repos"], #settings-section-picker option[value="repos"]').count(), 0, "the retired Repos tab is absent");
       assert.equal((await page.request.get(`${harness.base}/plan`)).status(), 404, "the retired Plan route is absent");
-      for (const [id, label] of [["activity","Activity"], ["agents","Agents"], ["credentials","Keys and sign-ins"], ["appearance","Look & voice"], ["notifications","Notifications"], ["permissions","Permissions"], ["devices","Account & devices"], ["storage","Storage"], ["about","About"]]) {
+      for (const [id, label] of [["activity","Activity"], ["agents","Agents"], ["credentials","Keys and sign-ins"], ["appearance","Look & voice"], ["notifications","Notifications"], ["permissions","Permissions"], ["devices","Account & devices"], ["network","Network"], ["storage","Storage"], ["about","About"]]) {
         await nav(id);
         await captureState(page, label, "rest", size, true);
       }
       await nav("agents");
-      // With more than one agent the page opens on the roster (item 34m); the
-      // panel belongs to one agent's detail, so the roster is measured and an
-      // agent is opened, as a person does.
-      const roster = page.locator(".agent-roster-row").first();
-      if (await roster.isVisible().catch(() => false)) {
-        await captureState(page, "Agents", "roster", size);
-        await roster.click();
-      }
-      await page.locator("#agents-panel").waitFor();
-      await page.locator('[data-action="agent-tab"][data-id="memory"]').click();
+      // The rebuilt Agents page is inline cards, not the adopted panel: each
+      // card's Memory row opens that agent's memory table in place. Open it and
+      // measure, as a person does.
+      await page.locator('[data-action="agent-table-memory"]').first().click();
       await page.getByText("No memory for this agent.", { exact: true }).waitFor();
       await captureState(page, "Agents", "memory-open", size);
       const repoFixture = join(temp, `repo-${size.name}`);
@@ -180,23 +174,30 @@ async function capture(exe, evidence, only = "") {
       assert.equal(await page.locator(".settings-content [data-repository-add]").count(), 0, "folders are added from Chat");
       await captureState(page, "Permissions", "registered-folder", size);
       await nav("storage");
-      const workspaceHistory = page.getByText("Workspace history", { exact: true });
-      await workspaceHistory.waitFor();
+      // The rebuilt Storage page holds "On this PC" and "Folder history"; the
+      // folder list is the state worth measuring below the fold.
+      const folderHistory = page.getByText("Folder history", { exact: true });
+      await folderHistory.waitFor();
       await page.evaluate(() => [...document.querySelectorAll(".settings-subhead")]
-        .find(node => node.textContent === "Workspace history")?.scrollIntoView({ block: "start" }));
-      await captureState(page, "Storage", "workspace-history", size);
-      await nav("models");
+        .find(node => node.textContent === "Folder history")?.scrollIntoView({ block: "start" }));
+      await captureState(page, "Storage", "folder-history", size);
+      // Connections now live inside Agents & models as the tabbed Models group.
+      await nav("agents");
+      const modelsHead = page.getByText("Models", { exact: true }).first();
+      await modelsHead.waitFor();
+      await modelsHead.evaluate(node => node.scrollIntoView({ block: "start" }));
       await captureState(page, "Connections", "rest", size);
-      await page.locator('[data-action="connection-toggle"]').first().click();
-      await captureState(page, "Connections", "open-profile-field", size);
-      await page.locator(".model-editor .connection-sampling summary").first().click();
-      await captureState(page, "Connections", "sampling-open", size);
       await page.route("**/api/connections/*/probe", (route) => route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: "fixture refusal", field: "connections.ui.base_url" }) }));
-      await page.locator('[data-action="probe"]').click();
+      await page.locator('[data-action="probe"]').first().click();
       await page.locator(".connection-test-failure").waitFor();
       await captureState(page, "Connections", "failed-test", size);
+      await page.locator('[data-action="model-tab"][data-id="Sampling"]').click();
+      await captureState(page, "Connections", "sampling-open", size);
 		await page.locator('#settings-page [data-action="close"]').click();
       }
+      // The report is written as each phase lands, so a later phase that fails
+      // still leaves the earlier measurements on disk to read.
+      await writeFile(join(root, "layout-report.json"), `${JSON.stringify(report, null, 2)}\n`);
 		await page.goto(`${harness.base}/chat`, { waitUntil: "domcontentloaded" });
 		await page.locator("#chat-composer").waitFor({ state: "attached" });
 		await page.waitForTimeout(3000);

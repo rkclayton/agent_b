@@ -199,7 +199,7 @@ timer web/js/finished-files.js 2
 timer web/js/navigation-guard.js 1
 timer web/js/page-health.js 1
 timer web/js/response-actions.js 1
-timer web/js/settings-account.js 2
+timer web/js/settings-account.js 3
 timer web/js/settings-actions.js 1
 timer web/js/settings-change.js 1
 timer web/js/settings-navigation.js 1

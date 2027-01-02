@@ -26,6 +26,8 @@ type phoneWatch struct {
 	open    func(int) (hostplatform.ScreenWatch, error)
 }
 type watchRun struct {
+	touch      chan touchRequest
+	input      touchState
 	device, id string
 	link       watchTransport
 	live       *phoneStreamState
@@ -83,7 +85,7 @@ func (s *Server) screenWatch(device string, req appRequestUnit, live *phoneStrea
 		return problem(409, "another_phone_is_watching")
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	run := &watchRun{device: device, id: req.ID, link: link, live: live, stop: stop, done: make(chan struct{})}
+	run := &watchRun{touch: make(chan touchRequest), device: device, id: req.ID, link: link, live: live, stop: stop, done: make(chan struct{})}
 	run.keep.Store(time.Now().UnixMilli())
 	w.active = run
 	w.mu.Unlock()
@@ -112,6 +114,7 @@ func (s *Server) runWatch(ctx context.Context, r *watchRun, display int, ready c
 	defer func() {
 		r.stop()
 		s.watchVisible(false)
+		r.input.report()
 		w.mu.Lock()
 		w.active = nil
 		close(r.done)
@@ -177,6 +180,9 @@ func (s *Server) watchFrames(ctx context.Context, r *watchRun, source hostplatfo
 		select {
 		case <-ctx.Done():
 			return "stopped"
+		case gesture := <-r.touch:
+			gesture.answer <- s.applyTouch(r, source, gesture)
+			continue
 		case <-tick.C:
 		}
 		if !r.link.Current() {

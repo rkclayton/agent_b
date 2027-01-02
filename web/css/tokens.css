@@ -78,6 +78,8 @@ button:hover{background:rgba(232,238,244,.12)}button:active{background:rgba(232,
   width:9px;height:9px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;
 }
 .shell-app-robot .phone-watch-eye:not([hidden]){display:grid;place-items:center;position:absolute;bottom:-4px;right:-4px;width:14px;height:14px;border-radius:50%;background:var(--ink);color:var(--well)}
+.shell-app-robot .phone-touch-hand:not([hidden]){background:var(--signal)}
+.phone-touch-notice:not([hidden]){position:fixed;top:38px;left:10px;z-index:1005;padding:4px 8px;background:var(--well);color:var(--ink);font-size:12px;pointer-events:none}
 .shell-app-robot .phone-watch-eye svg{width:12px;height:12px}
 .shell-app-robot.idle .phone-watch-eye svg > *{display:inline}
 .shell-app-robot .chat-attention-badge { width:13px;height:13px;inset:-2px -2px auto auto; }

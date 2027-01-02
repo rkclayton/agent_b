@@ -1571,7 +1571,7 @@ func (c *Client) deliver(frame Frame, transport Transport, work chan<- func()) e
 	// item 352: a request of a waiting kind that came on the relay is not executed; it is
 	// answered here with the error word (§ 7.1). A device on the shared client never sends one.
 	refusedOnRelay, onRelay := []byte(nil), false
-	if (WaitsForDirect(plaintext) || bytes.Contains(plaintext, []byte(`"screen.watch"`))) && c.Route() == RouteRelay {
+	if (WaitsForDirect(plaintext) || bytes.Contains(plaintext, []byte(`"screen.watch"`)) || bytes.Contains(plaintext, []byte(`"screen.touch"`))) && c.Route() == RouteRelay {
 		refusedOnRelay, onRelay = directRouteRequiredAnswer(plaintext)
 	}
 	work <- func() {

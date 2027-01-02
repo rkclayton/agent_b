@@ -205,6 +205,25 @@ Reassemble standard ordered `part` units when necessary. Feed access units in se
 
 End units carry `{"v":1,"kind":"screen.watch.end","stream":"w1","reason":"direct_route_required"}`. On relay the start gets 409 `direct_route_required`. Any route or session change ends playback locally with that reason even if no end arrives. Never queue a start or reconnect automatically. Other end reasons include `stopped`, `no_encoder`, `no_screen`, `screen_locked`, `phone_access_required` and `needs_pro`. Look stays available on its existing direct-only path.
 
+## Touch
+
+A PC offering `touch_version:1` in pocket.state accepts `screen.touch` only on the same active Pro Watch stream, pairing and LAN or direct session. Touch starts off. After the person turns it on, send one v1 request per completed gesture with a fresh id. Never replay input, hold it for reconnect or send it over relay. On leaving the page stop Watch. Pinch only changes the phone view.
+
+```json
+{"stream":"w1","seq":1,"gesture":"tap","x":420,"y":218}
+```
+
+Start seq at 1 for each stream and increase for every request. Coordinates are zero-based pixels of the decoded frame, measured from its top left after undoing phone zoom and letterboxing. The PC maps the frame onto the selected display. Send tap, double_tap or long_press (right click) with x and y. A drag adds end_x and end_y. A two-finger scroll adds wheel, a signed count of vertical detents, positive up. Use 1 to 12 in magnitude. Send no raw input events.
+
+```json
+{"stream":"w1","seq":2,"gesture":"text","text":"Hello"}
+{"stream":"w1","seq":3,"gesture":"key","key":"Tab","modifiers":["Ctrl","Shift"]}
+```
+
+Text carries up to 256 Unicode characters. Special keys are Esc, Tab, Del, Enter, Left, Up, Down and Right. The phone displays arrows for the last four. Ctrl, Alt, Shift and Win modify one key, including a single ASCII letter or digit, then release. Use text for ordinary typing.
+
+200 with {} means accepted. 400 invalid_body covers malformed or repeated gestures. Watch access and plan errors apply. 409 direct_route_required ends control when the route changes. For 409 screen_unavailable, or Watch ending with screen_locked, show “the PC is on a screen the phone cannot drive”. Never retry dropped input. A hand replaces the PC eye during input and a notice appears on first use. The PC counts drops by fixed reason only.
+
 ## The phone's network reading
 
 The agent can ask what network the phone is on. It is one tool on the PC; the phone answers only

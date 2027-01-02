@@ -65,7 +65,7 @@ var appMessageRoutes = map[string]struct{}{
 	"phone.access": {}, "phone.setting.set": {}, "phone.folder.list": {}, "phone.file.pull": {},
 	"phone.file.send": {},
 	"pocket.state":    {}, "task.list": {}, "task.save": {}, "task.remove": {}, "task.run": {}, "place.event": {}, "network.answer": {},
-	"clipboard.get": {}, "clipboard.set": {}, "screen.look": {}, "screen.watch": {},
+	"clipboard.get": {}, "clipboard.set": {}, "screen.look": {}, "screen.watch": {}, "screen.touch": {},
 }
 
 type appRequestUnit struct {
@@ -223,6 +223,9 @@ func (s *Server) dispatchMeasured(deviceID string, unit []byte, live *phoneStrea
 	}
 	if pocketPartForRoute(request.Route) != "" && !s.pocketPlanAllows(live) {
 		return s.appProblem(request.ID, http.StatusForbidden, "needs_pro")
+	}
+	if request.Route == "screen.touch" {
+		return s.phoneReply(request.ID, s.screenTouch(deviceID, request, live))
 	}
 	if request.Route == "screen.watch" {
 		return s.phoneReply(request.ID, s.screenWatch(deviceID, request, live))

@@ -208,7 +208,7 @@ timer web/js/settings-new-model.js 1
 timer web/js/settings-refresh.js 2
 timer web/js/settings.js 2
 timer web/js/setup.js 1
-timer web/js/shell.js 3
+timer web/js/shell.js 5
 timer web/js/ui-error-relay.js 1
 write cmd/harness/activation_unix_desktop.go 1
 write cmd/harness/assets_unix.go 1

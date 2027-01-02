@@ -111,6 +111,9 @@ export function reduce(event) {
     return;
   }
   switch (event.type) {
+    case "touch.changed":
+      if (store.phone_watching && typeof window !== "undefined") window.dispatchEvent(new CustomEvent("agentb-touch", { detail: data }));
+      return;
     case "watch.changed": store.phone_watching = Boolean(data.active); break;
     case "lan.changed": break;
     case "connection.probed": {
@@ -596,5 +599,5 @@ function applyServerEvent(event) {
   }
 }
 source.onmessage = applyServerEvent;
-for (const type of ["snapshot", "projection.patch", "connection.probed", "connection.health", "config.changed", "agent.connection_change", "chat.list.patch", "scheduled.jobs_changed", "capture.review.changed", "update.changed", "app.close_asked", "lan.changed", "watch.changed"])
+for (const type of ["snapshot", "projection.patch", "connection.probed", "connection.health", "config.changed", "agent.connection_change", "chat.list.patch", "scheduled.jobs_changed", "capture.review.changed", "update.changed", "app.close_asked", "lan.changed", "watch.changed", "touch.changed"])
   source.addEventListener(type, applyServerEvent);

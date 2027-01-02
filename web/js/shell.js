@@ -79,6 +79,28 @@ function createShell(options = {}) {
   watchEye.hidden = true;
   watchEye.innerHTML = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M1 9Q9 -2 17 9Q9 20 1 9Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="9" r="3" fill="currentColor"/></svg>';
   appRobot.append(watchEye);
+  const hand = node("span", "phone-watch-eye phone-touch-hand");
+  hand.title = "Your phone is controlling this PC";
+  hand.hidden = true;
+  hand.innerHTML = '<svg viewBox="0 0 20 20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M7 11V4.3a1.3 1.3 0 0 1 2.6 0V9m0-.3a1.25 1.25 0 0 1 2.5 0v.9m0-.3a1.2 1.2 0 0 1 2.4 0v.9a1.15 1.15 0 0 1 2.3 0v3.1c0 2.7-1.8 4.7-4.6 4.7-2.3 0-3.5-.9-4.6-2.7L4.3 12a1.25 1.25 0 0 1 2-1.4L7 11.5"/></svg>';
+  appRobot.append(hand);
+  const touchNotice = node("span", "phone-touch-notice");
+  touchNotice.setAttribute("role", "status");
+  touchNotice.hidden = true;
+  touchNotice.textContent = hand.title;
+  let eyeTimer, noticeTimer;
+  window.addEventListener("agentb-touch", ({ detail }) => {
+    if (!store.phone_watching) return;
+    hand.hidden = false;
+    watchEye.hidden = true;
+    clearTimeout(eyeTimer);
+    eyeTimer = setTimeout(() => { hand.hidden = true; watchEye.hidden = !store.phone_watching; }, 1800);
+    if (detail.first) {
+      touchNotice.hidden = false;
+      clearTimeout(noticeTimer);
+      noticeTimer = setTimeout(() => { touchNotice.hidden = true; }, 4200);
+    }
+  });
   const windowTitle = node("span", "shell-window-title");
   // item 36g: the robot head stays first (his ruling, 2026-10-07); File, Edit and Help
   // follow it (34b check 1) where the product name was, then the chat's title
@@ -364,6 +386,7 @@ function createShell(options = {}) {
   right.append(windowControls);
   document.body.append(connectionMenu);
   root.append(left, right);
+  document.body.append(touchNotice);
   applyPanel();
   const fitWindowTitle = () => {
     const bar = root.getBoundingClientRect();
@@ -1366,7 +1389,8 @@ function createShell(options = {}) {
     const pendingAgent = pendingSessionAgents.get(session?.id);
     if (pendingAgent && session?.agent_id === pendingAgent) pendingSessionAgents.delete(session.id);
     const robot = appRobotStatus(store.sessions, store.selection.session_id, robotTotals);
-    watchEye.hidden = !store.phone_watching;
+    if (!store.phone_watching) hand.hidden = touchNotice.hidden = true;
+    watchEye.hidden = !store.phone_watching || !hand.hidden;
     const waitLabel = patchRobotBadge(attentionKind(robotTotals));
     updateAgentRobot(appRobot, { state: robot.state, label: waitLabel ? `${robot.label} · ${waitLabel}` : robot.label });
     // the window's own title. The overlay could not be made

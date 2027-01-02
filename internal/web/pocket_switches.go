@@ -21,7 +21,7 @@ func pocketPartForRoute(route string) string {
 		return "places"
 	case "clipboard.get", "clipboard.set":
 		return "clipboard"
-	case "screen.look", "screen.watch":
+	case "screen.look", "screen.watch", "screen.touch":
 		return "look"
 	case "network.answer":
 		return "network"
@@ -68,6 +68,7 @@ func (s *Server) pocketState(_ string) reply {
 		out["look_version"] = 2
 		if hostplatform.WatchAvailable() {
 			out["watch_version"] = 1
+			out["touch_version"] = 1
 		}
 	}
 	return jsonReply(200, out)

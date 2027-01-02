@@ -11,6 +11,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"harness/internal/screeninput"
 )
 
 var watchUser = windows.NewLazySystemDLL("user32.dll")
@@ -59,6 +60,7 @@ func watchUnlocked() bool {
 }
 
 type watchScreen struct {
+	display                   int
 	dc, mem, bitmap, old, dpi uintptr
 	bounds                    watchRect
 	pixels, prior, yuv        []byte
@@ -77,7 +79,7 @@ func OpenWatch(index int) (ScreenWatch, error) {
 		runtime.UnlockOSThread()
 		return nil, ErrNoEncoder
 	}
-	s := &watchScreen{}
+	s := &watchScreen{display: index}
 	fail := func(word string) (ScreenWatch, error) { s.Close(); return nil, errors.New(word) }
 	if !watchUnlocked() {
 		return fail("screen_locked")
@@ -146,6 +148,14 @@ func (s *watchScreen) selectEncoder(reduced bool) bool {
 	return false
 }
 func (s *watchScreen) Dimensions() (int, int) { return s.w, s.h }
+func (s *watchScreen) Touch(g screeninput.Gesture) error {
+	if !watchUnlocked() {
+		return screeninput.ErrDesktop
+	}
+	b := s.bounds
+	target := screeninput.Screen{Display: s.display, X: int(b.x), Y: int(b.y), Width: s.w, Height: s.h, FrameWidth: s.w, FrameHeight: s.h}
+	return target.Apply(g, screeninput.Send)
+}
 func (s *watchScreen) Close() {
 	if s.encoder != nil {
 		s.encoder.close()

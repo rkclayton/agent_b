@@ -8,11 +8,14 @@ async function withChat(browser, info, run, width = 240, scale = 1) {
     return [id, chat(id, { label, workspace: i < 3 ? "C:/work/Studio" : "C:/work/Lake", run: { status: "running", run_id: id } })];
   }));
   const fixture = await servePage({ selected: "demo-0", state: { sessions, active: "demo-0", config: { agents: [{ name: "agent_b", b: "one" }], connections: [] } },
+    api: { "/api/repositories": [{ repo: "C:/work/Studio" }, { repo: "C:/work/Lake" }] },
     tree: { chats: Object.keys(sessions).map(id => ({ id })) }, storage: { "agentb.chat-list": { width } } });
   const page = await browser.newPage({ viewport: { width: 1100, height: 720 }, deviceScaleFactor: scale });
   try {
     await page.goto(fixture.url + "?setup=skip");
     await page.locator(".chat-list-working").first().waitFor();
+    // The sidebar can arrive before the selected chat and its composer.
+    await page.locator("body.run-active").waitFor();
     await page.evaluate(() => document.fonts.ready);
     const panel = page.locator(".chat-list-panel");
     const folder = panel.locator('.chat-list-folder:has([data-session="demo-0"])');
@@ -108,16 +111,15 @@ test("focus and transcript spacing", async ({ browser }, info) => {
     await expect(input).toBeFocused();
     await input.fill("One\nTwo\nThree");
     expect(await input.evaluate(n => getComputedStyle(n).outlineStyle)).toBe("none");
-    await page.evaluate(() => {
-      document.body.classList.remove("chat-start");
-      const log = document.querySelector("#chat-log");
-      log.hidden = false;
-      log.innerHTML = ('<div class="chat-entry chat-user">Question</div><div class="chat-entry chat-agent chat-response"><div class="chat-response-content"><div class="chat-response-rows"><div class="chat-response-answer">First sentence</div><div class="chat-response-notice">Read instructions</div><div class="chat-response-notice">Ran a command</div><div class="chat-response-answer">Answer</div><div class="chat-response-answer">Next sentence</div></div><div class="chat-turn-end"><button>Copy</button></div></div></div><div class="chat-entry chat-notice-row">Stopped</div>').repeat(10);
-    });
     for (const size of [12, 18, 32]) {
       const measured = await page.evaluate(size => {
+        // The live chat can refresh between captures. Lay out and measure
+        // the same ten turns in one task for each font size.
+        document.body.classList.remove("chat-start");
         document.body.style.setProperty("--ct", size + "px");
         const log = document.querySelector("#chat-log");
+        log.hidden = false;
+        log.innerHTML = ('<div class="chat-entry chat-user">Question</div><div class="chat-entry chat-agent chat-response"><div class="chat-response-content"><div class="chat-response-rows"><div class="chat-response-answer">First sentence</div><div class="chat-response-notice">Read instructions</div><div class="chat-response-notice">Ran a command</div><div class="chat-response-answer">Answer</div><div class="chat-response-answer">Next sentence</div></div><div class="chat-turn-end"><button>Copy</button></div></div></div><div class="chat-entry chat-notice-row">Stopped</div>').repeat(10);
         log.scrollTop = log.scrollHeight;
         const nodes = [...log.querySelectorAll(".chat-user,.chat-response-rows > *, .chat-notice-row")];
         const boxes = nodes.map(n => n.getBoundingClientRect());

@@ -307,6 +307,9 @@ function createShell(options = {}) {
     };
     void check();
   }
+  const syncPageMotion = () => document.documentElement.toggleAttribute("data-page-hidden", document.hidden);
+  syncPageMotion();
+  document.addEventListener("visibilitychange", syncPageMotion);
   document.addEventListener("visibilitychange", scheduleLamp);
   sessionHeading.onclick = () => {
     if (connectionMenu.hidden) {

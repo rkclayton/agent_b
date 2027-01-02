@@ -243,6 +243,7 @@ type hostWindow struct {
 	ready                            chan error
 	opened                           bool
 	visibilitySet, controllerVisible bool
+	motionHidden                     bool
 	classAtom                        uintptr
 	windowProc                       uintptr
 }
@@ -343,6 +344,7 @@ func (w *hostWindow) windowProcedure(hwnd, message, wParam, lParam uintptr) uint
 	switch message {
 	case 0x0113: // WM_TIMER
 		if wParam == hostWatchTimer {
+			w.syncMotion()
 			w.probePage()
 			return 0
 		}
@@ -406,8 +408,11 @@ func (w *hostWindow) windowProcedure(hwnd, message, wParam, lParam uintptr) uint
 			return 0
 		}
 
+	case 0x0018: // WM_SHOWWINDOW
+		w.setMotionHidden(wParam == 0 || isMinimized(hwnd))
 	case wmSize:
 		w.resizeController()
+		w.syncMotion()
 		w.syncControllerVisibility()
 		return 0
 

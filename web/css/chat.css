@@ -105,9 +105,23 @@ html[data-chat-list-wrap="true"] .chat-list-row .chat-list-more { height:100%; }
 .chat-list-working i::after { content:"";position:absolute;inset:-3px;border-radius:50%;background:radial-gradient(circle,rgb(60 240 138/.6),transparent 70%); }
 .chat-list .chat-list-working i:nth-child(2) { animation-name:scan-2; }
 .chat-list .chat-list-working i:nth-child(3) { animation-name:scan-3; }
-@keyframes scan-1{0%,100%{opacity:1}35%,85%{opacity:.16}}
-@keyframes scan-2{0%,100%{opacity:.4}25%,75%{opacity:1}45%{opacity:.45}50%{opacity:.5}}
-@keyframes scan-3{0%,35%{opacity:.16}50%{opacity:1}85%,100%{opacity:.16}}
+/* Steps apply per keyframe interval. Keep each at least 1/15 s apart. */
+@keyframes scan-1{
+  0%,100%{opacity:1;animation-timing-function:steps(9)}
+  35%,85%{opacity:.16;animation-timing-function:steps(4)}
+}
+@keyframes scan-2{
+  0%,100%{opacity:.4;animation-timing-function:steps(6)}
+  25%{opacity:1;animation-timing-function:steps(5)}
+  45%{opacity:.45;animation-timing-function:steps(1)}
+  50%{opacity:.5;animation-timing-function:steps(6)}
+  75%{opacity:1;animation-timing-function:steps(6)}
+}
+@keyframes scan-3{
+  0%,35%{opacity:.16;animation-timing-function:steps(4)}
+  50%{opacity:1;animation-timing-function:steps(9)}
+  85%,100%{opacity:.16;animation-timing-function:steps(4)}
+}
 @media(prefers-reduced-motion:reduce){.chat-list .chat-list-working i:nth-child(n){animation:none}}
 @media(forced-colors:active){.chat-list .chat-list-working i{background:CanvasText}}
 .agent-chat-rename-form { min-width:0; height:calc(var(--lead-tight) + 4px); }

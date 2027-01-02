@@ -95,8 +95,13 @@ func (w *hostWindow) probePage() {
 	if a.missed == 3 {
 		a.deadline = time.Now().Add(2 * time.Second)
 	}
-	empty := uint16(0)
-	if code := comCall(w.webview, 29, uintptr(unsafe.Pointer(&empty)), a.reply.pointer()); code != 0 {
+	// A navigation replaces the root element while the frame can remain hidden.
+	script := ""
+	if w.motionHidden {
+		script = hideAnimationScript
+	}
+	probe, _ := syscall.UTF16PtrFromString(script)
+	if code := comCall(w.webview, 29, uintptr(unsafe.Pointer(probe)), a.reply.pointer()); code != 0 {
 		log.Printf("WebView2 ExecuteScript failed (0x%X)", uint32(code))
 	}
 }

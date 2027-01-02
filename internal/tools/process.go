@@ -349,7 +349,7 @@ func (p *Process) control(ctx context.Context, s *session.Session, args map[stri
 		read := item.output.readProcess(offset, tail, !outcome.Terminal())
 		outcome.Retained, outcome.Next = read.base, read.next
 		outcome.OutputState = read.state
-		return processDetail(read.limits()+"\n"+read.text, outcome)
+		return processDetail(read.limits()+"\n"+read.chatText(ctx), outcome)
 	case "write":
 		input, ok := args["input"].(string)
 		if !ok {
@@ -382,18 +382,18 @@ func (p *Process) control(ctx context.Context, s *session.Session, args map[stri
 		defer timer.Stop()
 		select {
 		case <-item.done:
-			return item.waitResult()
+			return item.waitResult(ctx)
 		case <-ctx.Done():
 			return CallDetail{Err: ctx.Err(), Metadata: map[string]any{"command_outcome": item.outcome()}}
 		case <-timer.C:
 			select {
 			case <-item.done:
-				return item.waitResult()
+				return item.waitResult(ctx)
 			default:
 				outcome := item.outcome()
 				outcome.WaitTimedOut = !outcome.Terminal()
 				if !outcome.WaitTimedOut {
-					return item.waitResult()
+					return item.waitResult(ctx)
 				}
 				return processDetail("still running (wait timed out; child continues)", outcome)
 			}
@@ -403,7 +403,16 @@ func (p *Process) control(ctx context.Context, s *session.Session, args map[stri
 	}
 }
 
-func (item *managedProcess) waitResult() CallDetail {
+func (read processRead) chatText(ctx context.Context) string {
+	if save, ok := ctx.Value(outputSaverKey{}).(func(string) (string, error)); ok {
+		if text := OutputText(read.raw, save); text != read.raw {
+			return sanitizeProcessOutput(text)
+		}
+	}
+	return read.text
+}
+
+func (item *managedProcess) waitResult(ctx context.Context) CallDetail {
 	outcome := item.outcome()
 	if outcome.Passed() && outcome.Purpose == "verification" {
 		if item.directVerificationTarget != "" {
@@ -422,8 +431,8 @@ func (item *managedProcess) waitResult() CallDetail {
 	if outcome.Failed() {
 		tail := item.output.readProcess(0, true, false)
 		status += fmt.Sprintf("\nchild=%s · %d ms\n%s\nInspect the output using process read with from_end=true.", outcome.State, outcome.ElapsedMS, tail.limits())
-		if tail.text != "" {
-			status += "\n" + tail.text
+		if text := tail.chatText(ctx); text != "" {
+			status += "\n" + text
 		}
 	}
 	return processDetail(status, outcome)

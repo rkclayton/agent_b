@@ -66,6 +66,7 @@ type StreamFailure struct {
 	Events       int
 	End          string
 	ProviderType string
+	PromptTokens int
 	detail       string
 	cause        error
 }

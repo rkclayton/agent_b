@@ -930,6 +930,14 @@ func toolResultEventData(turn int, callID, name, content, failureClass string, o
 }
 
 func (r *Runner) executeTool(ctx context.Context, s *session.Session, runID, callID, name string, args map[string]any) (final tools.CallOutcome) {
+	save := r.outputSaver(s)
+	ctx = tools.WithOutputSaver(ctx, save)
+	defer func() {
+		final.Content = tools.OutputText(final.Content, save)
+		if raw, ok := final.Metadata["raw_output"].(string); ok {
+			final.Metadata["raw_output"] = tools.OutputText(raw, save)
+		}
+	}()
 	if name == "process" && args["action"] != "start" && tools.ProcessAction(args) == "start" {
 		args = cloneMetadata(args)
 		args["action"] = "start"
@@ -1112,7 +1120,7 @@ func (r *Runner) withToolProgress(ctx context.Context, s *session.Session, runID
 	return tools.WithOutputObserver(ctx, func(line string) {
 		progressMu.Lock()
 		defer progressMu.Unlock()
-		if time.Since(lastPublished) < 250*time.Millisecond {
+		if time.Since(lastPublished) < 250*time.Millisecond || strings.ContainsRune(line, 0) {
 			return
 		}
 		lastPublished = time.Now()
@@ -1913,6 +1921,9 @@ func modelErrorMessage(err error) string {
 }
 
 func tokenWindowRefusal(err error) bool {
+	if failure := llm.StreamFailureOf(err); failure != nil && (failure.ProviderType == "exceed_context_size_error" || failure.ProviderType == "context_length_exceeded") {
+		return true
+	}
 	text := strings.ToLower(fmt.Sprint(err))
 	return strings.Contains(text, "context") && (strings.Contains(text, "window") || strings.Contains(text, "context length") || strings.Contains(text, "context size")) &&
 		(strings.Contains(text, "exceed") || strings.Contains(text, "too long") || strings.Contains(text, "maximum"))

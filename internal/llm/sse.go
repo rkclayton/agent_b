@@ -197,9 +197,10 @@ func (s *streamFrame) providerError(value json.RawMessage) error {
 		return nil
 	}
 	var body struct {
-		Message string `json:"message"`
-		Code    string `json:"code"`
-		Type    string `json:"type"`
+		Message      string          `json:"message"`
+		PromptTokens json.RawMessage `json:"n_prompt_tokens"`
+		Code         string          `json:"code"`
+		Type         string          `json:"type"`
 	}
 	if json.Unmarshal(value, &body) != nil {
 		_ = json.Unmarshal(value, &body.Message)
@@ -215,6 +216,9 @@ func (s *streamFrame) providerError(value json.RawMessage) error {
 	}
 	s.terminal = "error"
 	failure := s.failure(StreamRefused, message, nil)
+	if len(body.PromptTokens) > 0 {
+		_ = json.Unmarshal(body.PromptTokens, &failure.PromptTokens)
+	}
 	providerType := body.Type
 	if len(providerType) <= 48 && strings.IndexFunc(providerType, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '_')

@@ -126,6 +126,11 @@ func (x *runState) compactContext(line float64, trigger string, used int, interr
 		KeepSummaries: true, Instructions: x.s.ProjectBlock, Interrupted: interrupted,
 		MessageID: func() string { return x.r.id("m") },
 	}
+	if trigger == "server_refusal" {
+		input.RefusalAttempt = 1
+		input.RefusalSentence = modelErrorMessage(x.callErr)
+		source.Estimated = false
+	}
 	if x.r.cfg().Context.MergeSummariesAfter == 0 {
 		input.CarriedSummaryLimit = mergeSummaryCount
 	}

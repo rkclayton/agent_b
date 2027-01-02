@@ -179,6 +179,7 @@ func (b *lockedBuffer) processBounds() (int64, int64) {
 }
 
 type processRead struct {
+	raw                string
 	text               string
 	base, offset, next int64
 	state              string
@@ -226,7 +227,8 @@ func (b *lockedBuffer) readProcess(offset int64, tail, live bool) processRead {
 			}
 		}
 	}
-	read.text = sanitizeProcessOutput(string(out))
+	read.raw = string(out)
+	read.text = sanitizeProcessOutput(read.raw)
 	return read
 }
 

@@ -54,6 +54,7 @@ type runState struct {
 	sentImages                                []events.Attachment
 	refusedImages                             map[pictureKey]string
 	accountingRepairTried, templateRetryTried bool
+	countedRetryTurn                          int
 
 	compacted, recheckSummary bool
 	compactionBefore          int
@@ -203,6 +204,7 @@ func (x *runState) stop(reason, detail string, turns int) runOutcome {
 func (x *runState) start() runOutcome {
 	r := x.r
 	messages := x.s.RunMessages()
+	r.restoreOutputText(x.s, messages)
 	x.ownedSchedule = x.s.OwnedSchedule()
 	if x.ownedSchedule {
 		x.occurrence = cron.CurrentOccurrence(x.ctx)
@@ -858,6 +860,9 @@ func (x *runState) callModelStep() runOutcome {
 		}
 		if sentence, matched := sizeRefusalSentence(x.callErr); matched {
 			if tokenWindowRefusal(x.callErr) {
+				if x.retryCountedRefusal() {
+					return runAgainOutcome
+				}
 				x.recovery.Compact = x.compactionFailure("request", x.callErr, false)
 				x.saveRecovery()
 			}
@@ -1461,6 +1466,7 @@ func (x *runState) finishOrRunToolsStep() runOutcome {
 			}
 			r.retainVisualizationInput(x.s, item)
 			item.content += item.afterContent
+			item.content = tools.OutputText(item.content, r.outputSaver(x.s))
 			resultTokens := r.textTokens(x.ctx, x.connection, item.content)
 			allowance := remainingResultTokens
 			if allowance >= 0 {

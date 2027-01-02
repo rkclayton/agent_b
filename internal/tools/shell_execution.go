@@ -308,7 +308,7 @@ func waitShellProcess(ctx context.Context, process runningShellProcess, timeout 
 		if result.err == nil {
 			commandExit(&outcome, result.code)
 		}
-		partial := shellOutput(cleanConsoleOutput(output.String()), cfg, output)
+		partial := shellOutput(cleanConsoleOutput(output.chatOutput(ctx)), cfg, output)
 		if partial != "" {
 			return CallDetail{Err: failuref(FailureTimeout, "timed out after %ds; partial output:\n%s", timeout, partial)}
 		}
@@ -326,14 +326,14 @@ func waitShellProcess(ctx context.Context, process runningShellProcess, timeout 
 		output.mu.Lock()
 		observed := output.total
 		output.mu.Unlock()
-		partial := shellOutput(cleanConsoleOutput(output.String()), cfg, output)
+		partial := shellOutput(cleanConsoleOutput(output.chatOutput(ctx)), cfg, output)
 		return CallDetail{Err: failuref(FailureTooLarge, "command output exceeded %d bytes (%d observed); partial output:\n%s", shellOutputStopBytes, observed, partial), Metadata: map[string]any{"reason": "output_limit", "limit_bytes": shellOutputStopBytes, "observed_bytes": observed}}
 	default:
 	}
 	if result.err != nil {
 		return CallDetail{Err: declareCause(result.err, FailureInternal)}
 	}
-	raw := output.String()
+	raw := output.chatOutput(ctx)
 	body := shellOutput(cleanConsoleOutput(raw), cfg, output)
 	metadata := map[string]any{"raw_output": cutOutput(raw, cfg.MaxOutputLinesHead, cfg.MaxOutputLinesTail)}
 	if result.code != 0 {
@@ -403,6 +403,19 @@ func cleanConsoleOutput(value string) string {
 	return out.String()
 }
 
+func (b *lockedBuffer) chatOutput(ctx context.Context) string {
+	save, ok := ctx.Value(outputSaverKey{}).(func(string) (string, error))
+	if ok {
+		b.mu.Lock()
+		full := b.b.String()
+		b.mu.Unlock()
+		if visible := OutputText(full, save); visible != full {
+			return visible
+		}
+	}
+	return b.String()
+}
+
 type lockedBuffer struct {
 	limitReached    chan struct{}
 	inheritedOutput bool // written before Wait returns
@@ -440,12 +453,9 @@ func (b *lockedBuffer) Write(p []byte) (int, error) {
 	}
 	window := p
 	if b.capture {
-		head := min(len(window), max(0, shellCaptureHalfBytes-b.b.Len()))
-		_, _ = b.b.Write(window[:head])
-		window = window[head:]
-		if len(window) > 0 && len(b.ring) == 0 {
-			b.ring = make([]byte, shellCaptureHalfBytes)
-		}
+		// Keep the bounded stream intact until it can be classified.
+		_, err = b.b.Write(window[:min(len(window), shellOutputStopBytes-b.b.Len())])
+		window = nil
 	} else if len(b.ring) == 0 {
 		_, err = b.b.Write(p)
 		window = nil
@@ -490,18 +500,13 @@ func (b *lockedBuffer) Write(p []byte) (int, error) {
 func (b *lockedBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if len(b.ring) == 0 {
-		return b.b.String()
+	if len(b.ring) != 0 {
+		return string(b.ringBytes())
 	}
-	value := string(b.ringBytes())
-	if b.capture {
-		head := b.b.String()
-		if omitted := b.total - int64(b.b.Len()+b.size); omitted > 0 {
-			// Keep a truncation marker on its own line so reported line
-			// windows can never join fragments into an apparent whole line.
-			value = fmt.Sprintf("\n[output capture limit %d bytes; %d bytes retained, %d omitted]\n", 2*shellCaptureHalfBytes, b.b.Len()+b.size, omitted) + value
-		}
-		value = head + value
+	value := b.b.String()
+	if b.capture && len(value) > 2*shellCaptureHalfBytes {
+		omitted := b.total - 2*shellCaptureHalfBytes
+		return value[:shellCaptureHalfBytes] + fmt.Sprintf("\n[output capture limit %d bytes; %d bytes retained, %d omitted]\n", 2*shellCaptureHalfBytes, 2*shellCaptureHalfBytes, omitted) + value[len(value)-shellCaptureHalfBytes:]
 	}
 	return value
 }
@@ -546,7 +551,7 @@ func shellOutput(value string, cfg config.Shell, buffer *lockedBuffer) string {
 		result += fmt.Sprintf("\n[returned first %d and last %d lines; save full output to a file on a safe-to-repeat run]", cfg.MaxOutputLinesHead, cfg.MaxOutputLinesTail)
 	}
 	buffer.mu.Lock()
-	omitted := buffer.total - int64(buffer.b.Len()+buffer.size)
+	omitted := buffer.total - int64(min(2*shellCaptureHalfBytes, buffer.b.Len()+buffer.size))
 	buffer.mu.Unlock()
 	if buffer.capture && omitted > 0 {
 		detail := fmt.Sprintf("output capture limit %d bytes; %d bytes omitted", 2*shellCaptureHalfBytes, omitted)

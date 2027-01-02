@@ -316,6 +316,7 @@ write internal/updater/portable.go 3
 write internal/updater/progress.go 1
 write internal/web/agent_network.go 4
 write internal/web/agent_removal.go 2
+write internal/web/agent_spool.go 4
 write internal/web/artifact_preview.go 3
 write internal/web/attachments.go 6
 write internal/web/broker_host.go 4

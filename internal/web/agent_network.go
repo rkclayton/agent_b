@@ -34,14 +34,17 @@ const (
 )
 
 type agentNetwork struct {
-	mu      sync.Mutex
-	pro     func() bool // the account's plan, as the account service last answered
-	timer   time.Duration
-	threads map[string]string // sending chat and receiving agent -> the receiver's chat
-	allowed map[string]bool   // receiving chats the person said Allow in
-	waiting map[string][]agentLetter
-	runs    map[string]*agentMailRun // by run id
-	log     agentNetworkLog
+	delivery                sync.Mutex
+	spool                   agentSpool
+	threadOrder, allowOrder []string
+	mu                      sync.Mutex
+	pro                     func() bool // the account's plan, as the account service last answered
+	timer                   time.Duration
+	threads                 map[string]string // sending chat and receiving agent -> the receiver's chat
+	allowed                 map[string]bool   // receiving chats the person said Allow in
+	waiting                 map[string][]agentLetter
+	runs                    map[string]*agentMailRun // by run id
+	log                     agentNetworkLog
 }
 
 type agentLetter struct {
@@ -71,6 +74,7 @@ func (s *Server) startAgentNetwork() {
 	if n.pro == nil {
 		n.pro = func() bool { client, ok := s.brokerHost().(*BrokerClient); return ok && client.paidPlan() }
 	}
+	n.loadSpool(s.agentNetworkDir())
 	s.runner.SetCommandDenied(n.commandDenied)
 	s.runner.SetAgentMail(s.admitAgentMail)
 	s.scheduler.SetRunEnded(s.agentRunEnded)
@@ -190,13 +194,8 @@ func (s *Server) talkToAgent(ctx context.Context, chat *session.Session, name, t
 			s.runner.Gate().SetPermissions(created, mode)
 		}
 	}
-	if !mail.Reply {
-		n.mu.Lock()
-		if len(n.threads) >= agentNetworkChats {
-			clear(n.threads)
-		}
-		n.threads[chat.ID+"\x00"+target.StableID()] = peer
-		n.mu.Unlock()
+	if run != nil && mail.Reply && !run.mail.Reply && !run.replied {
+		mail.JobID = run.mail.JobID
 	}
 	attachments, err := s.agentMailFiles(ctx, chat, peer, files)
 	if err != nil {
@@ -277,35 +276,17 @@ func (s *Server) sendAgentMail(to string, from *session.Session, mail events.Age
 	return s.deliverAgentMail(to, agentLetter{mail: mail, text: text}, attachments)
 }
 
-func (s *Server) deliverAgentMail(to string, letter agentLetter, attachments []events.Attachment) error {
-	_, err := s.scheduler.SubmitAttachments(agent.WithAgentMail(context.Background(), letter.mail), to, letter.text, attachments)
-	if !errors.Is(err, agent.ErrChatBusy) {
-		return err
-	}
-	if len(attachments) > 0 {
-		return errors.New("that agent's chat is running; send the files when it has answered")
-	}
-	n := &s.agentNet
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if len(n.waiting[to]) >= agentMailWaiting {
-		return fmt.Errorf("that agent's chat already has %d messages waiting", agentMailWaiting)
-	}
-	n.waiting[to] = append(n.waiting[to], letter)
-	return nil
-}
-
 // admitAgentMail decides, before the model is called, whether a job another agent sent runs.
 func (s *Server) admitAgentMail(ctx context.Context, chat *session.Session, runID string, message events.Message) string {
 	mail, cfg, n := *message.AgentMail, s.ConfigSnapshot().AgentNetwork, &s.agentNet
-	if !s.AgentNetworkOn() {
-		return "The agent network is off."
-	}
 	run := &agentMailRun{message: message.ID, chat: chat.ID, mail: mail}
 	n.mu.Lock()
 	n.runs[runID] = run
 	allowed := n.allowed[chat.ID]
 	n.mu.Unlock()
+	if !s.AgentNetworkOn() {
+		return "The agent network is off."
+	}
 	if mail.Outside != "" {
 		chat.MarkOutsideContent("a message from " + mail.From + ", whose chat read " + mail.Outside)
 	}
@@ -332,6 +313,7 @@ func (s *Server) admitAgentMail(ctx context.Context, chat *session.Session, runI
 			wait = n.timer
 		}
 		args := map[string]any{"from": mail.From, "to": snapshot.AgentName, "task": message.Content, "files": len(message.Attachments), "hop": mail.Hop, "limit": mail.Limit, "from_title": mail.FromTitle, "outside": mail.Outside}
+		n.jobState(mail.JobID, "waiting", false)
 		decision, err := gate.WaitAgentJob(ctx, chat, runID, "agent-job-"+runID, args, wait, grant)
 		switch {
 		case err != nil:
@@ -340,10 +322,8 @@ func (s *Server) admitAgentMail(ctx context.Context, chat *session.Session, runI
 			why = "no answer in 5 minutes"
 		case decision == "once" || decision == "approve":
 			n.mu.Lock()
-			if len(n.allowed) >= agentNetworkChats {
-				clear(n.allowed)
-			}
-			n.allowed[chat.ID] = true
+			rememberAgent(n.allowed, &n.allowOrder, chat.ID, true)
+			allowed = true
 			n.mu.Unlock()
 		default:
 			return "The person did not allow this job."
@@ -352,45 +332,35 @@ func (s *Server) admitAgentMail(ctx context.Context, chat *session.Session, runI
 	n.mu.Lock()
 	run.why = why
 	n.mu.Unlock()
+	n.jobState(mail.JobID, "running", allowed)
 	return ""
 }
 
 func (s *Server) agentRunEnded(chat *session.Session, runID, reason, detail string) {
 	n := &s.agentNet
+	n.delivery.Lock()
 	n.mu.Lock()
 	run := n.runs[runID]
 	delete(n.runs, runID)
 	ended := run != nil && !run.mail.Reply && len(n.waiting[chat.ID]) == 0
 	if ended {
-		delete(n.allowed, chat.ID)
+		forgetAgent(n.allowed, &n.allowOrder, chat.ID)
 		agentID, _, _, _ := chat.ImageScope()
 		key := run.mail.FromChat + "\x00" + agentID
 		if n.threads[key] == chat.ID {
-			delete(n.threads, key)
+			forgetAgent(n.threads, &n.threadOrder, key)
 		}
 	}
 	n.mu.Unlock()
+	n.delivery.Unlock()
 	if ended {
 		s.runner.EndJobGrants(chat)
 	}
 	if run != nil {
 		s.finishAgentJob(chat, run, reason, detail)
 	}
-	for {
-		n.mu.Lock()
-		letters := n.waiting[chat.ID]
-		if len(letters) == 0 {
-			delete(n.waiting, chat.ID)
-			n.mu.Unlock()
-			return
-		}
-		n.waiting[chat.ID] = letters[1:]
-		n.mu.Unlock()
-		err := s.deliverAgentMail(chat.ID, letters[0], nil)
-		if err == nil {
-			return // that run's end sends the next one, and a busy chat kept it
-		}
-		log.Printf("agent network: step=deliver class=refused waiting=%d", len(letters)-1)
+	if reason != "app_closed" && reason != "app_ended" {
+		s.drainAgentMail(chat.ID)
 	}
 }
 
@@ -416,18 +386,31 @@ func (s *Server) finishAgentJob(chat *session.Session, run *agentMailRun, reason
 	if run.why != "" {
 		s.agentNet.log.add(s.agentNetworkDir(), agentNetworkEntry{Kind: "job", AgentID: snapshot.AgentID, Agent: snapshot.AgentName, From: run.mail.From, Chat: chat.ID, Title: snapshot.Label, Why: run.why, Files: len(files), Commands: commands, Outcome: reason})
 	}
-	if run.mail.Reply || run.replied || reason == "app_closed" || reason == "app_ended" || !s.AgentNetworkOn() {
+	if run.mail.Reply || run.replied {
 		return
 	}
-	if reason != "done" || answer == "" {
+	if detail == "stopped before dispatch" {
+		answer = "The job did not finish. It was stopped before it ran."
+	} else if reason == "app_closed" || reason == "app_ended" {
+		answer = agentInterrupted
+	} else if !s.AgentNetworkOn() {
+		answer = "The job did not finish. The agent network is off."
+	} else if reason != "done" || answer == "" {
 		answer = strings.TrimSpace("The job did not finish. " + detail)
 	}
 	answer = run.reportDenials(answer)
-	reply := events.AgentMail{From: snapshot.AgentName, FromID: snapshot.AgentID, FromChat: chat.ID, FromTitle: snapshot.Label, Hop: run.mail.Hop + 1, Limit: s.ConfigSnapshot().AgentNetwork.Hops(), Reply: true}
+	reply := events.AgentMail{JobID: run.mail.JobID, From: snapshot.AgentName, FromID: snapshot.AgentID, FromChat: chat.ID, FromTitle: snapshot.Label, Hop: run.mail.Hop + 1, Limit: s.ConfigSnapshot().AgentNetwork.Hops(), Reply: true}
 	if s.agentHopRefusal(reply, chat.ID, run.mail.FromChat) != nil {
+		s.agentNet.completeJob(run.mail.JobID, "hop_limit")
 		return
 	}
-	if err := s.sendAgentMail(run.mail.FromChat, chat, reply, answer, nil); err != nil {
+	if chat.ExternalContentSeen() {
+		reply.Outside = chat.OutsideSource()
+		if reply.Outside == "" {
+			reply.Outside = "outside content"
+		}
+	}
+	if err := s.queueAgentMail(run.mail.FromChat, agentLetter{mail: reply, text: answer}, nil, reason); err != nil {
 		s.agentNetworkLine(chat.ID, "The reply could not be delivered to "+run.mail.From+": "+err.Error()+".")
 	}
 }

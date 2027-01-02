@@ -197,13 +197,7 @@ func (s *Server) stopRun(_ caller, body stopInput) reply {
 	if body.QueuedOnly {
 		return jsonReply(200, map[string]any{"stopped": s.scheduler.ReturnQueued(body.SessionID)})
 	}
-	s.agentNet.mu.Lock()
-	if body.All {
-		clear(s.agentNet.waiting)
-	} else {
-		delete(s.agentNet.waiting, body.SessionID)
-	}
-	s.agentNet.mu.Unlock()
+	s.stopAgentMail(body.SessionID, body.All)
 	s.cancelProbes(body.SessionID, body.All)
 	stopped, draft := s.scheduler.StopWithDraft(body.SessionID, body.All)
 	result := map[string]any{"stopped": stopped}

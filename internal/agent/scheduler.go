@@ -198,7 +198,14 @@ func (s *Scheduler) Submit(ctx context.Context, sessionID, text string) (SubmitR
 	return s.SubmitAttachments(ctx, sessionID, text, nil)
 }
 func (s *Scheduler) SubmitAttachments(ctx context.Context, sessionID, text string, attachments []events.Attachment) (SubmitResult, error) {
-	return s.SubmitAttachmentsFrom(ctx, sessionID, text, attachments, "")
+	requestID := ""
+	if mail := agentMailFrom(ctx); mail != nil && mail.JobID != "" {
+		requestID = "agent-" + mail.JobID
+		if mail.Reply {
+			requestID += "-reply"
+		}
+	}
+	return s.submitAttachmentsFrom(ctx, sessionID, text, "", attachments, "", false, requestID)
 }
 func (s *Scheduler) SubmitAttachmentsFrom(ctx context.Context, sessionID, text string, attachments []events.Attachment, source string) (SubmitResult, error) {
 	return s.submitAttachmentsFrom(ctx, sessionID, text, "", attachments, source, false, "")
@@ -251,7 +258,13 @@ func (s *Scheduler) submitAttachmentsFrom(ctx context.Context, sessionID, text, 
 		if active := s.active[sessionID]; active != nil && active.owned {
 			item.ExcludeFromOwnedSchedule(message.ID)
 		}
-		s.runner.AppendUser(item, message)
+		if message.AgentMail != nil && requestID != "" {
+			if err := s.runner.appendUserRecord(item, message); err != nil {
+				return events.Message{}, fmt.Errorf("record agent message: %w", err)
+			}
+		} else {
+			s.runner.AppendUser(item, message)
+		}
 		return message, nil
 	}
 	s.releaseChangedModelLocked(item)
@@ -1036,6 +1049,7 @@ func (s *Scheduler) stopReason(sessionID string, all bool, requestedReason strin
 		reason string
 	}
 	waits := []waitRun{}
+	var stoppedMail []waitRun
 	for id, active := range s.active {
 		if all || id == sessionID {
 			if draft != nil && active.stopWaiting {
@@ -1083,6 +1097,9 @@ func (s *Scheduler) stopReason(sessionID string, all bool, requestedReason strin
 				}
 			}
 			entry.s.SetRun(session.RunState{Status: "idle", LastStopReason: reason, LastStopDetail: "stopped before dispatch", LastRunID: entry.runID})
+			if entry.agentMail {
+				stoppedMail = append(stoppedMail, waitRun{id: entry.runID, item: entry.s, reason: reason})
+			}
 			s.publishRunStoppedLocked(entry.s.ID, entry.runID, reason, "stopped before dispatch", 0, false, entry.source)
 			stopped = append(stopped, entry.s.ID)
 		} else {
@@ -1099,6 +1116,11 @@ func (s *Scheduler) stopReason(sessionID string, all bool, requestedReason strin
 		s.notifyAgentIdleLocked(agentID)
 	}
 	s.mu.Unlock()
+	if s.runEnded != nil {
+		for _, entry := range stoppedMail {
+			s.runEnded(entry.item, entry.id, entry.reason, "stopped before dispatch")
+		}
+	}
 	finish := func(waiting waitRun) {
 		timer := time.NewTimer(cancellationBound)
 		select {

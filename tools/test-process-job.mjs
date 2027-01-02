@@ -46,6 +46,16 @@ export async function stopTestBrowser(child) {
     await promisify(execFile)(join(process.env.SystemRoot, "System32", "taskkill.exe"),
       ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true });
   } catch (error) {
+    // A renderer can exit while taskkill walks the tree. Its parent may
+    // already be gone while Node is still dispatching the exit event.
+    if (child.exitCode === null && child.signalCode === null) {
+      await new Promise(resolve => {
+        const finish = () => { clearTimeout(timer); child.off("exit", finish); resolve(); };
+        const timer = setTimeout(finish, 1000);
+        child.once("exit", finish);
+      });
+    }
     if (child.exitCode === null && child.signalCode === null) throw error;
+    process.stderr.write(`Browser exited during cleanup: ${error.message}\n`);
   }
 }

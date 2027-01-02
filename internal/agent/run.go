@@ -730,6 +730,9 @@ func (r *Runner) QueueUserAttachments(ctx context.Context, s *session.Session, t
 	return message, nil
 }
 func (r *Runner) AppendUser(s *session.Session, message events.Message) {
+	_ = r.appendUserRecord(s, message)
+}
+func (r *Runner) appendUserRecord(s *session.Session, message events.Message) error {
 	startNotice := s.AppendUser(message)
 	// the chat takes its name from this message if it has none yet.
 	// Once, from the user's own words, and never again by the harness.
@@ -738,7 +741,8 @@ func (r *Runner) AppendUser(s *session.Session, message events.Message) {
 	if startNotice != "" {
 		data["start_notice"] = startNotice
 	}
-	r.bus.Publish(events.New(events.MessageAppended, s.ID, "", data))
+	_, err := r.bus.PublishWithError(events.New(events.MessageAppended, s.ID, "", data))
+	return err
 }
 
 func (r *Runner) Run(ctx context.Context, s *session.Session, runID string) (reason string, detail string, turns int) {

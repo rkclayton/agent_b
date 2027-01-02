@@ -108,6 +108,9 @@ func (s *Server) profileEndpoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error(), "profiles")
 		return
 	}
+	if request.Action == "switch" && s.scheduler != nil && s.runner != nil {
+		s.reloadAgentMail()
+	}
 	state := s.profileState()
 	if s.models != nil {
 		s.configureCommandModels(s.ConfigSnapshot())

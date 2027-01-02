@@ -56,7 +56,13 @@ func TestProbeVisionClassifiesAllResponseShapes(t *testing.T) {
 			connection := config.Defaults(t.TempDir()).Connections[0]
 			connection.BaseURL = server.URL
 			connection.Model = "vision-fixture"
-			vision, accepted, detail := probeVision(context.Background(), llm.New(&connection))
+			vision, accepted, detail, err := probeVision(context.Background(), llm.New(&connection))
+			if shape != config.VisionRejected && err != nil {
+				t.Fatal(err)
+			}
+			if shape == config.VisionRejected && err == nil {
+				t.Fatal("a server that refused the picture did not say so")
+			}
 			if vision != shape {
 				t.Fatalf("vision=%q want=%q", vision, shape)
 			}
@@ -96,7 +102,11 @@ func TestProbeImagesDistinguishesAValidationResponseFromMissingRoute2s3(t *testi
 			defer server.Close()
 			connection := config.Defaults(t.TempDir()).Connections[0]
 			connection.BaseURL = server.URL
-			if got := probeImages(context.Background(), llm.New(&connection)); got != row.want {
+			got, err := probeImages(context.Background(), llm.New(&connection))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != row.want {
 				t.Fatalf("images=%t want=%t", got, row.want)
 			}
 			if requests != 1 {
@@ -114,6 +124,9 @@ func TestLiveVisionProbe(t *testing.T) {
 	connection := config.Defaults(t.TempDir()).Connections[0]
 	connection.BaseURL = baseURL
 	connection.Model = os.Getenv("AGENTB_VISION_LIVE_MODEL")
-	vision, accepted, detail := probeVision(context.Background(), llm.New(&connection))
+	vision, accepted, detail, err := probeVision(context.Background(), llm.New(&connection))
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Logf("LIVE_VISION_CLASSIFICATION url=%s model=%s vision=%q accepted=%t detail=%s", baseURL, connection.Model, vision, accepted, detail)
 }

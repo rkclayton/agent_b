@@ -63,7 +63,7 @@ func evaluated(t *testing.T, slots, window, typed int) (*Server, string) {
 	connection.MaxConcurrent = typed
 	cfg.Connections = []config.Connection{connection}
 	server := newTestServer(t, &cfg, filepath.Join(root, "harness.json"), root, RuntimeRoots{Application: root, Data: root, Workspace: root}, events.NewBus())
-	server.runEvaluation(context.Background(), "evaluated", cfg.Connections[0])
+	server.runLocalScore(context.Background(), "evaluated", cfg.Connections[0])
 	return server, root
 }
 
@@ -86,16 +86,16 @@ func TestEvaluateRecommendsRunsAtOnceAndTheWindow356(t *testing.T) {
 		server, root := evaluated(t, 4, 32768, 0)
 		state := server.pageMeasurements.measurements["evaluated"]
 		saved := server.ConfigSnapshot().Connections[0]
-		if state.Text != "grade A" || saved.Measurement == nil || saved.Measurement.RunsAtOnce != 4 || saved.Measurement.ContextWindow != 32768 || saved.MaxConcurrent != 0 {
+		if state.Error != "" || state.Text != "measured" || saved.Measurement == nil || saved.Measurement.RunsAtOnce != 4 || saved.Measurement.ContextWindow != 32768 || saved.MaxConcurrent != 0 {
 			t.Fatalf("state=%+v measurement=%+v typed=%d", state, saved.Measurement, saved.MaxConcurrent)
 		}
 		if values := recommended(t, server); values["context.n_ctx"] != float64(32768) || values["max_concurrent"] != nil {
 			t.Fatalf("recommended %v", values)
 		}
-		// check 7: the detail is in the evaluation's log file
-		body, err := os.ReadFile(evaluationLogPath(root, "evaluated"))
-		if err != nil || !strings.Contains(string(body), "runs at once: measured 4") || !strings.Contains(string(body), "brief 10:") || !strings.Contains(string(body), "grade A") {
-			t.Fatalf("evaluation log: %q %v", body, err)
+		// check 7: the detail is in the local model score's log file
+		body, err := os.ReadFile(localScoreLogPath(root, "evaluated"))
+		if err != nil || !strings.Contains(string(body), "runs at once: measured 4") || !strings.Contains(string(body), "brief 10:") {
+			t.Fatalf("local model score log: %q %v", body, err)
 		}
 	})
 	t.Run("typed 1: kept, the measured number recommended", func(t *testing.T) {

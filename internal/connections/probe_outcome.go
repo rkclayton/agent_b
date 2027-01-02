@@ -1,11 +1,10 @@
 package connections
 
 import (
-	"context"
-	"errors"
-	"net"
 	"strings"
 	"time"
+
+	"harness/internal/probe"
 )
 
 // A PROBE HAS THREE OUTCOMES.
@@ -21,7 +20,9 @@ import (
 // run. The server had not changed; only its availability had.
 //
 // So an inconclusive probe keeps the previous finding, marks it `unverified
-// since <time>`, and tries again on a backoff.
+// since <time>`, and tries again on a backoff. Which outcome an error is, is
+// decided in one place, internal/probe/outcome.go, shared with the checks Test
+// runs.
 
 // probeOutcome is which of the three a probe reached.
 type probeOutcome int
@@ -43,39 +44,16 @@ func (o probeOutcome) String() string {
 	}
 }
 
-// inconclusiveMarkers are what "could not get an answer" looks like in the
-// error text a probe returns. Each is a failure to REACH a conclusion, not a
-// conclusion: the server never said what it can do.
-var inconclusiveMarkers = []string{
-	"timeout", "timed out", "deadline exceeded",
-	"connection refused", "connection reset", "no such host", "unreachable",
-	"eof", "broken pipe", "temporarily unavailable",
-	"503", "502", "504", "429",
-	"busy", "overloaded", "model is loading", "slot unavailable",
-}
-
-// classifyProbe reads a probe's error and says which outcome it is. No error at
-// all is an answer; anything that names an unreachable or busy server is
-// inconclusive; a server that answered and said no is a refusal.
+// classifyProbe says which outcome an error is. A check's own error and a
+// health check's reach the same decision from the same words.
 func classifyProbe(err error) probeOutcome {
-	if err == nil {
+	switch probe.Classify(err) {
+	case probe.Answered:
 		return probeAnswered
+	case probe.Refused:
+		return probeRefused
 	}
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return probeInconclusive
-	}
-	var netErr net.Error
-	if errors.As(err, &netErr) {
-		return probeInconclusive
-	}
-	text := strings.ToLower(err.Error())
-	for _, marker := range inconclusiveMarkers {
-		if strings.Contains(text, marker) {
-			return probeInconclusive
-		}
-	}
-	// The server answered with something this probe could read as a refusal.
-	return probeRefused
+	return probeInconclusive
 }
 
 // unverifiedFinding is the line an inconclusive probe leaves behind. The stored

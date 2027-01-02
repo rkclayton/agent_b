@@ -325,20 +325,31 @@ func reportedLimit(ctx context.Context, client *llm.Client, catalog []llm.ModelE
 	return entry.ContextLength, props, err == nil
 }
 
+// UsableContextCeiling is the window a connection may actually use, and who says so.
+// The finding the local model score wrote is older evidence than the published window
+// and wins when it is smaller. It is called the local model score here and everywhere
+// now; findings stored while it was named Eval still parse, because they are on disk.
+const scoreCeilingSuffix = "tokens set by the local model score"
+const legacyCeilingSuffix = "tokens set by Eval size limit"
+
 func UsableContextCeiling(caps config.Capabilities) (int, string) {
 	window := caps.NCtx
 	for _, finding := range caps.Findings {
+		if !strings.HasPrefix(finding, "usable ceiling:") {
+			continue
+		}
+		if !strings.HasSuffix(finding, scoreCeilingSuffix) && !strings.HasSuffix(finding, legacyCeilingSuffix) {
+			continue
+		}
 		var ceiling int
-		if strings.HasPrefix(finding, "usable ceiling:") && strings.HasSuffix(finding, "tokens set by Eval size limit") {
-			if _, err := fmt.Sscanf(finding, "usable ceiling: %d tokens set by Eval size limit", &ceiling); err == nil && ceiling > 0 && (window == 0 || ceiling < window) {
-				return ceiling, "Eval size limit"
-			}
+		if _, err := fmt.Sscanf(finding, "usable ceiling: %d", &ceiling); err == nil && ceiling > 0 && (window == 0 || ceiling < window) {
+			return ceiling, "local model score"
 		}
 	}
 	if caps.ObservedByteLimit > 0 && HasFindingPrefix(caps.Findings, "usable ceiling:") {
 		byteWindow := caps.ObservedByteLimit / 4
 		if window == 0 || byteWindow < window {
-			return byteWindow, "Eval size limit"
+			return byteWindow, "local model score"
 		}
 	}
 	if window > 0 {

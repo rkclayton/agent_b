@@ -32,7 +32,7 @@ func desktopRoute(method, target string) (direct, ok bool) {
 		"/api/sessions", "/api/chats/tree", "/api/chats/search", "/api/schedules", "/api/repositories", "/api/workspaces",
 		"/api/agents", "/api/config", "/api/config/dismiss-setup", "/api/agent-memory/remove", "/api/agent-memory/shared",
 		"/api/connections", "/api/model/start", "/api/model/stop", "/api/model/larger", "/api/agent-network", "/api/file-undo",
-		"/api/notifications", "/api/standing-grants", "/api/images/readiness", "/api/images/timing", "/api/images/test", "/api/eval/measure":
+		"/api/notifications", "/api/standing-grants", "/api/images/readiness", "/api/images/timing", "/api/images/test", "/api/local-score":
 		return false, true
 	case "/api/skills", "/api/attachments", "/api/attachments/stop", "/api/chats/delete-all", "/api/exchange-files", "/api/operator-files", "/api/delivered-svg", "/api/visualization-frame":
 		return true, true

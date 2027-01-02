@@ -871,6 +871,26 @@ func (r *Registry) ConnectionHolder(connectionID string) (string, string, bool) 
 	}
 	return "", "", false
 }
+// RunLiveOn says whether a chat is answering on this connection right now. Test uses
+// it to send its one short reply request and leave the capability checks for later:
+// while a run holds the model, nothing else may ask it for anything.
+func (r *Registry) RunLiveOn(connectionID string) bool {
+	if connectionID == "" {
+		return false
+	}
+	for _, item := range r.List() {
+		snapshot := item.Snapshot()
+		if snapshot.Closed || snapshot.ConnectionID != connectionID {
+			continue
+		}
+		switch snapshot.Run.Status {
+		case "running", "queued", "paused", "stopping", "held":
+			return true
+		}
+	}
+	return false
+}
+
 func (r *Registry) ConnectionRunnable(connectionID string) (bool, string) {
 	if connectionID == "" {
 		return false, "this chat has no connection"

@@ -10,7 +10,7 @@
 | Add a model | Discovery reads published generation values from the server. Ollama supplies these through /api/show for the selected model. | Settings shows each source. Save waits up to 1.2 seconds for a pending model list. |
 | Compaction needs a summary | Earlier work goes to the chat model with task and project instructions for context. An incomplete hand-off gets one retry with twice the output allowance. Recent hand-offs stay intact. Older hand-offs merge with recall when available. | Chat shows the compaction. The context threshold controls when it begins. |
 | Summaries are merged (experimental, item 3c0) | The chat's carried summaries and a merge instruction go to the run's model server, with the recall tool; the results of the recalls it asks for go too. | Chat shows the merge. Settings → About → Experimental → Merge summaries after; 0 is off. |
-| You choose Test, Eval or connect in Setup | The server receives model-list and metadata checks and short synthetic test messages. Eval can send sample tools, documents or images to check support. Its measurement uses sample task briefs. | Test, Eval and Setup. Probe mode controls Eval coverage. |
+| You choose Test or connect in Setup | The server receives model-list and metadata checks and short synthetic test messages; Test then checks tool, document and picture support one request at a time. Setup's local model score uses sample task briefs. | Test and Setup. Probe mode controls the checks' coverage. |
 | You choose Check again in Models | The app reads the configured server's model list and slot metadata. Its observed window updates the live budget while the requested size stays saved. | Models shows the last verified window, when it was checked, and the resulting input and output budgets. |
 | A saved job runs | The saved job text and its selected skill instructions go to the assigned model server. | Schedules. Open Sent to the model under a completed job's message. |
 | A run delegates or uses image generation | The selected helper connection gets the brief and its instructions, or the image connection gets the requested image prompt. | Agent profiles, tool settings and the image connection. |
@@ -64,7 +64,7 @@
 | First launch or an older installation | Creates the missing configuration and supported defaults, or preserves an obsolete configuration and creates a replacement. | Startup notices and Settings. |
 | You save Contained mode on | An elevated installation copies the signed runner into Program Files, registers its service, service account, event source and restricted access control, and records the local enablement preference. A contained run grants its working and approved folders to the service SID and releases those grants when the run ends. It also keeps exact Git safe.directory entries for the approved folder during use, preserving entries already present. | Settings → Permissions; Windows Application event log. |
 | A supported migration runs | Updates older preference formats, agent model assignments, profile locations, credential references and supported tool names. Credentials stay in their protected local store. | Agents Overview and credential Settings. |
-| Test or Eval completes | Can save the chosen route and server findings. Health checks update live availability and slot counts without changing the saved connection. | Connections, Test and Eval. |
+| Test completes | Can save the chosen route, the server findings and what the model can do. Health checks update live availability and slot counts without changing the saved connection. | Connections and Test. |
 | A managed model is installed | Saves its local model connection and the records that identify the files and process it owns. Linux and macOS verify runtime and catalog model archives; Linux uses the kernel process handle, macOS retains the owned child process handle while the app runs. A GGUF file the user supplies is copied into the owned installation and the original is kept. | Connections and the local model installer. |
 | A job runs | Updates next run, outcome and its retained chat. The exact sent text is stored locally with the retained turn and opened from Chat. Paired routes omit the text. | Schedules and Sent to the model. |
 | A chat is created, named or reopens | Records its title, folder, transcript and activity. Restoring old records can rebuild disposable indexes and repair conflicting IDs. | Chats, Storage and manual naming. |
@@ -203,7 +203,7 @@ timer web/js/settings-actions.js 1
 timer web/js/settings-change.js 1
 timer web/js/settings-navigation.js 1
 timer web/js/settings-new-model.js 1
-timer web/js/settings-refresh.js 3
+timer web/js/settings-refresh.js 2
 timer web/js/settings.js 2
 timer web/js/setup.js 1
 timer web/js/shell.js 3

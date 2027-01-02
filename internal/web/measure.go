@@ -64,13 +64,13 @@ var measurementTool = map[string]any{
 	},
 }
 
-func (s *Server) measureConnection(w http.ResponseWriter, r *http.Request) {
+func (s *Server) serveLocalScore(w http.ResponseWriter, r *http.Request) {
 	connectionID := strings.TrimSpace(r.URL.Query().Get("connection_id"))
 	switch r.Method {
 	case http.MethodGet:
 		state, ok := s.pageMeasurements.measurement(connectionID)
 		if !ok {
-			state = measureState{Text: "unmeasured"}
+			state = measureState{Text: "not measured"}
 		}
 		writeJSON(w, http.StatusOK, state)
 	case http.MethodPost:
@@ -93,7 +93,7 @@ func (s *Server) measureConnection(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "this connection is already being measured", "connection_id")
 			return
 		}
-		go s.runEvaluation(ctx, connectionID, *connection)
+		go s.runLocalScore(ctx, connectionID, *connection)
 		writeJSON(w, http.StatusAccepted, state)
 	case http.MethodDelete:
 		if connectionID == "" {
@@ -111,11 +111,16 @@ func (s *Server) measureConnection(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) runEvaluation(ctx context.Context, connectionID string, connection config.Connection) {
-	caps, findings, err := probe.Eval(ctx, &connection)
+// runLocalScore is the measuring behind setup's local model score: the capability
+// checks, the ten tool-call briefs, the runs-at-once ladder and the server's own
+// window, then the score of what those measured. Setup starts it for a model the
+// app installed on this machine; nothing else does, and nothing on a screen reads
+// the run's grade because there is none.
+func (s *Server) runLocalScore(ctx context.Context, connectionID string, connection config.Connection) {
+	caps, findings, err := probe.ProbeWithCeiling(ctx, &connection)
 	if err != nil {
 		s.pageMeasurements.clearCancel(connectionID)
-		s.setMeasurement(connectionID, measureState{Error: err.Error(), Text: "Eval failed during capability checks"})
+		s.setMeasurement(connectionID, measureState{Error: err.Error(), Text: "the local model score could not run"})
 		return
 	}
 	caps.Findings = findings
@@ -172,9 +177,9 @@ func (s *Server) runMeasurement(ctx context.Context, connectionID string, connec
 		CompletionMS: measured.CompletionMS,
 		Capped:       measured.Capped, Stopped: measured.Stopped,
 		NCtx: connection.Context.NCtx, WindowTokens: connection.Context.NCtx - connection.Context.OutputReserve(),
-		Grade: evaluationGrade(measured.Passed, len(measurementBriefs), measured.BriefsRun), RunsAtOnce: runsAtOnce, ContextWindow: window,
+		RunsAtOnce: runsAtOnce, ContextWindow: window,
 	}
-	detail = append(detail, fmt.Sprintf("tool-call test: %d of %d passed, %d tool errors, %d empty replies; grade %s", measured.Passed, len(measurementBriefs), measured.ToolErrors, measured.EmptyReplies, result.Grade))
+	detail = append(detail, fmt.Sprintf("tool-call test: %d of %d passed, %d tool errors, %d empty replies", measured.Passed, len(measurementBriefs), measured.ToolErrors, measured.EmptyReplies))
 	if ctx.Err() == nil && config.LocalServerAddress(connection.BaseURL) {
 		score, err := s.localScore(ctx, connection, result)
 		result.Score = score
@@ -182,12 +187,12 @@ func (s *Server) runMeasurement(ctx context.Context, connectionID string, connec
 			detail = append(detail, "local score unavailable: "+err.Error())
 		}
 	}
-	s.writeEvaluationLog(connectionID, detail)
+	s.writeScoreLog(connectionID, detail)
 
 	if err := s.storeMeasurement(connectionID, result); err != nil {
 		runErr = err
 	}
-	state := measureState{Text: "grade " + result.Grade, Result: result}
+	state := measureState{Text: "measured", Result: result}
 	if runErr != nil {
 		state.Error = runErr.Error()
 	}
@@ -293,30 +298,13 @@ func validMeasurementCall(calls []llm.ToolCall, _ string) bool {
 	return json.Unmarshal([]byte(calls[0].Function.Arguments), &args) == nil && strings.TrimSpace(args.Request) != ""
 }
 
-// evaluationGrade is the one grade Evaluate shows (docs/RULES.md, item 356): the share of the ten
-// tool-call briefs answered with a well-formed call. A: all ten; B: eight or nine; C: five to
-// seven; F: fewer, or the test could not run.
-func evaluationGrade(passed, total, briefsRun int) string {
-	switch {
-	case briefsRun == 0 || total == 0:
-		return "F"
-	case passed >= total:
-		return "A"
-	case passed*10 >= total*8:
-		return "B"
-	case passed*10 >= total*5:
-		return "C"
-	}
-	return "F"
-}
-
-const evaluationDetailLimit = 400
+const scoreDetailLimit = 400
 
 func briefDetail(index int, response llm.Response, err error) string {
 	cut := func(text string) string {
 		text = strings.Join(strings.Fields(text), " ")
-		if len(text) > evaluationDetailLimit {
-			return text[:evaluationDetailLimit] + "…"
+		if len(text) > scoreDetailLimit {
+			return text[:scoreDetailLimit] + "…"
 		}
 		return text
 	}
@@ -443,26 +431,27 @@ func (s *Server) runInitialCapacity(connection config.Connection, key [32]byte) 
 	log.Printf("automatic model capacity: result=%s value=%d steps=%d duration_ms=%d", outcome, value, len(steps), time.Since(start).Milliseconds())
 }
 
-// writeEvaluationLog keeps the last evaluation's detail for a connection in AgentB's data; the
-// screen shows none of it. One file per connection, replaced each time, a bounded number of lines.
-func (s *Server) writeEvaluationLog(connectionID string, lines []string) {
+// writeScoreLog keeps the last local model score's detail for a connection in
+// AgentB's data; the screen shows none of it. One file per connection, replaced each
+// time, a bounded number of lines.
+func (s *Server) writeScoreLog(connectionID string, lines []string) {
 	if s.roots.Data == "" {
 		return
 	}
 	if len(lines) > 200 {
 		lines = lines[:200]
 	}
-	path := evaluationLogPath(s.roots.Data, connectionID)
+	path := localScoreLogPath(s.roots.Data, connectionID)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return
 	}
-	body := "evaluated " + time.Now().UTC().Format(time.RFC3339) + "\n" + strings.Join(lines, "\n") + "\n"
+	body := "local model score, measured " + time.Now().UTC().Format(time.RFC3339) + "\n" + strings.Join(lines, "\n") + "\n"
 	_ = os.WriteFile(path, []byte(body), 0o600)
 }
 
-func evaluationLogPath(dataRoot, connectionID string) string {
+func localScoreLogPath(dataRoot, connectionID string) string {
 	sum := sha256.Sum256([]byte(connectionID))
-	return filepath.Join(dataRoot, "logs", "evaluations", hex.EncodeToString(sum[:4])+".log")
+	return filepath.Join(dataRoot, "logs", "local-score", hex.EncodeToString(sum[:4])+".log")
 }
 
 func (s *Server) setMeasurement(connectionID string, state measureState) {

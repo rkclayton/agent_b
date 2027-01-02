@@ -1,31 +1,8 @@
 // split from settings.js (item 3bh): a pure move
-import { api, reduce, store } from "./bus.js";
-import { setWaitProgress } from "./wait.js";
-import { errors, probeMessages, render, sheet } from "./settings.js";
+import { api, store } from "./bus.js";
+import { errors, render, sheet } from "./settings.js";
 import { refreshOperatorFileState, refreshWorkspaceState } from "./settings-navigation.js";
 import { settingsState } from "./settings-state.js";
-
-export async function refreshMeasurement(id) {
-  for (let attempt = 0; attempt < 400; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 750));
-    const state = await api(`/api/eval/measure?connection_id=${encodeURIComponent(id)}`, undefined, "GET").catch(() => null);
-    if (state?.running) {
-      // The bar follows the run: its line is the brief and the arm the server is
-      // on, and the fraction is real because the brief count is fixed.
-      const seat = sheet.querySelector(`[data-harness-wait="${CSS.escape(id)}"] .wait`);
-      const walking = { line: state.text || "running the briefs", processed: Number(state.processed) || 0, total: Number(state.total) || 0 };
-      probeMessages.set(id, { ...(probeMessages.get(id) || {}), harnessWalking: walking });
-      if (seat) { seat.querySelector(".wait-line").textContent = walking.line; setWaitProgress(seat, walking); }
-      else if (settingsState.open && settingsState.activeSection === "agents") render();
-      continue;
-    }
-    if (!state) continue;
-    probeMessages.set(id, { ...(probeMessages.get(id) || {}), measureRunning: false, harnessWalking: null, message: state.error || "", alarm: !!state.error }); // item 356: the grade is shown once, by renderMeasurement
-    reduce({ type: "snapshot", data: await api("/api/state", undefined, "GET") });
-    if (settingsState.open && settingsState.activeSection === "agents") render();
-    return;
-  }
-}
 
 // pairing and phone presence both change independently of a press.
 // Keep watching for the whole time Settings is open so an absent phone becomes present,

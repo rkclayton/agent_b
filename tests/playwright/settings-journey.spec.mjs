@@ -1153,7 +1153,8 @@ test("model controls open in place with one Sampling fold", async () => {
   }
   await expect(editor.locator("details > summary")).toHaveText(["Sampling"]);
   await expect(editor.locator('[data-action="probe"]')).toHaveText(["Test"]);
-  await expect(editor.locator('[data-action="measure-connection"]')).toBeVisible();
+  await expect(editor.locator('[data-action="measure-connection"]')).toHaveCount(0);
+  await expect(editor.locator('[data-action="recommended-connection"]')).toBeVisible();
   await expect(editor.locator('[data-action="settings-section"]')).toHaveCount(0);
   await page.close();
 });

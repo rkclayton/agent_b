@@ -55,7 +55,7 @@ func TestMeasurementRunsTenBriefsAndPersistsProvenance(t *testing.T) {
 	cfg.Agents = []config.Agent{{Name: "Measured", B: "measured", Toolset: config.FullToolset(), Thinking: true}}
 	path := filepath.Join(root, "harness.json")
 	server := newTestServer(t, &cfg, path, root, RuntimeRoots{Application: root, Data: root, Workspace: root}, events.NewBus())
-	server.runEvaluation(context.Background(), "measured", cfg.Connections[0])
+	server.runLocalScore(context.Background(), "measured", cfg.Connections[0])
 	state := server.pageMeasurements.measurements["measured"]
 	if state.Error != "" || state.Result == nil || state.Result.Total != 10 || state.Result.BriefsRun != 10 || state.Result.Provenance != measurementProvenance || state.Result.Trials != 1 {
 		t.Fatalf("state=%+v", state)
@@ -63,7 +63,7 @@ func TestMeasurementRunsTenBriefsAndPersistsProvenance(t *testing.T) {
 	if got := server.ConfigSnapshot().Connections[0].Capabilities; got.ProbedAt == "" || len(got.Findings) == 0 {
 		t.Fatalf("Eval did not store capability findings: %+v", got)
 	}
-	if state.Result.ReasoningOn != nil || state.Result.ReasoningOff != nil || state.Result.Decision != nil || state.Text != "grade A" || state.Result.Passed != 10 {
+	if state.Result.ReasoningOn != nil || state.Result.ReasoningOff != nil || state.Result.Decision != nil || state.Text != "measured" || state.Result.Passed != 10 {
 		t.Fatalf("measurement still has reasoning arms or a decision: state=%q result=%+v", state.Text, state.Result)
 	}
 	if calls.Load() != 10 {
@@ -109,7 +109,7 @@ func TestStoppingMeasurementCancelsCurrentBriefAndStoresPartialCount(t *testing.
 		t.Fatal("measurement did not begin its first brief")
 	}
 	response := httptest.NewRecorder()
-	server.measureConnection(response, httptest.NewRequest(http.MethodDelete, "/api/eval/measure?connection_id=measured", nil))
+	server.serveLocalScore(response, httptest.NewRequest(http.MethodDelete, "/api/local-score?connection_id=measured", nil))
 	if response.Code != http.StatusAccepted {
 		t.Fatalf("stop status=%d body=%s", response.Code, response.Body.String())
 	}

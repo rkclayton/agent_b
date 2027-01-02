@@ -414,7 +414,7 @@ test("the model picker immediately renders the selected model's own settings", (
   assert.doesNotMatch(page, /context\.reserve_output/);
   assert.match(page, /connections\.local\.context\.n_ctx\|96000/);
   assert.match(page, /connections\.local\.sampling\.thinking\.temperature\|0\.6/);
-  assert.match(page, /grade A/); // item 356: the selected model's own measurement, as its grade
+  assert.doesNotMatch(page, /grade/i, "rel-1.73.89: the model's measurement no longer shows a grade");
 });
 
 // Item 2nc (a) and (d): THE OPERATOR'S CASE. A collapsed row, a connection held by a
@@ -481,9 +481,10 @@ test("the connection form is whole before a Test and its models come from the se
   context.expanded.add(`server:${connection.base_url}\u0000`);
   context.store.connection_health = { acme: { lamp: "amber", word: "no model chosen" } };
   const typed = renderConnectionsPage(context);
-  for (const label of ["Model", "Usable context", "Reads images", "Eval", "Recommended", "Sampling", "Reply room"]) {
+  for (const label of ["Model", "Usable context", "Reads images", "Recommended", "Sampling", "Reply room"]) {
     assert.ok(typed.includes(label), `${label} is not on the form before a Test`);
   }
+  assert.doesNotMatch(typed, />Eval</, "rel-1.73.89: Eval left the Models page");
 	assert.doesNotMatch(typed, /credential ref/);
   assert.doesNotMatch(typed, /Test to list models/);
   assert.match(typed, /class="connection-state"/);

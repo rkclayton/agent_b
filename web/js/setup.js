@@ -177,10 +177,10 @@ async function measureLocal() {
   scoring = true; scoreResult = null; render();
   try {
     await saveCheckedConnection();
-    await request("/api/eval/measure", { connection_id: connectionID });
+    await request("/api/local-score", { connection_id: connectionID });
     while (scoring) {
       await delay(500);
-      const state = await request(`/api/eval/measure?connection_id=${encodeURIComponent(connectionID)}`, undefined, "GET");
+      const state = await request(`/api/local-score?connection_id=${encodeURIComponent(connectionID)}`, undefined, "GET");
       if (!state.running) { scoreResult = state.result?.score || { error: state.error || "The five measurements were unavailable." }; firstRunStep("score_shown",scoreResult.error ? "failed" : "done",scoreResult.error ? {failure_class:"other"} : {}); break; }
     }
   } catch (error) { scoreResult = { error: error.message }; }
@@ -321,7 +321,7 @@ async function cancelInstall() {
 
 async function closeSetup() {
   firstRunStep(screen === 2 ? "test" : screen === 3 ? "score_shown" : "way_chosen","left");
-  if (scoring && connectionID) { scoring = false; await request(`/api/eval/measure?connection_id=${encodeURIComponent(connectionID)}`, undefined, "DELETE").catch(()=>{}); }
+  if (scoring && connectionID) { scoring = false; await request(`/api/local-score?connection_id=${encodeURIComponent(connectionID)}`, undefined, "DELETE").catch(()=>{}); }
   if (installing) await cancelInstall();
   location.href = addingFromSettings ? settingsReturn() : "/chat?setup=skip&from=setup";
 }

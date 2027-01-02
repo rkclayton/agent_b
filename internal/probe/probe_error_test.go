@@ -182,7 +182,7 @@ func TestToolProbeArms2px(t *testing.T) {
 		}))
 		connection := config.Defaults(t.TempDir()).Connections[0]
 		connection.BaseURL, connection.Model, connection.Reasoning.Control, connection.Reasoning.Enabled = server.URL, arm.model, "chat_template_kwargs", true
-		_, line := probeToolCalls(context.Background(), &connection)
+		_, line, _ := probeToolCalls(context.Background(), &connection)
 		server.Close()
 		t.Logf("2px tool probe %-22s -> %q, %d request(s)", arm.name, line, requests)
 		if line != arm.want || (arm.model == "" && requests != 0) {

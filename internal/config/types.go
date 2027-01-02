@@ -384,16 +384,16 @@ type Measurement struct {
 	Decision     *ReasoningDecision `json:"decision,omitempty"`
 	NCtx         int                `json:"n_ctx,omitempty"`
 	WindowTokens int                `json:"window_tokens,omitempty"`
-	// item 356: what Evaluate recommends and the one grade it shows. RunsAtOnce is used when
+	// item 356: what the local model score recommends. RunsAtOnce is used when
 	// runs at once is not typed; ContextWindow is the server's reported window, 0 when it
-	// reports none.
-	Grade         string      `json:"grade,omitempty"`
+	// reports none. The grade it used to show is gone (rel-1.73.89); a saved one is
+	// ignored.
 	RunsAtOnce    int         `json:"runs_at_once,omitempty"`
 	ContextWindow int         `json:"context_window,omitempty"`
 	Score         *LocalScore `json:"score,omitempty"`
 }
 
-// LocalScore contains measurements from the local evaluation, not saved model settings.
+// LocalScore contains measurements from the local model score, not saved model settings.
 type LocalScore struct {
 	Formula     int     `json:"formula"`
 	Value       int     `json:"value"`

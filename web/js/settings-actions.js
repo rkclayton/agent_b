@@ -22,7 +22,7 @@ import { html, pendingValue, savePage, stageAction, stageAgentField } from "./se
 import { currentCodeProject, refreshLanguageSetup, refreshOperatorFileState, refreshPermissionLists, refreshWorkspaceState, renderActiveAccount, selectSettingsSection, showSettingsDestination, writeSettingsAddress } from "./settings-navigation.js";
 import { imageRoutingStamp, imageScopeQuery, imageTimingVisible, refreshImageReadiness, refreshImageTiming, saveImageTimeout } from "./settings-images.js";
 import { actionDrafts, applyRecommendedValues, applySetting, current, discardConnectionDrafts, proposedFields } from "./settings-fields.js";
-import { checkUpdate, installUpdate, notificationAction, refreshBrokerStatus, refreshMeasurement, refreshStorageUsage, showCredentialInputError, watchBrokerPairing, watchCredentialSignIn } from "./settings-refresh.js";
+import { checkUpdate, installUpdate, notificationAction, refreshBrokerStatus, refreshStorageUsage, showCredentialInputError, watchBrokerPairing, watchCredentialSignIn } from "./settings-refresh.js";
 import { chooseNewServer, listConnectionModels, submitNewModel, suggestModels } from "./settings-new-model.js";
 import { clearConnectorEditor, closeSession, duplicateConnection, newSession, removeConnection, resetSession, uniqueID } from "./settings-change.js";
 import { settingsState } from "./settings-state.js";
@@ -556,22 +556,6 @@ export async function runAction(event, button, action, id) {
       render();
     }
     return;
-  }
-  if (action === "measure-connection") {
-    const currentState = await api(`/api/eval/measure?connection_id=${encodeURIComponent(id)}`, undefined, "GET").catch(() => ({ running: false }));
-    try {
-      if (currentState.running) await api(`/api/eval/measure?connection_id=${encodeURIComponent(id)}`, undefined, "DELETE");
-      else await api("/api/eval/measure", { connection_id: id });
-      probeMessages.set(id, {
-        ...(probeMessages.get(id) || {}),
-        measureRunning: !currentState.running,
-        message: currentState.running ? "Evaluation Harness stopping" : "",
-        alarm: false,
-		harnessWalking: currentState.running ? null : { line: "brief 0 of 10", processed: 0, total: 10 },
-      });
-      if (!currentState.running) void refreshMeasurement(id);
-    } catch (error) { probeMessages.set(id, { ...(probeMessages.get(id) || {}), message: error.message, alarm: true }); }
-    return render();
   }
   if (action === "recommended-connection") {
     try {

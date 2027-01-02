@@ -654,14 +654,6 @@ export function render(force = false) {
     if (!walking) continue;
     seat.replaceChildren(waitElement(document, { line: walking.line, processed: walking.processed, total: walking.total }));
   }
-  // The Evaluation Harness runs a known ten briefs per arm, so its bar is
-  // determinate and its line is the count with the arm named — the mode
-  // @consequence-if-false allows for is not needed, because the server counts.
-  for (const seat of sheet.querySelectorAll("[data-harness-wait]")) {
-    const walking = probeMessages.get(seat.dataset.harnessWait)?.harnessWalking;
-    if (!walking) continue;
-    seat.replaceChildren(waitElement(document, { line: walking.line, processed: walking.processed, total: walking.total }));
-  }
   // the same element in the About page's update row, determinate while
   // the download is the stage in hand — the release manifest names the size, so the
   // bytes are real — and indeterminate for every stage that reports no fraction.

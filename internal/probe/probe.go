@@ -30,9 +30,10 @@ func Probe(ctx context.Context, connection *config.Connection) (config.Capabilit
 	return probe(ctx, connection, false)
 }
 
-// Eval runs the ordinary capability probe plus the one remote over-window
-// request that belongs only to the explicit Evaluation Harness action.
-func Eval(ctx context.Context, connection *config.Connection) (config.Capabilities, []string, error) {
+// ProbeWithCeiling runs the ordinary capability checks plus the one remote
+// over-window request. That extra request belongs only to the local model score,
+// which setup runs for a model it installed on this machine.
+func ProbeWithCeiling(ctx context.Context, connection *config.Connection) (config.Capabilities, []string, error) {
 	return probe(ctx, connection, true)
 }
 
@@ -173,15 +174,30 @@ func probe(ctx context.Context, connection *config.Connection, evaluateCeiling b
 	}
 
 	var toolLine string
-	caps.ToolCalls, toolLine = probeToolCalls(ctx, connection)
+	var keptTools, keptDocument, keptVision, keptImage, keptImages bool
+	tools, toolLine, toolErr := probeToolCalls(ctx, connection)
+	caps.ToolCalls, keptTools = KeepOnNoAnswer(tools, toolErr, connection.Capabilities.ToolCalls)
+	if keptTools {
+		toolLine = "kept " + availability(caps.ToolCalls) + " (no answer)"
+	}
 	caps.GrammarConstrained = caps.Server == "llama.cpp" && caps.ToolCalls
 	findings = append(findings, "tool calls: "+toolLine, "grammar constrained: "+availability(caps.GrammarConstrained))
 
-	caps.DocumentInput = probeContentPart(ctx, client, map[string]any{"type": "file", "file": map[string]any{"filename": "probe.pdf", "file_data": "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(probePDF())}})
-	var visionDetail string
-	caps.Vision, caps.ImageInput, visionDetail = probeVision(ctx, client)
-	caps.Images = probeImages(ctx, client)
-	findings = append(findings, "document input: "+availability(caps.DocumentInput), "image input: "+availability(caps.ImageInput), "images: "+availability(caps.Images), "vision: "+caps.Vision+" ("+visionDetail+")")
+	document, documentErr := probeContentPart(ctx, client, map[string]any{"type": "file", "file": map[string]any{"filename": "probe.pdf", "file_data": "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(probePDF())}})
+	caps.DocumentInput, keptDocument = KeepOnNoAnswer(document, documentErr, connection.Capabilities.DocumentInput)
+	vision, imageInput, visionDetail, visionErr := probeVision(ctx, client)
+	caps.Vision, keptVision = KeepOnNoAnswer(vision, visionErr, connection.Capabilities.Vision)
+	caps.ImageInput, keptImage = KeepOnNoAnswer(imageInput, visionErr, connection.Capabilities.ImageInput)
+	images, imagesErr := probeImages(ctx, client)
+	caps.Images, keptImages = KeepOnNoAnswer(images, imagesErr, connection.Capabilities.Images)
+	if keptVision || keptImage {
+		visionDetail = "kept, no answer"
+	}
+	findings = append(findings,
+		checkFinding("document input", caps.DocumentInput, keptDocument),
+		checkFinding("image input", caps.ImageInput, keptImage),
+		checkFinding("images", caps.Images, keptImages),
+		"vision: "+caps.Vision+" ("+visionDetail+")")
 
 	probeReasoning(ctx, client, connection, &caps, &findings)
 	probeOverflow(ctx, client, connection, &caps, &findings, evaluateCeiling)
@@ -230,11 +246,11 @@ func applyPropsCapabilities(caps *config.Capabilities, props llm.Props) {
 	}
 }
 
-func probeImages(ctx context.Context, client *llm.Client) bool {
+func probeImages(ctx context.Context, client *llm.Client) (bool, error) {
 	check, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	available, err := client.ProbeImages(check)
-	return err == nil && available
+	return err == nil && available, err
 }
 
 type applyTemplateProbeShape struct {
@@ -367,18 +383,21 @@ func probePDF() []byte {
 	return value.Bytes()
 }
 
-func probeContentPart(ctx context.Context, client *llm.Client, part map[string]any) bool {
+func probeContentPart(ctx context.Context, client *llm.Client, part map[string]any) (bool, error) {
 	check, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	_, err := client.Chat(check, llm.Request{Messages: []llm.Message{{Role: "user", Content: []any{map[string]any{"type": "text", "text": "Say OK."}, part}}}, MaxTokens: 16})
-	return err == nil
+	return err == nil, err
 }
 
-// probeVision also returns what it sent and what came back, so Test shows why.
-func probeVision(ctx context.Context, client *llm.Client) (string, bool, string) {
+// probeVision also returns what it sent and what came back, so Test shows why, and
+// the error that ended the request so a check that reached no conclusion can keep
+// what was stored instead of recording a model that cannot be reached as one that
+// cannot read.
+func probeVision(ctx context.Context, client *llm.Client) (string, bool, string, error) {
 	chosen, err := cryptorand.Int(cryptorand.Reader, big.NewInt(10))
 	if err != nil {
-		return config.VisionRejected, false, "no digit chosen"
+		return config.VisionRejected, false, "no digit chosen", err
 	}
 	digit := int(chosen.Int64())
 	pngBytes := probeDigitPNG(digit)
@@ -389,15 +408,15 @@ func probeVision(ctx context.Context, client *llm.Client) (string, bool, string)
 	sent := "sent digit " + strconv.Itoa(digit)
 	if err != nil {
 		if status := httpStatus.FindString(err.Error()); status != "" {
-			return config.VisionRejected, false, sent + "; " + status
+			return config.VisionRejected, false, sent + "; " + status, err
 		}
-		return config.VisionRejected, false, sent + "; " + firstRunes(err.Error(), 80)
+		return config.VisionRejected, false, sent + "; " + firstRunes(err.Error(), 80), err
 	}
 	got := fmt.Sprintf("%s; got %q", sent, firstRunes(strings.TrimSpace(response.Content), 80))
 	if strings.TrimSpace(response.Content) == strconv.Itoa(digit) {
-		return config.VisionReadsImages, true, got
+		return config.VisionReadsImages, true, got, nil
 	}
-	return config.VisionAcceptsUnreadable, true, got
+	return config.VisionAcceptsUnreadable, true, got, nil
 }
 
 var httpStatus = regexp.MustCompile(`HTTP \d{3}`)
@@ -645,9 +664,9 @@ func availability(value bool) string {
 // probeToolCalls is judged fairly and says why. Thinking is off, so a
 // thinking model does not spend the answer before it calls, and the wait allows a
 // cold load. With no model chosen no request is sent at all.
-func probeToolCalls(ctx context.Context, connection *config.Connection) (bool, string) {
+func probeToolCalls(ctx context.Context, connection *config.Connection) (bool, string, error) {
 	if strings.TrimSpace(connection.Model) == "" {
-		return false, "choose a model to check tool calling"
+		return false, "choose a model to check tool calling", nil
 	}
 	quiet := *connection
 	quiet.Reasoning.Enabled = false
@@ -655,10 +674,13 @@ func probeToolCalls(ctx context.Context, connection *config.Connection) (bool, s
 	check, cancel := context.WithTimeout(ctx, toolProbeTimeout)
 	defer cancel()
 	response, err := client.Chat(check, llm.Request{Messages: []llm.Message{{Role: "user", Content: "read main.go"}}, Tools: []any{map[string]any{"type": "function", "function": map[string]any{"name": "read_file", "description": "Read a file.", "parameters": map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}}, "required": []string{"path"}}}}}, ToolChoice: "required", MaxTokens: 512, Thinking: false})
-	if cause := toolCallCause(response, err, check.Err() != nil); cause != "" {
-		return false, availability(false) + " (" + cause + ")"
+	if check.Err() != nil {
+		err = check.Err()
 	}
-	return true, availability(true)
+	if cause := toolCallCause(response, err, check.Err() != nil); cause != "" {
+		return false, availability(false) + " (" + cause + ")", err
+	}
+	return true, availability(true), nil
 }
 
 // toolProbeTimeout allows a cold load of a large local model before its first

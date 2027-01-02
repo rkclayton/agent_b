@@ -2417,7 +2417,7 @@ option[data-setting-face] { min-height: 26px; }
 }
 .seat { display: inline-block; min-width: var(--seat, auto); text-align: right; font-variant-numeric: tabular-nums; }
 .panel-figures { font-variant-numeric: tabular-nums; }
-/* the Evaluation Harness's two arms, side by side. Tabular
+/* the local model score's two arms, side by side. Tabular
  figures and right-aligned numbers, for the same reason gives: these
  are measured values and they must not move the columns when they change. */
 .harness-arms { width: 100%; border-collapse: collapse; font: 12px/18px var(--mono); }

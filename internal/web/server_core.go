@@ -658,7 +658,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/model/start", s.replayGuard(s.modelControl))
 	mux.HandleFunc("/api/model/stop", s.replayGuard(s.modelControl))
 	mux.HandleFunc("/api/model/larger", s.replayGuard(s.modelLarger))
-	mux.HandleFunc("/api/eval/measure", s.replayGuard(s.measureConnection))
+	mux.HandleFunc("/api/local-score", s.replayGuard(s.serveLocalScore))
 	mux.HandleFunc("/api/approve", s.replayGuard(s.approve))
 	mux.HandleFunc("/api/tools/", s.replayGuard(s.toggleTool))
 	mux.HandleFunc("/api/stats/", s.replayGuard(s.stats))

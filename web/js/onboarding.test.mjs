@@ -26,8 +26,8 @@ test("checking is one ordered four-row proof and one short setup message 2xz", (
   assert.match(script, /setup: true/);
   assert.match(script, /answer\.status !== "passed"/);
   assert.match(script, /checksReady\(\)[\s\S]*>Next</);
-  assert.match(script, /\/api\/eval\/measure/);
-  assert.doesNotMatch(script, /\/recommended/);
+  assert.match(script, /\/api\/local-score/);
+  assert.doesNotMatch(script, /\/recommended|\/api\/eval/);
 });
 
 test("missing context is offered as a positive suggestion and zero cannot advance 2xz", () => {
@@ -57,7 +57,7 @@ test("close is available throughout and cancels an active local install 2xz", ()
 
 test("model and agent routing save only after reviewing the test results", () => {
   assert.match(script, /action === "next" && checksReady\(\)\) \{[\s\S]*screen = 3; render\(\);/);
-  assert.match(script, /async function measureLocal\(\) \{[^]*?await saveCheckedConnection\(\);[^]*?\/api\/eval\/measure/);
+  assert.match(script, /async function measureLocal\(\) \{[^]*?await saveCheckedConnection\(\);[^]*?\/api\/local-score/);
   assert.match(script, /async function finish\(\) \{[^]*?await saveCheckedConnection\(\);[^]*?location.href = settingsReturn/);
   assert.match(script, /connection_id: connectionID/);
   assert.doesNotMatch(script, /agent\.d\s*=/);

@@ -46,17 +46,20 @@ test("the page owns Save and keeps Duplicate and Remove on the row", () => {
   assert.match(sources["settings.js"], /data-action="settings-save"/);
 	assert.doesNotMatch(editor, /data-action="duplicate-connection"/, "Duplicate survived in the editor");
 	assert.doesNotMatch(editor, /data-action="remove-connection"/, "Remove moved into the editor");
-	assert.match(editor, /data-action="measure-connection"/, "Eval lost its home in the editor");
+	assert.doesNotMatch(editor, /data-action="measure-connection"|"Eval"/, "Eval is still on a Settings page");
 });
 
-test("Test, Eval and Recommended are on the model without opening Sampling", () => {
+// Rule 21 (2027-01-02): Eval left Settings. The measuring that remains belongs to
+// setup's local model score; what this page offers is Test, Detect and Recommended.
+test("Test and Recommended are on the model without opening Sampling, and Eval is not", () => {
   const source = sources["settings-connections.js"];
   const primary = source.match(/const primaryAction = .*$/m)?.[0];
-  const evaluation = source.match(/const evaluationActions = .*$/m)?.[0];
+  const recommended = source.match(/const recommendedAction = .*$/m)?.[0];
   assert.match(primary, /data-action="probe"[^]*"Test"/);
-  assert.match(evaluation, /"Eval"[^]*>Recommended</);
-  assert.equal((evaluation.match(/<button/g) || []).length, 2);
-  assert.match(source, /class="settings-actions model-settings-actions"[^]*\$\{evaluationActions\}[^]*<section class="connection-sampling"/);
+  assert.match(recommended, /data-action="recommended-connection"[^]*>Recommended</);
+  assert.equal((recommended.match(/<button/g) || []).length, 1);
+  assert.match(source, /class="settings-actions model-settings-actions"[^]*\$\{recommendedAction\}[^]*<section class="connection-sampling"/);
+  assert.doesNotMatch(source, /measure-connection|"Eval"|renderMeasurement|evaluationGrade/, "the Evaluation Harness is still in the Models page");
 });
 
 test("server and model editors commit only on page Save", () => {

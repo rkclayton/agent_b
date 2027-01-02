@@ -392,11 +392,12 @@ function connectionFields(connection, reason, discovery) {
 	const modelListProblem = discovery?.modelListError || "";
 	const modelControl = `${row("model", `<span class="settings-actions">${picker}</span>`, modelProblem ? "invalid" : "", false)}${modelProblem ? errorMarkup(modelProblem, `field:${modelPath}`) : ""}${modelListProblem ? `<p class="settings-note alarm">model list not read — ${html(modelListProblem)}</p>` : ""}`;
 	// ONE MESSAGE, ONE PLACE. The discovery result used to be rendered
-	// twice — once under base_url and once beside the Evaluation Harness button — and
+	// twice — once under base_url and once beside the action buttons — and
 	// the operator saw three copies of one sentence. It belongs under the field it is
 	// about, and the row header carries the state word only.
-	const measurement = shown.measurement;
-	const measurementResult = measurement ? renderMeasurement(measurement) : "";
+	// The last local model score is not shown here: it belongs to setup, and
+	// Setup → models shows it. The measurement still feeds the fields below
+	// (Runs at once, context size, keep thinking) as a recommended value.
 	// The one note: the result of the last Test, or what discovery found.
 	const noteText = discovery?.message || (discovery?.base_url ? (discovery.found || `found ${discovery.base_url}`) : "");
 	// while the walk runs, the seat below holds the ONE
@@ -427,7 +428,7 @@ function connectionFields(connection, reason, discovery) {
 	const contextControl = row("context size", `<input class="setting-input number" type="number" step="1" data-path="${attr(contextPath)}" data-kind="number" value="${attr(contextValue)}">${contextNote}`, "connection-context", false);
 	const probing = !!discovery?.walking;
 	const primaryAction = `<button type="button" class="connection-test ${probing ? "has-wait" : ""}" data-action="probe" data-id="${attr(id)}" ${probing ? "disabled" : ""}>${probing ? `<span class="probe-wait" data-probe-wait="${attr(id)}"></span>` : "Test"}</button>`;
-	const evaluationActions = `<button type="button" class="${discovery?.measureRunning ? "has-wait" : ""}" data-action="measure-connection" data-id="${attr(id)}">${discovery?.measureRunning ? `Stop<span class="probe-wait" data-harness-wait="${attr(id)}"></span>` : "Eval"}</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button>`;
+	const recommendedAction = `<button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button>`;
   return `<div class="settings-field-grid connection-fields">
     ${text(`${p}.label`, "Name", connection.label, "text", false)}
     ${modelControl}${contextControl}${imageControl}
@@ -439,8 +440,8 @@ function connectionFields(connection, reason, discovery) {
     ${number(`${p}.reasoning.max_tokens`, "Reasoning cap", reasoningCap, "1", false, separateReasoningCap ? (reasoningCap ? "" : "1,024") : "Separate cap unavailable", false, "automatic:0", false)}
     ${compactionControls(p, id, shown)}
   </div>
-  <div class="settings-actions model-settings-actions">${primaryAction}<button type="button" data-action="detect-connection-models" data-id="${attr(id)}">Detect</button>${evaluationActions}</div>
-  ${discoveryNote}${measurementResult}
+  <div class="settings-actions model-settings-actions">${primaryAction}<button type="button" data-action="detect-connection-models" data-id="${attr(id)}">Detect</button>${recommendedAction}</div>
+  ${discoveryNote}
   <section class="connection-sampling" data-connection-advanced="${attr(id)}"><h4>Sampling</h4>
     <div class="sampling-grid"><div></div><div class="sampling-column">Thinking</div><div class="sampling-column">Non-thinking</div>${samplingRows}${unsentSampling.length ? `<p class="control-note sampling-note">Not sent to this server: ${unsentSampling.join(", ")}.</p>` : ""}</div>
   </section>
@@ -559,7 +560,7 @@ export function renderConnectionsPage(context) {
     const modelPicker = (discovery?.models || []).length || discovery?.modelListError ? sel("Model","model",connection.model,[...new Set([connection.model,...(discovery.models||[])])]) : txt("Model","model",connection.model);
     const samples = [["Temperature","temperature"],["Top P","top_p"],["Top K","top_k"],["Min P","min_p"],["Presence penalty","presence_penalty"],["Repeat penalty","repeat_penalty"]].map(([label,key])=>`<div class="model-sampling-row"><label>${label}</label>${["thinking","nonthinking"].map(mode=>`<div>${num(`sampling.${mode}.${key}`,connection.sampling?.[mode]?.[key],key==="top_k"?"1":"0.01","sampling")}</div>`).join("")}</div>`).join("");
     const panels = [
-      modelPicker+row("In use by",inUseBy(id,context))+txt("Address","base_url",connection.base_url)+row("Key",context.secret(connection,id,id))+sel("Protocol","protocol",connection.protocol,["chat-completions","openai-responses","anthropic-messages"])+row("Status",modelStatus+(connection.measurement?renderMeasurement(connection.measurement):"")+currentFindings.map(value=>`<small>${html(value)}</small>`).join(""))+nr("Runs at once","max_concurrent",connection.max_concurrent || "","1",`<small>${html(connection.max_concurrent ? "" : caps.parallel_capacity ? "server "+caps.parallel_capacity : "auto")}</small>`)+nr("Timeout (s)","request_timeout_s",connection.request_timeout_s),
+      modelPicker+row("In use by",inUseBy(id,context))+txt("Address","base_url",connection.base_url)+row("Key",context.secret(connection,id,id))+sel("Protocol","protocol",connection.protocol,["chat-completions","openai-responses","anthropic-messages"])+row("Status",modelStatus+currentFindings.map(value=>`<small>${html(value)}</small>`).join(""))+nr("Runs at once","max_concurrent",connection.max_concurrent || "","1",`<small>${html(connection.max_concurrent ? "" : caps.parallel_capacity ? "server "+caps.parallel_capacity : "auto")}</small>`)+nr("Timeout (s)","request_timeout_s",connection.request_timeout_s),
       sw("reasoning.enabled",reasoning.enabled,"Thinking")+sw("reasoning.preserve",reasoning.preserve,"Keep thinking")+nr("Thinking budget","reasoning.max_tokens",reasoning.max_tokens || "")+sw("reads_images",connection.reads_images,"Reads images")+sel("File handling","attachment_handling",connection.attachment_handling || "auto",["auto","native","extract"]),
       nr("Usable context","context.n_ctx",ctx.n_ctx || "","1",`<small>${serverContext ? "server "+serverContext.toLocaleString():"auto"}</small>`)+row("Reply room",html(reserve ? reserve.toLocaleString()+" auto" : "auto"))+nr("Compact at","context.compact_at_pct",ctx.compact_at_pct || "",".01")+nr("Compact when done","context.compact_when_done_pct",ctx.compact_when_done_pct ?? "",".01")+nr("Answer limit (s)","context.answer_ceiling_seconds",ctx.answer_ceiling_seconds || "")+sel("Count tokens","context.accounting",ctx.accounting || "",[["","Installation default"],"auto","exact","estimated"]),
       `<div class="model-sampling-row model-sampling-head"><span></span><span>Thinking</span><span>Not thinking</span></div>${samples}`,
@@ -569,29 +570,19 @@ export function renderConnectionsPage(context) {
     const running = managed?.state === "running" || managed?.state === "loading";
     const managedActions = (managed ? `<button type="button" data-action="${running ? "model-stop" : "model-start"}" data-id="${attr(id)}">${running ? "Stop" : "Start"}</button>` : "") + (installed ? '<button type="button" data-action="install-local-model">Change</button>' : "");
     const remove = installed ? `data-action="model-remove" data-id="${attr(id)}" data-confirm="the downloaded model"` : `data-action="remove-connection" data-id="${attr(id)}" data-confirm="${attr(connection.model)}"`;
-    const actions = managedActions + `<button type="button" data-action="probe" data-id="${attr(id)}">Test</button><button type="button" data-action="detect-connection-models" data-id="${attr(id)}">Detect</button><button type="button" data-action="measure-connection" data-id="${attr(id)}">Eval</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button><button type="button" ${remove}>Remove</button>`;
+    const actions = managedActions + `<button type="button" data-action="probe" data-id="${attr(id)}">Test</button><button type="button" data-action="detect-connection-models" data-id="${attr(id)}">Detect</button><button type="button" data-action="recommended-connection" data-id="${attr(id)}">Recommended</button><button type="button" ${remove}>Remove</button>`;
     return patternGroup("Models",`<div class="model-master-detail"><div class="model-list" aria-label="Models">${list}</div><div class="model-detail ${failure ? "refused" : ""}" data-id="${attr(id)}"${managed ? ` data-managed-model="${attr(id)}"` : ""}><header class="model-detail-header"><strong>${html(modelChoice(connection).name || connection.model || id)}</strong><span${managed ? " data-managed-status" : ""}>${html(managed ? managedModelState(managed) : status)}</span><div class="model-detail-actions">${actions}</div></header><div class="model-tabs" role="tablist">${tabs.map(label=>`<button type="button" role="tab" aria-selected="${label===activeTab}" class="${label===activeTab?"selected":""}" data-action="model-tab" data-id="${attr(label)}">${html(label)}</button>`).join("")}</div>${panels.map((panel,index)=>`<div role="tabpanel" aria-label="${attr(tabs[index])}" class="settings-pattern-card model-panel" ${tabs[index]===activeTab?"":"hidden"}>${panel}</div>`).join("")}</div></div>`,add);
 }
 
-// the Evaluation Harness screen renders the per-arm table and the
-// settings it wrote, and Connections shows the same table under the profile with
-// the measurement's date. It is the same function, because they are the same
-// table -- two renderings would drift apart within a release.
-//
-// the probe's n_ctx and the window the model will actually run with are in
-// that table, so the operator sees the window rather than inferring it.
-//
-// A measurement recorded before has one arm and no decision, and
-// renders as what it was: this shows the arms only when both are present.
 // item 36j: keeping reasoning between turns. Where the server returned no reasoning when
 // tested there is nothing to keep; elsewhere the cost is said beside the switch, and while
-// it is off it is recommended, unless Eval decided reasoning stays off.
+// it is off it is recommended, unless the local model score decided reasoning stays off.
 export function preserveNote(on, caps = {}, measurement = null) {
   if (caps.reasoning_emission === "none") return { available: false, note: "This server returned no reasoning when tested" };
   // the reasoning stays in the chat, so the context fills sooner
   const cost = "fills the context sooner";
-  const evalOff = measurement?.decision && measurement.decision.enabled === false;
-  return { available: true, note: !on && !evalOff ? `recommended: on · ${cost}` : cost };
+  const scoreOff = measurement?.decision && measurement.decision.enabled === false;
+  return { available: true, note: !on && !scoreOff ? `recommended: on · ${cost}` : cost };
 }
 
 function preserveControl(path, saved, caps, measurement) {
@@ -601,24 +592,14 @@ function preserveControl(path, saved, caps, measurement) {
   return toggle(path, "preserve", saved, `<span class="settings-note inline">${html(note)}</span>`);
 }
 
-// item 356: the one grade; the detail is in the evaluation's log file, never on the screen
-export function evaluationGrade(measurement) {
-  if (measurement.grade) return String(measurement.grade);
-  const passed = Number(measurement.passed || 0), total = Number(measurement.total || 10);
-  if (measurement.briefs_run !== undefined && !Number(measurement.briefs_run)) return "F";
-  return passed >= total ? "A" : passed * 10 >= total * 8 ? "B" : passed * 10 >= total * 5 ? "C" : "F";
-}
-
-export function renderMeasurement(measurement) {
-  if (measurement.provenance?.startsWith("first-reply-capacity")) return "";
-  if (measurement.score) return scoreMarkup(measurement.score);
-  return `<p class="settings-note evaluation-grade" title="${attr(measurement.measured_at || "")}">grade ${html(evaluationGrade(measurement))}</p>`;
-}
+// What a local model score measured is shown where the score belongs, in setup. The
+// record stays on the connection because Recommended reads it, and Settings shows its
+// numbers beside the fields as recommended values, not as a result of its own.
 import { actionTable } from "./settings-action-table.js";
 
 export const connectionActions = actionTable([
   "run-first-setup", "install-local-model", "new-model-save", "new-model-test", "new-model-detect", "new-model-address", "new-model-cancel", "detect-connection-models", "check-model-window",
-  "connection-toggle", "model-select", "model-tab", "show-key", "probe", "measure-connection",
+  "connection-toggle", "model-select", "model-tab", "show-key", "probe",
   "recommended-connection", "duplicate-connection",
   "remove-connection",
   "model-start", "model-stop", "model-remove",

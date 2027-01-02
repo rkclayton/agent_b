@@ -38,12 +38,12 @@ func TestNoConnectionIsSeededWithAModelNamedModel2l1(t *testing.T) {
 
 func TestUsableContextCeilingUsesTheSmallerMeasuredLimit2sv(t *testing.T) {
 	ceiling, source := connections.UsableContextCeiling(config.Capabilities{NCtx: 200000, ObservedByteLimit: 400000, Findings: []string{"usable ceiling: 100000 tokens set by Eval size limit"}})
-	if ceiling != 100000 || source != "Eval size limit" {
+	if ceiling != 100000 || source != "local model score" {
 		t.Fatalf("ceiling=%d source=%q", ceiling, source)
 	}
 	ceiling, source = connections.UsableContextCeiling(config.Capabilities{NCtx: 200000, Findings: []string{"usable ceiling: 100000 tokens set by Eval size limit"}})
-	if ceiling != 100000 || source != "Eval size limit" {
-		t.Fatalf("saved Eval finding lost: %d %q", ceiling, source)
+	if ceiling != 100000 || source != "local model score" {
+		t.Fatalf("saved finding written while it was named Eval still parses: %d %q", ceiling, source)
 	}
 	ceiling, source = connections.UsableContextCeiling(config.Capabilities{NCtx: 200000})
 	if ceiling != 200000 || source != "published window" {

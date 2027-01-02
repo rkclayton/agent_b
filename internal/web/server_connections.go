@@ -488,7 +488,8 @@ func (s *Server) connection(w http.ResponseWriter, r *http.Request) {
 	if ok {
 		s.checks.ReleaseReachable(id)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"status": "passed", "connection_id": id, "duration_ms": duration, "message": fmt.Sprintf("Test passed in %d ms", duration)})
+	capabilities := s.testCapabilities(r.Context(), id, updated)
+	writeJSON(w, http.StatusOK, map[string]any{"status": "passed", "connection_id": id, "duration_ms": duration, "capabilities": capabilities, "message": fmt.Sprintf("Test passed in %d ms", duration)})
 }
 
 // setupConnectionMessage is the wizard's fourth row: exactly one short request
@@ -721,18 +722,22 @@ func (s *Server) recommendConnection(w http.ResponseWriter, r *http.Request, id 
 	values := map[string]any{}
 	sources := map[string]string{}
 	defaults := config.Defaults("").Connections[0]
-	if connection.Measurement != nil && connection.Capabilities.Vision != "" {
+	if connection.Capabilities.Vision != "" {
 		values["reads_images"] = connection.Capabilities.Vision == config.VisionReadsImages
-		sources["reads_images"] = "Eval"
+		if connection.Measurement != nil {
+			sources["reads_images"] = "local model score"
+		} else {
+			sources["reads_images"] = "Test"
+		}
 	}
 	values["reasoning.max_tokens"] = defaults.Reasoning.MaxTokens
 	sources["reasoning.max_tokens"] = "shipped default"
 	// item 36j: reasoning kept between turns is offered where the server can reason and it
 	// is off; accepting it is his Save. Whether an agent thinks is the agent's own switch
 	// (item 2y0), offered on its page.
-	// Eval's own decision that reasoning stays off is not contradicted
-	evalOff := connection.Measurement != nil && connection.Measurement.Decision != nil && !connection.Measurement.Decision.Enabled
-	if connection.Capabilities.CanSendReasoningBack() && !evalOff {
+	// The local model score's own decision that reasoning stays off is not contradicted.
+	scoreOff := connection.Measurement != nil && connection.Measurement.Decision != nil && !connection.Measurement.Decision.Enabled
+	if connection.Capabilities.CanSendReasoningBack() && !scoreOff {
 		if !connection.Reasoning.Preserve {
 			values["reasoning.preserve"], sources["reasoning.preserve"] = true, "shipped default"
 		}
@@ -745,12 +750,12 @@ func (s *Server) recommendConnection(w http.ResponseWriter, r *http.Request, id 
 	}
 	// item 356: the measured runs at once is recommended where it differs from what he typed
 	if connection.Measurement != nil && connection.Measurement.RunsAtOnce > 0 && connection.MaxConcurrent > 0 && connection.MaxConcurrent != connection.Measurement.RunsAtOnce {
-		values["max_concurrent"], sources["max_concurrent"] = connection.Measurement.RunsAtOnce, "Eval"
+		values["max_concurrent"], sources["max_concurrent"] = connection.Measurement.RunsAtOnce, "local model score"
 	}
 	if window > 0 {
-		if ceiling, source := connections.UsableContextCeiling(connection.Capabilities); ceiling > 0 && source == "Eval size limit" {
+		if ceiling, source := connections.UsableContextCeiling(connection.Capabilities); ceiling > 0 && source == "local model score" {
 			window = ceiling
-			sources["context.n_ctx"] = "Eval"
+			sources["context.n_ctx"] = "local model score"
 		} else {
 			sources["context.n_ctx"] = "server"
 		}
@@ -1018,9 +1023,9 @@ func preserveAgentOwners(current, next []config.Agent) error {
 }
 
 func clearLegacyLearnedLimits(caps *config.Capabilities) {
-	evalEvidence := connections.HasFindingPrefix(caps.Findings, "usable ceiling:")
+	scoreEvidence := connections.HasFindingPrefix(caps.Findings, "usable ceiling:")
 	caps.ObservedMessageLimit = 0
-	if evalEvidence {
+	if scoreEvidence {
 		return
 	}
 	caps.ObservedByteLimit = 0

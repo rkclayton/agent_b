@@ -134,6 +134,19 @@ test("Go is looked for in the order a person would expect", () => {
   assert.ok(goMinimum(repoRoot), "go.mod must say which Go the suite may use");
 });
 
+test("the runner imports every helper it calls", () => {
+  // A trial only reaches the seed copy at the end of a build and an install, so a helper
+  // used without being imported can pass every model-free check and still stop a real run.
+  const helpers = fs.readFileSync(path.join(suiteRoot, "support.mjs"), "utf8")
+    .split(/\r?\n/).filter((line) => line.startsWith("export function")).map((line) => line.match(/export function (\w+)/)[1]);
+  assert.ok(helpers.length >= 6, "the helper list is read from support.mjs, not typed here");
+  for (const file of ["run-suite.mjs", "verify-fixtures.mjs", "compare.mjs"]) {
+    const source = fs.readFileSync(path.join(suiteRoot, file), "utf8");
+    const missing = helpers.filter((name) => new RegExp(`\\b${name}\\(`).test(source) && !new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from "\./support\.mjs"`).test(source));
+    assert.deepEqual(missing, [], `${file} calls ${missing.join(", ")} without importing it from support.mjs`);
+  }
+});
+
 test("the build under test is pinned by what the tree says", () => {
   const tree = treeTag(repoRoot);
   assert.ok(/^(v\d+\.\d+\.\d+|commit:.+)$/.test(tree.tag), `unexpected tag shape: ${tree.tag}`);

@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { extractRun, readJSONL, selectRun } from "../jsonl-extract.mjs";
-import { connectionNames, findConnection, goExecutable, treeTag } from "./support.mjs";
+import { connectionNames, findConnection, goExecutable, taskSeed, treeTag, writeHiddenTests } from "./support.mjs";
 import { runConfig } from "./run-config.mjs";
 
 const suiteRoot = path.dirname(fileURLToPath(import.meta.url));

@@ -1,7 +1,9 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -42,6 +44,41 @@ func TestWindowAttachEndpointTriggersOneRateLimitedCheck(t *testing.T) {
 	}
 	if requests.Load() != 1 {
 		t.Fatalf("attach checks=%d, want 1", requests.Load())
+	}
+}
+
+// The Linux update matrix (order "A LINUX INSTALL UPDATES ITSELF") showed the
+// update path reporting only a count: a failed check or install logged
+// reason=unknown class=internal while the receipts said signature, access or
+// settings. These assert the fixed words now travel instead, and that nothing
+// else does.
+func TestUpdateFailureReportsStepAndFixedClass(t *testing.T) {
+	s := &Server{bus: events.NewBus()}
+	ch := s.bus.Listen(t.Context(), "update-failure")
+	for _, tc := range []struct {
+		step       string
+		err        error
+		reason     string
+		wire       string
+	}{
+		{"check", errors.New("release manifest signature is invalid"), "signature", "denied"},
+		{"install", &updater.InstallFailure{Class: "access", Message: "The running executable belongs to a different account."}, "access", "denied"},
+		{"install", errors.New("The system could not install the desktop package."), "settings", "invalid_args"},
+		{"check", context.DeadlineExceeded, "timeout", "timeout"},
+	} {
+		message := s.updateOperationFailure(tc.step, tc.err)
+		select {
+		case e := <-ch:
+			data := e.Data.(map[string]any)
+			if e.Type != events.Error || data["where"] != "request" || data["class"] != tc.wire || len(data) != 2 {
+				t.Fatal(tc.step, e.Type, data)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("missing failure event for", tc.step)
+		}
+		if message == "" {
+			t.Fatal("no sentence for", tc.step)
+		}
 	}
 }
 

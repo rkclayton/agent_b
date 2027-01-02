@@ -2,11 +2,51 @@ package web
 
 import (
 	"context"
+	"harness/internal/failure"
 	"harness/internal/updater"
 	"log"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 )
+
+// updateReceiptClasses is the fixed list the install.result receipts admit
+// (docs/TELEMETRY.md). The update path reports with these words, never a count or
+// the bare unknown.
+const updateReceiptClasses = "access locked disk_full network timeout signature port_busy settings process_exit other"
+
+// updateErrorWireClass narrows a receipt class to the vocabulary an error event
+// carries. Fixed mapping, nothing else travels.
+func updateErrorWireClass(class string) string {
+	switch class {
+	case "access", "signature":
+		return "denied"
+	case "locked", "disk_full", "port_busy":
+		return "unavailable"
+	case "network":
+		return "network"
+	case "timeout":
+		return "timeout"
+	case "settings":
+		return "invalid_args"
+	case "process_exit":
+		return "exit_nonzero"
+	}
+	return "internal"
+}
+
+// updateOperationFailure records an update failure with the step and the fixed
+// class from the receipt list instead of only a count, and returns the same
+// sentence every other operation failure returns to the control.
+func (s *Server) updateOperationFailure(step string, err error) string {
+	class := updater.FailureClass(err.Error())
+	if !slices.Contains(strings.Fields(updateReceiptClasses), class) {
+		class = "other"
+	}
+	s.recordCause("request", "Update", step, class, updateErrorWireClass(class), err)
+	return failure.Lookup(failure.Code(err)).Message("Update ("+step+")", err)
+}
 
 func (s *Server) updateEndpoint(w http.ResponseWriter, r *http.Request) {
 	if s.updater == nil {
@@ -37,7 +77,7 @@ func (s *Server) updateEndpoint(w http.ResponseWriter, r *http.Request) {
 		switch body.Action {
 		case "check":
 			if err := s.updater.CheckNow(ctx); err != nil {
-				writeError(w, http.StatusBadGateway, s.operationFailure("request", "Update", "check", err), "update")
+				writeError(w, http.StatusBadGateway, s.updateOperationFailure("check", err), "update")
 				return
 			}
 			writeJSON(w, http.StatusOK, s.updater.State())
@@ -67,7 +107,7 @@ func (s *Server) updateEndpoint(w http.ResponseWriter, r *http.Request) {
 			}
 			path, err := s.updater.Install(ctx, body.SessionID)
 			if err != nil {
-				writeError(w, http.StatusBadGateway, s.operationFailure("request", "Update", "install", err), "update")
+				writeError(w, http.StatusBadGateway, s.updateOperationFailure("install", err), "update")
 				return
 			}
 			writeJSON(w, http.StatusAccepted, map[string]any{"started": true, "path": path, "update": s.updater.State()})

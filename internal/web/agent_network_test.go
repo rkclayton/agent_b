@@ -354,20 +354,24 @@ func TestTheNetworkNeedsTheSwitchAndThePlan3cj(t *testing.T) {
 	}
 }
 
-// The list at its bound: 200 entries with full skill texts, one more written and the list read.
+// Fill each history. One more job must evict just the oldest job and
+// preserve all 200 full skill texts.
 func TestTheListAtItsBound3cj(t *testing.T) {
 	dir, body := t.TempDir(), strings.Repeat("a line of a skill\n", 2000)
 	var journal agentNetworkLog
 	for range agentNetworkEntries {
 		journal.add(dir, agentNetworkEntry{Kind: "skill", AgentID: "alpha", Before: body, After: body})
 	}
+	for range agentNetworkEntries {
+		journal.add(dir, agentNetworkEntry{Kind: "job", AgentID: "earlier"})
+	}
 	start := time.Now()
 	journal.add(dir, agentNetworkEntry{Kind: "job", AgentID: "beta"})
 	added := time.Since(start)
 	start = time.Now()
 	entries, unseen := journal.shown(dir)
-	if len(journal.names(dir)) != agentNetworkEntries || len(entries) != agentNetworkShown || unseen["alpha"] != agentNetworkEntries-1 || entries[0].AgentID != "beta" {
+	if len(journal.names(dir)) != 2*agentNetworkEntries || len(entries) != agentNetworkShown || unseen["alpha"] != agentNetworkEntries || unseen["earlier"] != agentNetworkEntries-1 || entries[0].AgentID != "beta" {
 		t.Fatalf("%d kept, %d shown, unseen %v", len(journal.names(dir)), len(entries), unseen)
 	}
-	t.Logf("at %d entries: add %v, list %v", agentNetworkEntries, added, time.Since(start))
+	t.Logf("at %d entries: add %v, list %v", 2*agentNetworkEntries, added, time.Since(start))
 }

@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,7 +30,7 @@ const (
 	agentJobTimer       = 5 * time.Minute
 	agentMailWaiting    = 8   // messages held for one running chat
 	agentNetworkChats   = 512 // conversations remembered
-	agentNetworkEntries = 200 // kept in "Ran without your answer"
+	agentNetworkEntries = 200 // per kind, so jobs cannot age out Undo
 	agentNetworkShown   = 20
 )
 
@@ -539,7 +540,9 @@ func (s *Server) agentNetworkEndpoint(w http.ResponseWriter, r *http.Request) {
 	}
 	answer := map[string]any{"pro": s.agentNet.pro != nil && s.agentNet.pro(), "signed_in": signedIn, "on": s.AgentNetworkOn(), "entries": []agentNetworkEntry{}, "unseen": map[string]int{}}
 	if s.AgentNetworkOn() {
-		limit := agentNetworkShown
+		// The badge only needs counts. Opening Settings must reach every
+		// surviving Undo, even after a full day's worth of newer jobs.
+		limit := 2 * agentNetworkEntries
 		if r.URL.Query().Has("badge") {
 			limit = 0 // the page asks after every run; the count reads no entry
 		}
@@ -573,8 +576,10 @@ type agentNetworkEntry struct {
 // agentNetworkLog keeps each entry in a file of its own, so adding one writes one, however
 // many are kept. The file names sort by time.
 type agentNetworkLog struct {
-	mu   sync.Mutex
-	last int64
+	mu           sync.Mutex
+	last         int64
+	dir          string
+	jobs, skills []string
 }
 
 func (l *agentNetworkLog) names(dir string) []string {
@@ -599,26 +604,69 @@ func (l *agentNetworkLog) skillAuthors(dir, agentID string) []agentNetworkEntry 
 	return authored
 }
 
+// Rebuild the two retention queues once on opening a profile. Existing
+// entries retain their IDs, paths, seen markers and Undo references.
+func (l *agentNetworkLog) open(dir string) {
+	if l.dir == dir && dir != "" {
+		return
+	}
+	l.dir, l.jobs, l.skills = "", nil, nil
+	for _, path := range l.names(dir) {
+		id := strings.TrimSuffix(filepath.Base(path), ".entry.json")
+		entry, err := l.read(dir, id)
+		if err != nil {
+			log.Printf("agent network: step=index class=%T", err)
+			continue
+		}
+		queue := l.queue(entry.Kind)
+		*queue = append(*queue, path)
+		if stamp, _, ok := strings.Cut(id, "-"); ok {
+			if n, err := strconv.ParseInt(stamp, 10, 64); err == nil {
+				l.last = max(n, l.last)
+			}
+		}
+	}
+	l.dir = dir
+}
+
+func (l *agentNetworkLog) queue(kind string) *[]string {
+	if kind == "skill" {
+		return &l.skills
+	}
+	return &l.jobs
+}
+
 func (l *agentNetworkLog) add(dir string, entry agentNetworkEntry) {
 	now := time.Now().UTC()
 	l.mu.Lock()
-	l.last = max(l.last+1, now.UnixNano()) // the clock can give two entries the same instant
-	entry.ID, entry.At = fmt.Sprintf("%019d-%s", l.last, entry.AgentID), now.Format(time.RFC3339)
-	l.mu.Unlock()
-	if err := l.save(dir, entry); err != nil {
-		log.Printf("agent network: step=log class=write kind=%s", entry.Kind)
-	}
-	l.mu.Lock()
 	defer l.mu.Unlock()
-	names := l.names(dir)
-	for _, old := range names[:max(0, len(names)-agentNetworkEntries)] {
-		_ = os.Remove(old)
+	l.open(dir)
+	l.last = max(l.last+1, now.UnixNano())
+	entry.ID, entry.At = fmt.Sprintf("%019d-%s", l.last, entry.AgentID), now.Format(time.RFC3339)
+	if err := l.write(dir, entry); err != nil {
+		log.Printf("agent network: step=log class=%T kind=%s", err, entry.Kind)
+		return
+	}
+	queue := l.queue(entry.Kind)
+	*queue = append(*queue, filepath.Join(dir, entry.ID+".entry.json"))
+	for len(*queue) > agentNetworkEntries {
+		if err := os.Remove((*queue)[0]); err != nil && !os.IsNotExist(err) {
+			log.Printf("agent network: step=expire class=%T", err)
+			l.dir = ""
+			return
+		}
+		(*queue)[0] = ""
+		*queue = (*queue)[1:]
 	}
 }
 
 func (l *agentNetworkLog) save(dir string, entry agentNetworkEntry) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.write(dir, entry)
+}
+
+func (l *agentNetworkLog) write(dir string, entry agentNetworkEntry) error {
 	raw, err := json.Marshal(entry)
 	if err == nil {
 		if err = os.MkdirAll(dir, 0o700); err == nil {

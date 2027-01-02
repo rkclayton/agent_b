@@ -97,10 +97,11 @@ test("a PowerShell child of the runner gets its own module path", () => {
   // folders first, loads none of their cmdlets, and loses Get-FileHash mid-build.
   assert.match(runnerSource, /delete env\.PSModulePath/, "the runner must clear the inherited module path");
   assert.equal((runnerSource.match(/powershell\.exe/g) || []).length, 1, "one place in the runner launches PowerShell");
-  const probe = spawnSync("powershell.exe", ["-NoLogo", "-NoProfile", "-Command", "(Get-Command Get-FileHash).Source"], {
+  const probe = spawnSync(process.platform === "win32" ? "powershell.exe" : "pwsh", ["-NoLogo", "-NonInteractive", "-NoProfile", "-Command", "(Get-Command Get-FileHash -ErrorAction Stop).Source"], {
     encoding: "utf8", windowsHide: true, env: (() => { const env = { ...process.env }; delete env.PSModulePath; return env; })(),
   });
   assert.equal(probe.status, 0, `a cleared child still cannot find Get-FileHash:\n${probe.stderr}`);
+  assert.match(probe.stdout, /Microsoft\.PowerShell\.Utility/);
 });
 
 test("a copy the suite starts keeps its files in the disposable root", () => {

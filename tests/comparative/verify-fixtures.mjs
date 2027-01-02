@@ -75,7 +75,9 @@ function writeHidden(task, worktree) {
 
 assert.ok(manifest.length >= 10, `the suite must hold the ten original jobs, it holds ${manifest.length}`);
 assert.equal(new Set(manifest.map((task) => task.id)).size, manifest.length, "task ids must be unique");
-assert.ok(fs.existsSync(go), `Go executable is missing: ${go}`);
+// goExecutable may resolve through PATH without returning an absolute path.
+const probe = spawnSync(go, ["version"], { encoding: "utf8", windowsHide: true });
+assert.equal(probe.status, 0, `Go executable failed: ${go}: ${probe.error || probe.stderr}`);
 const baselineHash = treeHash(seedRoot);
 
 for (const task of manifest) {

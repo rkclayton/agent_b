@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"harness/internal/broker"
 	"harness/internal/credential"
@@ -26,7 +27,48 @@ type desktopDirectory struct {
 		Control string `json:"control_key_id"`
 		Online  bool   `json:"online"`
 	} `json:"installs"`
-	ToRemove []string `json:"to_remove"`
+	ToRemove  []string         `json:"to_remove"`
+	Networks  []desktopNetwork `json:"networks"`
+}
+
+// desktopNetwork is one of the account's networks as the account view names it.
+// An older account service sends no networks at all, which means one unnamed
+// network and nothing to ask which.
+type desktopNetwork struct {
+	Name string `json:"name"`
+	ID   string `json:"id"`
+}
+
+// desktopNetworkNameOK is the document's bound for a network name as far as this
+// install checks it before the account does: 1 to 40 characters, nothing trimmed
+// away. The account applies the full rule when the entry lands.
+func desktopNetworkNameOK(name string) bool {
+	return utf8.RuneCountInString(name) >= 1 && utf8.RuneCountInString(name) <= 40 && strings.TrimSpace(name) == name
+}
+
+// desktopNetworkNamed finds a network by name the way the account does: not
+// case-sensitively, and a name that is not there matches nothing.
+func desktopNetworkNamed(directory desktopDirectory, name string) (desktopNetwork, bool) {
+	for _, network := range directory.Networks {
+		if strings.EqualFold(network.Name, name) {
+			return network, true
+		}
+	}
+	return desktopNetwork{}, false
+}
+
+// desktopCurrentNetworkName is the name of the list this install is on, from the
+// account's own networks table; empty when the account does not name it.
+func desktopCurrentNetworkName(directory desktopDirectory, rosterID string) string {
+	if rosterID == "" {
+		return ""
+	}
+	for _, network := range directory.Networks {
+		if network.ID != "" && network.ID == rosterID {
+			return network.Name
+		}
+	}
+	return ""
 }
 
 type desktopTrustRecord struct {
@@ -144,6 +186,14 @@ func (c *BrokerClient) desktopDirectoryLocked(ctx context.Context) (desktopDirec
 	}
 	valid := func(value string) bool {
 		return len(value) == 64 && strings.Trim(value, "0123456789abcdef") == ""
+	}
+	if len(directory.Networks) > 16 {
+		return desktopDirectory{}, broker.ErrDesktopRosterEntry
+	}
+	for _, network := range directory.Networks {
+		if !desktopNetworkNameOK(network.Name) || network.ID != "" && !valid(network.ID) {
+			return desktopDirectory{}, broker.ErrDesktopRosterEntry
+		}
 	}
 	if directory.Seq < 0 || directory.Seq > broker.DesktopRosterLimit ||
 		directory.Seq == 0 && (directory.Roster != "" || directory.Head != "" || directory.Member) ||
@@ -353,7 +403,7 @@ func (c *BrokerClient) compareDesktopHeadLocked(ctx context.Context, trust *desk
 	return nil
 }
 
-func (c *BrokerClient) createDesktopRosterLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory, name string, now time.Time) error {
+func (c *BrokerClient) createDesktopRosterLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory, name string, network string, now time.Time) error {
 	if directory.Roster != "" || trust.forked {
 		return broker.ErrDesktopRosterMoved
 	}
@@ -373,7 +423,7 @@ func (c *BrokerClient) createDesktopRosterLocked(ctx context.Context, trust *des
 		name = defaultName
 	}
 	member := broker.NewDesktopMember(c.identity, trust.control, name, kind)
-	entry, err := trust.roster.Sign(c.identity, broker.DesktopEntry{Type: "create", Member: &member}, now)
+	entry, err := trust.roster.Sign(c.identity, broker.DesktopEntry{Type: "create", Member: &member, Network: network}, now)
 	if err != nil {
 		return err
 	}
@@ -385,4 +435,40 @@ func (c *BrokerClient) createDesktopRosterLocked(ctx context.Context, trust *des
 		return err
 	}
 	return c.postDesktopEntryLocked(ctx, entry, false)
+}
+
+// moveDesktopLocked leaves this install's current network keeping its account and asks to join the named
+// one. The join still needs a member of that network to admit it, as any join does.
+func (c *BrokerClient) moveDesktopLocked(ctx context.Context, trust *desktopTrust, network string, now time.Time) error {
+	own := hex.EncodeToString(c.identity.KeyID())
+	if err := c.removeDesktopMemberLocked(ctx, trust, own, true); err != nil {
+		return err
+	}
+	directory, err := c.desktopDirectoryLocked(ctx)
+	if err != nil {
+		return err
+	}
+	return c.startDesktopJoinLocked(ctx, trust, directory, now, network)
+}
+
+// startDesktopNewNetworkLocked leaves this install's current network keeping its account and starts a new
+// named network for it. The machine keeps the name the person gave it.
+func (c *BrokerClient) startDesktopNewNetworkLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory, network string, now time.Time) error {
+	own := hex.EncodeToString(c.identity.KeyID())
+	name := ""
+	if member, listed := trust.roster.Members()[own]; listed {
+		name = member.Name
+	}
+	if err := c.removeDesktopMemberLocked(ctx, trust, own, true); err != nil {
+		return err
+	}
+	fresh, err := c.desktopDirectoryLocked(ctx)
+	if err != nil {
+		return err
+	}
+	// The old list is history now: an empty local roster is what a create starts from.
+	if err := c.saveDesktopTrustLocked(trust, broker.DesktopRoster{}, false); err != nil {
+		return err
+	}
+	return c.createDesktopRosterLocked(ctx, trust, fresh, name, network, now)
 }

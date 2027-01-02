@@ -20,6 +20,7 @@ type desktopJoinAttempt struct {
 	Nonce     string    `json:"nonce"`
 	Expires   time.Time `json:"expires"`
 	Roster    string    `json:"roster,omitempty"`
+	Network   string    `json:"network,omitempty"`
 	Approver  string    `json:"approver,omitempty"`
 	Challenge string    `json:"challenge,omitempty"`
 	Revealed  bool      `json:"revealed,omitempty"`
@@ -46,9 +47,16 @@ func desktopNonce() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(nonce[:]), nil
 }
 
-func (c *BrokerClient) startDesktopJoinLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory, now time.Time) error {
-	if directory.Roster == "" || directory.Member || trust.forked {
+func (c *BrokerClient) startDesktopJoinLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory, now time.Time, network string) error {
+	// An older account service answers a non-member with Default's list id; the
+	// newer one leaves that empty and names every network instead. Either way
+	// there must be something to join, and a member is already on a network.
+	if directory.Member || trust.forked || (directory.Roster == "" && len(directory.Networks) == 0) {
 		return broker.ErrDesktopRosterMoved
+	}
+	network = strings.TrimSpace(network)
+	if _, known := desktopNetworkNamed(directory, network); network != "" && !known {
+		return errors.New("That network is not on this account.")
 	}
 	nonce, err := desktopNonce()
 	if err != nil {
@@ -65,14 +73,32 @@ func (c *BrokerClient) startDesktopJoinLocked(ctx context.Context, trust *deskto
 		InstallProof string                       `json:"install_proof"`
 		ControlProof string                       `json:"control_proof"`
 		Commit       string                       `json:"commit"`
-	}{member.Control, member.InstallProof, member.ControlProof, broker.DesktopJoinCommit(member.Install.KeyID, member.Control.KeyID, nonce)}, &answer, true)
+		Network      string                       `json:"network,omitempty"`
+	}{member.Control, member.InstallProof, member.ControlProof, broker.DesktopJoinCommit(member.Install.KeyID, member.Control.KeyID, nonce), network}, &answer, true)
 	if err != nil {
 		return err
 	}
 	if !validDesktopKeyID(answer.ID) || answer.Expires <= 0 || answer.Expires > 600 {
 		return broker.ErrDesktopRosterEntry
 	}
-	return c.saveDesktopJoinLocked(trust, desktopJoinAttempt{ID: answer.ID, Nonce: nonce, Expires: now.Add(time.Duration(answer.Expires) * time.Second)})
+	return c.saveDesktopJoinLocked(trust, desktopJoinAttempt{ID: answer.ID, Nonce: nonce, Expires: now.Add(time.Duration(answer.Expires) * time.Second), Network: network})
+}
+
+// desktopJoinRosterOK answers whether the list a join answer names is one this
+// install could be joining: the directory's own list where the account sends one,
+// and otherwise the network the join asked for, looked up in the account's
+// networks table. A Default join on an account that leaves a non-member's list
+// empty resolves the same way.
+func desktopJoinRosterOK(directory desktopDirectory, attempt desktopJoinAttempt, rosterID string) bool {
+	if directory.Roster != "" {
+		return rosterID == directory.Roster
+	}
+	name := attempt.Network
+	if name == "" {
+		name = "Default"
+	}
+	network, ok := desktopNetworkNamed(directory, name)
+	return ok && network.ID != "" && network.ID == rosterID
 }
 
 func (c *BrokerClient) readDesktopJoinLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory, now time.Time) (string, error) {
@@ -116,7 +142,7 @@ func (c *BrokerClient) readDesktopJoinLocked(ctx context.Context, trust *desktop
 		if answer.Challenge == "" {
 			return "", nil
 		}
-		if answer.Roster != directory.Roster || !validDesktopKeyID(answer.By) || !broker.ValidDesktopNonce(answer.Challenge) {
+		if !desktopJoinRosterOK(directory, attempt, answer.Roster) || !validDesktopKeyID(answer.By) || !broker.ValidDesktopNonce(answer.Challenge) {
 			return "", broker.ErrDesktopRosterEntry
 		}
 		// Preserve the exact challenge across a retry of the reveal.
@@ -137,7 +163,7 @@ func (c *BrokerClient) readDesktopJoinLocked(ctx context.Context, trust *desktop
 			return "", err
 		}
 	}
-	if attempt.Roster != directory.Roster {
+	if !desktopJoinRosterOK(directory, attempt, attempt.Roster) {
 		return "", broker.ErrDesktopRosterMoved
 	}
 	return broker.DesktopJoinNumber(attempt.Roster, attempt.Approver, hex.EncodeToString(c.identity.KeyID()),

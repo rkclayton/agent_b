@@ -31,15 +31,18 @@ type desktopView struct {
 	Route    string            `json:"route,omitempty"`
 	State    string            `json:"state"`
 	Current  string            `json:"current,omitempty"`
+	Network  string            `json:"network,omitempty"`
+	Networks []desktopNetwork  `json:"networks,omitempty"`
 	Machines []desktopMachine  `json:"machines"`
 	Joins    []desktopJoinView `json:"joins,omitempty"`
 	Joining  *desktopJoinView  `json:"joining,omitempty"`
 }
 
 type desktopAction struct {
-	Action string `json:"action"`
-	ID     string `json:"id"`
-	Name   string `json:"name"`
+	Action  string `json:"action"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Network string `json:"network"`
 }
 
 func (s *Server) desktopEndpoint(w http.ResponseWriter, r *http.Request) {
@@ -141,6 +144,8 @@ func desktopError(err error) string {
 			return "The machine list changed. Open the list again."
 		case "name_taken":
 			return "Another machine uses that name."
+		case "networks_full":
+			return "This account already holds eight networks."
 		case "pro_required":
 			return "Opening machines is part of AgentB Pro."
 		case "not_in_roster":
@@ -186,17 +191,52 @@ func (c *BrokerClient) desktopControlLocked(ctx context.Context, input desktopAc
 			return current, err
 		}
 	}
+	// Every network the account holds, and the one this install is on. An older
+	// account service sends no networks: the choice then never appears.
+	current.Networks = directory.Networks
+	if member {
+		current.Network = desktopCurrentNetworkName(directory, trust.roster.ID())
+	}
 	switch input.Action {
 	case "":
 	case "create":
 		if !c.paidPlan() {
 			return current, accountProblem{"pro_required"}
 		}
-		if err := c.createDesktopRosterLocked(ctx, trust, directory, strings.TrimSpace(input.Name), now); err != nil {
+		if err := c.createDesktopRosterLocked(ctx, trust, directory, strings.TrimSpace(input.Name), "", now); err != nil {
 			return current, err
 		}
 	case "start_join":
-		if err := c.startDesktopJoinLocked(ctx, trust, directory, now); err != nil {
+		if err := c.startDesktopJoinLocked(ctx, trust, directory, now, input.Network); err != nil {
+			return current, err
+		}
+	case "move":
+		if !member {
+			return current, accountProblem{"not_in_roster"}
+		}
+		network := strings.TrimSpace(input.Network)
+		target, ok := desktopNetworkNamed(directory, network)
+		if !ok || target.ID == "" || target.ID == trust.roster.ID() {
+			return current, errors.New("Choose another network of this account.")
+		}
+		if err := c.moveDesktopLocked(ctx, trust, network, now); err != nil {
+			return current, err
+		}
+	case "new_network":
+		if !member {
+			return current, accountProblem{"not_in_roster"}
+		}
+		if len(directory.Networks) == 0 {
+			return current, errors.New("This account service does not carry named networks.")
+		}
+		network := strings.TrimSpace(input.Network)
+		if !desktopNetworkNameOK(network) {
+			return current, errors.New("Type a network name of 1 to 40 characters.")
+		}
+		if _, taken := desktopNetworkNamed(directory, network); taken {
+			return current, errors.New("That network name is already in use.")
+		}
+		if err := c.startDesktopNewNetworkLocked(ctx, trust, directory, network, now); err != nil {
 			return current, err
 		}
 	case "cancel_join":
@@ -228,7 +268,9 @@ func (c *BrokerClient) desktopControlLocked(ctx context.Context, input desktopAc
 			// account refresh supplies its now-approved plan.
 			current.State = "off"
 		}
-		if directory.Roster == "" && c.paidPlan() {
+		// The newer account service leaves a non-member's list empty and names every
+		// network instead; only an account with no list at all is offered a create.
+		if directory.Roster == "" && len(directory.Networks) == 0 && c.paidPlan() {
 			current.State = "create"
 		}
 		if attempt := trust.joining; attempt.ID != "" && now.Before(attempt.Expires) {

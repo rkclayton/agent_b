@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { countsInVerdict, tableOf, trialPlan, verdictOf } from "./compare.mjs";
+import { historyVerdict, countsInVerdict, tableOf, trialPlan, verdictOf } from "./compare.mjs";
 
 const kinds = ["history", "history", "history", "history", "history", "history", "longread", "longread", "data", "data", "fault", "fault"];
 const tasks = [
@@ -76,6 +76,12 @@ test("both registers count as their own trials", () => {
   const planned = trialPlan({ tasks: tasks.slice(0, 1), forms: ["terse", "prose"], trials: 2, done: new Set() });
   assert.equal(planned.length, 4);
   assert.deepEqual(planned.map((one) => `${one.form}/${one.trial}`).sort(), ["prose/1", "prose/2", "terse/1", "terse/2"]);
+});
+
+test("tracked comparison history excludes local failure text", () => {
+  const error = "command failed in private-folder\nstack";
+  assert.equal(historyVerdict(error, "no verdict, " + error), "no verdict, the run stopped (see local comparison.json)");
+  assert.equal(historyVerdict("", "worse"), "worse");
 });
 
 test("the comparison leaves the prompt and the probing alone", () => {

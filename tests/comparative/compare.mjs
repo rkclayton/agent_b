@@ -132,6 +132,12 @@ function releaseCheckout(directory) {
     path.join(repoRoot, "tools", "remove-worktree.ps1"), "-Path", directory]);
 }
 
+// A child process error can include the full command, profile and working paths.
+// Keep the diagnosis in comparison.json and a single outcome in tracked history.
+export function historyVerdict(failure, verdictLine) {
+  return failure ? "no verdict, the run stopped (see local comparison.json)" : verdictLine;
+}
+
 const args = argumentsOf(process.argv.slice(2));
 const invokedDirectly = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (invokedDirectly) {
@@ -219,7 +225,7 @@ if (invokedDirectly) {
     fs.writeFileSync(history, "# What the comparison has said\n\n| date | old | new | model | passed old | passed new | verdict |\n| --- | --- | --- | --- | --- | --- | --- |\n", "utf8");
   }
   const model = results.new[0]?.model || results.old[0]?.model || "unknown";
-  fs.appendFileSync(history, `| ${new Date().toISOString().slice(0, 10)} | ${oldRef} | ${newRef} | ${model} | ${statistic.passed_old}/${statistic.trials_old} | ${statistic.passed_new}/${statistic.trials_new} | ${verdictLine} |\n`, "utf8");
+  fs.appendFileSync(history, `| ${new Date().toISOString().slice(0, 10)} | ${oldRef} | ${newRef} | ${model} | ${statistic.passed_old}/${statistic.trials_old} | ${statistic.passed_new}/${statistic.trials_new} | ${historyVerdict(failure, verdictLine)} |\n`, "utf8");
   process.exit(failure || verdictLine === "no verdict, the model or the server changed while the comparison ran" ? 1 : 0);
 }
 

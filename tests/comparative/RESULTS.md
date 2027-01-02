@@ -7,8 +7,4 @@
 
 The rows the command writes itself go below these. A verdict of "no verdict" means the run
 stopped or the model or server moved while it ran; it is not a measurement of agent_b.
-| 2027-01-02 | v1.116.0 | tree | unknown | 0/0 | 0/0 | no verdict, the run stopped: C:\Program Files\nodejs\node.exe C:\projects\agent_b-macos\tests\comparative\run-suite.mjs --task folder-header --form  --trials 3 --evidence C:\projects\agent_b-macos\.tmp\comparative\compare-2027-01-02\old --build-tree C:\projects\agent_b-macos\.tmp\comparative\worktrees\old failed: node:internal/modules/run_main:107
-    triggerUncaughtException(
-    ^
-
-AssertionError [ERR_ASSERTION]: --form |
+| 2027-01-02 | v1.116.0 | tree | unknown | 0/0 | 0/0 | no verdict, the runner rejected --form |

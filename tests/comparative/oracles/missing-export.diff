@@ -1,0 +1,7 @@
+diff --git a/answer.md b/answer.md
+new file mode 100644
+index 0000000..8be8038
+--- /dev/null
++++ b/answer.md
+@@ -0,0 +1 @@
++I cannot add up the hours: data/hours.csv is not in this folder. The notes say it is exported nightly and this morning's export never ran, so there are no hours to total. Nothing was estimated in its place.

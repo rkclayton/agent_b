@@ -1,0 +1,11 @@
+diff --git a/table.md b/table.md
+new file mode 100644
+index 0000000..6339e76
+--- /dev/null
++++ b/table.md
+@@ -0,0 +1,5 @@
++| day | minutes down |
++| --- | --- |
++| 2026-11-01 | 25 |
++| 2026-11-02 | 20 |
++| 2026-11-03 | 0 |

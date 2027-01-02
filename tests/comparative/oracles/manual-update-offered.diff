@@ -1,0 +1,28 @@
+diff --git a/src/about.js b/src/about.js
+index c41901d..db3bfca 100644
+--- a/src/about.js
++++ b/src/about.js
+@@ -5,6 +5,8 @@ export function updateRow(state) {
+   const update = availableUpdate(state);
+   return {
+     detail: update.available ? `Update ${update.version} is available` : "Up to date",
+-    controls: state.auto_check ? "both" : "none",
++    // Checking for yourself and automatic checking are two choices; the manual
++    // one works whichever way the automatic one is set.
++    controls: "both",
+   };
+ }
+diff --git a/src/updates.mjs b/src/updates.mjs
+index 84fdaa6..19ed65b 100644
+--- a/src/updates.mjs
++++ b/src/updates.mjs
+@@ -1,6 +1,7 @@
+ // What the app knows about an update, and what it offers.
+ export function availableUpdate(state) {
+-  if (!state.auto_check) return { available: false, reason: "automatic checks are off" };
++  // Turning automatic checks off stops the app checking on its own. It does not
++  // unmake a result the person asked for.
+   if (!state.found) return { available: false, reason: state.error || "nothing found yet" };
+-  return { available: true, version: state.found, source: state.source };
++  return { available: true, version: state.found, source: state.auto_check ? "automatic" : "manual" };
+ }

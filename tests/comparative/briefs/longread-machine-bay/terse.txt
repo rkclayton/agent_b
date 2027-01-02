@@ -1,0 +1,1 @@
+There is a long thread under notes/ that ends with a question. Answer it in answer.md out of what the thread actually says, not what it spent most of its time on.

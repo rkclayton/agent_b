@@ -1,0 +1,1 @@
+I removed a machine from the trusted list and the machines already connected to it still trust it. They only read the list when they connect, so a removal they were not told about never reaches them. Make a removal reach the ones already connected, in a form they accept.

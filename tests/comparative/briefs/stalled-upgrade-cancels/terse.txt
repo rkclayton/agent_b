@@ -1,0 +1,1 @@
+When the other machine never answers, the handover just sits there: stopping it leaves the call waiting forever. If I stop it, the call should come back to me instead of hanging.

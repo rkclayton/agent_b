@@ -1,0 +1,1 @@
+I had a browser window open and the offline picture the answer needed was drawn into it, on top of my page, instead of into the app's own page. Whatever else is open, an offline picture has to be made in its own page and returned from that page; a browser window that happens to be lying around must not be touched at all.

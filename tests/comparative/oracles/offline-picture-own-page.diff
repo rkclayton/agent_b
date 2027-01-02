@@ -1,0 +1,16 @@
+diff --git a/src/render.mjs b/src/render.mjs
+index ca8ea69..85662ce 100644
+--- a/src/render.mjs
++++ b/src/render.mjs
+@@ -1,7 +1,9 @@
+ // Draws an offline picture for an answer.
+ export function drawOffline(spec, pages) {
+-  const page = pages.browser || pages.own;
++  // Our own page, always. A browser window is someone else's window: it can be
++  // the person's, and an offline picture must never be drawn in it.
++  const page = pages.own;
+   page.open("about:blank");
+   page.draw(spec);
+-  return { picture: page.picture(page.pages - 1), opened: pages.browser ? "browser" : "own" };
++  return { picture: page.picture(page.pages - 1), opened: "own" };
+ }

@@ -1,0 +1,39 @@
+diff --git a/src/link.mjs b/src/link.mjs
+index 4394636..626d09b 100644
+--- a/src/link.mjs
++++ b/src/link.mjs
+@@ -1,4 +1,6 @@
+ // Sending to the machines already connected.
++import { createHmac } from "node:crypto";
++
+ export function publish(peers, message) {
+   const open = (peers || []).filter((peer) => peer.open);
+   for (const peer of open) peer.inbox.push(message);
+@@ -6,6 +8,7 @@ export function publish(peers, message) {
+ }
+ 
+ export function publishSigned(peers, message, key) {
+-  // Unsigned for now: whoever calls this decides what to sign.
+-  return publish(peers, message);
++  // A machine accepts a removal only if it is signed; an unsigned one is dropped.
++  const signed = { ...message, proof: createHmac("sha256", key).update(JSON.stringify(message)).digest("hex") };
++  return publish(peers, signed);
+ }
+diff --git a/src/trust.mjs b/src/trust.mjs
+index 694dcd9..b17bd59 100644
+--- a/src/trust.mjs
++++ b/src/trust.mjs
+@@ -1,7 +1,12 @@
+ // The list of machines this one trusts, and what removing one does.
+-export function removeMachine(store, id) {
++import { publishSigned } from "./link.mjs";
++
++export function removeMachine(store, id, { key, peers } = {}) {
+   const kept = store.machines.filter((machine) => machine.id !== id);
+   if (kept.length === store.machines.length) return { removed: false, machines: kept };
+   store.machines = kept;
++  // Peers already connected never read the list again, so a removal that is only
++  // written down is a removal they never hear about.
++  publishSigned(peers || [], { type: "machine_removed", id }, key);
+   return { removed: true, machines: kept };
+ }

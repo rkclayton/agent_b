@@ -1,0 +1,1 @@
+I turned automatic checking off and now the update I found by checking myself has vanished from the page, along with the buttons. My own check should still count and the controls should still work.

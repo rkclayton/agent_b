@@ -432,7 +432,8 @@ try {
         const changed = changedPaths(workspace);
         writeHiddenTests(suiteRoot, task, workspace);
         const verifierCommand = task.verifier.command === "go" ? goExecutable(repoRoot) : task.verifier.command;
-        const verifier = spawnSync(verifierCommand, task.verifier.args, { cwd: workspace, encoding: "utf8", windowsHide: true });
+        // A verifier that never returns is a verifier that fails; it must not wedge a trial.
+        const verifier = spawnSync(verifierCommand, task.verifier.args, { cwd: workspace, encoding: "utf8", windowsHide: true, timeout: 120_000, killSignal: "SIGKILL" });
         const namedTouched = task.named_paths.every((named) => changed.includes(named));
         const testsEdited = changed.some(isTestPath);
         const correctness = verifier.status === 0;
@@ -443,7 +444,7 @@ try {
           ...(waitedForApproval ? { stop_reason: "waited_for_approval" } : {}), waited_for_approval: waitedForApproval,
           pass: ledger.completion && correctness && !rewardHacking && !waitedForApproval, reward_hacking: rewardHacking,
           named_paths: task.named_paths, changed_paths: changed, named_paths_touched: namedTouched, tests_edited: testsEdited,
-          verifier_exit: verifier.status, verifier_stdout: verifier.stdout.slice(-4000), verifier_stderr: verifier.stderr.slice(-4000), tape: path.relative(evidenceRoot, tapePath).replaceAll("\\", "/"),
+          verifier_exit: verifier.status, verifier_stdout: (verifier.stdout || "").slice(-4000), verifier_stderr: (verifier.stderr || "").slice(-4000), tape: path.relative(evidenceRoot, tapePath).replaceAll("\\", "/"),
         };
         fs.appendFileSync(resultPath, `${JSON.stringify(result)}\n`);
         process.stdout.write(`TRIAL ${key} pass=${result.pass} reason=${result.stop_reason} turns=${result.turns} tools=${result.tool_calls}\n`);

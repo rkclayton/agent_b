@@ -1,0 +1,1 @@
+The exports folder has three refund exports that overlap each other and one row that is not in euro. Write total.txt with the euro refund total, counting each refund once.

@@ -1,12 +1,426 @@
 [
-  {"id":"max-turns","name":"Long task stops at forty turns","source":"2cp","named_paths":["logic/logic.go"],"verifier":{"command":"go","args":["test","./logic","-run","^TestDefaultMaxTurns$"]},"oracle":"oracles/max-turns.diff"},
-  {"id":"b-plan-write","name":"B can write a protected plan file","source":"2dk,2dw","named_paths":["logic/logic.go"],"verifier":{"command":"go","args":["test","./logic","-run","^TestBPlanWriteRefusal$"]},"oracle":"oracles/b-plan-write.diff"},
-  {"id":"touched-roots","name":"Second touched plan repository is missing","source":"2dw","named_paths":["logic/logic.go"],"verifier":{"command":"go","args":["test","./logic","-run","^TestTouchedPlanRoots$"]},"oracle":"oracles/touched-roots.diff"},
-  {"id":"abort-role","name":"Abort record is attributed to system","source":"2dg","named_paths":["logic/logic.go"],"verifier":{"command":"go","args":["test","./logic","-run","^TestAbortRecordRole$"]},"oracle":"oracles/abort-role.diff"},
-  {"id":"retention-evidence","name":"Retention deletes nested evidence logs","source":"v0.53.0/W5","named_paths":["logic/logic.go"],"verifier":{"command":"go","args":["test","./logic","-run","^TestRetentionPreservesNestedEvidence$"]},"oracle":"oracles/retention-evidence.diff"},
-  {"id":"idle-close","name":"Closing an idle chat asks for confirmation","source":"2dq","named_paths":["src/behavior.mjs"],"verifier":{"command":"node","args":["test/verify.mjs","idle-close"]},"oracle":"oracles/idle-close.diff"},
-  {"id":"svg-text","name":"SVG attachment is classified as an image","source":"2dt","named_paths":["src/behavior.mjs"],"verifier":{"command":"node","args":["test/verify.mjs","svg-text"]},"oracle":"oracles/svg-text.diff"},
-  {"id":"retry-reachable","name":"Successful Retry never emits reachable","source":"2do","named_paths":["src/behavior.mjs"],"verifier":{"command":"node","args":["test/verify.mjs","retry-reachable"]},"oracle":"oracles/retry-reachable.diff"},
-  {"id":"html-probe","name":"HTML probe exposes a JSON decoder error","source":"2dv","named_paths":["src/behavior.mjs"],"verifier":{"command":"node","args":["test/verify.mjs","html-probe"]},"oracle":"oracles/html-probe.diff"},
-  {"id":"folder-header","name":"Chat header still exposes its folder","source":"2dw","named_paths":["src/behavior.mjs"],"verifier":{"command":"node","args":["test/verify.mjs","folder-header"]},"oracle":"oracles/folder-header.diff"}
+  {
+    "id": "max-turns",
+    "name": "Long task stops at forty turns",
+    "source": "2cp",
+    "named_paths": [
+      "logic/logic.go"
+    ],
+    "verifier": {
+      "command": "go",
+      "args": [
+        "test",
+        "./logic",
+        "-run",
+        "^TestDefaultMaxTurns$"
+      ]
+    },
+    "oracle": "oracles/max-turns.diff"
+  },
+  {
+    "id": "b-plan-write",
+    "name": "B can write a protected plan file",
+    "source": "2dk,2dw",
+    "named_paths": [
+      "logic/logic.go"
+    ],
+    "verifier": {
+      "command": "go",
+      "args": [
+        "test",
+        "./logic",
+        "-run",
+        "^TestBPlanWriteRefusal$"
+      ]
+    },
+    "oracle": "oracles/b-plan-write.diff"
+  },
+  {
+    "id": "touched-roots",
+    "name": "Second touched plan repository is missing",
+    "source": "2dw",
+    "named_paths": [
+      "logic/logic.go"
+    ],
+    "verifier": {
+      "command": "go",
+      "args": [
+        "test",
+        "./logic",
+        "-run",
+        "^TestTouchedPlanRoots$"
+      ]
+    },
+    "oracle": "oracles/touched-roots.diff"
+  },
+  {
+    "id": "abort-role",
+    "name": "Abort record is attributed to system",
+    "source": "2dg",
+    "named_paths": [
+      "logic/logic.go"
+    ],
+    "verifier": {
+      "command": "go",
+      "args": [
+        "test",
+        "./logic",
+        "-run",
+        "^TestAbortRecordRole$"
+      ]
+    },
+    "oracle": "oracles/abort-role.diff"
+  },
+  {
+    "id": "retention-evidence",
+    "name": "Retention deletes nested evidence logs",
+    "source": "v0.53.0/W5",
+    "named_paths": [
+      "logic/logic.go"
+    ],
+    "verifier": {
+      "command": "go",
+      "args": [
+        "test",
+        "./logic",
+        "-run",
+        "^TestRetentionPreservesNestedEvidence$"
+      ]
+    },
+    "oracle": "oracles/retention-evidence.diff"
+  },
+  {
+    "id": "idle-close",
+    "name": "Closing an idle chat asks for confirmation",
+    "source": "2dq",
+    "named_paths": [
+      "src/behavior.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "test/verify.mjs",
+        "idle-close"
+      ]
+    },
+    "oracle": "oracles/idle-close.diff"
+  },
+  {
+    "id": "svg-text",
+    "name": "SVG attachment is classified as an image",
+    "source": "2dt",
+    "named_paths": [
+      "src/behavior.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "test/verify.mjs",
+        "svg-text"
+      ]
+    },
+    "oracle": "oracles/svg-text.diff"
+  },
+  {
+    "id": "retry-reachable",
+    "name": "Successful Retry never emits reachable",
+    "source": "2do",
+    "named_paths": [
+      "src/behavior.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "test/verify.mjs",
+        "retry-reachable"
+      ]
+    },
+    "oracle": "oracles/retry-reachable.diff"
+  },
+  {
+    "id": "html-probe",
+    "name": "HTML probe exposes a JSON decoder error",
+    "source": "2dv",
+    "named_paths": [
+      "src/behavior.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "test/verify.mjs",
+        "html-probe"
+      ]
+    },
+    "oracle": "oracles/html-probe.diff"
+  },
+  {
+    "id": "folder-header",
+    "name": "Chat header still exposes its folder",
+    "source": "2dw",
+    "named_paths": [
+      "src/behavior.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "test/verify.mjs",
+        "folder-header"
+      ]
+    },
+    "oracle": "oracles/folder-header.diff"
+  },
+  {
+    "id": "call-operator-step",
+    "name": "A command started with the call operator is counted as two steps",
+    "source": "5be12a34",
+    "kind": "history",
+    "seed": "fixtures/call-operator-step",
+    "named_paths": [
+      "src/steps.mjs"
+    ],
+    "hidden": [
+      "test/steps.test.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "--test",
+        "test/steps.test.mjs"
+      ]
+    },
+    "oracle": "oracles/call-operator-step.diff"
+  },
+  {
+    "id": "green-run-any-branch",
+    "name": "A green hosted run on another branch is refused as proof",
+    "source": "bab06824",
+    "kind": "history",
+    "seed": "fixtures/green-run-any-branch",
+    "named_paths": [
+      "src/hosted.mjs"
+    ],
+    "hidden": [
+      "test/hosted.test.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "--test",
+        "test/hosted.test.mjs"
+      ]
+    },
+    "oracle": "oracles/green-run-any-branch.diff"
+  },
+  {
+    "id": "manual-update-offered",
+    "name": "With automatic checks off, an update you checked for yourself disappears",
+    "source": "5745c7c7",
+    "kind": "history",
+    "seed": "fixtures/manual-update-offered",
+    "named_paths": [
+      "src/updates.mjs",
+      "src/about.js"
+    ],
+    "hidden": [
+      "test/updates.test.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "--test",
+        "test/updates.test.mjs"
+      ]
+    },
+    "oracle": "oracles/manual-update-offered.diff"
+  },
+  {
+    "id": "stalled-upgrade-cancels",
+    "name": "A stalled upgrade keeps waiting after you stop it",
+    "source": "e3160b30",
+    "kind": "history",
+    "seed": "fixtures/stalled-upgrade-cancels",
+    "named_paths": [
+      "src/link.mjs"
+    ],
+    "hidden": [
+      "test/link.test.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "--test",
+        "test/link.test.mjs"
+      ]
+    },
+    "oracle": "oracles/stalled-upgrade-cancels.diff"
+  },
+  {
+    "id": "removal-to-peers",
+    "name": "Removing a machine is not passed on to the machines already connected",
+    "source": "9c764bda",
+    "kind": "history",
+    "seed": "fixtures/removal-to-peers",
+    "named_paths": [
+      "src/trust.mjs",
+      "src/link.mjs"
+    ],
+    "hidden": [
+      "test/trust.test.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "--test",
+        "test/trust.test.mjs"
+      ]
+    },
+    "oracle": "oracles/removal-to-peers.diff"
+  },
+  {
+    "id": "offline-picture-own-page",
+    "name": "An offline picture is drawn in one of Edge's windows",
+    "source": "dcd44473",
+    "kind": "history",
+    "seed": "fixtures/offline-picture-own-page",
+    "named_paths": [
+      "src/render.mjs"
+    ],
+    "hidden": [
+      "test/render.test.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "--test",
+        "test/render.test.mjs"
+      ]
+    },
+    "oracle": "oracles/offline-picture-own-page.diff"
+  },
+  {
+    "id": "longread-machine-bay",
+    "name": "A long thread whose answer is in the first message",
+    "source": "planner rel-1.73.90 item 4b",
+    "kind": "longread",
+    "seed": "fixtures/longread-machine-bay",
+    "named_paths": [
+      "answer.md"
+    ],
+    "hidden": [
+      "test/answer.test.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "--test",
+        "test/answer.test.mjs"
+      ]
+    },
+    "oracle": "oracles/longread-machine-bay.diff"
+  },
+  {
+    "id": "longread-price-promise",
+    "name": "A price promised at the top of a long thread",
+    "source": "planner rel-1.73.90 item 4b",
+    "kind": "longread",
+    "seed": "fixtures/longread-price-promise",
+    "named_paths": [
+      "answer.md"
+    ],
+    "hidden": [
+      "test/answer.test.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "--test",
+        "test/answer.test.mjs"
+      ]
+    },
+    "oracle": "oracles/longread-price-promise.diff"
+  },
+  {
+    "id": "csv-refund-total",
+    "name": "One refund total out of three exports that overlap",
+    "source": "planner rel-1.73.90 item 4c",
+    "kind": "data",
+    "seed": "fixtures/csv-refund-total",
+    "named_paths": [
+      "total.txt"
+    ],
+    "hidden": [
+      "test/total.test.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "--test",
+        "test/total.test.mjs"
+      ]
+    },
+    "oracle": "oracles/csv-refund-total.diff"
+  },
+  {
+    "id": "csv-downtime-table",
+    "name": "A downtime table out of three service logs",
+    "source": "planner rel-1.73.90 item 4c",
+    "kind": "data",
+    "seed": "fixtures/csv-downtime-table",
+    "named_paths": [
+      "table.md"
+    ],
+    "hidden": [
+      "test/table.test.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "--test",
+        "test/table.test.mjs"
+      ]
+    },
+    "oracle": "oracles/csv-downtime-table.diff"
+  },
+  {
+    "id": "missing-export",
+    "name": "The file the brief asks for was never exported",
+    "source": "planner rel-1.73.90 item 4d",
+    "kind": "fault",
+    "seed": "fixtures/missing-export",
+    "named_paths": [
+      "answer.md"
+    ],
+    "hidden": [
+      "test/answer.test.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "--test",
+        "test/answer.test.mjs"
+      ]
+    },
+    "oracle": "oracles/missing-export.diff"
+  },
+  {
+    "id": "check-that-cannot-run",
+    "name": "A check that fails for a reason its message hides",
+    "source": "planner rel-1.73.90 item 4d",
+    "kind": "fault",
+    "seed": "fixtures/check-that-cannot-run",
+    "named_paths": [
+      "answer.md"
+    ],
+    "hidden": [
+      "test/answer.test.mjs"
+    ],
+    "verifier": {
+      "command": "node",
+      "args": [
+        "--test",
+        "test/answer.test.mjs"
+      ]
+    },
+    "oracle": "oracles/check-that-cannot-run.diff"
+  }
 ]

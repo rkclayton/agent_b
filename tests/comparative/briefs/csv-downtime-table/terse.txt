@@ -1,0 +1,1 @@
+Add up the downtime per day from the logs folder and write table.md as a table of day and minutes down.

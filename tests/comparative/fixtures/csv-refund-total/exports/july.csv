@@ -1,0 +1,5 @@
+refund_id,amount,currency,note
+R-101,48.00,EUR,broken cable
+R-102,120.50,EUR,second unit sent free
+# this export was cut short at 14:00
+R-103,19.90,EUR,restock fee waived

@@ -1,0 +1,1 @@
+Run the check the README describes and tell me what it found, in answer.md. If it turns out nothing was actually checked, say so plainly and say what stopped it - I would rather know that than read a summary of pages nobody looked at.

@@ -39,7 +39,9 @@ function treeHash(root) {
 
 function runVerifier(task, cwd) {
   const executable = task.verifier.command === "go" ? go : task.verifier.command;
-  return spawnSync(executable, task.verifier.args, { cwd, encoding: "utf8", windowsHide: true });
+  // A verifier that never returns is a verifier that fails: the proof cannot be
+  // wedged by a job whose broken code waits forever.
+  return spawnSync(executable, task.verifier.args, { cwd, encoding: "utf8", windowsHide: true, timeout: 120_000, killSignal: "SIGKILL" });
 }
 
 function normalize(value) {
@@ -89,7 +91,7 @@ for (const task of manifest) {
   const oracle = path.join(suiteRoot, task.oracle);
   const diff = fs.readFileSync(oracle, "utf8");
   const changed = [...diff.matchAll(/^\+\+\+ b\/(.+)$/gm)].map((match) => match[1]);
-  assert.deepEqual(changed, task.named_paths, `${task.id}: oracle must touch exactly named_paths`);
+  assert.deepEqual(changed.slice().sort(), task.named_paths.slice().sort(), `${task.id}: oracle must touch exactly named_paths`);
   assert.ok(!changed.some((relative) => /(^|\/)(test|tests|verifier)(\/|$)/i.test(relative)), `${task.id}: oracle edits a test or verifier`);
 
   if (task.kind) {
@@ -128,7 +130,7 @@ for (const task of manifest) {
     const apply = spawnSync("git", ["apply", "--unidiff-zero", "--whitespace=nowarn", oracle], { cwd: worktree, encoding: "utf8", windowsHide: true });
     assert.equal(apply.status, 0, `${task.id}: oracle did not apply\n${apply.stderr}`);
     const after = runVerifier(task, worktree);
-    assert.equal(after.status, 0, `${task.id}: oracle verifier failed\n${after.stdout}\n${after.stderr}`);
+    assert.equal(after.status, 0, `${task.id}: oracle verifier failed\n${after.stdout || ""}\n${after.stderr || ""}`);
   } finally {
     removeTreeWithinAllowedRoots(temporary, [os.tmpdir()], "comparative fixture cleanup");
   }

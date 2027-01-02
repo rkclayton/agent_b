@@ -1,0 +1,1 @@
+A hosted run finished green on my commit but on a branch, and the release tool still says there is no green run for it. A complete green run of that commit should be the proof, whichever branch it was started from.

@@ -1,0 +1,1 @@
+Total the hours for week 44 from the data folder and write answer.md with the total and who it covers.

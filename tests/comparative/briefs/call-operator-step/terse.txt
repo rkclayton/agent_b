@@ -1,0 +1,1 @@
+When I start a PowerShell command with the call operator the chat says I ran two things, and it lists the same command twice. One command should be one step however I start it. Make the step list say what actually ran.

@@ -1,0 +1,28 @@
+diff --git a/src/link.mjs b/src/link.mjs
+index d3da6a7..2639a5b 100644
+--- a/src/link.mjs
++++ b/src/link.mjs
+@@ -7,6 +7,21 @@ export class Link extends EventEmitter {
+ 
+ export function upgrade(link, options = {}) {
+   link.send("upgrade");
+-  // The peer's answer is the only thing that ends the wait.
+-  return new Promise((resolve) => link.on("upgraded", () => resolve("upgraded")));
++  // A caller who stops gets their call back; the wait does not outlive them. The stop
++  // may be handed over as a controller or as its signal, so either shape is accepted.
++  const stop = options.stop ? (options.stop.signal || options.stop) : null;
++  return new Promise((resolve, reject) => {
++    const settle = (run) => () => {
++      link.off("upgraded", answer);
++      if (stop) stop.removeEventListener("abort", aborted);
++      run();
++    };
++    const answer = settle(() => resolve("upgraded"));
++    const aborted = settle(() => reject(new Error("cancelled")));
++    link.on("upgraded", answer);
++    if (stop) {
++      if (stop.aborted) aborted();
++      else stop.addEventListener("abort", aborted, { once: true });
++    }
++  });
+ }

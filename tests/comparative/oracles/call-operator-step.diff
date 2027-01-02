@@ -1,0 +1,16 @@
+diff --git a/src/steps.mjs b/src/steps.mjs
+index db42c89..91d071c 100644
+--- a/src/steps.mjs
++++ b/src/steps.mjs
+@@ -22,8 +22,9 @@ export function countSteps(line) {
+   for (const part of splitCommands(line)) {
+     const tokens = tokenize(part.trim());
+     if (!tokens.length) continue;
+-    // The call operator leads a command, so it is counted as a step of its own.
+-    if (tokens[0] === "&") steps += 1;
++    // The call operator starts a command; it is not a step of its own.
++    if (tokens[0] === "&") tokens.shift();
++    if (!tokens.length) continue;
+     steps += 1;
+   }
+   return steps;

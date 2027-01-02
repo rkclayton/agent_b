@@ -1,0 +1,3 @@
+refund_id;amount;currency;note
+R-106,24.00,EUR;returned twice, once on the card
+R-107,0.00,EUR;goodwill only, nothing moved

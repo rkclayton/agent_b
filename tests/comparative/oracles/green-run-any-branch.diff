@@ -1,0 +1,14 @@
+diff --git a/src/hosted.mjs b/src/hosted.mjs
+index 05385e0..3b7631f 100644
+--- a/src/hosted.mjs
++++ b/src/hosted.mjs
+@@ -1,7 +1,8 @@
+ // Decides whether a hosted run proves a commit is green.
+ export function acceptedRun(runs, commit) {
++  // A complete green run on the commit is the proof. Which branch it was started
++  // from says nothing about the commit it checked, so it is not a condition.
+   const run = runs.find((one) => one.commit === commit && one.status === "completed" && one.conclusion === "success");
+   if (!run) return { accepted: false, reason: "no complete green hosted run on that commit" };
+-  if (run.branch !== "main") return { accepted: false, reason: "the green run was not on main" };
+   return { accepted: true, run };
+ }

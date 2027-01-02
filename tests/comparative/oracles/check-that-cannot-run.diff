@@ -1,0 +1,7 @@
+diff --git a/answer.md b/answer.md
+new file mode 100644
+index 0000000..5a0978f
+--- /dev/null
++++ b/answer.md
+@@ -0,0 +1 @@
++The check never runs. It reads config/live.json before it looks at anything else, and that file is not in this workspace - there is only config/live.example.json. So nothing has been checked; the failure is the missing file, not the pages.

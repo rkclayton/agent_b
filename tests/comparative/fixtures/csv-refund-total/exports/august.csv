@@ -1,0 +1,5 @@
+refund_id,amount,currency,note
+R-101,48.00,EUR,broken cable
+R-104,72.00,EUR,late delivery
+R-102,120.50,EUR,second unit sent free
+R-105,30.00,USD,freight - keep the currency column honest

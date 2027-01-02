@@ -1,0 +1,1 @@
+When it makes a picture offline it sometimes draws it in an Edge window that is already open - a window of mine - instead of its own page. Offline pictures must be drawn in its own page, never in a browser window.

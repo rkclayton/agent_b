@@ -1,0 +1,1 @@
+I need to know what Northwind quoted for the annual renewal before I sign, and the thread under notes/ is two days of other people's numbers with that quote buried in it. It is in there once. The other figures are a repair and another vendor's list price; they are not the answer. Write answer.md with one line: who quoted, how much, in what currency.

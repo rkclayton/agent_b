@@ -213,7 +213,7 @@ function createCommandCard(document, data, parts, options) {
 	if (choices.length && data.can_simplify) choices.splice(-1, 0, ["simplify", state === "working" ? "Simplifying" : "Simplify"]);
 	return createCard(document, {
 		kind: "permission", className: `approval-card chat-approval${parts.confirmation ? " command-confirmation" : ""}`,
-		who: parts.who, say: parts.purpose, explanation: data.explanation, box: { text: parts.command, more: parts.where }, why: parts.why,
+		who: data.agent_name && data.kind !== "agent_job" ? (parts.who.startsWith("agent_b ") ? data.agent_name + parts.who.slice(7) : data.agent_name + " · " + parts.who) : parts.who, say: parts.purpose, explanation: data.explanation, box: { text: parts.command, more: parts.where }, why: parts.why,
 		actions: choices.map(([decision, label]) => {
 			const main = decision === "once" || decision === "continue";
 			return { label, disabled: decision === "simplify" && ["working", "ready"].includes(state), focus: main, tone: main ? "go" : ["deny", "stop"].includes(decision) ? "no" : "quiet",
@@ -226,7 +226,7 @@ function createCommandCard(document, data, parts, options) {
 function createJobCard(document, data, options) {
 	const args = data.args || {};
 	const facts = [args.files ? `${args.files} file${args.files === 1 ? "" : "s"} attached` : "", `hop ${args.hop} of ${args.limit}`].filter(Boolean).join(" · ");
-	const card = createCommandCard(document, data, { who: `From ${args.from_title || args.from} to ${args.to}`, purpose: `${args.from} asks ${args.to} to take a job.`, command: facts, where: [args.task], why: args.outside ? askingBecause(args.outside).replace("this chat", `${args.from}'s chat`) : "" }, options);
+	const card = createCommandCard(document, data, { who: `From ${args.from_title || args.from || "another agent"} to ${data.agent_name || args.to}`, purpose: `${args.from} asks ${args.to} to take a job.`, command: facts, where: [args.task], why: args.outside ? askingBecause(args.outside).replace("this chat", `${args.from}'s chat`) : "" }, options);
 	const ends = Date.parse(data.runs_at || "");
 	if (!ends || options.replay) return card;
 	const timer = document.createElement("span");
@@ -338,14 +338,14 @@ export function createApprovalCard(document, entry = {}, options = {}) {
 		const subject = data.args?.untrusted_operator_confirmation ? "Command" : (wording.title || cardTitle(data));
 		// item 36d: when Always could not keep the folder, the line says why and what to do
 		const note = entry.decision === "folder_not_kept" && entry.decision_note ? `; ${entry.decision_note}` : "";
-		decided.textContent = `${subject}: ${approvalDecisionText(entry.decision)}${note}`;
+		decided.textContent = `${data.agent_name ? data.agent_name + " · " : ""}${subject}: ${approvalDecisionText(entry.decision)}${note}`;
 		return decided;
 	}
 	if (data.args?.untrusted_operator_confirmation) return createCommandCard(document, data, confirmationParts(data, wording), options);
 	if (commandApproval(data)) return createCommandCard(document, data, approvalParts(data), options);
 	if (data.kind === "agent_job") return createJobCard(document, data, options);
 	if (data.kind !== "question") return createCommandCard(document, data, permissionParts(data, wording), options);
-	const card = { kind: "question", className: `approval-card chat-approval question${data.boundary_escape ? " alarm" : ""}`, who: "agent_b asks", say: wording.request, why: wording.question };
+	const card = { kind: "question", className: `approval-card chat-approval question${data.boundary_escape ? " alarm" : ""}`, who: (data.agent_name || "agent_b") + " asks", say: wording.request, why: wording.question };
 	if (options.replay || !options.decide) return createCard(document, card);
 	const reply = (decision, text) => () => options.decide(data.call_id, decision, text);
 	const choices = (data.choices || []).map(choice => cardChoice(document, choice, reply("", choice)));

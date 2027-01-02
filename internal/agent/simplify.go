@@ -25,6 +25,7 @@ type cardExplanation struct {
 }
 
 func (g *Gate) prepareExplanation(ctx context.Context, s *session.Session, w *approvalWait, data map[string]any) {
+	s.CardIdentity(data)
 	parent, cancel := context.WithCancel(ctx)
 	args, _ := data["args"].(map[string]any)
 	arguments := maps.Clone(args)

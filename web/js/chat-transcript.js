@@ -1,3 +1,4 @@
+import { mailHeader } from "./job-mail.js";
 import { windowKey } from "./desktop-window.js";
 // split from chat.js (item 3bh): a pure move
 import { api, reduce, setSelection, store } from "./bus.js";
@@ -268,7 +269,7 @@ function groupResponses(entries, activeID) {
   const byRun = new Map();
   let response = null;
   let boundary = "orphan";
-  let userBoundary = boundary;
+  let userBoundary = boundary, requestMail = null;
   const forRun = (id, role, continueAtBoundary = false) => {
     const previous = byRun.get(id);
     if (previous && (!continueAtBoundary || previous.boundary === boundary)) return previous;
@@ -276,7 +277,7 @@ function groupResponses(entries, activeID) {
     const key = previous ? `${previous.rootKey}:${boundary}` : `response:run:${id}`;
     const run = previous?.run || { delivery: null };
     const sources = previous?.userBoundary === userBoundary ? previous.sources : new Map();
-    const entry = { type: "response", key, rootKey: previous?.rootKey || key, boundary, userBoundary, agent_role: role, run_id: id, run, sources, items: [] };
+    const entry = { type: "response", key, rootKey: previous?.rootKey || key, requestMail, boundary, userBoundary, agent_role: role, run_id: id, run, sources, items: [] };
     byRun.set(id, entry);
     grouped.push(entry);
     return entry;
@@ -285,7 +286,7 @@ function groupResponses(entries, activeID) {
     if (entry?.type === "user" || entry?.type === "summary") {
       grouped.push(entry);
       boundary = entry.key || `${entry.type}:${grouped.length}`;
-      if (entry.type === "user") userBoundary = boundary;
+      if (entry.type === "user") { userBoundary = boundary; requestMail = entry.agent_mail; }
       response = null;
       continue;
     }
@@ -460,9 +461,11 @@ function renderEntry(session, entry) {
       }
       if (entry.agent_mail) {
         // item 3cj: another agent wrote this one
-        setAttribute(view.row, "aria-label", entry.agent_mail.from);
-        if (!view.mail) { view.mail = document.createElement("header"); view.mail.className = "chat-agent-mail"; }
-        view.mail.textContent = `from ${entry.agent_mail.from} · hop ${entry.agent_mail.hop} of ${entry.agent_mail.limit}`;
+        setAttribute(view.row,"aria-label",entry.agent_mail.from || "another agent");
+        setAttribute(view.row,"class","chat-entry incoming-job");
+        setAttribute(content,"class","chat-content job-message");
+        const mail = entry.agent_mail;
+        view.mail ||= mailHeader(mail.from,"from",mail.from_title,mail);
         nodes.push(view.mail);
       }
       if (!view.userText) { view.userText = document.createElement("div"); view.userText.className = "chat-user-text"; }

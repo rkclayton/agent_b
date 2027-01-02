@@ -327,6 +327,10 @@ See the [photo request vectors](photo-requests-v1-vectors.json).
 
 `tool` carries the path segment as a `name` field for the same reason: the route set is closed.
 
+### Agent network jobs
+
+A chat whose first user message carries non-reply `agent_mail` has `agent_job:{from_chat,from_title?,from?,from_id?}` on snapshots and list updates. Place these chats under a final virtual Agent network heading, without changing the working folder. Hide archived jobs from that list. Show the agent name and link to the asking chat below the title. A missing chat reads “for a deleted chat”. Draw incoming `agent_mail` and outgoing job replies with a robot, agent name, direction, source or destination title and dashed edge. Successful talk_to_agent tool results include to_chat and to_title. Put hop counts in Details. Approval event data carries `agent_name` and, for jobs, `agent_job`. Use that name on the question, decision and alert. A new request after a reply starts a fresh chat unless `follow_up` is true.
+
 Approval cards may carry `data.approval_choices`, ordered pairs of decision and display label. Draw them in that order. `always` explicitly saves the offered `standing_grant`; legacy phone `approve` remains a one-call yes. `folder` trusts the folder named on the card. A standing grant of kind `command` is scoped to the exact command and invocation, `key` to the credential revision and destination. `since` is the UTC creation timestamp when available.
 
 The shared `human.happened` is the plain stop or request sentence and `human.harness_action` is what was kept or changed. The wire field name is retained for existing readers. Use `human.actions` for the words in their supplied order, and keep the internal `reason` for branching only. The choices for permission are Allow once, For this chat, Always: the named target, Deny; for a stopped run Continue, Stop; for an instruction proposal Apply, Dismiss. Suggestions use Set to the stated value, Switch to the named model or Set penalty 1.5, then Not now and Don't show again.

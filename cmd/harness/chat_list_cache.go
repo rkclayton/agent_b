@@ -43,7 +43,7 @@ func readRetainedList(writers *events.Writers, journal string) (cachedChatListRe
 	_, dateErr := time.Parse(time.RFC3339Nano, record.View.CreatedAt)
 	info, err := os.Stat(journal)
 	return record, err == nil && dateErr == nil && record.Floor >= 0 && len(record.LastSaid) <= 480 && record.View.PendingApproval == nil && record.View.ModelBusy == nil && record.View.ModelUnreachable == nil && info.Size() == record.Size && info.ModTime().UnixNano() == record.Modified &&
-		record.Schema == 3 && record.View.ID != "" && filepath.Base(journal) == record.View.ID+".jsonl" && record.View.Run.Status == "idle" && record.View.QueuedMessages == 0 && len(record.View.QueuedMessageIDs) == 0 &&
+		record.Schema == 4 && record.View.ID != "" && filepath.Base(journal) == record.View.ID+".jsonl" && record.View.Run.Status == "idle" && record.View.QueuedMessages == 0 && len(record.View.QueuedMessageIDs) == 0 &&
 		len(record.View.Chat)+len(record.View.Messages)+len(record.View.Timeline) == 0
 }
 
@@ -97,14 +97,14 @@ func writeChatListRecord(writers *events.Writers, view projection.Snapshot, floo
 	lastSaid := view.LastSaid
 	view = projection.Snapshot{
 		SchemaVersion: view.SchemaVersion, Complete: view.Complete, ID: view.ID, Label: view.Label,
-		AgentID: view.AgentID, OwnerID: view.OwnerID, AgentName: view.AgentName, ConnectionID: view.ConnectionID, BConnection: view.BConnection,
+		AgentJob: view.AgentJob, AgentID: view.AgentID, OwnerID: view.OwnerID, AgentName: view.AgentName, ConnectionID: view.ConnectionID, BConnection: view.BConnection,
 		Permissions: view.Permissions, Role: view.Role, ReadOnlyHistory: view.ReadOnlyHistory, CreatedAt: view.CreatedAt, LastActivity: view.LastActivity, Folder: view.Folder,
 		Workspace: view.Workspace, WorkspaceDir: view.WorkspaceDir, WorkspaceMissing: view.WorkspaceMissing, Scratch: view.Scratch,
 		Run:    projection.Run{Status: view.Run.Status, LastStopReason: view.Run.LastStopReason},
 		Closed: view.Closed, NamePinned: view.NamePinned, TitleRetry: view.TitleRetry, Origin: view.Origin, Owner: view.Owner,
 		Runnable: view.Runnable, HistoryTotal: max(view.HistoryTotal, len(view.Chat)),
 	}
-	raw, err := json.Marshal(cachedChatListRecord{Schema: 3, Size: info.Size(), Modified: info.ModTime().UnixNano(), Floor: floor, View: view, LastSaid: lastSaid})
+	raw, err := json.Marshal(cachedChatListRecord{Schema: 4, Size: info.Size(), Modified: info.ModTime().UnixNano(), Floor: floor, View: view, LastSaid: lastSaid})
 	if err != nil {
 		return err
 	}

@@ -19,6 +19,9 @@ const firstNameMaxWords = 6
 const chatNameTokens = 1024
 const chatNameInstruction = "Name this chat in five words or fewer. Return plain text only."
 
+// JobName uses the same provisional title as an ordinary chat.
+func JobName(text string) string { return firstMessageName(text) }
+
 // firstMessageName derives the name a chat takes from its first operator
 // message. It returns "" when the message carries no words at all, which leaves
 // the chat unnamed rather than naming it something meaningless.

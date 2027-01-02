@@ -170,9 +170,11 @@ type Snapshot struct {
 	SessionPrompt string           `json:"-"`
 	Schedule      *ScheduleSummary `json:"schedule,omitempty"`
 	ListIDFloor   int64            `json:"-"`
-	ListActivity  string           `json:"-"`
-	LastSaid      string           `json:"-"`
-	PhoneLastSaid *string          `json:"last_said,omitempty"`
+	AgentJob      *events.AgentJob `json:"agent_job,omitempty"`
+	firstUserSeen bool
+	ListActivity  string  `json:"-"`
+	LastSaid      string  `json:"-"`
+	PhoneLastSaid *string `json:"last_said,omitempty"`
 	lastSaidKey   string
 	replaying     bool
 	taskCard      int
@@ -833,7 +835,7 @@ func diff(before, after Snapshot) Patch {
 		before, now any
 	}{
 		{"permissions", before.Permissions, after.Permissions}, {"thinking", before.Thinking, after.Thinking}, {"complete", before.Complete, after.Complete}, {"id", before.ID, after.ID}, {"label", before.Label, after.Label},
-		{"owner_id", before.OwnerID, after.OwnerID}, {"agent_id", before.AgentID, after.AgentID}, {"connection_id", before.ConnectionID, after.ConnectionID}, {"agent_name", before.AgentName, after.AgentName},
+		{"agent_job", before.AgentJob, after.AgentJob}, {"owner_id", before.OwnerID, after.OwnerID}, {"agent_id", before.AgentID, after.AgentID}, {"connection_id", before.ConnectionID, after.ConnectionID}, {"agent_name", before.AgentName, after.AgentName},
 		{"b_connection", before.BConnection, after.BConnection}, {"role", before.Role, after.Role}, {"read_only_history", before.ReadOnlyHistory, after.ReadOnlyHistory}, {"created_at", before.CreatedAt, after.CreatedAt}, {"workspace", before.Workspace, after.Workspace}, {"workspace_dir", before.WorkspaceDir, after.WorkspaceDir}, {"workspace_missing", before.WorkspaceMissing, after.WorkspaceMissing}, {"scratch", before.Scratch, after.Scratch}, {"project_content", before.ProjectContent, after.ProjectContent}, {"project_files", before.ProjectFiles, after.ProjectFiles}, {"project_notes", before.ProjectNotes, after.ProjectNotes}, {"project_roots", before.ProjectRoots, after.ProjectRoots},
 		{"tools", before.Tools, after.Tools}, {"messages", before.Messages, after.Messages}, {"budget", before.Budget, after.Budget},
 		{"queued_messages", before.QueuedMessages, after.QueuedMessages}, {"queued_message_ids", before.QueuedMessageIDs, after.QueuedMessageIDs}, {"runnable", before.Runnable, after.Runnable},

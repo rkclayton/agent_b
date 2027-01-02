@@ -1248,7 +1248,7 @@ func phoneChatListPatch(current projection.Snapshot, patch projection.Patch, lis
 	listChange = listChange || patch.LastSaidChanged
 	for _, operation := range patch.Operations {
 		switch operation.Path {
-		case "/complete", "/id", "/label", "/agent_id", "/connection_id", "/agent_name", "/b_connection", "/role", "/created_at", "/run", "/queued_messages", "/runnable", "/not_runnable_reason", "/closed":
+		case "/agent_job", "/complete", "/id", "/label", "/agent_id", "/connection_id", "/agent_name", "/b_connection", "/role", "/created_at", "/run", "/queued_messages", "/runnable", "/not_runnable_reason", "/closed":
 			listChange = true
 		}
 	}
@@ -1257,14 +1257,18 @@ func phoneChatListPatch(current projection.Snapshot, patch projection.Patch, lis
 	}
 	run, _ := phoneaccess.RunView(current.Run)
 	run.Partial = ""
-	return map[string]any{"operation": "upsert", "session": map[string]any{
+	row := map[string]any{
 		"id": current.ID, "label": current.Label, "agent_id": current.AgentID,
 		"connection_id": current.ConnectionID, "agent_name": current.AgentName,
 		"b_connection": current.BConnection, "role": current.Role, "created_at": current.CreatedAt,
 		"run": run, "queued_messages": current.QueuedMessages, "runnable": current.Runnable,
 		"not_runnable_reason": current.NotRunnableReason, "closed": current.Closed,
 		"folder": current.Folder, "last_activity": current.LastActivity, "last_said": current.LastSaid,
-	}}
+	}
+	if current.AgentJob != nil {
+		row["agent_job"] = current.AgentJob
+	}
+	return map[string]any{"operation": "upsert", "session": row}
 }
 
 func (c *BrokerClient) phoneHasChat(id string) bool { return id != "" && c.OpenChat() == id }

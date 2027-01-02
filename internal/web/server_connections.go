@@ -44,6 +44,7 @@ func servingFacts(path string) map[string]any {
 // Activity and configuration events have no network cost. Visible clients
 // request availability for the rows they display.
 func (s *Server) StartConnectionHealth(ctx context.Context) {
+	go s.keepJobHistory(ctx)
 	changes := s.bus.Listen(ctx, "connection health")
 	go func() {
 		for event := range changes {

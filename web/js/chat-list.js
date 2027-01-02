@@ -57,10 +57,10 @@ export function arrangeChats(sessions = {}, tree = {}, newRecentChatID = "") {
   const newChat = newRecentChatID && chats.find(chat => chat.id === newRecentChatID);
   if (newChat && !hasChatActivity(newChat)) recent.push(newChat);
   const categories = (tree.categories || []).filter(category => category.id === "pinned").map((category) => {
-    const members = chats.filter((chat) => (metadata.get(chat.id)?.categories || []).includes(category.id));
+    const members = chats.filter((chat) => !chat.agent_job && (metadata.get(chat.id)?.categories || []).includes(category.id));
     return { ...category, chats: members };
   }).filter(category => category.chats.length);
-  let recentGroups = folderGroups(recent, metadata, true);
+  let recentGroups = folderGroups(recent.filter(chat => !chat.agent_job), metadata, true);
   if (Array.isArray(tree.workspace_headings)) {
     const standing = new Map(tree.workspace_headings.map(folder => [folder.key, folder]));
     const shown = new Map(recentGroups.map(folder => [folder.key, folder]));
@@ -75,6 +75,8 @@ export function arrangeChats(sessions = {}, tree = {}, newRecentChatID = "") {
     for (const folder of recentGroups) names.set(folder.name.toLowerCase(), (names.get(folder.name.toLowerCase()) || 0) + 1);
     for (const folder of recentGroups) folder.label = folderLabel(folder.path, names.get(folder.name.toLowerCase()) > 1);
   }
+  const jobs = recent.filter(chat => chat.agent_job);
+  if (jobs.length) recentGroups.push({ kind:"folder", network:true, key:"agent-network", path:"", label:"Agent network", name:"Agent network", chats:jobs });
   return { recent, recentGroups, categories };
 }
 

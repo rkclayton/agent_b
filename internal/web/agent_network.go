@@ -132,37 +132,62 @@ func (s *Server) talkToAgent(ctx context.Context, chat *session.Session, name, t
 	if run != nil {
 		mail.Hop = run.mail.Hop + 1
 	}
-	// the chat this one is already talking to, also after a restart
+	// A receiver can answer the origin even after an in-memory thread was lost.
+	follow := tools.AgentFollowUp(ctx)
 	for i := len(snapshot.Messages) - 1; i >= 0; i-- {
-		if earlier := snapshot.Messages[i].AgentMail; earlier != nil && earlier.FromID == target.StableID() {
-			peer, mail.Reply = earlier.FromChat, !earlier.Reply
-			break
+		earlier := snapshot.Messages[i].AgentMail
+		if earlier == nil || earlier.FromID != target.StableID() {
+			continue
+		}
+		if !earlier.Reply {
+			peer, mail.Reply = earlier.FromChat, true
+		} else if follow && peer == "" {
+			peer = earlier.FromChat
+		}
+		break
+	}
+	if peer == "" && !mail.Reply {
+		if job, ok := chat.CardIdentity(map[string]any{})["agent_job"].(*events.AgentJob); ok && job.FromID == target.StableID() {
+			peer, mail.Reply = job.FromChat, true
 		}
 	}
-	if _, found := s.registry.Get(peer); !found {
+	if peer == "" && follow {
+		// When history was compacted, recover the last job from the retained list.
+		if projector, _ := s.projectionView(); projector != nil {
+			newest := ""
+			for id, row := range projector.CurrentList("-") {
+				if !row.Closed && row.AgentJob != nil && row.AgentJob.FromChat == chat.ID && row.AgentID == target.StableID() && row.CreatedAt > newest {
+					newest, peer = row.CreatedAt, id
+				}
+			}
+		}
+	}
+	if !mail.Reply && !s.registry.Has(peer) {
 		peer = ""
+	}
+	if mail.Hop > mail.Limit && peer == "" && run != nil {
+		peer = run.mail.FromChat
 	}
 	if err := s.agentHopRefusal(mail, chat.ID, peer); err != nil {
 		return "", err
 	}
-	if peer == "" {
-		label := "From " + from.Name + ":"
-		for _, word := range strings.Fields(text) {
-			if len([]rune(label+" "+word)) > 60 {
-				label += "…"
-				break
-			}
-			label += " " + word
-		}
-		created, err := s.registry.CreateOperatorRole(label, target.StableID(), "", "b")
+	if peer == "" && !mail.Reply {
+		created, err := s.registry.CreateOperatorRole("", target.StableID(), "", "b")
 		if err != nil {
 			return "", err
 		}
 		peer = created.ID
+		if label := agent.JobName(text); label != "" {
+			if err := s.registry.RenameBy(peer, label, session.FirstMessageNameAuthor); err != nil {
+				return "", err
+			}
+		}
 		// it starts with no more permission than the chat that asks
 		if mode := chat.Permissions(); created.Permissions() == "skip" && mode != "skip" {
 			s.runner.Gate().SetPermissions(created, mode)
 		}
+	}
+	if !mail.Reply {
 		n.mu.Lock()
 		if len(n.threads) >= agentNetworkChats {
 			clear(n.threads)
@@ -176,6 +201,10 @@ func (s *Server) talkToAgent(ctx context.Context, chat *session.Session, name, t
 	}
 	if err := s.sendAgentMail(peer, chat, mail, text, attachments); err != nil {
 		return "", err
+	}
+	if receiver, ok := s.registry.Loaded(peer); ok {
+		label, _ := receiver.AutomaticName()
+		tools.RecordAgentDelivery(ctx, peer, label)
 	}
 	if run != nil && mail.Reply {
 		n.mu.Lock()
@@ -323,7 +352,19 @@ func (s *Server) agentRunEnded(chat *session.Session, runID, reason, detail stri
 	n.mu.Lock()
 	run := n.runs[runID]
 	delete(n.runs, runID)
+	ended := run != nil && !run.mail.Reply && len(n.waiting[chat.ID]) == 0
+	if ended {
+		delete(n.allowed, chat.ID)
+		agentID, _, _, _ := chat.ImageScope()
+		key := run.mail.FromChat + "\x00" + agentID
+		if n.threads[key] == chat.ID {
+			delete(n.threads, key)
+		}
+	}
 	n.mu.Unlock()
+	if ended {
+		s.runner.EndJobGrants(chat)
+	}
 	if run != nil {
 		s.finishAgentJob(chat, run, reason, detail)
 	}

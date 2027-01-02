@@ -105,6 +105,14 @@ func (r *Runner) LapseSessionGrants(sessionID string) {
 	r.ForgetHelpers(sessionID) // 2rt check 13: a closed chat's helper results go with it
 }
 
+func (r *Runner) EndJobGrants(s *session.Session) {
+	r.lapseSessionGrants(s.ID, "job ended")
+	s.EndJobCredentials()
+	if s.ClearUntrustedConfirmOff() && r.bus != nil {
+		r.bus.Publish(events.New(events.ShellGrantLapsed, s.ID, "", map[string]any{"scope": "session", "rule": shellGrantUntrustedConfirmation, "identity": "operator", "reason": "job ended"}))
+	}
+}
+
 func (r *Runner) RevokeSessionGrants(sessionID string) {
 	r.lapseSessionGrants(sessionID, "revoked by the user")
 }

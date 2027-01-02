@@ -77,7 +77,14 @@ function createShell(options = {}) {
   // item 36g: the robot head stays first (his ruling, 2026-10-07); File, Edit and Help
   // follow it (34b check 1) where the product name was, then the chat's title
   const chatTitle = node("span", "shell-chat-title");
-  windowTitle.append(chatTitle);
+  const jobLink = node("button", "job-parent");
+  jobLink.hidden = true;
+  windowTitle.append(chatTitle,jobLink);
+  const mobileJob = node("div", "mobile-job-title");
+  const mobileName = node("strong",""), mobileLink = node("button","job-parent");
+  mobileJob.append(mobileName,mobileLink);
+  mobileJob.hidden = true;
+  document.getElementById("chat-log")?.before(mobileJob);
   const menubar = createAppMenus(document, {
     newChat: () => void createChat("agent_b"),
     viewAll: () => chatsWindow.open(),
@@ -758,7 +765,7 @@ function createShell(options = {}) {
       const heading = document.createElement("summary"); heading.title = item.path;
       const dragTarget = () => {
         const session = store.sessions[draggedChat];
-        if (!session || store.replay) return null;
+        if (!session || store.replay || item.network || session.agent_job) return null;
         return (chatFolder(session).path || "").toLowerCase() === (item.path || "").toLowerCase() ? null : session;
       };
       heading.ondragover = (event) => {
@@ -779,6 +786,15 @@ function createShell(options = {}) {
         void moveChatWorkspace(session, item, heading);
       };
       const label = node("span", "chat-list-folder-name"); label.textContent = item.label;
+      if (item.network) {
+        const pair = node("span","chat-attention-anchor job-pair");
+        pair.append(createAgentRobot(document),"→",createAgentRobot(document));
+        heading.append(pair,label);
+        bindGroupToggle(details,heading,null,onOpen);
+        details.append(heading);
+        parent.append(details);
+        return details;
+      }
       const icon = createFolderIcon(details.open);
       const anchor = node("span", "chat-attention-anchor");
       anchor.append(icon);
@@ -825,7 +841,7 @@ function createShell(options = {}) {
       const meta = metadata.get(session.id) || {};
       const status = chatState(session);
       const renaming = !!renameState && renameState.id === session.id && (renameState.place || "recent") === place;
-      const signature = JSON.stringify([session.id, place, standalone, chatRowText(session), displayedName(session), status, session.permissions, session.id === store.selection.session_id, (meta.categories || []).join(","), renaming]);
+      const signature = JSON.stringify([session.id, !!session.agent_job, place, standalone, chatRowText(session), displayedName(session), status, session.permissions, session.id === store.selection.session_id, (meta.categories || []).join(","), renaming]);
       const openRun = run => {
         const entry = store.sessions[session.id]?.chat?.find(item => item.run_id === run);
         void openIndexedChat(session.id, entry?.key || "");
@@ -846,7 +862,7 @@ function createShell(options = {}) {
       }
       const row = node("div", `chat-list-row ${session.id === store.selection.session_id ? "selected" : ""}${standalone ? " standalone" : ""}`); row.dataset.session = session.id; row.dataset.place = place;
       row.dataset.renderSignature = signature; row._session = session; row._meta = meta;
-      row.draggable = !renaming && !store.replay;
+      row.draggable = !session.agent_job && !renaming && !store.replay;
       let dragFromLeft = true;
       row.onpointerdown = event => {
         const box = row.getBoundingClientRect();
@@ -897,7 +913,7 @@ function createShell(options = {}) {
         const archiveLabel = row._meta.archived ? "Unarchive" : "Archive";
         const archive = button(archiveLabel, archiveLabel, "chat-list-menu-action"); archive.onclick = () => { menuControllers.get(menu)?.close(); void act({ action:row._meta.archived ? "restore" : "archive", id:session.id }, false, { kind:"chat", id:session.id }); };
         const remove = button("Delete", "Delete", "chat-list-menu-action alarm"); remove.onclick = async () => { menuControllers.get(menu)?.close(); if (await requestConfirmation(DELETE_CHAT_QUESTION.say, { ...DELETE_CHAT_QUESTION, detail: await finishedDeleteMessage([session.id],scheduleDeleteMessage(session.id, DELETE_CHAT_QUESTION.message)), anchor: more })) void deleteChat(session); };
-        menu.append(rename, pin, locationAction(session.id, openChatFolder, () => menuControllers.get(menu)?.close(),
+        menu.append(rename, ...(session.agent_job ? [] : [pin]), locationAction(session.id, openChatFolder, () => menuControllers.get(menu)?.close(),
           store.replay || session.owner === "phone" ? null : chatInstructions, () => revealMenu(menu, more)), node("hr")); if (!chatWorking(session) && !session.pending_approval) menu.append(archive); menu.append(remove); row.classList.add("menu-open"); name.removeAttribute("title"); openListMenu = menu; revealMenu(menu, more);
       };
       if (renaming) {
@@ -955,7 +971,7 @@ function createShell(options = {}) {
     const addGroup = (item, pinned = false) => {
       const view = { item, pinned, place: pinned ? item.id : "recent", rows: [], mounted: false, waiting: { permission: 0, question: 0 } };
       view.element = pinned ? pinnedSection(item, () => mountRows(view)) : folderRow(item, view.place, chatList, () => mountRows(view));
-      if (!pinned) finished?.attach(view.element, item);
+      if (!pinned && !item.network) finished?.attach(view.element, item);
       const heading = view.element.firstElementChild;
       const badge = addAttentionBadge(heading.firstElementChild, heading);
       view.patchWait = () => badge(pinned && view.element.open ? "" : attentionKind(view.waiting));
@@ -972,14 +988,14 @@ function createShell(options = {}) {
           view.element.open = true;
           if (!view.rows.length) return;
           // The selection redraws the groups before the native toggle event.
-          expandChatFolder(item.path);
+          if (!item.network) expandChatFolder(item.path);
           const pick = view.rows.find(row => row.wait) || view.rows.find(row => row.live) || view.rows[0];
           void openIndexedChat(pick.id, "", error => {
             listError = { kind: "chat", id: pick.id, message: error.message };
             renderChatPanel();
           });
         });
-        view.path = item.base ? "default" : folderKey(item.path);
+        view.path = item.network ? item.key : item.base ? "default" : folderKey(item.path);
         folders.set(view.path, view);
         folderOrder.push(view);
         view.element.classList.toggle("working", liveFolders.has(view.path));
@@ -998,10 +1014,10 @@ function createShell(options = {}) {
       if (!view.rows.length) { const empty = node("div", "chat-list-empty-folder"); empty.textContent = "No chats yet"; view.element.append(empty); }
     };
     const repositionFolder = view => {
-      if (view.pinned || standing && view.item.base) return;
+      if (view.pinned || view.item.network || standing && view.item.base) return;
       const index = folderOrder.indexOf(view);
       folderOrder.splice(index, 1);
-      let target = folderOrder.findIndex(other => !(standing && other.item.base) &&
+      let target = folderOrder.findIndex(other => other.item.network || !(standing && other.item.base) &&
         (!other.rows.length || recentFirst(view.rows[0], other.rows[0]) < 0));
       if (target < 0) target = folderOrder.length;
       const before = folderOrder[target]?.element || pinnedGroup;
@@ -1354,6 +1370,19 @@ function createShell(options = {}) {
     document.title = title;
     const name = session ? displayedName(session) : "";
     if (chatTitle.textContent !== name) chatTitle.textContent = name;
+    const job = session?.agent_job;
+    if (mobileJob.hidden !== !job) mobileJob.hidden = jobLink.hidden = !job;
+    windowTitle.classList.toggle("job-title",!!job);
+    if (job) {
+      const parent = store.sessions[job.from_chat];
+      jobLink.disabled = !parent;
+      const label = (session.agent_name || "Another agent") + ", for " + (parent ? displayedName(parent) : "a deleted chat");
+      if (jobLink.textContent !== label) jobLink.textContent = label;
+      mobileLink.onclick = jobLink.onclick = () => void openIndexedChat(job.from_chat, "");
+      mobileLink.disabled = !parent;
+      if (mobileName.textContent !== name) mobileName.textContent = name;
+      if (mobileLink.textContent !== label) mobileLink.textContent = label;
+    }
     if (title !== nativeWindowTitle && globalThis.chrome?.webview) {
       nativeWindowTitle = title;
       void api("/api/host-window", { action: "title", title }).catch(() => {});
@@ -1419,7 +1448,7 @@ function createShell(options = {}) {
       const operations = event.data?.operations || [];
       if (operations.some(operation => /^\/(closed|pending_approval|run(?:\/status)?)$/.test(operation.path))) updateRobotActivity(event.data.session_id);
       if (operations.some(op => op.path === "/run/status" && op.value !== "running")) finished?.changed();
-      const moved = operations.some(operation => /^\/(workspace|workspace_dir|scratch)$/.test(operation.path));
+      const moved = operations.some(operation => /^\/(agent_job|workspace|workspace_dir|scratch)$/.test(operation.path));
       if (moved) {
         renderChatPanel();
         void refreshChatTree();
@@ -1468,7 +1497,7 @@ function createShell(options = {}) {
       return Promise.resolve(null);
     },
     refreshChats: refreshChatTree,
-    workspaceFolders: () => arrangeChats(store.sessions, chatTree, newRecentChatID).recentGroups,
+    workspaceFolders: () => arrangeChats(store.sessions, chatTree, newRecentChatID).recentGroups.filter(group => !group.network),
     chooseChatWorkspace,
   };
 }

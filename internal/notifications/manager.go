@@ -348,6 +348,10 @@ func (m *Manager) deliverEvent(ctx context.Context, event events.Event) {
 			title = value
 		}
 	}
+	identity := cardIdentity(data)
+	if identity != "" {
+		title = identity + " · " + title
+	}
 	body := notice.Happened
 	if notice.HarnessAction != "" {
 		body += "\n" + notice.HarnessAction
@@ -370,6 +374,7 @@ func (m *Manager) deliverEvent(ctx context.Context, event events.Event) {
 	// still be unanswered when they leave
 	if (!inSight || event.Type == events.ApprovalRequired) && m.phoneAlertDue(event, data) {
 		alert := heldAlert{kind: pushKind(event.Type), chatID: event.SessionID, runID: event.RunID, line: cardLine(event.Type, data), about: body, inSight: inSight}
+		alert.identity = identity
 		alert.callID, _ = data["call_id"].(string)
 		alert.approval = pushApproval(event.Type, data)
 		if job, _ := data["scheduled_job"].(string); strings.TrimSpace(job) != "" {
@@ -566,7 +571,11 @@ func (m *Manager) message(event events.Event) string {
 			label = value
 		}
 	}
-	parts := []string{"agent_b · " + label, notice.Happened}
+	identity := cardIdentity(data)
+	if identity == "" {
+		identity = "agent_b"
+	}
+	parts := []string{identity + " · " + label, notice.Happened}
 	if notice.HarnessAction != "" {
 		parts = append(parts, notice.HarnessAction)
 	}

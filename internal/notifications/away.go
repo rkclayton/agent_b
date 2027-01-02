@@ -31,7 +31,25 @@ type ChatOpener interface{ OpenChat() string }
 // LineWriter asks the chat's own model for the one line an alert carries.
 type LineWriter func(ctx context.Context, chatID, about string) (string, error)
 
+func cardIdentity(data map[string]any) string {
+	name, _ := data["agent_name"].(string)
+	title := ""
+	switch job := data["agent_job"].(type) {
+	case *events.AgentJob:
+		title = job.FromTitle
+	case map[string]any:
+		title, _ = job["from_title"].(string)
+	default:
+		return name
+	}
+	if title == "" {
+		title = "another agent"
+	}
+	return name + " · job for " + title
+}
+
 type heldAlert struct {
+	identity                    string
 	kind, chatID, runID, callID string
 	line                        string               // built from the card
 	about                       string               // what the model is told happened; empty keeps the card's line
@@ -231,6 +249,13 @@ func (m *Manager) push(ctx context.Context, alert heldAlert) {
 	}
 	if m.look()[alert.chatID] {
 		return // the person came back while the line was written
+	}
+	if alert.identity != "" {
+		prefix := modelLine(alert.identity)
+		if prefix != "" {
+			joined := []rune(prefix + " · " + line)
+			line = string(joined[:min(len(joined), lineRunes)])
+		}
 	}
 	_, _ = phone.Notify(ctx, alert.kind, alert.chatID, line, alert.approval)
 }

@@ -1859,3 +1859,28 @@ dialog.command-card.capture-review-card { width: min(1040px, calc(100vw - 32px))
   .finished-link[aria-current] { outline:1px solid currentColor; }
 }
 @media (max-width:560px) { .showing-files .shell-window-title { display:none; } }
+
+.job-pair, .job-mail-heading { display:flex; align-items:center; gap:4px; }
+.job-pair { gap:1px; width:max-content; color:var(--mute); }
+.job-pair .agent-robot, .job-mail-heading .agent-robot { display:inline-flex; width:16px; height:16px; flex:none; }
+.job-message { max-width:100%; padding:8px 10px; border:1px dashed var(--mute); border-radius:var(--raised-radius); background:var(--well); overflow-wrap:anywhere; }
+.outgoing-job { border-color:var(--signal); }
+.job-mail-heading { flex-wrap:wrap; margin-bottom:6px; color:var(--blue); }
+.job-mail-heading strong { color:var(--ink); }
+.outgoing-job .job-mail-heading strong { color:var(--signal); }
+.job-mail-heading summary { cursor:pointer; }
+.app-shell .shell-window-title.job-title { display:grid; line-height:1.1; text-align:center; }
+:is(.job-title,.mobile-job-title) .job-parent { pointer-events:auto; -webkit-app-region:no-drag; padding:0; border:0; background:none; color:var(--blue); font:inherit; font-size:calc(var(--ct) * 11 / 12); min-height:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.job-title .job-parent:hover { text-decoration:underline; }
+.job-title .job-parent[hidden] { display:none; }
+
+.mobile-job-title { display:none; }
+@media (max-width:560px) {
+  .app-shell .shell-window-title.job-title { display:none; }
+  .chat-page:has(> .mobile-job-title:not([hidden])) { grid-template-rows:var(--app-header-height) 6px auto minmax(0,1fr) auto; }
+  .mobile-job-title:not([hidden]) ~ #chat-log { grid-row:4; }
+  .mobile-job-title:not([hidden]) ~ #chat-composer { grid-row:5; }
+  .chat-page .mobile-job-title:not([hidden]) { display:grid; grid-row:3; text-align:center; font:var(--ct)/1.4 var(--sans); min-width:0; margin-left:var(--chat-pane-start); }
+  .chat-list-hidden .mobile-job-title:not([hidden]) { margin-left:0; }
+  .mobile-job-title strong { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+}

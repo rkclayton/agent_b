@@ -1198,6 +1198,9 @@ func (s *Scheduler) publishRunStoppedLocked(sessionID, runID, reason, detail str
 			}
 		}
 	}
+	if item, ok := s.registry.Get(sessionID); ok {
+		item.CardIdentity(data)
+	}
 	payload := events.WithHuman(events.RunStopped, data)
 	delete(payload, "scheduled_answer")
 	s.bus.Publish(events.New(events.RunStopped, sessionID, runID, payload))

@@ -214,7 +214,7 @@ func (g *Gate) WaitQuestion(ctx context.Context, s *session.Session, runID, call
 	g.sequenceMu.Lock()
 	wait, cleanup := g.beginWait(s, runID, callID, approvalQuestion, StandingGrant{})
 	wait.name = "ask"
-	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, events.WithHuman(events.ApprovalRequired, map[string]any{"call_id": callID, "name": "ask", "kind": "question", "question": question, "choices": choices, "boundary_escape": false})))
+	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, events.WithHuman(events.ApprovalRequired, s.CardIdentity(map[string]any{"call_id": callID, "name": "ask", "kind": "question", "question": question, "choices": choices, "boundary_escape": false}))))
 	g.sequenceMu.Unlock()
 	defer cleanup()
 	return g.awaitDecision(ctx, s, runID, callID, wait)
@@ -542,7 +542,11 @@ func orderedApprovalChoices(data map[string]any, grant StandingGrant, allowed ma
 	}
 	choices := [][]string{{"once", "Allow once"}}
 	if allowed["session"] {
-		choices = append(choices, []string{"session", "For this chat"})
+		label := "For this chat"
+		if data["agent_job"] != nil {
+			label = "For this job"
+		}
+		choices = append(choices, []string{"session", label})
 	}
 	if allowed["folder"] {
 		choices = append(choices, []string{"folder", "Always: this folder"})

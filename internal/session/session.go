@@ -117,6 +117,8 @@ type Snapshot struct {
 	Thinking string `json:"thinking,omitempty"`
 }
 type Session struct {
+	agentJob                                             *events.AgentJob
+	checkedJob                                           bool
 	AttachmentOwner                                      *Session `json:"-"` // helper reads use the originating chat's upload records
 	deleting                                             bool
 	ID, Label, AgentID, OwnerID, ConnectionID, Workspace string
@@ -1008,6 +1010,28 @@ func (s *Session) Append(message events.Message, following ...events.Message) {
 	s.appendLocked(message, following...)
 }
 
+// CardIdentity adds the chat's speaker and original job to a card or alert.
+func (s *Session) CardIdentity(data map[string]any) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.AgentName != "" {
+		data["agent_name"] = s.AgentName
+	}
+	if !s.checkedJob {
+		for _, msg := range s.Messages {
+			if msg.Role == "user" {
+				s.checkedJob = true
+				s.agentJob = msg.AgentMail.Job()
+				break
+			}
+		}
+	}
+	if s.agentJob != nil {
+		data["agent_job"] = s.agentJob
+	}
+	return data
+}
+
 // AppendUser consumes a pre-turn agent change with the first user message.
 // The notice is transcript metadata and stays out of the model's messages.
 func (s *Session) AppendUser(message events.Message) string {
@@ -1145,6 +1169,8 @@ func (s *Session) CredentialApproved(name string, now time.Time, hours float64) 
 	}
 	return s.credentialGrants[name]
 }
+func (s *Session) EndJobCredentials() { s.mu.Lock(); s.credentialGrants = nil; s.mu.Unlock() }
+
 func (s *Session) ApproveCredential(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

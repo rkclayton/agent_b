@@ -452,6 +452,7 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 		next.Chat, next.Timeline = previous.Chat, previous.Timeline
 	}
 	if previous.ID == next.ID && previous.CreatedAt != "" && previous.CreatedAt == next.CreatedAt {
+		next.AgentJob, next.firstUserSeen = previous.AgentJob, previous.firstUserSeen
 		next.NameProvisional, next.TitleRetry = previous.NameProvisional, previous.TitleRetry
 	}
 	if previous.ID == next.ID {
@@ -466,6 +467,24 @@ func projectSessionCreated(next, previous Snapshot, record Record) (Snapshot, er
 			if events.OutsideAttachment(entry.Attachments) != "" || exposedToolResult(entry.Result) {
 				next.ExternalContentSeen = true
 				break
+			}
+		}
+	}
+	if !next.firstUserSeen {
+		for _, entry := range next.Chat {
+			if entry.Type == "user" {
+				next.firstUserSeen = true
+				next.AgentJob = entry.AgentMail.Job()
+				break
+			}
+		}
+		if !next.firstUserSeen {
+			for _, msg := range next.Messages {
+				if msg.Role == "user" {
+					next.firstUserSeen = true
+					next.AgentJob = msg.AgentMail.Job()
+					break
+				}
 			}
 		}
 	}
@@ -955,6 +974,10 @@ func projectMessageAppended(next, previous Snapshot, record Record) (Snapshot, e
 		return previous, err
 	}
 	if wrapper.Message.Role == "user" {
+		if !next.firstUserSeen && next.AgentJob == nil {
+			next.firstUserSeen = true
+			next.AgentJob = wrapper.Message.AgentMail.Job()
+		}
 		next.InitialAgentPending = false
 	}
 	if source := events.OutsideAttachment(wrapper.Message.Attachments); source != "" {

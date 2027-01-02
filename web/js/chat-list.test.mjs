@@ -99,3 +99,14 @@ test("a scheduled turn moves its chat in Recent like any other 346", () => {
   job.last_activity = "2026-11-10T10:00:00Z";
   assert.deepEqual(arrangeChats(sessions, tree).recent.map(({ id }) => id), ["job", "chat"]);
 });
+test("jobs only appear in the Agent network group regardless of workspace", () => {
+  const sessions = {a:chat("a","2027-01-01"),b:chat("b","2027-01-02",{agent_job:{from_chat:"a"},workspace:"C:/Reports"}), c:chat("c","2027-01-03",{agent_job:{from_chat:"a"}})};
+  const tree={workspace_headings:[], chats:[{id:"b",categories:["pinned"]}],categories:[{id:"pinned"}]};
+  const groups=()=>arrangeChats(sessions,tree).recentGroups.map(g=>[g.label,g.chats.map(c=>c.id)]);
+  assert.deepEqual(groups(),[["Default",["a"]],["Agent network",["c","b"]]]);
+  assert.equal(arrangeChats(sessions,tree).categories.length,0);
+  tree.chats[0].archived=true;
+  assert.deepEqual(groups().at(-1),["Agent network",["c"]]);
+  delete sessions.c;
+  assert.deepEqual(groups(),[["Default",["a"]]]);
+});

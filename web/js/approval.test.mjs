@@ -318,3 +318,8 @@ test("Simplify leaves every waiting permission and its call intact", () => {
     assert.deepEqual(sent, [["same","simplify"],["same","simplify"]]);
   }
 });
+test("the second agent speaks on both a command and the decision",()=>{
+ const event={data:{name:"shell",call_id:"one",args:{command:"dir"},agent_name:"Beta"}};
+ assert.equal(createApprovalCard(fakeDocument(),{event},{decide(){}}).children[0].textContent,"Beta wants to run a command");
+ assert.match(createApprovalCard(fakeDocument(),{event,decision:"deny"}).textContent,/^Beta/);
+});

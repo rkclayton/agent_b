@@ -292,6 +292,21 @@ type Message struct {
 	AgentMail          *AgentMail   `json:"agent_mail,omitempty"`
 }
 
+// AgentJob retains only the origin, even when the original message is compacted.
+type AgentJob struct {
+	From      string `json:"from,omitempty"`
+	FromID    string `json:"from_id,omitempty"`
+	FromChat  string `json:"from_chat"`
+	FromTitle string `json:"from_title,omitempty"`
+}
+
+func (m *AgentMail) Job() *AgentJob {
+	if m == nil || m.Reply {
+		return nil
+	}
+	return &AgentJob{From: m.From, FromID: m.FromID, FromChat: m.FromChat, FromTitle: m.FromTitle}
+}
+
 // AgentMail marks a user-role message another agent on this install sent (item 3cj).
 type AgentMail struct {
 	From      string `json:"from"`

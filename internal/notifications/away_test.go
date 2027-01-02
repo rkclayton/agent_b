@@ -194,3 +194,14 @@ func TestAnApprovalAlertCarriesItsCard(t *testing.T) {
 		}
 	}
 }
+
+func TestAgentJobAlertIdentity(t *testing.T) {
+	f := newAwayFixture("A line", nil)
+	f.pass(0)
+	f.pass(6 * time.Minute)
+	f.raise(events.ApprovalRequired, "r1", map[string]any{"name": "shell", "agent_name": "Beta", "agent_job": &events.AgentJob{FromTitle: "Reports"}})
+	f.pass(6 * time.Minute)
+	if len(f.phone.lines) != 1 || !strings.Contains(f.phone.lines[0], "Beta · job for Reports") {
+		t.Fatal(f.phone.lines)
+	}
+}

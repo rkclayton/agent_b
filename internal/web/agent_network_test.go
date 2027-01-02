@@ -54,7 +54,7 @@ func twoAgents(t *testing.T) (*Server, *session.Session, func(string)) {
 			}
 		}
 		if agentName != "" {
-			args, _ := json.Marshal(map[string]any{"agent": agentName, "message": message})
+			args, _ := json.Marshal(map[string]any{"agent": agentName, "message": message, "follow_up": message == "thanks, now shorter" || message == "AGAIN please"})
 			fmt.Fprintf(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"talk-%d","type":"function","function":{"name":"talk_to_agent","arguments":%q}}]},"finish_reason":"tool_calls"}]}`+"\n\ndata: [DONE]\n\n", time.Now().UnixNano(), string(args))
 			return
 		}
@@ -152,18 +152,18 @@ func nextCard(t *testing.T, shown <-chan events.Event) map[string]any {
 }
 
 // Check 1: Beta's chat is titled from Alpha, Beta answers into Alpha's chat, Alpha answers
-// back in the same chat without a second card, and the person can type in Beta's chat.
+// back in the same chat with a fresh decision, and the person can type in Beta's chat.
 func TestTwoAgentsHoldAConversation3cj(t *testing.T) {
 	server, alpha, say := twoAgents(t)
 	shown := cards(server)
 	say("TELL Beta: summarize notes.md")
 	card := nextCard(t, shown)
 	args := card["args"].(map[string]any)
-	if card["kind"] != "agent_job" || args["from"] != "Alpha" || args["to"] != "Beta" || args["hop"] != 1 || card["runs_at"] == nil {
+	if card["agent_name"] != "Beta" || card["agent_job"] == nil || card["kind"] != "agent_job" || args["from"] != "Alpha" || args["to"] != "Beta" || args["hop"] != 1 || card["runs_at"] == nil {
 		t.Fatalf("card %v", card)
 	}
 	beta := chatOf(server, "beta")
-	if label := beta.Snapshot().Label; !strings.HasPrefix(label, "From Alpha: summarize") {
+	if label := beta.Snapshot().Label; label != "summarize notes.md" {
 		t.Fatalf("the chat is titled %q", label)
 	}
 	if err := server.runner.Gate().Decide(beta.ID, card["call_id"].(string), "once"); err != nil {
@@ -172,6 +172,10 @@ func TestTwoAgentsHoldAConversation3cj(t *testing.T) {
 	eventually(t, "Beta's reply reached Alpha", func() bool { mail := mailIn(alpha); return len(mail) == 1 && mail[0].Reply && mail[0].Hop == 2 })
 	eventually(t, "Alpha is free", func() bool { return !alpha.IsRunning() })
 	say("TELL Beta: thanks, now shorter")
+	next := nextCard(t, shown)
+	if err := server.runner.Gate().Decide(beta.ID, next["call_id"].(string), "once"); err != nil {
+		t.Fatal(err)
+	}
 	eventually(t, "the second message reached the same chat and was answered", func() bool { return len(mailIn(beta)) == 2 && len(mailIn(alpha)) == 2 })
 	if count := len(server.registry.List()); count != 2 {
 		t.Fatalf("%d chats, want the same two", count)
@@ -223,6 +227,11 @@ func TestAnUnansweredJobRunsAndAnOutsideOneWaits3cj(t *testing.T) {
 	}
 	time.Sleep(time.Second)
 	beta := chatOf(server, "beta")
+	for _, chat := range server.registry.List() {
+		if chat.ExternalContentSeen() && chat.ID != alpha.ID {
+			beta = chat
+		}
+	}
 	if !beta.IsRunning() || len(mailIn(alpha)) != 1 {
 		t.Fatal("an outside job ran with no answer")
 	}

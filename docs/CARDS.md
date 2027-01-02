@@ -43,3 +43,7 @@ Use a kind above. A new kind is a new row here and in `cardKinds` in the same ch
 ## Simplify
 
 Permission, job, loop and outside-content review cards place Simplify after the choices and before refusal. Keep the target visible. Above it show Does, Changes and Why, followed by “Written by the model. It can be wrong. What runs is the line below.” Simplifying leaves the card pending and cancels the job clock. On failure offer retry. A question still asks again.
+
+## Agent identity
+
+Use the chat’s agent name on requests, decisions and notifications. Job cards identify the asking chat and the receiving agent. Keep the full request and hop count in Details. Product notices still use agent_b.

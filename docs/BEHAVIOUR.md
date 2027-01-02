@@ -174,6 +174,7 @@ timer internal/tools/shell_execution.go 1
 timer internal/tools/shell_process.go 1
 timer internal/updater/manager.go 2
 timer internal/web/account.go 1
+timer internal/web/agent_job_history.go 1
 timer internal/web/broker_host.go 4
 timer internal/web/broker_lan.go 1
 timer internal/web/broker_removal.go 1

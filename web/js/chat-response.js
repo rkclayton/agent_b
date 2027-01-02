@@ -1,3 +1,4 @@
+import { mailHeader } from "./job-mail.js";
 // split from chat.js (item 3bh): a pure move
 import { api, store } from "./bus.js";
 import { stopLine } from "./stop-reason.js";
@@ -146,6 +147,18 @@ export function renderResponse(session, entry) {
     nodes.push(renderTurnWork(session, view, `${entry.key}:worked`, entry.run_id, classified, active, entry.outcome, changedFiles));
     if (active) chatState.activeWorkRendered = true;
   }
+  for (const sent of entry.items) {
+    if (sent.name !== "talk_to_agent" || !sent.result?.ok || !sent.args?.message) continue;
+    view.sent ||= new Map();
+    if (!view.sent.has(sent.key)) {
+      const message = document.createElement("div");
+      message.className = "job-message outgoing-job";
+      const target = store.sessions[sent.result.to_chat];
+      message.append(mailHeader(session.agent_name,"to",target?.label || sent.result.to_title || sent.args.agent),sent.args.message);
+      view.sent.set(sent.key,message);
+    }
+    nodes.push(view.sent.get(sent.key));
+  }
   const media = !active && !finalBlock && entry.items.findLast(item =>
     item.type === "tool" && item.result?.ok === true && (item.name === "image" || item.result.visualization));
   if (finalBlock) {
@@ -157,7 +170,12 @@ export function renderResponse(session, entry) {
     const cards = responseSourceCards(view, finalBlock, session.id, entry.sources);
     const multipleTables = !active && answer.querySelectorAll("table").length > 1;
     if (multipleTables) view.downloads ||= answerDownloads(view.finished, api);
-    reconcileChildren(view.finished, [multipleTables && view.downloads, answer, cards].filter(Boolean));
+    const mail = entry.requestMail;
+    const outgoing = mail && !mail.reply && session.agent_job && !view.sent;
+    if (outgoing) view.mail ||= mailHeader(session.agent_name,"to",mail.from_title);
+    view.finished.classList.toggle("job-message",!!outgoing);
+    view.finished.classList.toggle("outgoing-job",!!outgoing);
+    reconcileChildren(view.finished, [outgoing && view.mail, multipleTables && view.downloads, answer, cards].filter(Boolean));
     if (multipleTables) view.downloads.refresh();
     // a class, not :has(): that rule restyled the whole page on every streamed change (item 3ci)
     view.finished.classList.toggle("has-block", !!view.finished.querySelector("table,pre"));

@@ -197,6 +197,8 @@ func outsideSource(name string, args map[string]any) string {
 		return "a service reply"
 	case "delegate":
 		return "a helper's report"
+	case "screen_picture":
+		return "a picture of this machine's screen"
 	}
 	return "a " + name + " result"
 }

@@ -161,6 +161,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Result save failed | A tool result exceeds the remaining model context and saving its full text fails. | `[tool result cut: %d bytes; saving the full output failed: %v]` | connection context | not asked for; found 2026-12-17 |
 | Retained result expired or full | The saved result is missing, expired or invalid, or a new spill would exceed the applicable byte or file quota. | Saved tool result unavailable, or the quota reason in the cut notice. | Settings → Storage → Retained results | planner, item 33w |
 | Binary tool output | A command, script or tool returns NULs or mostly non-text data. The chat keeps surrounding text and saves the bytes as a retained result. The next run also handles older results without rewriting the journal. | Binary output, byte count and saved location or save error. | always | you 2027-01-01 “yeah linux still broke.  easy to open another chat but why did that happen?”, item rel-1.73.112 |
+| Screen picture | An agent on this PC takes one picture of one screen with `screen_picture`; the picture is outside content and goes to the model the chat uses. A model that does not read pictures, or a host without screen capture, is not offered the tool. | The picture is on the step and kept with the chat. Locked, no usable screen, a refused recording or no such display each answer one plain sentence; the run goes on. | the agent's configured toolset | you 2026-12-31 “being able to pull a screenshot of local or remote machines sounds useful”, item rel-1.73.79 |
 | Server size refusal | When a server rejects the context and reports the input count, the chat uses that count to condense and retries once if the history changed. Byte and message limits, an uncounted refusal and a second refusal end the run without changing settings. | The server's own sentence on failure, followed by the estimated prompt size and requested reply size. | connection context | planner, item 2ys, 2zx and rel-1.73.112 |
 | Results pruned at the line | At the compaction line, older tool results are at least half of the changeable context. Outside the kept newest work (a quarter of the room), results are removed in order — repeats of a later call and reads since rewritten or read whole, then command output, fetched pages, other reads oldest first, the task's own files last — until the context is at 60% of the line and more than half of it is gone; each becomes one line naming what it was. If the order can free less than a tenth of the room, or cannot reach that target, the summary runs. | `[%s result removed at compaction, %d tokens; recall reads it]`, `[%s %s removed at compaction, %d tokens; recall reads it]` | connection context | planner, item 36m |
 | Compaction when a run ends | A run ends as done and the chat's context is past the model's "Compact when a run ends, from" line (65% of the usable context unless set; blank is off; never above "Compact at"). The chat compacts before the next message is taken. After a stopped, failed or app-ended run, the next run checks the same line before sending its first request and starts with a hand-off when it crosses the line. | `run_end` (the chat row reads "run ended past the run-end line") | Settings → Models → server card → model → Compact when a run ends, from | you 2026-12-09 “can we time it to aim for when a turn ends”, item 36n, and 2026-12-27 “our goal is to make this harness work with perpetual chats our compaction shouldnt leave it dirty like that”, item 3dj |
@@ -214,11 +215,11 @@ Existing program outcomes have a structural inventory. A new deliberate refusal 
 
 <!-- inventory
 cmd/agentb 67 4b360826d3da59e185bfe1fad26afb2612e839aaf863c0a00b4e5aa7a2fc04c4
-cmd/harness 2260 0e00ed82425a0dca801611adebcbfe9d35f56acb46aa0c7e4817101d8496cc07
+cmd/harness 2260 75e146af8ae4f67f282acac6ec115edbef4298dd7c50d94d0e7844a70a5504bf
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 2016 8526165c7a73e5af8450f0b30acbc54259170dc330795294b569a7eca9ebce00
+internal/agent 2017 a4867eaf50933a6abedfd11a9209bf24cb4090b5af47f28c0d2f933d0f41095a
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1591 2738d8b0974af5651d2749ff23bef7284c1dff0cc0f6d8a7abff7d4dd8804ccd
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -227,7 +228,7 @@ internal/capturing 1378 f010cab322a5d36f3c0e85d9c4c230952db0a90d415df50496a3f429
 internal/chats 325 ac56ab44b85af903d98f1df50f70b9d6ad688ba1536c8bfb346a2314e776eba8
 internal/chatstore 346 361b6a16bf7c868eb60b30354f357961c5aa1cb078da333b5d134603efb7c67c
 internal/cli 55 41dbafd17fc855a4360de0064a851db9eb92e96e64ba3b11a41010fccd7fc860
-internal/config 534 7e4166102c5580e99cf8463ea31a93bae69fdbbfa49033684933c82f912e9499
+internal/config 535 2a633ca42bdc32663f3ff0879c9dd9ac6ded56732e6347aebb87faf3ad25337a
 internal/connections 87 68d56522db55e5ea3cc5d2979936fc87ad9c895a52dd268873dfe77047be2667
 internal/context 186 1d184b1019a4147c16473f08da93f16ee13f808051b508dbe6e939bf8681f9be
 internal/credential 382 059538942571440e2c1d64cbec8d3eeca9787734eddb8c0d69008d076444388e
@@ -237,7 +238,7 @@ internal/detection 7 e7c2e41758898ae3032dfe954173e2263e65db625bbf517c0c561998657
 internal/direct 245 7d7fdd8eefa18a9cb095458afa97373d4174338e7f0a8bab352f3b84445de622
 internal/entra 65 40d9cc9e322cf13fc30a313035102b9100bc970f1f4da46832399729608e922b
 internal/events 483 4dd193ff3c7575455fc5f2ead629e0341645b5fd593cd2f849a9da4b388c3fe0
-internal/failure 37 354b70159b5fe59643370ee710d3f6bc02389acb853553a7a9d7081de9b12064
+internal/failure 38 216494a98fcf5028593d7e4af83b08740e56fa90e1a8fcd459b12f93035b3723
 internal/frame 279 c4391a8e7b7bb97b6fb01feb45c51cc8acf81f0e3ddb7c6eef6d8840ee0f1096
 internal/google 75 625ea003a08917d9f696e26180294884643a1af64a6b0370e0c4046c5f63b12c
 internal/hostplatform 408 37efb60080db5c10817c08cbba02efcb106796066be08120eb12d2e976f619ce
@@ -267,7 +268,7 @@ internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9
 internal/telemetry 159 36178e9bb122028d2d61d921dd0a71e1899a5ce9345d2c87adb71d5ac3988f73
 internal/testdelivery 10 dd9916f2b9595d3ae8a3b22f35b8a3b69489d13c5cb2d84109fbe6823c49cd04
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 4099 3dc005664cc2308682e9ca7ce741d27218440805e878b07611ffbc106dfb30a4
+internal/tools 4122 15aa04da15879e90e2588a177b0ffbc6131908f868cb30bb956a88392445c60a
 internal/updater 371 75f55e8efa0314038a5570b2314d88cca0b38f82c01d37c6ff983c8b49775718
 internal/web 5690 cb88717cd1d9de05f019683b88e587ca1ebc9359d270b5aa35002e148f8db366
 internal/workspace 62 f20e4d741a92fb278e4147feb44bf67d5895ee29e716d74e0b24b82dff927470

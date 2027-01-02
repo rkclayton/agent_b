@@ -33,6 +33,7 @@ var toolEffects = map[string]toolEffect{
 	"ask":            {"Asks the user for input.", false},
 	"ask_photo":      {"Sends a request to the linked phone and waits for its answer.", false},
 	"ask_network":    {"Asks the linked phone for its network reading with the person's approval.", false},
+	"screen_picture": {"Takes a picture of one screen of this machine.", false},
 }
 
 func serviceReadMethod(method string) bool {

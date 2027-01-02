@@ -42,6 +42,8 @@ func ValidRefusal(tool, word string) bool {
 		"path_count", "path_relative", "directory_missing", "path_missing", "program_invalid", "program_missing",
 		"interpreter", "program_denied":
 		return tool == "process"
+	case "no_screen", "screen_locked", "recording_refused", "invalid_body":
+		return tool == "screen_picture"
 	}
 	return false
 }

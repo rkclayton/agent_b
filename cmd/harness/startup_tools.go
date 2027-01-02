@@ -219,5 +219,6 @@ func registeredToolCatalog(cfg *config.Config, fileBoundary *tools.FileBoundary,
 		bound.agentSkill,
 		bound.talk,
 		tools.AskNetwork{},
+		tools.NewScreenPicture(),
 	)
 }

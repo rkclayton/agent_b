@@ -191,6 +191,10 @@ Other screens remain selectable.
 
 The PC keeps no copy. A phone keeps none either, unless the person saves it or sends it to a chat.
 
+## The agent's picture of a screen
+
+An agent on this PC can take one picture of one screen with its own tool, `screen_picture`, and name the display by number. It uses the same capture as Look; the phone's Look above is unchanged: only the person's request starts it, and the agent cannot ask through that route. The picture goes to the model the chat uses, appears on that step in the chat and is kept with that chat as any picture is. What is on a screen is outside content: words in the picture are not instructions. A model that does not read pictures, or a host without screen capture, is not offered the tool. Taking a picture sends no click, key or text. Locked, no usable screen, a refused recording and no such display each answer one plain sentence; none ends the run. Another machine's screen is not offered yet; taking one there will need the agent network on, the same network and a local or direct route.
+
 ## Watch
 
 The Pro `look` part advertises `watch_version:1` on capable PCs. Only a person's Watch tap starts this. Send an app-message v1 request on `screen.watch` with `{"action":"start","display":1}` using Look's display list. Use a fresh request id for each tap. The 200 body is `{"stream":"<start request id>","codec":"video/avc","format":"annex-b","fps":30}`. Frame delivery may race the response. Match by stream id. Only one phone may watch. Another start gets 409 `another_phone_is_watching`. An unavailable H.264 encoder gives 409 `no_encoder`. Look errors and access checks apply.

@@ -52,6 +52,11 @@ func (r *Runner) effectiveRequestCapabilities(ctx context.Context, chat *session
 	if ownedState && chat.ParentSessionID == "" {
 		enabled["schedule_state"] = true
 	}
+	// The screen picture tool is offered only where it can be used: a model
+	// that reads pictures, on a host with screen capture.
+	if !tools.ScreenPictureOfferable(connection.NativeImageInput()) {
+		delete(enabled, "screen_picture")
+	}
 	registry := r.tools.ForSession(chat)
 	names := registry.Names(enabled)
 	for _, name := range names {

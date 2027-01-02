@@ -143,6 +143,19 @@ func TestDesktopRosterServerVectors(t *testing.T) {
 			Commit        string `json:"commit"`
 			JoinNonce     string `json:"join_nonce"`
 		} `json:"join"`
+		Confirm struct {
+			ByID      string                `json:"by"`
+			Challenge string                `json:"challenge"`
+			Number    string                `json:"check_number"`
+			Commit    string                `json:"commit"`
+			CommitOld string                `json:"commit_old"`
+			Signature string                `json:"confirm"`
+			Control   DesktopPublicIdentity `json:"control"`
+			Install   DesktopPublicIdentity `json:"install"`
+			JoinID    string                `json:"join_id"`
+			Nonce     string                `json:"nonce"`
+			Roster    string                `json:"roster"`
+		} `json:"join_confirm"`
 		Link struct {
 			Server string `json:"server_public"`
 			Ticket string `json:"ticket"`
@@ -209,6 +222,44 @@ func TestDesktopRosterServerVectors(t *testing.T) {
 	for _, network := range vector.Networks {
 		if network.ID != roster.ID() && network.ID != work.ID() {
 			t.Fatalf("network %q names a list neither vector replayed", network.Name)
+		}
+	}
+	// O222: a confirming joiner commits with the word pinned, signs the confirm
+	// transcript with its install key, and every field the sum is built from is
+	// in the view. The refused variants each name the one field that differs.
+	confirmMember := DesktopMember{Install: vector.Confirm.Install, Control: vector.Confirm.Control}
+	if got := DesktopJoinCommitConfirm(vector.Confirm.Install.KeyID, vector.Confirm.Control.KeyID, vector.Confirm.Nonce); got != vector.Confirm.Commit {
+		t.Fatal("confirm commitment differs from server vector")
+	}
+	if got := DesktopJoinCommit(vector.Confirm.Install.KeyID, vector.Confirm.Control.KeyID, vector.Confirm.Nonce); got != vector.Confirm.CommitOld {
+		t.Fatal("the old recipe no longer matches the vector's commit_old")
+	}
+	if got := DesktopJoinNumber(vector.Confirm.Roster, vector.Confirm.ByID, vector.Confirm.Install.KeyID, vector.Confirm.Control.KeyID, vector.Confirm.Challenge, vector.Confirm.Nonce); got != vector.Confirm.Number {
+		t.Fatal("confirm check number differs from server vector")
+	}
+	sum := DesktopJoinConfirmSum(vector.Confirm.JoinID, vector.Confirm.Roster, vector.Confirm.Install.KeyID, vector.Confirm.Control.KeyID, vector.Confirm.ByID, vector.Confirm.Challenge, vector.Confirm.Nonce)
+	if !DesktopJoinConfirmVerified(confirmMember, sum, vector.Confirm.Signature) {
+		t.Fatal("the server's confirmation signature does not verify against the joiner's install key")
+	}
+	for _, refusal := range []struct {
+		name string
+		mut  func() ([]byte, string)
+	}{
+		{"changed_key", func() ([]byte, string) {
+			mutated := confirmMember
+			mutated.Install.KeyID = vector.Confirm.Control.KeyID
+			return DesktopJoinConfirmSum(vector.Confirm.JoinID, vector.Confirm.Roster, mutated.Install.KeyID, mutated.Control.KeyID, vector.Confirm.ByID, vector.Confirm.Challenge, vector.Confirm.Nonce), vector.Confirm.Signature
+		}},
+		{"other_network", func() ([]byte, string) {
+			return DesktopJoinConfirmSum(vector.Confirm.JoinID, work.ID(), vector.Confirm.Install.KeyID, vector.Confirm.Control.KeyID, vector.Confirm.ByID, vector.Confirm.Challenge, vector.Confirm.Nonce), vector.Confirm.Signature
+		}},
+		{"replayed_under", func() ([]byte, string) {
+			return DesktopJoinConfirmSum(vector.Confirm.JoinID+"a1", vector.Confirm.Roster, vector.Confirm.Install.KeyID, vector.Confirm.Control.KeyID, vector.Confirm.ByID, vector.Confirm.Challenge, vector.Confirm.Nonce), vector.Confirm.Signature
+		}},
+	} {
+		sum, mark := refusal.mut()
+		if DesktopJoinConfirmVerified(confirmMember, sum, mark) {
+			t.Fatalf("the %s variant verified when it must not", refusal.name)
 		}
 	}
 }

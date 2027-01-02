@@ -24,16 +24,21 @@ type desktopJoinAttempt struct {
 	Approver  string    `json:"approver,omitempty"`
 	Challenge string    `json:"challenge,omitempty"`
 	Revealed  bool      `json:"revealed,omitempty"`
+	Confirms  bool      `json:"confirms,omitempty"`
 	Confirmed bool      `json:"confirmed,omitempty"`
 }
 
 type desktopJoinRequest struct {
 	broker.DesktopMember
-	ID     string `json:"id"`
-	Commit string `json:"commit"`
-	By     string `json:"by"`
-	Nonce  string `json:"nonce"`
-	Roster string `json:"roster"`
+	ID        string `json:"id"`
+	Commit    string `json:"commit"`
+	Confirms  bool   `json:"confirms"`
+	By        string `json:"by"`
+	Challenge string `json:"challenge"`
+	Nonce     string `json:"nonce"`
+	Confirm   string `json:"confirm,omitempty"`
+	Ended     string `json:"ended,omitempty"`
+	Roster    string `json:"roster"`
 }
 
 func validDesktopKeyID(id string) bool {
@@ -69,20 +74,28 @@ func (c *BrokerClient) startDesktopJoinLocked(ctx context.Context, trust *deskto
 		ID      string `json:"id"`
 		Expires int    `json:"expires_in_s"`
 	}
+	// This install confirms too: the commit pins that promise, and the account
+	// holds any admission until the joiner's confirmation lands as well. A person
+	// compares the number on both ends; neither end confirms by itself.
 	err = c.accountRequest(ctx, http.MethodPost, desktopJoinsPath, struct {
 		Control      broker.DesktopPublicIdentity `json:"control"`
 		InstallProof string                       `json:"install_proof"`
 		ControlProof string                       `json:"control_proof"`
 		Commit       string                       `json:"commit"`
+		Confirm      bool                         `json:"confirm"`
 		Network      string                       `json:"network,omitempty"`
-	}{member.Control, member.InstallProof, member.ControlProof, broker.DesktopJoinCommit(member.Install.KeyID, member.Control.KeyID, nonce), network}, &answer, true)
+	}{member.Control, member.InstallProof, member.ControlProof, broker.DesktopJoinCommitConfirm(member.Install.KeyID, member.Control.KeyID, nonce), true, network}, &answer, true)
 	if err != nil {
 		return err
 	}
 	if !validDesktopKeyID(answer.ID) || answer.Expires <= 0 || answer.Expires > 600 {
 		return broker.ErrDesktopRosterEntry
 	}
-	return c.saveDesktopJoinLocked(trust, desktopJoinAttempt{ID: answer.ID, Nonce: nonce, Expires: now.Add(time.Duration(answer.Expires) * time.Second), Network: network})
+	// Once per sign-in: the automatic ask happens a single time for this session;
+	// "Not now" ends it until a person starts another check on the page. Only a
+	// digest of the session is kept here, never the session itself.
+	trust.autoJoinFor = desktopSessionDigest(c.account.session.Token)
+	return c.saveDesktopJoinLocked(trust, desktopJoinAttempt{ID: answer.ID, Nonce: nonce, Expires: now.Add(time.Duration(answer.Expires) * time.Second), Network: network, Confirms: true})
 }
 
 // desktopJoinRosterOK answers whether the list a join answer names is one this
@@ -100,6 +113,25 @@ func desktopJoinRosterOK(directory desktopDirectory, attempt desktopJoinAttempt,
 	}
 	network, ok := desktopNetworkNamed(directory, name)
 	return ok && network.ID != "" && network.ID == rosterID
+}
+
+// desktopJoinEnded answers the account's fixed words for a join that ended:
+// every step of it answers join_ended or approver_gone until it expires.
+func desktopJoinEnded(err error) (string, bool) {
+	var problem accountProblem
+	if errors.As(err, &problem) && (problem.Code == "join_ended" || problem.Code == "approver_gone") {
+		return problem.Code, true
+	}
+	return "", false
+}
+
+// desktopJoinEndedLocked clears the local attempt when the account answers an
+// ended join and passes the fixed word on, so the page says which step ended.
+func (c *BrokerClient) desktopJoinEndedLocked(trust *desktopTrust, err error) error {
+	if _, ended := desktopJoinEnded(err); ended {
+		_ = c.saveDesktopJoinLocked(trust, desktopJoinAttempt{})
+	}
+	return err
 }
 
 func (c *BrokerClient) readDesktopJoinLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory, now time.Time) (string, error) {
@@ -138,7 +170,7 @@ func (c *BrokerClient) readDesktopJoinLocked(ctx context.Context, trust *desktop
 		}
 		path := desktopJoinsPath + "/" + attempt.ID
 		if err := c.accountRequest(ctx, http.MethodGet, path, nil, &answer, true); err != nil {
-			return "", err
+			return "", c.desktopJoinEndedLocked(trust, err)
 		}
 		if answer.Challenge == "" {
 			return "", nil
@@ -155,6 +187,9 @@ func (c *BrokerClient) readDesktopJoinLocked(ctx context.Context, trust *desktop
 			return "", err
 		}
 		err := c.accountRequest(ctx, http.MethodPost, path+"/reveal", map[string]string{"nonce": attempt.Nonce}, nil, true)
+		if _, ended := desktopJoinEnded(err); ended {
+			return "", c.desktopJoinEndedLocked(trust, err)
+		}
 		var refusal accountProblem
 		if err != nil && (!errors.As(err, &refusal) || refusal.Code != "join_taken") {
 			return "", err
@@ -171,10 +206,28 @@ func (c *BrokerClient) readDesktopJoinLocked(ctx context.Context, trust *desktop
 		hex.EncodeToString(trust.control.KeyID()), attempt.Challenge, attempt.Nonce), nil
 }
 
-func (c *BrokerClient) confirmDesktopJoinLocked(trust *desktopTrust, now time.Time) error {
+// confirmDesktopJoinLocked is the joiner's press: it signs the transcript both
+// ends compared under the check number and posts it. The account verifies the
+// signature against this install's own key; nothing confirms by itself.
+func (c *BrokerClient) confirmDesktopJoinLocked(ctx context.Context, trust *desktopTrust, now time.Time) error {
 	attempt := trust.joining
 	if attempt.ID == "" || !attempt.Revealed || !now.Before(attempt.Expires) || trust.forked {
 		return errors.New("There is no machine check number to confirm.")
+	}
+	sum := broker.DesktopJoinConfirmSum(attempt.ID, attempt.Roster, hex.EncodeToString(c.identity.KeyID()),
+		hex.EncodeToString(trust.control.KeyID()), attempt.Approver, attempt.Challenge, attempt.Nonce)
+	err := c.accountRequest(ctx, http.MethodPost, desktopJoinsPath+"/"+attempt.ID+"/confirm",
+		map[string]string{"confirm": broker.DesktopJoinConfirm(c.identity, sum)}, nil, true)
+	var problem accountProblem
+	if errors.As(err, &problem) && problem.Code == "join_taken" {
+		// A confirmation is answered once; a retry of a lost answer lands here.
+		err = nil
+	}
+	if _, ended := desktopJoinEnded(err); ended {
+		return c.desktopJoinEndedLocked(trust, err)
+	}
+	if err != nil {
+		return err
 	}
 	attempt.Confirmed = true
 	return c.saveDesktopJoinLocked(trust, attempt)
@@ -234,12 +287,30 @@ func (c *BrokerClient) approvedDesktopJoinCodeLocked(trust *desktopTrust, reques
 	by := hex.EncodeToString(c.identity.KeyID())
 	for _, request := range requests {
 		if request.ID != approval.ID || request.By != by || request.DesktopMember != trust.candidate || request.Commit != trust.commit ||
-			!broker.ValidDesktopNonce(request.Nonce) || broker.DesktopJoinCommit(request.Install.KeyID, request.Control.KeyID, request.Nonce) != request.Commit {
+			!broker.ValidDesktopNonce(request.Nonce) {
+			continue
+		}
+		// The truth about a confirming joiner is recovered from the commit and
+		// the nonce by checking both recipes; a stripped field proves nothing.
+		commit := broker.DesktopJoinCommit(request.Install.KeyID, request.Control.KeyID, request.Nonce) == request.Commit ||
+			broker.DesktopJoinCommitConfirm(request.Install.KeyID, request.Control.KeyID, request.Nonce) == request.Commit
+		if !commit {
 			continue
 		}
 		return broker.DesktopJoinNumber(approval.Roster, by, request.Install.KeyID, request.Control.KeyID, approval.Nonce, request.Nonce), request.DesktopMember
 	}
 	return "", broker.DesktopMember{}
+}
+
+// desktopJoinConfirmed is the member's own check of the joiner's confirmation:
+// the signature is verified against the joiner's install key from the join view,
+// so a server cannot make one up. It is no confirmation until both ends pressed.
+func desktopJoinConfirmed(request desktopJoinRequest, approver string) bool {
+	if request.Confirm == "" || !broker.ValidDesktopNonce(request.Nonce) || !broker.ValidDesktopNonce(request.Challenge) {
+		return false
+	}
+	sum := broker.DesktopJoinConfirmSum(request.ID, request.Roster, request.Install.KeyID, request.Control.KeyID, approver, request.Challenge, request.Nonce)
+	return broker.DesktopJoinConfirmVerified(request.DesktopMember, sum, request.Confirm)
 }
 
 func (c *BrokerClient) admitDesktopJoinLocked(ctx context.Context, trust *desktopTrust, id string, now time.Time) error {
@@ -258,8 +329,22 @@ func (c *BrokerClient) admitDesktopJoinLocked(ctx context.Context, trust *deskto
 	if err != nil {
 		return err
 	}
-	if err := c.postDesktopEntryLocked(ctx, sealed, false); err != nil {
+	// A confirming join whose other press has not landed is held, not counted:
+	// the signed admission stays here until the hold lifts, and nothing is
+	// saved as a member before that.
+	var held struct {
+		Held bool `json:"held"`
+	}
+	if err := c.accountRequest(ctx, http.MethodPost, desktopRosterPath, struct {
+		Entry string `json:"entry"`
+	}{sealed}, &held, true); err != nil {
+		if _, ended := desktopJoinEnded(err); ended {
+			trust.approving, trust.candidate, trust.commit = desktopJoinAttempt{}, broker.DesktopMember{}, ""
+		}
 		return err
+	}
+	if held.Held {
+		return nil
 	}
 	trust.approving, trust.candidate, trust.commit = desktopJoinAttempt{}, broker.DesktopMember{}, ""
 	next, err := trust.roster.Accept([]string{sealed})
@@ -273,13 +358,21 @@ func (c *BrokerClient) cancelDesktopJoinLocked(ctx context.Context, trust *deskt
 	if !validDesktopKeyID(id) || id != trust.joining.ID && id != trust.approving.ID {
 		return accountProblem{"join_missing"}
 	}
-	if id == trust.joining.ID {
+	joining := id == trust.joining.ID
+	why := "refused"
+	if joining {
+		// The joiner's "Not now": it ends the check, and the automatic ask stays
+		// ended until a person starts another one on the page.
+		why = "not_now"
 		if err := c.saveDesktopJoinLocked(trust, desktopJoinAttempt{}); err != nil {
 			return err
 		}
-	}
-	if id == trust.approving.ID {
+	} else {
 		trust.approving, trust.candidate, trust.commit = desktopJoinAttempt{}, broker.DesktopMember{}, ""
 	}
-	return c.accountRequest(ctx, http.MethodDelete, desktopJoinsPath+"/"+id, nil, nil, true)
+	err := c.accountRequest(ctx, http.MethodPost, desktopJoinsPath+"/"+id+"/refuse", map[string]string{"why": why}, nil, true)
+	if _, ended := desktopJoinEnded(err); ended {
+		return nil // it had already ended; the local state is cleared either way
+	}
+	return err
 }

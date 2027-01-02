@@ -2,10 +2,13 @@ package web
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -72,10 +75,11 @@ func desktopCurrentNetworkName(directory desktopDirectory, rosterID string) stri
 }
 
 type desktopTrustRecord struct {
-	Origin  string             `json:"origin"`
-	Entries []string           `json:"entries"`
-	Forked  bool               `json:"forked,omitempty"`
-	Joining desktopJoinAttempt `json:"joining,omitzero"`
+	Origin   string             `json:"origin"`
+	Entries  []string           `json:"entries"`
+	Forked   bool               `json:"forked,omitempty"`
+	AutoJoin string             `json:"auto_join,omitempty"`
+	Joining  desktopJoinAttempt `json:"joining,omitzero"`
 }
 
 // desktopTrust is serialized with the account session. The protected control
@@ -88,10 +92,18 @@ type desktopTrust struct {
 	forked       bool
 	loaded       bool
 	enabled      bool
+	autoJoinFor  string
 	joining      desktopJoinAttempt
 	approving    desktopJoinAttempt
 	candidate    broker.DesktopMember
 	commit       string
+}
+
+// desktopSessionDigest keys the once-per-sign-in automatic join ask to a session
+// without keeping the session in the saved record.
+func desktopSessionDigest(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }
 
 func (c *BrokerClient) configureDesktopTrust(root string) error {
@@ -141,6 +153,7 @@ func (c *BrokerClient) desktopTrustLocked() (*desktopTrust, error) {
 		return nil, errors.New("The saved machine list has different keys for this install.")
 	}
 	trust.control, trust.roster, trust.forked, trust.loaded = control, roster, record.Forked, true
+	trust.autoJoinFor = record.AutoJoin
 	if validDesktopKeyID(record.Joining.ID) && broker.ValidDesktopNonce(record.Joining.Nonce) {
 		trust.joining = record.Joining
 	}
@@ -168,7 +181,7 @@ func (c *BrokerClient) saveDesktopJoinLocked(trust *desktopTrust, joining deskto
 }
 
 func (c *BrokerClient) writeDesktopTrustLocked(trust *desktopTrust, roster broker.DesktopRoster, joining desktopJoinAttempt) error {
-	encoded, err := json.Marshal(desktopTrustRecord{Origin: c.account.base, Entries: roster.Entries(), Forked: trust.forked, Joining: joining})
+	encoded, err := json.Marshal(desktopTrustRecord{Origin: c.account.base, Entries: roster.Entries(), Forked: trust.forked, AutoJoin: trust.autoJoinFor, Joining: joining})
 	if err != nil {
 		return err
 	}
@@ -335,6 +348,90 @@ func (c *BrokerClient) reconcileDesktopTrustLocked(ctx context.Context) {
 			if err := c.removeDesktopMemberLocked(ctx, trust, target, false); err != nil {
 				return
 			}
+		}
+	}
+}
+
+// enrollDesktopLocked is D1's automatic part: the first machine signed in with
+// the switch on starts the list by itself when the account holds none, and a
+// machine that is on no list asks to join by itself once per sign-in. Neither
+// step ever confirms: a person compares the number on both ends and presses
+// once on each. Failures stay quiet here — the account refresh reports them,
+// and the next poll tries the automatic ask again until one lands.
+func (c *BrokerClient) enrollDesktopLocked(ctx context.Context, pending bool) {
+	trust := &c.account.desktop
+	if trust.rosterStore == nil || c.account.session.Token == "" || ctx.Err() != nil {
+		return
+	}
+	c.mu.Lock()
+	server := c.server
+	c.mu.Unlock()
+	if server == nil || !server.ConfigSnapshot().AgentNetwork.DesktopEnabled || (!c.paidPlan() && !pending) {
+		return
+	}
+	trust, err := c.desktopTrustLocked()
+	if err != nil || trust.forked {
+		return
+	}
+	own := hex.EncodeToString(c.identity.KeyID())
+	if _, member := trust.roster.Members()[own]; member {
+		return
+	}
+	if attempt := trust.joining; attempt.ID != "" && time.Now().Before(attempt.Expires) {
+		return
+	}
+	directory, err := c.desktopDirectoryLocked(ctx)
+	if err != nil || directory.Member {
+		return
+	}
+	now := time.Now()
+	if directory.Roster == "" && len(directory.Networks) == 0 {
+		if !c.paidPlan() {
+			return
+		}
+		c.autoCreateDesktopLocked(ctx, trust, directory, now)
+		return
+	}
+	if trust.autoJoinFor == desktopSessionDigest(c.account.session.Token) {
+		return
+	}
+	// startDesktopJoinLocked records the ask against this session on success, so
+	// the automatic question is asked once per sign-in and "Not now" ends it.
+	_ = c.startDesktopJoinLocked(ctx, trust, directory, now, "")
+}
+
+// autoCreateDesktopLocked names a new list by the computer's name; a taken name
+// gets the next free number, bounded at ten tries. A create that meets another
+// creator in the meantime is left to the next refresh, which then sees the list
+// and asks to join it instead.
+func (c *BrokerClient) autoCreateDesktopLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory, now time.Time) {
+	base := ""
+	if name, err := os.Hostname(); err == nil {
+		name = strings.TrimSpace(name)
+		if name != "" && utf8.ValidString(name) && utf8.RuneCountInString(name) <= 96 {
+			base = name
+		}
+	}
+	if base == "" {
+		_, base = accountInstallIdentity()
+	}
+	for number := 0; number < 10; number++ {
+		name := base
+		if number > 0 {
+			name = fmt.Sprintf("%s %d", base, number+1)
+		}
+		err := c.createDesktopRosterLocked(ctx, trust, directory, name, "", now)
+		if err == nil {
+			return
+		}
+		var problem accountProblem
+		if !errors.As(err, &problem) || problem.Code != "name_taken" {
+			return
+		}
+		// The refused create left a local genesis the account never took; the
+		// next free number starts from an empty roster.
+		if rosterErr := c.saveDesktopTrustLocked(trust, broker.DesktopRoster{}, false); rosterErr != nil {
+			return
 		}
 	}
 }

@@ -118,13 +118,15 @@ export async function showDesktopJoin(anchor, request = null) {
   function render() {
     if (!card.open) return;
     const active = joining ? view.joining : view.joins?.find(join => join.id === id);
-    confirm.disabled = accepted || !!active?.confirmed || !active?.number;
+    // Only the joiner's own press locks its button; a member still presses to
+    // admit even when the joiner has already confirmed.
+    confirm.disabled = accepted || (joining && !!active?.confirmed) || !active?.number;
     if (joining && (view.state === "ready" || view.state === "off" || view.state === "pro_required")) {
       card.close();
       return;
     }
     number.textContent = active?.number || "Waiting for the other machine";
-    if (accepted || active?.confirmed) status.textContent = "Waiting for admission";
+    if (joining && (accepted || active?.confirmed)) status.textContent = "Waiting for admission";
   }
   async function poll() {
     try {

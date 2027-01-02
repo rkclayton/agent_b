@@ -69,11 +69,16 @@ func TestDesktopJoinWaitsForBothMachinesAndRestoresPinnedTrust(t *testing.T) {
 		case "POST " + desktopJoinsPath + "/" + requestID + "/reveal":
 			var input struct{ Nonce string }
 			_ = json.NewDecoder(r.Body).Decode(&input)
-			if broker.DesktopJoinCommit(request.Install.KeyID, request.Control.KeyID, input.Nonce) != request.Commit {
+			// The newer client commits with the confirm word pinned; either recipe
+			// that matches the stored commitment opens the reveal.
+			if broker.DesktopJoinCommit(request.Install.KeyID, request.Control.KeyID, input.Nonce) != request.Commit &&
+				broker.DesktopJoinCommitConfirm(request.Install.KeyID, request.Control.KeyID, input.Nonce) != request.Commit {
 				http.Error(w, "commit", http.StatusBadRequest)
 				return
 			}
 			request.Nonce = input.Nonce
+			encode(map[string]bool{"accepted": true})
+		case "POST " + desktopJoinsPath + "/" + requestID + "/confirm":
 			encode(map[string]bool{"accepted": true})
 		default:
 			t.Errorf("unexpected account request %s %s", r.Method, r.URL.Path)

@@ -110,6 +110,35 @@ func DesktopJoinCommit(install, control, nonce string) string {
 	return hexID(digest[:])
 }
 
+// DesktopJoinCommitConfirm is the commitment of a joining install that says it
+// will confirm: the same promise as DesktopJoinCommit with the word confirm
+// pinned, which is what stops a stripped field from changing the old way back.
+func DesktopJoinCommitConfirm(install, control, nonce string) string {
+	digest := desktopDigest("agentb/desktop-commit/v1", install, control, nonce, "confirm")
+	return hexID(digest[:])
+}
+
+// DesktopJoinConfirmSum is the transcript both ends compare under the check
+// number, bound to this join and this network: the join id, the roster id, the
+// joiner's two key ids, the approver's install key id, and both nonces.
+func DesktopJoinConfirmSum(joinID, roster, installKey, controlKey, approverKey, approverNonce, joinNonce string) []byte {
+	digest := desktopDigest("agentb/desktop-join-confirm/v1", joinID, roster, installKey, controlKey, approverKey, approverNonce, joinNonce)
+	return digest[:]
+}
+
+// DesktopJoinConfirm signs that transcript with the joining install's key.
+func DesktopJoinConfirm(identity Identity, sum []byte) string {
+	return desktopSign(identity, sum)
+}
+
+// DesktopJoinConfirmVerified checks a confirmation against the joiner's own
+// install public key from the join view. A signature that fails is no
+// confirmation, whatever the account service says.
+func DesktopJoinConfirmVerified(member DesktopMember, sum []byte, mark string) bool {
+	public, _, ok := member.Install.keys()
+	return ok && desktopVerify(public, sum, mark)
+}
+
 func DesktopJoinNumber(roster, approver, install, control, approverNonce, joinNonce string) string {
 	digest := desktopDigest("agentb/desktop-check/v1", roster, approver, install, control, approverNonce, joinNonce)
 	return fmt.Sprintf("%06d", binary.BigEndian.Uint64(digest[:8])%1_000_000)

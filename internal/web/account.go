@@ -153,6 +153,7 @@ func (c *BrokerClient) startAccountPollingLocked() {
 				if view, err := c.accountState(ctx); err == nil {
 					c.reconcileAccountPairing(ctx, &view, true)
 					c.reconcileDesktopTrustLocked(ctx)
+					c.enrollDesktopLocked(ctx, view.DeviceState == "pending")
 					c.refreshDesktopLinksLocked(ctx)
 				}
 			}
@@ -320,7 +321,7 @@ func (c *BrokerClient) accountRequest(ctx context.Context, method, path string, 
 				return problem
 			case "invalid_payload", "invalid_code", "device_pending", "device_missing", "pending_device_missing", "device_already_linked", "device_capacity", "offer_conflict", "rate_limited", "email_unavailable", "not_configured", "identity_conflict":
 				return problem
-			case "invalid_entry", "roster_moved", "join_missing", "join_taken", "name_taken", "networks_full", "roster_full", "pro_required", "not_in_roster", "tombstoned", "install_missing":
+			case "invalid_entry", "roster_moved", "join_missing", "join_taken", "name_taken", "networks_full", "roster_full", "pro_required", "not_in_roster", "tombstoned", "install_missing", "join_ended", "approver_gone":
 				return problem
 			}
 		}
@@ -366,6 +367,10 @@ func accountError(err error) string {
 		return "The device list changed. Refresh it and try again."
 	case "join_taken", "join_missing":
 		return "The joining code is no longer available. Request a new one."
+	case "join_ended":
+		return "That machine check was ended on the other machine."
+	case "approver_gone":
+		return "The machine that was to admit this one is gone. Start a new machine check."
 	case "name_taken":
 		return "That device name is taken. Choose another name."
 	case "pro_required":

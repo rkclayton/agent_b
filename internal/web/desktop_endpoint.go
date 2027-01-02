@@ -141,6 +141,10 @@ func desktopError(err error) string {
 			return "Approve this install on your account first."
 		case "join_missing", "join_taken":
 			return "This join request has ended. Start a new one on the other machine."
+		case "join_ended":
+			return "That machine check was ended on the other machine."
+		case "approver_gone":
+			return "The machine that was to admit this one is gone. Start a new machine check."
 		case "roster_moved":
 			return "The machine list changed. Open the list again."
 		case "name_taken":
@@ -176,7 +180,7 @@ func (c *BrokerClient) desktopControlLocked(ctx context.Context, input desktopAc
 		if input.ID != trust.joining.ID {
 			return current, accountProblem{"join_missing"}
 		}
-		if err := c.confirmDesktopJoinLocked(trust, now); err != nil {
+		if err := c.confirmDesktopJoinLocked(ctx, trust, now); err != nil {
 			return current, err
 		}
 		input.Action = ""
@@ -299,13 +303,40 @@ func (c *BrokerClient) desktopControlLocked(ctx context.Context, input desktopAc
 		current.Machines = append(current.Machines, desktopMachine{ID: id, Name: machine.Name, Kind: machine.Kind, Online: online})
 	}
 	slices.SortFunc(current.Machines, func(a, b desktopMachine) int { return strings.Compare(a.Name, b.Name) })
+	// A held admission lands when the hold lifts: the candidate is on the list by
+	// now, so the waiting check is over and its row leaves the page.
+	if trust.approving.ID != "" {
+		if _, listed := trust.roster.Members()[trust.candidate.Install.KeyID]; listed {
+			trust.approving, trust.candidate, trust.commit = desktopJoinAttempt{}, broker.DesktopMember{}, ""
+		}
+	}
 	requests, err := c.pendingDesktopJoinsLocked(ctx)
 	if err != nil {
 		return current, err
 	}
+	// D1: a member with an open window sends its challenge by itself when a
+	// request comes, so both ends show the number with no press before it. The
+	// first member to answer has it; anyone else's try is simply skipped.
+	if input.Action == "" && (trust.approving.ID == "" || !now.Before(trust.approving.Expires)) {
+		c.mu.Lock()
+		server := c.server
+		c.mu.Unlock()
+		if server != nil && server.ConfigSnapshot().AgentNetwork.DesktopEnabled {
+			for _, request := range requests {
+				if request.By != "" || request.Ended != "" {
+					continue
+				}
+				if c.challengeDesktopJoinLocked(ctx, trust, request.ID, now) == nil {
+					return c.desktopControlLocked(ctx, desktopAction{}, now)
+				}
+				break
+			}
+		}
+	}
 	code, _ := c.approvedDesktopJoinCodeLocked(trust, requests, now)
+	by := hex.EncodeToString(c.identity.KeyID())
 	for _, request := range requests {
-		if request.By != "" && request.ID != trust.approving.ID {
+		if request.Ended != "" || request.By != "" && request.ID != trust.approving.ID {
 			continue
 		}
 		join := desktopJoinView{ID: request.ID, Name: request.Name}
@@ -318,6 +349,9 @@ func (c *BrokerClient) desktopControlLocked(ctx context.Context, input desktopAc
 		if request.ID == trust.approving.ID {
 			join.Number = code
 			join.Checking = true
+			// The member checks the joiner's confirmation itself, against the
+			// joiner's own install key; the account's word alone proves nothing.
+			join.Confirmed = desktopJoinConfirmed(request, by)
 		}
 		current.Joins = append(current.Joins, join)
 	}

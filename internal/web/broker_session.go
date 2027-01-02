@@ -129,6 +129,7 @@ func (c *BrokerClient) startSession(pairing broker.Pairing) {
 		}
 		return deliverPhoneAnswer(handlerSink{client}, server, request.ID, answer, live)
 	})
+	live.watchLink = func() watchTransport { return client.WatchLink(ctx) }
 	client.OnSessionEvent(func(message string) {
 		c.recordSession(pairing, message)
 		server.app.Link(message) // its shape only
@@ -655,6 +656,7 @@ func deliverPhoneAnswer(client deviceSink, server *Server, requestID string, ans
 }
 
 type phoneStreamState struct {
+	watchLink  func() watchTransport
 	journal    *phoneJournal
 	mu         sync.Mutex
 	units      sync.Mutex // held across one unit's parts

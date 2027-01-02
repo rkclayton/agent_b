@@ -97,7 +97,7 @@ func WaitsForDirect(plaintext []byte) bool {
 // waiting state; the older direct-only requests keep their status and error word.
 func directRouteRequiredAnswer(plaintext []byte) ([]byte, bool) {
 	head, ok := readUnitHead(plaintext)
-	if !ok || head.Kind != "request" || head.ID == "" || !relayWaitingRoutes[head.Route] {
+	if !ok || head.Kind != "request" || head.ID == "" || (!relayWaitingRoutes[head.Route] && head.Route != "screen.watch") {
 		return nil, false
 	}
 	status, body := 409, map[string]string{"error": DirectRouteRequired}

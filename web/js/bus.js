@@ -111,6 +111,7 @@ export function reduce(event) {
     return;
   }
   switch (event.type) {
+    case "watch.changed": store.phone_watching = Boolean(data.active); break;
     case "lan.changed": break;
     case "connection.probed": {
       const connection = store.connections.find((value) => value.id === data.connection_id);
@@ -595,5 +596,5 @@ function applyServerEvent(event) {
   }
 }
 source.onmessage = applyServerEvent;
-for (const type of ["snapshot", "projection.patch", "connection.probed", "connection.health", "config.changed", "agent.connection_change", "chat.list.patch", "scheduled.jobs_changed", "capture.review.changed", "update.changed", "app.close_asked", "lan.changed"])
+for (const type of ["snapshot", "projection.patch", "connection.probed", "connection.health", "config.changed", "agent.connection_change", "chat.list.patch", "scheduled.jobs_changed", "capture.review.changed", "update.changed", "app.close_asked", "lan.changed", "watch.changed"])
   source.addEventListener(type, applyServerEvent);

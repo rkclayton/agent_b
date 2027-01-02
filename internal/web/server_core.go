@@ -50,6 +50,7 @@ type Server struct {
 	appRequests          appRequestCache
 	pocketReceiptOrder   []string
 	pocketReceiptsLoaded bool
+	watch                phoneWatch
 	pocketDesktopMu      sync.Mutex
 	pocketDesktopOps     *pocketDesktopOps
 	mu                   sync.RWMutex
@@ -228,6 +229,13 @@ func New(cfg *config.Config, path, webDir string, roots RuntimeRoots, bus *event
 // runs, waiting for each, so nothing writes into the data root after it returns.
 // A test's cleanup calls it before its folder is removed (item 2wr).
 func (s *Server) Close() {
+	s.watch.mu.Lock()
+	activeWatch := s.watch.active
+	s.watch.mu.Unlock()
+	if activeWatch != nil {
+		activeWatch.stop()
+		<-activeWatch.done
+	}
 	s.kokoro.close()
 	if client, ok := s.brokerHost().(*BrokerClient); ok {
 		client.closePhoneRemovalWorker()

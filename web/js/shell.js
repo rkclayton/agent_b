@@ -74,6 +74,11 @@ function createShell(options = {}) {
   const left = node("div", "shell-left");
   const appRobot = createAgentRobot(document, { place: "shell" });
   const patchRobotBadge = addAttentionBadge(appRobot);
+  const watchEye = node("span", "phone-watch-eye");
+  watchEye.title = "A phone is watching this screen";
+  watchEye.hidden = true;
+  watchEye.innerHTML = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M1 9Q9 -2 17 9Q9 20 1 9Z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="9" r="3" fill="currentColor"/></svg>';
+  appRobot.append(watchEye);
   const windowTitle = node("span", "shell-window-title");
   // item 36g: the robot head stays first (his ruling, 2026-10-07); File, Edit and Help
   // follow it (34b check 1) where the product name was, then the chat's title
@@ -1361,6 +1366,7 @@ function createShell(options = {}) {
     const pendingAgent = pendingSessionAgents.get(session?.id);
     if (pendingAgent && session?.agent_id === pendingAgent) pendingSessionAgents.delete(session.id);
     const robot = appRobotStatus(store.sessions, store.selection.session_id, robotTotals);
+    watchEye.hidden = !store.phone_watching;
     const waitLabel = patchRobotBadge(attentionKind(robotTotals));
     updateAgentRobot(appRobot, { state: robot.state, label: waitLabel ? `${robot.label} · ${waitLabel}` : robot.label });
     // the window's own title. The overlay could not be made

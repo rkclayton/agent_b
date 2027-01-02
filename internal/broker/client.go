@@ -1,6 +1,7 @@
 package broker
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -83,6 +84,7 @@ type Pairing struct {
 // Delivery is one application message in flight, retained by the sender until it is
 // acknowledged so a RESEND can encrypt the same id again under a fresh session.
 type Delivery struct {
+	liveOnly     bool
 	acknowledged func()
 	MessageID    []byte
 	Plaintext    []byte
@@ -101,6 +103,7 @@ type handledRequest struct {
 }
 
 type deliverySend struct {
+	liveOnly     bool
 	acknowledged func()
 	hold         bool
 	reply        bool
@@ -1568,7 +1571,7 @@ func (c *Client) deliver(frame Frame, transport Transport, work chan<- func()) e
 	// item 352: a request of a waiting kind that came on the relay is not executed; it is
 	// answered here with the error word (§ 7.1). A device on the shared client never sends one.
 	refusedOnRelay, onRelay := []byte(nil), false
-	if WaitsForDirect(plaintext) && c.Route() == RouteRelay {
+	if (WaitsForDirect(plaintext) || bytes.Contains(plaintext, []byte(`"screen.watch"`))) && c.Route() == RouteRelay {
 		refusedOnRelay, onRelay = directRouteRequiredAnswer(plaintext)
 	}
 	work <- func() {
@@ -1682,7 +1685,11 @@ func (c *Client) sendLocked(messageID, plaintext []byte, transport Transport, op
 		return nil
 	}
 	c.sendCount++
-	c.retainPendingLocked(&Delivery{acknowledged: options.acknowledged, MessageID: messageID, Plaintext: plaintext, Counter: counter, Epoch: epoch, session: session, hold: options.hold, reply: options.reply})
+	retainedData := plaintext
+	if options.liveOnly {
+		retainedData = nil
+	}
+	c.retainPendingLocked(&Delivery{liveOnly: options.liveOnly, acknowledged: options.acknowledged, MessageID: messageID, Plaintext: retainedData, Counter: counter, Epoch: epoch, session: session, hold: options.hold, reply: options.reply})
 	c.mu.Unlock()
 	aad := TransportAAD(c.pairing.PairingID, sessionID, epoch, DirectionAgentToDevice,
 		c.identity.KeyID(), c.pairing.DeviceKeyID, messageID, counter)
@@ -1700,11 +1707,21 @@ func (c *Client) sendLocked(messageID, plaintext []byte, transport Transport, op
 		c.mu.Unlock()
 		return errors.New("broker: no session")
 	}
-	if retained := c.pending[frame.MessageID]; retained != nil {
+	if retained := c.pending[frame.MessageID]; retained != nil && !options.liveOnly {
 		retained.wire = out
 	}
 	c.mu.Unlock()
-	if queue, ok := transport.(generational); ok {
+	if options.liveOnly {
+		route := asRoute(transport)
+		if route == nil {
+			return ErrDirectRouteRequired
+		}
+		endpoint, ok := route.direct(out)
+		if !ok {
+			return ErrDirectRouteRequired
+		}
+		err = endpoint.Send(out)
+	} else if queue, ok := transport.(generational); ok {
 		err = queue.SendFor(generation, out)
 	} else {
 		err = transport.Send(out)
@@ -1882,6 +1899,14 @@ func (c *Client) resend(messageID string, transport Transport) error {
 }
 
 func (c *Client) replayDelivery(id string, delivery *Delivery, transport Transport) error {
+	if delivery.liveOnly {
+		c.mu.Lock()
+		if c.pending[id] == delivery {
+			c.removePendingLocked(id)
+		}
+		c.mu.Unlock()
+		return nil
+	}
 	err := c.send(delivery.MessageID, delivery.Plaintext, transport, deliverySend{hold: delivery.hold, reply: delivery.reply, replay: delivery})
 	return c.relayRefusedResend(id, delivery, err)
 }

@@ -191,6 +191,20 @@ Other screens remain selectable.
 
 The PC keeps no copy. A phone keeps none either, unless the person saves it or sends it to a chat.
 
+## Watch
+
+The Pro `look` part advertises `watch_version:1` on capable PCs. Only a person's Watch tap starts this. Send an app-message v1 request on `screen.watch` with `{"action":"start","display":1}` using Look's display list. Use a fresh request id for each tap. The 200 body is `{"stream":"<start request id>","codec":"video/avc","format":"annex-b","fps":30}`. Frame delivery may race the response. Match by stream id. Only one phone may watch. Another start gets 409 `another_phone_is_watching`. An unavailable H.264 encoder gives 409 `no_encoder`. Look errors and access checks apply.
+
+Watch frames are ephemeral app units on that same LAN or UDP direct session only. Each contains one H.264 Annex B access unit, with SPS and PPS before the initial IDR. Example:
+
+```json
+{"v":1,"kind":"screen.watch","stream":"w1","seq":1,"pts_us":0,"width":1920,"height":1080,"content":"<unpadded base64url>"}
+```
+
+Reassemble standard ordered `part` units when necessary. Feed access units in sequence to the hardware AVC decoder, present by elapsed microseconds and keep only the current picture. The PC skips unchanged pictures and reduces frame rate or quality under pressure. No frames are stored. A gap ends playback. Leave the screen, background the app or tap Stop to send `{"action":"stop","stream":"w1"}` on the same route. While visible send `{"action":"keep","stream":"w1"}` every three seconds. Both return 200 with an empty object. Ten seconds without a keep ends capture.
+
+End units carry `{"v":1,"kind":"screen.watch.end","stream":"w1","reason":"direct_route_required"}`. On relay the start gets 409 `direct_route_required`. Any route or session change ends playback locally with that reason even if no end arrives. Never queue a start or reconnect automatically. Other end reasons include `stopped`, `no_encoder`, `no_screen`, `screen_locked`, `phone_access_required` and `needs_pro`. Look stays available on its existing direct-only path.
+
 ## The phone's network reading
 
 The agent can ask what network the phone is on. It is one tool on the PC; the phone answers only

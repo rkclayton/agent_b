@@ -1,6 +1,9 @@
 package web
 
-import "time"
+import (
+	"harness/internal/hostplatform"
+	"time"
+)
 
 // pocketPartForRoute names the Pro-only routes. An ordinary in-chat photo
 // request or attachment uses the shared upload route and is checked separately.
@@ -18,7 +21,7 @@ func pocketPartForRoute(route string) string {
 		return "places"
 	case "clipboard.get", "clipboard.set":
 		return "clipboard"
-	case "screen.look":
+	case "screen.look", "screen.watch":
 		return "look"
 	case "network.answer":
 		return "network"
@@ -63,6 +66,9 @@ func (s *Server) pocketState(_ string) reply {
 	out := map[string]any{"v": 1, "parts": parts, "clipboard": platform.clipboardAvailable(), "look": platform.screenAvailable(), "confirm": s.ConfigSnapshot().Approval.ConfirmOnPhone}
 	if platform.screenAvailable() {
 		out["look_version"] = 2
+		if hostplatform.WatchAvailable() {
+			out["watch_version"] = 1
+		}
 	}
 	return jsonReply(200, out)
 }

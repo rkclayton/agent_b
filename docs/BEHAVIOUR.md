@@ -182,6 +182,7 @@ timer internal/web/broker_session.go 1
 timer internal/web/desktop_link.go 1
 timer internal/web/kokoro.go 1
 timer internal/web/machine_job_link.go 1
+timer internal/web/pocket_watch.go 1
 timer internal/web/server_core.go 1
 timer internal/web/server_state.go 4
 timer internal/web/telemetry.go 1

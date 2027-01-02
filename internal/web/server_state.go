@@ -264,6 +264,7 @@ func (s *Server) snapshotWithSessions(sessions any, replay bool) map[string]any 
 		standingGrants = s.runner.Gate().StandingGrants()
 	}
 	state := map[string]any{
+		"phone_watching":    s.watch.visible.Load(),
 		"permission_policy": permissionState(permissionpolicy.Read()),
 		"sessions":          sessions, "folders": folders, "connections": masked.Connections, "config": masked, "replay": replay,
 		"chat_root":                filepath.Join(s.profileRoot(), "chats"),

@@ -220,7 +220,7 @@ func TestAgentHelpRebuildReadsTheShippedDocs(t *testing.T) {
 	if value, err := os.ReadFile(personal); err != nil || string(value) != "User-authored fixture" {
 		t.Fatal("upgrading bundled help changed a user-authored skill")
 	}
-	for _, link := range []string{"File → Settings", "Agents → Skills & Tools", "Settings › Keys and sign-ins", "Advanced → View effective prompt"} {
+	for _, link := range []string{"File → Settings", "Agents → Skills & Tools", "Settings › Keys and sign-ins", "About → View opening prompt", "Open AGENTS.md"} {
 		if !strings.Contains(original, link) {
 			t.Fatalf("generated help omitted %s", link)
 		}

@@ -47,11 +47,12 @@ test("skill and memory origins are shown once, above their entries", async ({ br
     for (const [width, height, deviceScaleFactor] of sizes) {
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor, colorScheme: "dark" });
       try {
+        let written = true;
         await context.route("**/api/skills", route => {
           if (route.request().method() !== "POST") return route.fallback();
           const { action, agent_id: id } = route.request().postDataJSON();
           if (action !== "owned-list") return route.fallback();
-          return route.fulfill({ json: { owned_skills: id === "agent_b" ? [{ name: "server-deploy", description: "Build from a tag, run the gate, swap, verify", enabled: true }] : [] } });
+          return route.fulfill({ json: { owned_skills: written && id === "agent_b" ? [{ name: "server-deploy", description: "Build from a tag, run the gate, swap, verify", enabled: true }] : [] } });
         });
         await context.route("**/api/agent-memory/shared?*", route => {
           const query = new URL(route.request().url()).searchParams;
@@ -67,16 +68,26 @@ test("skill and memory origins are shown once, above their entries", async ({ br
         await expect(card).toContainText("4 notes");
         const group = page.locator(".settings-pattern-group:has([data-action='skill-add-pick'])");
         const origins = ["Written by agent_b", "Added by you", "Included with agent_b"];
-        await expect(group.locator(".setting-origin")).toHaveText([...origins.slice(0, 2), "Included with agent_b5"]);
+        const section = async id => {
+          const picker = page.locator("#settings-section-picker");
+          if (await picker.isVisible()) await picker.selectOption(id);
+          else await page.locator(`.settings-nav [data-id="${id}"]`).click();
+        };
+        await expect(group).toHaveCount(0);
+        if (deviceScaleFactor === 2) await page.screenshot({ path: `${process.env.AGENTB_ORIGIN_SITE_CAPTURE}/settings-models-${width}-2x.png` });
+        await section("skills");
+        await expect(group.locator(".setting-origin")).toHaveText(origins);
         await expect(group.locator("[data-owned-skill]")).toHaveText(/Build from a tag, run the gate, swap, verify/);
         await expect(group.locator("[data-owned-skill]")).not.toContainText("Written by");
         await expect(group.getByText("Written by Review", { exact: true })).toHaveCount(0);
-        if (deviceScaleFactor === 2) {
-          await page.screenshot({ path: `${process.env.AGENTB_ORIGIN_SITE_CAPTURE}/settings-models-${width}-2x.png` });
-        } else {
-          await group.scrollIntoViewIfNeeded();
-          await page.screenshot({ path: info.outputPath(`skills-page-${width}.png`) });
+        for (const name of ["debug", "capture-invoice", "capture-receipt", "capture-label", "capture-vehicle"]) {
+          const included = group.locator(`[data-skill="${name}"]`);
+          await expect(included.locator(".skill-title")).toHaveText(name);
+          await expect(included.locator(".skill-actions button")).toHaveCount(0);
         }
+        expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+        await page.screenshot({path: deviceScaleFactor === 2 ? `${process.env.AGENTB_ORIGIN_SITE_CAPTURE}/settings-skills-${width}-2x.png` : info.outputPath(`skills-page-${width}.png`)});
+        await section("agents");
         const skills = card.getByRole("button", { name: "Skills" });
         await skills.click();
         const menu = card.locator(".agent-capability-menu").filter({ hasText: "Written by agent_b" });
@@ -123,6 +134,13 @@ test("skill and memory origins are shown once, above their entries", async ({ br
         await review.getByRole("button", { name: "View", exact: true }).click();
         await expect(table).toHaveCount(0);
         await expect(page.getByText("No memory for this agent.")).toBeVisible();
+        written = false;
+        await page.reload();
+        await section("skills");
+        await expect(group.getByText("No agent has written a skill yet.")).toBeVisible();
+        await expect(group.locator("[data-skill]")).toHaveCount(6);
+        expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".settings-content"))).toEqual([]);
+        await page.screenshot({path:info.outputPath(`skills-empty-${width}.png`)});
       } finally {
         await context.close();
       }

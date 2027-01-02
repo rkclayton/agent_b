@@ -33,7 +33,9 @@ test("an added skill can be removed and a shipped one cannot", () => {
   const page = renderSkillsGroup({ ...helpers, store });
   assert.match(page, /data-action="skill-add-pick"[^>]*>Add skill folder</);
   assert.match(row(page, "added"), /User skill[^]*data-action="skill-remove" data-id="added"/);
-  assert.equal(row(page, "shipped"), "");
+  assert.match(row(page, "shipped"), /Built in/);
+  assert.doesNotMatch(row(page, "shipped"), /skill-remove|owned-delete|owned-share/);
+  assert.match(page, /No agent has written a skill yet\./);
   assert.match(renderSkillsGroup({ ...helpers, store: { ...store, skills: [] } }), /No added skills/);
 });
 

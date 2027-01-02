@@ -74,7 +74,7 @@ An operator-requested connector add, edit, or remove uses that same card shape. 
 | --- | --- |
 | Models | One card per server owns the address, credential selection, protocol, concurrency, timeout, fallback and local server lifecycle. Model rows open in place for model identity, context, compaction, reasoning, attachments, capability facts and tuning. Sampling is the model's only settings fold. Agent usage is a readout. Installation-wide context defaults sit above the cards. |
 | Agents & models → Images | Installation-wide image routing: server, model, ComfyUI workflow, time limit and the test picture. |
-| Agents & models → Skills | Adding a folder of skills, removing an added one, and sharing or deleting a skill an agent wrote. |
+| Skills | Listing every skill and selecting its agents. Adding a folder of skills, removing an added one, and sharing or deleting a skill an agent wrote. |
 | Agents & models → Language servers | The language servers of the open chat's folder: install, recheck, program and arguments. |
 | Agents & models → Tool limits | The size limits of the built-in tools, for every agent. |
 | Credentials | Search, add and edit saved web API keys, SSH logins and provider accounts. Provider consent and sign-out stay with each account. The list leads with the saved name, use, destination and current state. |

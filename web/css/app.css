@@ -2963,7 +2963,26 @@ option[data-setting-face] { min-height: 26px; }
 .settings-content .agent-capability-menu input[type="checkbox"] { flex:none;width:16px;min-height:16px;height:16px;margin:0;padding:0; }
 .agent-capability-menu:is(.agent-tool-menu,.agent-skill-menu) { width:min(360px,calc(100vw - 16px)); }
 .setting-origin { margin: 0; padding: 8px; color: var(--mute); font: 500 12px/18px var(--sans); }
-.setting-origin-included { display: flex; align-items: baseline; gap: var(--s2); }
+.skill-directory { max-width: 980px; container-type:inline-size; }
+.skill-directory .setting-origin { color:var(--ink); padding-top:14px; border-top:1px solid var(--hairline); }
+.skill-directory .skill-columns,.skill-directory .settings-capability-row {
+  display:grid; grid-template-columns:minmax(110px, 19%) minmax(0, 1fr) 192px minmax(100px, 17%);
+  align-items:center; gap:8px; padding:6px 8px;
+}
+.skill-columns { color:var(--mute);font:12px/18px var(--sans); }
+.skill-columns > :last-child { grid-column:4; }
+.skill-title,.skill-description,.skill-target { min-width:0;overflow-wrap:anywhere; }
+.skill-description { color:var(--mute);font:12px/17px var(--sans); }
+.skill-actions { display:flex;gap:4px;flex-wrap:wrap; }
+.skill-assignments > button { display:flex;align-items:center;gap:4px;max-width:100%; }
+.skill-assignments > button span { white-space:nowrap;text-overflow:ellipsis;overflow:hidden; }
+.skill-assignments .agent-capability-menu { max-width:min(320px, calc(100vw - 24px)); overflow-wrap:anywhere; }
+@container (max-width:760px) {
+  .skill-directory .skill-columns,.skill-directory .settings-capability-row { grid-template-columns:minmax(0,1fr) minmax(76px,33%); gap:4px 8px; }
+  .skill-columns > :nth-child(2),.skill-columns > :nth-child(3),.skill-actions:empty { display:none; }
+  .skill-directory .skill-columns > :last-child,.skill-target { grid-area:1/2; }
+  .skill-description,.skill-actions { grid-column:1/-1; }
+}
 .profile-memory-table .memory-origin th { color: var(--ink); font-weight: 500; }
 .settings-capability-row {
   display:grid;grid-template-columns:minmax(0,1fr) auto 34px;

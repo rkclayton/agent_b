@@ -1537,7 +1537,7 @@ test("30v Settings places each control once and acts from its owning page", asyn
   const openSkills = async () => { await go("agents"); await page.locator('[data-agent-skills]').first().click(); };
   try {
     await page.goto(`${f.base}/chat?setup=skip`); await toggleSettings(page);
-    expect(await page.locator(".settings-nav > *").evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()))).toEqual(["Agent", "Agents & models", "Safety", "Permissions", "Keys and sign-ins", "App", "Look & voice", "Notifications", "Account & devices", "Network", "Storage", "System", "Activity", "About"]);
+    expect(await page.locator(".settings-nav > *").evaluateAll((nodes) => nodes.map((n) => n.textContent.trim()))).toEqual(["Agent", "Agents & models", "Skills", "Safety", "Permissions", "Keys and sign-ins", "App", "Look & voice", "Notifications", "Account & devices", "Network", "Storage", "System", "Activity", "About"]);
     await go("permissions");
     const control = page.locator('[data-action="untrusted-operator-toggle"]');
     for (const [width, height] of [[304, 720], [1280, 860], [1920, 1080]]) {
@@ -1561,7 +1561,7 @@ test("30v Settings places each control once and acts from its owning page", asyn
       expect(seen.lines, id).toBeLessThanOrEqual(1);
       for (const key of seen.keys) placed.set(key, [...(placed.get(key) || []), id]);
     }
-    const moved = { permissions: "approval.mode untrusted-operator-toggle trusted-folder-add credentials.ask_before_use", credentials: "credential-open-add connector-add", devices: "broker-pair",
+    const moved = { skills: "skill-add-pick skill-agents", permissions: "approval.mode untrusted-operator-toggle trusted-folder-add credentials.ask_before_use", credentials: "credential-open-add connector-add", devices: "broker-pair",
       appearance: "chat.text_size chat.typeface chat.text_color background_color", storage: "delete-all-chats empty-operator-attachments operator_files.log_retention_days",
 agents: "agent-add Instructions open-setup context.summary_pct context.accounting", notifications: "test-notification discord-webhook-url", activity: "activity-profile clear-stats",
       about: "updates.auto_check telemetry.enabled effective-prompt" };
@@ -1573,6 +1573,17 @@ agents: "agent-add Instructions open-setup context.summary_pct context.accountin
     const same = page.locator(`[data-action="skill-toggle"][data-id="${name}"]`).first();
     await skill.click(); await expect(same).not.toHaveAttribute("aria-checked", was); await save.click(); await expect(save).toBeDisabled();
     await page.reload(); await openSkills(); await expect(same).not.toHaveAttribute("aria-checked", was);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".skill-directory")).toHaveCount(0);
+    await go("skills");
+    const entry = page.locator(`[data-skill="${name}"]`);
+    await entry.locator("[data-action=skill-agents]").click();
+    const tick = entry.locator("input[data-action=skill-toggle]").first();
+    await expect(tick).toBeChecked({checked:was!=="true"});
+    await tick.click();
+    await page.keyboard.press("Escape");
+    await save.click(); await expect(save).toBeDisabled();
+    await openSkills(); await expect(same).toHaveAttribute("aria-checked", was);
     await page.keyboard.press("Escape");
     const sent = [];
     await page.route("**/api/notifications", (route) => route.request().method() === "POST" ? (sent.push(route.request().postDataJSON()), route.fulfill({ json: { notifications: { configured: true } } })) : route.continue());
@@ -2190,7 +2201,7 @@ test("Models and agent-scoped Skills & Tools preserve assignments, requests and 
     const used = id => page.locator(`.model-row[data-id="${id}"] .connection-agent-view`);
     const tool = page.getByRole("switch", { name: "visualization" });
     const toggleSkill = page.locator('[data-action="skill-toggle"][data-id="assignment-fixture"]');
-    await expect(nav("skills")).toHaveCount(0);
+    await expect(nav("skills")).toHaveCount(1);
     await expect(used("same-name")).toHaveText("Unused");
     await expect(used("ui").getByRole("button", { name: "Compare", exact: true })).toBeVisible();
     await used("ui").getByRole("button", { name: "Review", exact: true }).click();

@@ -18,7 +18,7 @@ const read = (relative) => fs.readFileSync(new URL(relative, import.meta.url), "
 const settingsSource = splitSource("settings.js");
 const scopesSource = read("../../internal/config/scopes.go");
 
-// Two sections edit a per-profile key WITHOUT naming it in a settings path, so
+// These sections edit a per-profile key WITHOUT naming it in a settings path, so
 // no amount of source reading will find them. They are listed here, with the key
 // each one owns, and the key is still checked against Go -- so if either stops
 // being per-profile there, this fails rather than going quietly stale.
@@ -26,6 +26,7 @@ const indirect = {
   // The Profiles page adopts a panel rather than rendering a settings page, and the
   // panel writes config.agents (each agent's connection assignment).
   agents: "agents",
+  skills: "skills",
   // The Notifications page saves a DPAPI credential, and the profile's
   // notifications.discord_credential is the NAME it saves under -- so which
   // webhook the page is editing follows the profile even though the page never

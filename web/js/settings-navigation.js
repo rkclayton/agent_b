@@ -72,7 +72,7 @@ export function controlKey(node) {
 // in sectionLabels and so cannot be the active section at all -- and left Agents
 // and Notifications, which an operator reaches from the nav, saying nothing. The
 // test was written second and found it.
-export const perProfileSections = new Set(["agents", "appearance", "notifications", "about", "network"]);
+export const perProfileSections = new Set(["agents", "skills", "appearance", "notifications", "about", "network"]);
 
 // separate d connection is configured at all. It decides what the section SHOWS.
 // probePhaseLine turns one discovery attempt into the phase the operator is waiting
@@ -137,13 +137,14 @@ export function selectSettingsSection(section, agentID = "") {
   settingsState.newModel = null; settingsState.newAgent = null;
   const [path, query] = section.split("?");
   const [requested, tab] = path.split("/");
-  const target = requested === "skills" ? "agents" : sectionAliases[requested.replaceAll(" ", "-")] || requested;
+  const target = sectionAliases[requested.replaceAll(" ", "-")] || requested;
   if (!sectionLabels.some(([id]) => id === target)) return;
+  if (target === "skills" && target !== settingsState.activeSection) settingsState.agentDataKey = "";
   settingsState.activeSection = target;
   if (target === "agents") {
     const chosen = agentID || new URLSearchParams(query).get("agent");
     chooseSettingsAgent(chosen);
-    settingsState.agentTab = requested === "skills" ? "skills" : ["skills", "memory"].includes(tab) ? tab
+    settingsState.agentTab = ["skills", "memory"].includes(tab) ? tab
       : chosen || tab === "overview" || tab === "detail" ? "detail" : "auto";
   }
 }
@@ -206,7 +207,7 @@ export function loadAgentPageData() {
         owned: skills.value?.owned_skills || [],
         ownedError: skills.reason?.message || skills.value?.owned_error,
       });
-      if (settingsState.open && settingsState.activeSection === "agents") render();
+      if (settingsState.open && ["agents", "skills"].includes(settingsState.activeSection)) render();
     });
   }
 }

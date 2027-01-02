@@ -138,7 +138,7 @@ export const connectionList = () => Array.isArray(store.connections) ? store.con
 
 // Settings sections in navigation order. Product help reads this same table.
 export const sectionLabels = [
-  ["agents", "Agents & models", "Agent"],
+  ["agents", "Agents & models", "Agent"], ["skills", "Skills"],
   ["permissions", "Permissions", "Safety"], ["credentials", "Keys and sign-ins"],
   ["appearance", "Look & voice", "App"], ["notifications", "Notifications"], ["devices", "Account & devices"], ["network", "Network"], ["storage", "Storage"],
   ["activity", "Activity", "System"], ["about", "About"]
@@ -414,6 +414,7 @@ export function openSettings(section = "") {
   if (!settingsState.open) {
     errors.clear();
     probeMessages.clear();
+    settingsState.agentDataKey = "";
     settingsState.registeredFolders = [];
     settingsState.rememberedApprovals = null;
   }
@@ -525,7 +526,7 @@ export function render(force = false) {
   renderedSettingsView = settingsState.activeSection === "agents"
     ? `agents/${visibleAgentTab()}/${visibleAgentTab() === "roster" ? "" : settingsAgentID()}`
     : settingsState.activeSection;
-  if (settingsState.activeSection === "agents") loadAgentPageData();
+  if (["agents", "skills"].includes(settingsState.activeSection)) loadAgentPageData();
   const focusedInput = document.activeElement?.matches("input.setting-input, textarea.setting-input") ? document.activeElement : null;
   const focusKey = controlKey(document.activeElement);
   const secretValues = new Map(
@@ -548,7 +549,11 @@ export function render(force = false) {
       const context = settingsPageContext(active);
       return renderProfilesPage({
         ...context, agentData, memoryAgent: settingsState.memoryAgent, agentTab: visibleAgentTab(),
-      }) + renderConnectionsPage(context) + renderImageRouting(context) + renderSkillsGroup({ ...context, agentData }) + patternGroup("Tool limits", renderGeneralPage("limits", active, context)) + renderLanguageServers(context) + renderContextPage(active, context);
+      }) + renderConnectionsPage(context) + renderImageRouting(context) + patternGroup("Tool limits", renderGeneralPage("limits", active, context)) + renderLanguageServers(context) + renderContextPage(active, context);
+    },
+    skills: () => {
+      const context = settingsPageContext(active);
+      return renderSkillsGroup({ ...context, agentData });
     },
     sessions: () => renderGeneralPage("sessions", active, settingsPageContext(active)),
     tools: () => renderGeneralPage("tools", active, settingsPageContext(active)),

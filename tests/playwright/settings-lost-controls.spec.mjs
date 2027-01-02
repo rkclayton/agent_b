@@ -105,7 +105,7 @@ test("a skill folder is added, removed, and an agent's own skill is shared and d
       if (body.action !== "owned-list") { sent.push(`${body.action} ${body.name} ${body.agent_id}`); owned = owned.filter(item => item.name !== body.name); }
       return route.fulfill({ json: { owned_skills: owned } });
     });
-    await page.goto(`${app.base}/chat?setup=skip#settings/agents`);
+    await page.goto(`${app.base}/chat?setup=skip#settings/skills`);
     const group = page.locator(".settings-pattern-group:has([data-action='skill-add-pick'])");
     const added = group.locator('[data-skill="fixture-capture"]');
     const press = name => group.getByRole("button", { name, exact: true }).click();

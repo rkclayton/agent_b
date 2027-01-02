@@ -162,7 +162,7 @@ export async function runAction(event, button, action, id) {
 		if (action === "add-child-folder") sheet.querySelector("#workspace-child-name")?.focus();
 		return;
 	}
-	if (action === "setting-menu-toggle") {
+	if (action === "setting-menu-toggle" || action === "skill-agents") {
 		const controller = settingMenus.get(button);
 		controller?.toggle();
 		button.setAttribute("aria-expanded", String(button.nextElementSibling?.hidden === false));
@@ -345,7 +345,7 @@ export async function runAction(event, button, action, id) {
     const enabled = button.dataset.value === "true";
     const agent = (store.config.agents || []).find(item => agentKey(item) === agent_id);
     const saved = pause ? !!agent?.skills?.[id]?.capture_paused :
-      !!(agent?.skills?.[id]?.enabled ?? (button.dataset.owned ? true : store.skills?.find(item => item.name === id)?.enabled));
+      button.dataset.saved === "true";
     stageAction(key, saved, enabled, () => api("/api/skills", { action: pause ? action : "enable", name: id, agent_id, enabled }));
     return render();
   }

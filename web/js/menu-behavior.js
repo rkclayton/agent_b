@@ -7,9 +7,12 @@ function placePopup(menu, anchor, align) {
   const viewport = view.visualViewport;
   const gutter = 8, gap = 4;
   const left = (viewport?.offsetLeft || 0) + gutter;
-  const top = (viewport?.offsetTop || 0) + gutter;
+  const viewTop = (viewport?.offsetTop || 0) + gutter;
   const right = left + (viewport?.width || view.innerWidth) - 2 * gutter;
-  const bottom = top + (viewport?.height || view.innerHeight) - 2 * gutter;
+  const bottom = viewTop + (viewport?.height || view.innerHeight) - 2 * gutter;
+  // Keep the page Save button reachable while editing a long list.
+  const header = menu.classList?.contains("agent-capability-menu") && anchor?.closest?.(".settings-pattern-page")?.querySelector(".settings-pattern-header");
+  const top = header ? Math.max(viewTop, Math.min(bottom - 88, header.getBoundingClientRect().bottom + gap)) : viewTop;
   const rect = anchor?.getBoundingClientRect() || { left, right: left, top, bottom: top };
   menu.style.maxWidth = `${Math.max(0, right - left)}px`;
   menu.style.maxHeight = `${Math.max(0, bottom - top)}px`;

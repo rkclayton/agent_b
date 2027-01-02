@@ -105,6 +105,7 @@ const (
 	MessageQueued              = "message.queued"
 	CycleDetected              = "cycle.detected"
 	CommandChecked             = "command.checked" // item 34g: the quick check's verdict, a quiet step line
+	ApprovalExplanation        = "approval.explanation"
 	ApprovalRequired           = "approval.required"
 	ApprovalDecided            = "approval.decided"
 	WorkspaceConflict          = "workspace.conflict"

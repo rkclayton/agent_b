@@ -1,0 +1,9 @@
+{
+  "route": "approve",
+  "body": {"session_id":"s1","call_id":"c1","decision":"simplify"},
+  "pending_data": [
+    {"call_id":"c1","can_simplify":true,"explanation":{"state":"working"}},
+    {"call_id":"c1","can_simplify":true,"explanation":{"state":"ready","does":"Lists files.","changes":"None.","why":"A command needs permission."}},
+    {"call_id":"c1","can_simplify":true,"explanation":{"state":"failed","reason":"timeout"}}
+  ]
+}

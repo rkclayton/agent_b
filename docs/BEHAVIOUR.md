@@ -106,6 +106,7 @@ model internal/agent/one_rule_compaction.go 1
 model internal/agent/phone_line.go 1
 model internal/agent/run.go 3
 model internal/agent/run_phases.go 1
+model internal/agent/simplify.go 1
 model internal/agent/summary_merge.go 1
 model internal/capturing/router_model.go 1
 model internal/connections/health.go 5

@@ -449,6 +449,7 @@
                     },
                     "boundary_escape": true,
                     "call_id": "c1",
+                    "can_simplify": true,
                     "human": {
                       "actions": [
                         "Allow once",
@@ -503,6 +504,7 @@
                     },
                     "boundary_escape": true,
                     "call_id": "c1",
+                    "can_simplify": true,
                     "human": {
                       "actions": [
                         "Allow once",
@@ -556,6 +558,7 @@
                   },
                   "boundary_escape": true,
                   "call_id": "c1",
+                  "can_simplify": true,
                   "human": {
                     "actions": [
                       "Allow once",
@@ -586,9 +589,9 @@
         "kind": "patch",
         "v": 1
       },
-      "bytes": "{\"data\":{\"cursor\":{\"generation\":\"fixture.events\",\"offset\":2},\"operations\":[{\"op\":\"replace\",\"path\":\"/run\",\"value\":{\"last_stop_reason\":\"\",\"partial\":\"\",\"paused_for\":\"approval\",\"queue_position\":0,\"run_id\":\"r1\",\"status\":\"paused\",\"turn\":0}},{\"op\":\"append\",\"path\":\"/chat\",\"value\":{\"event\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"folder\",\"Always: this folder\"],[\"deny\",\"Deny\"]],\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Always: this folder\",\"Deny\"],\"happened\":\"agent_b asked for approval: Run a command.\",\"harness_action\":\"Nothing has changed yet.\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"replace\",\"path\":\"/pending_approval\",\"value\":{\"event\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"folder\",\"Always: this folder\"],[\"deny\",\"Deny\"]],\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Always: this folder\",\"Deny\"],\"happened\":\"agent_b asked for approval: Run a command.\",\"harness_action\":\"Nothing has changed yet.\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"append\",\"path\":\"/timeline\",\"value\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"folder\",\"Always: this folder\"],[\"deny\",\"Deny\"]],\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Always: this folder\",\"Deny\"],\"happened\":\"agent_b asked for approval: Run a command.\",\"harness_action\":\"Nothing has changed yet.\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"}}],\"previous_cursor\":{\"generation\":\"fixture.events\",\"offset\":1},\"schema_version\":1,\"session_id\":\"s1\"},\"kind\":\"patch\",\"v\":1}",
-      "byte_length": 2150,
-      "sha256": "fb063c509602eb099512ddc66b3751d20c0c7d77512a4b531aeeae85f048701e"
+      "bytes": "{\"data\":{\"cursor\":{\"generation\":\"fixture.events\",\"offset\":2},\"operations\":[{\"op\":\"replace\",\"path\":\"/run\",\"value\":{\"last_stop_reason\":\"\",\"partial\":\"\",\"paused_for\":\"approval\",\"queue_position\":0,\"run_id\":\"r1\",\"status\":\"paused\",\"turn\":0}},{\"op\":\"append\",\"path\":\"/chat\",\"value\":{\"event\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"folder\",\"Always: this folder\"],[\"deny\",\"Deny\"]],\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"can_simplify\":true,\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Always: this folder\",\"Deny\"],\"happened\":\"agent_b asked for approval: Run a command.\",\"harness_action\":\"Nothing has changed yet.\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"replace\",\"path\":\"/pending_approval\",\"value\":{\"event\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"folder\",\"Always: this folder\"],[\"deny\",\"Deny\"]],\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"can_simplify\":true,\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Always: this folder\",\"Deny\"],\"happened\":\"agent_b asked for approval: Run a command.\",\"harness_action\":\"Nothing has changed yet.\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"append\",\"path\":\"/timeline\",\"value\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"folder\",\"Always: this folder\"],[\"deny\",\"Deny\"]],\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"can_simplify\":true,\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Always: this folder\",\"Deny\"],\"happened\":\"agent_b asked for approval: Run a command.\",\"harness_action\":\"Nothing has changed yet.\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"}}],\"previous_cursor\":{\"generation\":\"fixture.events\",\"offset\":1},\"schema_version\":1,\"session_id\":\"s1\"},\"kind\":\"patch\",\"v\":1}",
+      "byte_length": 2210,
+      "sha256": "10554dad2bd234492ad384224242e432f6d1c3dd7c9f88a6cf86f2868e16d267"
     },
     {
       "name": "paused-answer",
@@ -765,6 +768,7 @@
                     },
                     "boundary_escape": false,
                     "call_id": "c1",
+                    "can_simplify": true,
                     "human": {
                       "actions": [
                         "Allow once",
@@ -816,6 +820,7 @@
                     },
                     "boundary_escape": false,
                     "call_id": "c1",
+                    "can_simplify": true,
                     "human": {
                       "actions": [
                         "Allow once",
@@ -866,6 +871,7 @@
                   },
                   "boundary_escape": false,
                   "call_id": "c1",
+                  "can_simplify": true,
                   "human": {
                     "actions": [
                       "Allow once",
@@ -896,9 +902,9 @@
         "kind": "patch",
         "v": 1
       },
-      "bytes": "{\"data\":{\"cursor\":{\"generation\":\"fixture.events\",\"offset\":2},\"operations\":[{\"op\":\"replace\",\"path\":\"/run\",\"value\":{\"last_stop_reason\":\"\",\"partial\":\"\",\"paused_for\":\"credential\",\"queue_position\":0,\"run_id\":\"r1\",\"status\":\"paused\",\"turn\":0}},{\"op\":\"append\",\"path\":\"/chat\",\"value\":{\"event\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"deny\",\"Deny\"]],\"args\":{\"call\":\"call_service\",\"credential\":\"fixture\",\"credential_kind\":\"api_key\",\"destination\":\"https://example.org\"},\"boundary_escape\":false,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Deny\"],\"happened\":\"agent_b asked for approval: Use a saved credential.\",\"harness_action\":\"Nothing has changed yet.\"},\"kind\":\"credential\",\"name\":\"credential\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"replace\",\"path\":\"/pending_approval\",\"value\":{\"event\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"deny\",\"Deny\"]],\"args\":{\"call\":\"call_service\",\"credential\":\"fixture\",\"credential_kind\":\"api_key\",\"destination\":\"https://example.org\"},\"boundary_escape\":false,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Deny\"],\"happened\":\"agent_b asked for approval: Use a saved credential.\",\"harness_action\":\"Nothing has changed yet.\"},\"kind\":\"credential\",\"name\":\"credential\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"append\",\"path\":\"/timeline\",\"value\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"deny\",\"Deny\"]],\"args\":{\"call\":\"call_service\",\"credential\":\"fixture\",\"credential_kind\":\"api_key\",\"destination\":\"https://example.org\"},\"boundary_escape\":false,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Deny\"],\"happened\":\"agent_b asked for approval: Use a saved credential.\",\"harness_action\":\"Nothing has changed yet.\"},\"kind\":\"credential\",\"name\":\"credential\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"}}],\"previous_cursor\":{\"generation\":\"fixture.events\",\"offset\":1},\"schema_version\":1,\"session_id\":\"s1\"},\"kind\":\"patch\",\"v\":1}",
-      "byte_length": 2275,
-      "sha256": "73e414877b119574966f698ff19290455fc9190422b768203c6eacda5646a21d"
+      "bytes": "{\"data\":{\"cursor\":{\"generation\":\"fixture.events\",\"offset\":2},\"operations\":[{\"op\":\"replace\",\"path\":\"/run\",\"value\":{\"last_stop_reason\":\"\",\"partial\":\"\",\"paused_for\":\"credential\",\"queue_position\":0,\"run_id\":\"r1\",\"status\":\"paused\",\"turn\":0}},{\"op\":\"append\",\"path\":\"/chat\",\"value\":{\"event\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"deny\",\"Deny\"]],\"args\":{\"call\":\"call_service\",\"credential\":\"fixture\",\"credential_kind\":\"api_key\",\"destination\":\"https://example.org\"},\"boundary_escape\":false,\"call_id\":\"c1\",\"can_simplify\":true,\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Deny\"],\"happened\":\"agent_b asked for approval: Use a saved credential.\",\"harness_action\":\"Nothing has changed yet.\"},\"kind\":\"credential\",\"name\":\"credential\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"replace\",\"path\":\"/pending_approval\",\"value\":{\"event\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"deny\",\"Deny\"]],\"args\":{\"call\":\"call_service\",\"credential\":\"fixture\",\"credential_kind\":\"api_key\",\"destination\":\"https://example.org\"},\"boundary_escape\":false,\"call_id\":\"c1\",\"can_simplify\":true,\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Deny\"],\"happened\":\"agent_b asked for approval: Use a saved credential.\",\"harness_action\":\"Nothing has changed yet.\"},\"kind\":\"credential\",\"name\":\"credential\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"append\",\"path\":\"/timeline\",\"value\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"deny\",\"Deny\"]],\"args\":{\"call\":\"call_service\",\"credential\":\"fixture\",\"credential_kind\":\"api_key\",\"destination\":\"https://example.org\"},\"boundary_escape\":false,\"call_id\":\"c1\",\"can_simplify\":true,\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Deny\"],\"happened\":\"agent_b asked for approval: Use a saved credential.\",\"harness_action\":\"Nothing has changed yet.\"},\"kind\":\"credential\",\"name\":\"credential\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:00Z\",\"type\":\"approval.required\"}}],\"previous_cursor\":{\"generation\":\"fixture.events\",\"offset\":1},\"schema_version\":1,\"session_id\":\"s1\"},\"kind\":\"patch\",\"v\":1}",
+      "byte_length": 2335,
+      "sha256": "3eba1e17b513f74221a148d3f96d31e759affb520cfe637550f7950a99ce3519"
     },
     {
       "name": "approve-tool-approve",
@@ -1777,6 +1783,7 @@
                     },
                     "boundary_escape": true,
                     "call_id": "c1",
+                    "can_simplify": true,
                     "human": {
                       "actions": [
                         "Allow once",
@@ -1847,6 +1854,7 @@
                     },
                     "boundary_escape": true,
                     "call_id": "c1",
+                    "can_simplify": true,
                     "human": {
                       "actions": [
                         "Allow once",
@@ -1900,6 +1908,7 @@
                   },
                   "boundary_escape": true,
                   "call_id": "c1",
+                  "can_simplify": true,
                   "human": {
                     "actions": [
                       "Allow once",
@@ -1930,9 +1939,9 @@
         "kind": "patch",
         "v": 1
       },
-      "bytes": "{\"data\":{\"cursor\":{\"generation\":\"fixture.events\",\"offset\":2},\"operations\":[{\"op\":\"replace\",\"path\":\"/run\",\"value\":{\"last_stop_reason\":\"\",\"partial\":\"\",\"paused_for\":\"approval\",\"queue_position\":0,\"run_id\":\"r1\",\"status\":\"paused\",\"turn\":0}},{\"op\":\"append\",\"path\":\"/chat\",\"value\":{\"event\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"folder\",\"Always: this folder\"],[\"deny\",\"Deny\"]],\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Always: this folder\",\"Deny\"],\"happened\":\"agent_b asked for approval: Run a command.\",\"harness_action\":\"Nothing has changed yet.\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:10Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"replace\",\"path\":\"/activity\",\"value\":{\"active_tool\":\"\",\"alarm_tool\":\"\",\"compaction_serial\":0,\"completed_stages\":[],\"dispatch_alarm\":false,\"stage\":\"assemble\",\"stage_state\":\"enter\",\"started_at\":1795953600000,\"state_started_at\":1795953610000,\"worked_ms\":10000}},{\"op\":\"replace\",\"path\":\"/pending_approval\",\"value\":{\"event\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"folder\",\"Always: this folder\"],[\"deny\",\"Deny\"]],\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Always: this folder\",\"Deny\"],\"happened\":\"agent_b asked for approval: Run a command.\",\"harness_action\":\"Nothing has changed yet.\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:10Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"append\",\"path\":\"/timeline\",\"value\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"folder\",\"Always: this folder\"],[\"deny\",\"Deny\"]],\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Always: this folder\",\"Deny\"],\"happened\":\"agent_b asked for approval: Run a command.\",\"harness_action\":\"Nothing has changed yet.\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:10Z\",\"type\":\"approval.required\"}}],\"previous_cursor\":{\"generation\":\"fixture.events\",\"offset\":1},\"schema_version\":1,\"session_id\":\"s1\"},\"kind\":\"patch\",\"v\":1}",
-      "byte_length": 2415,
-      "sha256": "7b3455d9d4b4f1ddf99883218ca8bb1a2736aec5d048b1790b766f6c7f8c3420"
+      "bytes": "{\"data\":{\"cursor\":{\"generation\":\"fixture.events\",\"offset\":2},\"operations\":[{\"op\":\"replace\",\"path\":\"/run\",\"value\":{\"last_stop_reason\":\"\",\"partial\":\"\",\"paused_for\":\"approval\",\"queue_position\":0,\"run_id\":\"r1\",\"status\":\"paused\",\"turn\":0}},{\"op\":\"append\",\"path\":\"/chat\",\"value\":{\"event\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"folder\",\"Always: this folder\"],[\"deny\",\"Deny\"]],\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"can_simplify\":true,\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Always: this folder\",\"Deny\"],\"happened\":\"agent_b asked for approval: Run a command.\",\"harness_action\":\"Nothing has changed yet.\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:10Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"replace\",\"path\":\"/activity\",\"value\":{\"active_tool\":\"\",\"alarm_tool\":\"\",\"compaction_serial\":0,\"completed_stages\":[],\"dispatch_alarm\":false,\"stage\":\"assemble\",\"stage_state\":\"enter\",\"started_at\":1795953600000,\"state_started_at\":1795953610000,\"worked_ms\":10000}},{\"op\":\"replace\",\"path\":\"/pending_approval\",\"value\":{\"event\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"folder\",\"Always: this folder\"],[\"deny\",\"Deny\"]],\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"can_simplify\":true,\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Always: this folder\",\"Deny\"],\"happened\":\"agent_b asked for approval: Run a command.\",\"harness_action\":\"Nothing has changed yet.\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:10Z\",\"type\":\"approval.required\"},\"key\":\"event:2\",\"run_id\":\"r1\",\"type\":\"notice\"}},{\"op\":\"append\",\"path\":\"/timeline\",\"value\":{\"data\":{\"approval_choices\":[[\"once\",\"Allow once\"],[\"session\",\"For this chat\"],[\"folder\",\"Always: this folder\"],[\"deny\",\"Deny\"]],\"args\":{\"outside_folders\":[\"fixture\"]},\"boundary_escape\":true,\"call_id\":\"c1\",\"can_simplify\":true,\"human\":{\"actions\":[\"Allow once\",\"For this chat\",\"Always: this folder\",\"Deny\"],\"happened\":\"agent_b asked for approval: Run a command.\",\"harness_action\":\"Nothing has changed yet.\"},\"name\":\"shell.operator_override\"},\"run_id\":\"r1\",\"seq\":2,\"session_id\":\"s1\",\"ts\":\"2026-11-29T12:00:10Z\",\"type\":\"approval.required\"}}],\"previous_cursor\":{\"generation\":\"fixture.events\",\"offset\":1},\"schema_version\":1,\"session_id\":\"s1\"},\"kind\":\"patch\",\"v\":1}",
+      "byte_length": 2475,
+      "sha256": "d83839784a2e412aa7318677bec72e8376aa70d74592a9935fd1ce05def5f16b"
     },
     {
       "name": "capture.list",

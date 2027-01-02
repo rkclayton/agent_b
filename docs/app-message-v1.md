@@ -331,6 +331,8 @@ Approval cards may carry `data.approval_choices`, ordered pairs of decision and 
 
 The shared `human.happened` is the plain stop or request sentence and `human.harness_action` is what was kept or changed. The wire field name is retained for existing readers. Use `human.actions` for the words in their supplied order, and keep the internal `reason` for branching only. The choices for permission are Allow once, For this chat, Always: the named target, Deny; for a stopped run Continue, Stop; for an instruction proposal Apply, Dismiss. Suggestions use Set to the stated value, Switch to the named model or Set penalty 1.5, then Not now and Don't show again.
 
+When pending_approval.event.data.can_simplify is true, insert Simplify just before refusal. Send `approve` with decision `simplify` and no answer. It leaves the same call and choices pending. The first press cancels runs_at permanently. The optional data.explanation has state working (show Simplifying), failed (show “Couldn't simplify this. Nothing has run.” and enable retry), or ready (disable Simplify and show does, changes and why as plain text, each up to 180 characters). Above the exact target include “Written by the model. It can be wrong. What runs is the line below.” Older clients can ignore these fields. See [vectors](simplify-vectors.json).
+
 For a question card, `approve` passes its nonempty `answer` through
 the existing answer handler. The `folder` approval decision is now
 available to a paired device. Revoking the pairing ends its authority.

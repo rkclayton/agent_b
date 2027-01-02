@@ -20,6 +20,7 @@ import (
 )
 
 type approvalWait struct {
+	explanation      *cardExplanation
 	policy           bool
 	decision         chan approvalSignal
 	scopeKind        approvalScopeKind
@@ -113,6 +114,7 @@ const (
 )
 
 type Gate struct {
+	connection       func(string) (*config.Connection, bool)
 	mu               sync.Mutex
 	sequenceMu       sync.Mutex
 	waiting          map[string]*approvalWait
@@ -268,6 +270,7 @@ func (g *Gate) WaitCredential(ctx context.Context, s *session.Session, runID, ca
 			data["outside_source"] = "outside content"
 		}
 	}
+	g.prepareExplanation(ctx, s, wait, data)
 	data["approval_choices"] = orderedApprovalChoices(data, grant, wait.allowed)
 	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, events.WithHuman(events.ApprovalRequired, data)))
 	g.sequenceMu.Unlock()
@@ -387,7 +390,7 @@ func (g *Gate) WaitPolicyDecision(ctx context.Context, s *session.Session, runID
 	wait.what = permissionSubject(name, args)
 	wait.allowed = cardChoices(args, grant)
 	delete(wait.allowed, "folder")
-	g.publishApprovalRequired(s, runID, callID, name, args, false, grant, wait.allowed)
+	g.publishApprovalRequired(ctx, wait, s, runID, callID, name, args, false, grant, wait.allowed)
 	g.sequenceMu.Unlock()
 	defer cleanup()
 	return g.awaitDecision(ctx, s, runID, callID, wait)
@@ -441,7 +444,7 @@ func (g *Gate) WaitBoundaryDecision(ctx context.Context, s *session.Session, run
 	} else {
 		wait.allowed = map[string]bool{"once": true, "session": true, "deny": true, "approve": true}
 	}
-	g.publishApprovalRequired(s, runID, callID, name, args, true, grant, wait.allowed)
+	g.publishApprovalRequired(ctx, wait, s, runID, callID, name, args, true, grant, wait.allowed)
 	g.sequenceMu.Unlock()
 	defer cleanup()
 	return g.awaitDecision(ctx, s, runID, callID, wait)
@@ -458,9 +461,11 @@ func (g *Gate) WaitCycleDecision(ctx context.Context, s *session.Session, runID,
 	wait, cleanup := g.beginWait(s, runID, callID, approvalCycle, StandingGrant{})
 	wait.name = "run.cycle"
 	wait.allowed = map[string]bool{"continue": true, "stop": true}
-	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, events.WithHuman(events.ApprovalRequired, map[string]any{
+	data := map[string]any{
 		"call_id": callID, "name": "run.cycle", "kind": "cycle", "args": args, "boundary_escape": false, "approval_choices": [][]string{{"continue", "Continue"}, {"stop", "Stop"}},
-	})))
+	}
+	g.prepareExplanation(ctx, s, wait, data)
+	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, events.WithHuman(events.ApprovalRequired, data)))
 	g.sequenceMu.Unlock()
 	defer cleanup()
 	return g.awaitDecision(ctx, s, runID, callID, wait)
@@ -488,6 +493,9 @@ func (g *Gate) beginWait(s *session.Session, runID, callID string, kind approval
 	}
 	cleanup := func() {
 		g.mu.Lock()
+		if wait.explanation != nil {
+			wait.explanation.cancel()
+		}
 		if g.waiting[key] == wait {
 			delete(g.waiting, key)
 		}
@@ -502,7 +510,7 @@ func (g *Gate) beginWait(s *session.Session, runID, callID string, kind approval
 	return wait, cleanup
 }
 
-func (g *Gate) publishApprovalRequired(s *session.Session, runID, callID, name string, args map[string]any, boundary bool, grant StandingGrant, allowed map[string]bool) {
+func (g *Gate) publishApprovalRequired(ctx context.Context, wait *approvalWait, s *session.Session, runID, callID, name string, args map[string]any, boundary bool, grant StandingGrant, allowed map[string]bool) {
 	data := map[string]any{
 		"call_id":         callID,
 		"name":            name,
@@ -521,6 +529,7 @@ func (g *Gate) publishApprovalRequired(s *session.Session, runID, callID, name s
 			data["outside_source"] = "outside content"
 		}
 	}
+	g.prepareExplanation(ctx, s, wait, data)
 	data["approval_choices"] = orderedApprovalChoices(data, grant, allowed)
 	g.bus.Publish(events.New(events.ApprovalRequired, s.ID, runID, events.WithHuman(events.ApprovalRequired, data)))
 }
@@ -683,7 +692,10 @@ func (g *Gate) DecideWith(sessionID, callID, decision string, before func()) err
 	if wait.scopeKind == approvalNetwork {
 		return fmt.Errorf("the linked phone answers this network request")
 	}
-	if wait.allowed != nil && !wait.allowed[decision] || decision == "simplify" && wait.scopeKind != approvalQuestion {
+	if decision == "simplify" && wait.scopeKind != approvalQuestion {
+		return g.simplifyLocked(wait)
+	}
+	if wait.allowed != nil && !wait.allowed[decision] {
 		return fmt.Errorf("this card does not offer %s", decision)
 	}
 	if wait.scopeKind == approvalOperatorOnce && decision != "approve" && decision != "once" && decision != "session" && decision != "deny" {

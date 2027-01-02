@@ -1060,3 +1060,31 @@ func TestLiveStopPatchExcludesRetainedHistory761(t *testing.T) {
 		s = next
 	}
 }
+func TestExplanationUpdatesOnlyMatchingPendingCard(t *testing.T) {
+	card := map[string]any{"call_id": "c", "kind": "agent_job", "runs_at": "soon", "can_simplify": true}
+	first, _, err := nextLive(Empty("s"), Record{Event: events.New(events.ApprovalRequired, "s", "r", card)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := Record{Event: events.New(events.ApprovalExplanation, "s", "r", map[string]any{"call_id": "c", "explanation": map[string]any{"state": "working"}})}
+	second, patch, err := nextLive(first, update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := eventMap(second.PendingApproval.Event.Data)
+	if shown["runs_at"] != nil || shown["explanation"] == nil || first.PendingApproval.Key != second.PendingApproval.Key || eventMap(first.PendingApproval.Event.Data)["runs_at"] != "soon" {
+		t.Fatal(shown)
+	}
+	b, _ := json.Marshal(patch)
+	if !strings.Contains(string(b), "/pending_approval") {
+		t.Fatal(string(b))
+	}
+	done, _, err := nextLive(second, Record{Event: events.New(events.ApprovalDecided, "s", "r", map[string]any{"call_id": "c", "decision": "deny"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	late, _, err := nextLive(done, update)
+	if err != nil || late.PendingApproval != nil {
+		t.Fatal("late explanation reopened the card", err)
+	}
+}

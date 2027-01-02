@@ -40,9 +40,10 @@ export function cardChoice(document, label, run) {
 
 // tone: "go" the main choice, "danger" a main choice that removes something, "quiet" any other,
 // "no" the refusal. deliberate: Enter never picks it, only a click or Space.
-function actionButton(document, { label, tone = "quiet", run, focus = false, deliberate = false }, status) {
+function actionButton(document, { label, tone = "quiet", run, disabled = false, focus = false, deliberate = false }, status) {
   const button = element(document, "button", tone === "go" ? "default go" : tone, label);
   button.type = "button";
+  if (disabled) button.disabled = true;
   if (focus) button.autofocus = true;
   if (deliberate) button.onkeydown = (event) => { if (event.key === "Enter") event.preventDefault(); };
   bindChoicePress(button, () => {
@@ -91,7 +92,7 @@ function detailBox(document, box, headline) {
 // Top to bottom, always: who, the sentence, the box, why, its own content, the choices.
 // With no sentence the box's text is the headline. close: what the ✕ does, where closing
 // without an answer is allowed.
-export function createCard(document, { kind, who, say = "", box = null, why = "", content = [], actions = [], close = null, className = "", tag = "section" }) {
+export function createCard(document, { kind, who, say = "", explanation = null, box = null, why = "", content = [], actions = [], close = null, className = "", tag = "section" }) {
   if (!cardKinds.includes(kind)) throw new Error(`no card kind ${kind} in docs/CARDS.md`);
   const card = element(document, tag, `command-card ${className}`.trim());
   card.setAttribute("data-card", kind);
@@ -104,6 +105,15 @@ export function createCard(document, { kind, who, say = "", box = null, why = ""
     mark.onclick = close;
     card.append(mark);
   }
+  if (explanation?.state === "ready") {
+    const plain = detailBox(document, {
+    rows: [["Does", explanation.does], ["Changes", explanation.changes], ["Why", explanation.why]],
+    note: "Written by the model. It can be wrong. What runs is the line below.",
+    });
+    plain.classList.add("card-explanation");
+    card.append(plain);
+  }
+  if (explanation?.state === "failed") card.append(element(document, "span", "command-why", "Couldn't simplify this. Nothing has run."));
   if (box) { const node = detailBox(document, box, say ? null : headline); if (node.children.length) card.append(node); }
   if (why) card.append(element(document, "span", "command-why", why));
   if (content.length) { const holder = element(document, "div", "card-content"); holder.append(...content); card.append(holder); }

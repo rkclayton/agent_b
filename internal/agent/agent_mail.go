@@ -76,12 +76,13 @@ func (g *Gate) WaitAgentJob(ctx context.Context, s *session.Session, runID, call
 		choices = append(choices, []string{"always", "Always allow from " + always.Subject})
 	}
 	data := map[string]any{"call_id": callID, "name": "agent job", "kind": "agent_job", "args": args, "boundary_escape": false, "approval_choices": append(choices, []string{"deny", "Deny"})}
+	g.prepareExplanation(ctx, s, wait, data)
 	if after > 0 {
 		data["runs_at"] = time.Now().Add(after).UTC().Format(time.RFC3339)
 		timer := time.AfterFunc(after, func() {
 			g.mu.Lock()
 			defer g.mu.Unlock()
-			if !wait.decided {
+			if !wait.decided && !wait.explanation.pressed {
 				wait.decided = true
 				wait.decision <- approvalSignal{decision: "timeout"}
 			}

@@ -263,7 +263,7 @@ func (s *Server) decideCall(c caller, body approveInput) reply {
 	if s.runner == nil {
 		return errorReply(409, "runtime unavailable", "call_id")
 	}
-	if c.paired && body.Decision != "deny" && !body.Confirmed && s.ConfigSnapshot().Approval.ConfirmOnPhone && s.runner.Gate().PhoneConfirmation(body.SessionID, body.CallID) {
+	if c.paired && body.Decision != "deny" && (body.Decision != "simplify" || strings.TrimSpace(body.Answer) != "") && !body.Confirmed && s.ConfigSnapshot().Approval.ConfirmOnPhone && s.runner.Gate().PhoneConfirmation(body.SessionID, body.CallID) {
 		return problem(409, "confirmation_required")
 	}
 	var before func()

@@ -336,7 +336,9 @@ func NewRunner(bus *events.Bus, registry *tools.Registry, prompt *PromptRenderer
 	if prompt != nil {
 		prompt.SetTrustedFolders(func() []config.TrustedFolder { return cfg().Shell.TrustedFolders })
 	}
-	return &Runner{bus: bus, tools: registry, prompt: prompt, connection: connection, cfg: cfg, gate: NewGate(bus, cfg), budget: NewBudgeter(), compact: contextmgr.New(bus), flights: newFlightBook(), modelRetryDelays: []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second}, delegateActive: map[string]int{}, delegateCalls: map[string]int{}, delegateWake: make(chan struct{}), delegateApprovals: map[string]chan struct{}{}, delegateApproved: map[string]bool{}}
+	gate := NewGate(bus, cfg)
+	gate.connection = connection
+	return &Runner{bus: bus, tools: registry, prompt: prompt, connection: connection, cfg: cfg, gate: gate, budget: NewBudgeter(), compact: contextmgr.New(bus), flights: newFlightBook(), modelRetryDelays: []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second}, delegateActive: map[string]int{}, delegateCalls: map[string]int{}, delegateWake: make(chan struct{}), delegateApprovals: map[string]chan struct{}{}, delegateApproved: map[string]bool{}}
 }
 func (r *Runner) Configure(cfg config.Config) {
 	r.tools.Configure(cfg)

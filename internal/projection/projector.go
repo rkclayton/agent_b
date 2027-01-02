@@ -553,6 +553,19 @@ func nextState(previous Snapshot, record Record, live bool) (Snapshot, error) {
 		if next, err = projectBudgetEvent(next, previous, record); err != nil {
 			return previous, err
 		}
+	case events.ApprovalExplanation:
+		if pending := next.PendingApproval; pending != nil && pending.Event != nil && pending.RunID == record.Event.RunID {
+			entry := *pending
+			event := *entry.Event
+			card := mapValue(event.Data)
+			if card["call_id"] == data["call_id"] {
+				delete(card, "runs_at")
+				card["explanation"] = data["explanation"]
+				event.Data = card
+				entry.Event = &event
+				next.PendingApproval = &entry
+			}
+		}
 	case events.ApprovalRequired:
 		next = projectApprovalRequired(next, record)
 	case events.ApprovalDecided:

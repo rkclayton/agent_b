@@ -299,3 +299,22 @@ test("every fact of the old command cards is still reachable 35a", () => {
 		assert.ok(plainNow.includes(fact), `missing: ${fact}`);
 	}
 });
+test("Simplify leaves every waiting permission and its call intact", () => {
+  for (const input of [{"name":"shell","args":{"command":"git status --short","purpose":"Check which files changed"}},{"kind":"credential","name":"credential","args":{"credential":"Reports","destination":"https://reports.example.org","call":"Read the weekly report"}},{"kind":"cycle","name":"run.cycle","args":{"tool":"read_file","detail":"The last three reads returned the same file."}},{"kind":"agent_job","name":"agent job","args":{"from_title":"Weekly report","from":"Alex","to":"Studio","task":"Count the rows in sales.csv. Report the total.","hop":1,"limit":3},"approval_choices":[["once","Allow"],["deny","Deny"]]},{"name":"write_file","args":{"path":"notes.txt","content":"Meeting at ten."}},{"name":"run_script","args":{"language":"python","source":"print(2 + 3)"}},{"name":"read_file.operator_override","args":{"path":"D:\\Reports\\sales.csv","outside_folder_card":true,"outside_folders":["D:\\Reports"]}},{"name":"call_service","args":{"service":"Calendar","method":"GET","path":"/today"}},{"name":"Edit agent instructions","args":{"instruction_edit":true,"before":"Use lists.","after":"Use short lists."}},{"name":"shell.operator_override","args":{"command":"Get-ChildItem","working_folder":"D:\\Reports","untrusted_operator_confirmation":true,"outside_kind":"web_page"}}]) {
+    const data = { ...input, can_simplify: true, call_id: "same" };
+    const choices = approvalChoices(data).map(([, label]) => label);
+    const sent = [];
+    for (const state of ["", "working", "failed", "ready"]) {
+      const explanation = { state, does: "Reads", changes: "None", why: "Asked" };
+      const card = createApprovalCard(fakeDocument(), {event:{data:{...data, explanation}}}, {decide: (...args) => sent.push(args)});
+      const buttons = card.children.at(-1).children;
+      assert.deepEqual(buttons.map(b => b.textContent), [...choices.slice(0,-1), state === "working" ? "Simplifying" : "Simplify", choices.at(-1)]);
+      const button = buttons.at(-2);
+      assert.equal(!!button.disabled, ["working","ready"].includes(state));
+      if (!button.disabled) button.onclick();
+      if (state === "failed") assert.ok(card.children.some(n => n.textContent === "Couldn't simplify this. Nothing has run."));
+      if (state === "ready") assert.deepEqual(card.children[2].children[0].children.map(n => n.textContent), ["Does","Reads","Changes","None","Why","Asked"]);
+    }
+    assert.deepEqual(sent, [["same","simplify"],["same","simplify"]]);
+  }
+});

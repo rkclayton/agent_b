@@ -10,6 +10,9 @@
 .command-card .approval-command.bare { padding:0; background:none; border:0; }
 .command-card .approval-command-more { justify-self:start; min-height:0; margin:4px 0 0; padding:2px 5px; color:var(--mute); background:none; border:1px solid var(--mute); border-radius:3px; font:400 var(--cs)/1.5 var(--mono); }
 .command-card .command-rest pre { max-height:min(35dvh, 16rem); margin-top:4px; overflow:auto; color:var(--mute); }
+.command-card .card-explanation { border-color:var(--signal); background:color-mix(in srgb,var(--signal) 5%,var(--well)); gap:6px; }
+.card-explanation .card-rows { font-family:var(--chat-face,var(--sans)); }
+.card-explanation .card-note { color:var(--blue); font-family:var(--sans); }
 .card-rows { display:grid; grid-template-columns:max-content minmax(0, 1fr); gap:0 12px; margin:0; font:400 var(--cs)/1.6 var(--mono); }
 .card-rows dt { color:var(--mute); }
 .command-card[data-card=advice] { container-type:inline-size; }

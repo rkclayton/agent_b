@@ -208,13 +208,15 @@ export function commandPurpose(value) {
 
 // Enter never chooses to stop asking: only a deliberate click or Space does.
 function createCommandCard(document, data, parts, options) {
-	const choices = options.replay || !options.decide ? [] : approvalChoices(data);
+	const choices = options.replay || !options.decide ? [] : [...approvalChoices(data)];
+	const state = data.explanation?.state;
+	if (choices.length && data.can_simplify) choices.splice(-1, 0, ["simplify", state === "working" ? "Simplifying" : "Simplify"]);
 	return createCard(document, {
 		kind: "permission", className: `approval-card chat-approval${parts.confirmation ? " command-confirmation" : ""}`,
-		who: parts.who, say: parts.purpose, box: { text: parts.command, more: parts.where }, why: parts.why,
+		who: parts.who, say: parts.purpose, explanation: data.explanation, box: { text: parts.command, more: parts.where }, why: parts.why,
 		actions: choices.map(([decision, label]) => {
 			const main = decision === "once" || decision === "continue";
-			return { label, focus: main, tone: main ? "go" : ["deny", "stop"].includes(decision) ? "no" : "quiet",
+			return { label, disabled: decision === "simplify" && ["working", "ready"].includes(state), focus: main, tone: main ? "go" : ["deny", "stop"].includes(decision) ? "no" : "quiet",
 				deliberate: ["session", "approve", "always", "folder"].includes(decision), run: () => options.decide(data.call_id, decision) };
 		}),
 	});
@@ -223,8 +225,8 @@ function createCommandCard(document, data, parts, options) {
 // item 3cj: a job another agent sent, who from and to, what it asks, and when it runs unanswered
 function createJobCard(document, data, options) {
 	const args = data.args || {};
-	const facts = [args.files ? `${args.files} file${args.files === 1 ? "" : "s"} attached` : "", `hop ${args.hop} of ${args.limit}`, args.from_title ? `from the chat "${args.from_title}"` : ""].filter(Boolean).join(" · ");
-	const card = createCommandCard(document, data, { who: `From ${args.from} to ${args.to}`, purpose: args.task, command: facts, where: [], why: args.outside ? askingBecause(args.outside).replace("this chat", `${args.from}'s chat`) : "" }, options);
+	const facts = [args.files ? `${args.files} file${args.files === 1 ? "" : "s"} attached` : "", `hop ${args.hop} of ${args.limit}`].filter(Boolean).join(" · ");
+	const card = createCommandCard(document, data, { who: `From ${args.from_title || args.from} to ${args.to}`, purpose: `${args.from} asks ${args.to} to take a job.`, command: facts, where: [args.task], why: args.outside ? askingBecause(args.outside).replace("this chat", `${args.from}'s chat`) : "" }, options);
 	const ends = Date.parse(data.runs_at || "");
 	if (!ends || options.replay) return card;
 	const timer = document.createElement("span");

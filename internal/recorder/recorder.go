@@ -97,7 +97,7 @@ var observed = map[string]bool{
 	events.RunStarted: true, events.RunStopped: true, events.RunAborted: true, events.ChatDeleted: true,
 	events.ModelRequest: true, events.ModelResponse: true, events.ModelRetry: true, events.ModelToolCallFault: true,
 	events.ToolCallEvent: true, events.ToolResult: true, events.ToolUnoffered: true, events.Compaction: true,
-	events.CompactionSummary: true, events.ApprovalRequired: true, events.ApprovalDecided: true,
+	events.CompactionSummary: true, events.ApprovalExplanation: true, events.ApprovalRequired: true, events.ApprovalDecided: true,
 	events.ModelRefused: true, events.ConnectionHealth: true, events.UpdateChanged: true,
 }
 

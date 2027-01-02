@@ -39,3 +39,7 @@ A menu of commands, a line in the chat that asks nothing, and a Settings page's 
 ## Adding one
 
 Use a kind above. A new kind is a new row here and in `cardKinds` in the same change. The tests fail on a card, popover or dialog drawn anywhere else, and on a kind this page does not list.
+
+## Simplify
+
+Permission, job, loop and outside-content review cards place Simplify after the choices and before refusal. Keep the target visible. Above it show Does, Changes and Why, followed by “Written by the model. It can be wrong. What runs is the line below.” Simplifying leaves the card pending and cancels the job clock. On failure offer retry. A question still asks again.

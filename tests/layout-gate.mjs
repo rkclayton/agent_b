@@ -281,7 +281,18 @@ async function capture(exe, evidence, only = "") {
 		assert.ok(lastIsAnswer, "nothing from a decided card sits below the last message or above the composer");
 		await captureState(page, "Chat", "decided-in-turn", size, true, "#chat-log");
 		for (let depth = 0; depth < 3; depth++) { await page.evaluate(() => { for (const node of document.querySelectorAll("#chat-log [aria-expanded=\"false\"]")) node.click(); for (const node of document.querySelectorAll("#chat-log details")) node.open = true; }); await page.waitForTimeout(150); }
-		assert.equal(await page.locator("#chat-log .chat-response .approval-decided").count(), 5, "five decided lines drawn inside the turn");
+		// A long turn shows its newest rows and one "N earlier steps" row; a person
+		// opens it in place, and every decided line of the fixture is then drawn.
+		await page.evaluate(() => { for (const node of document.querySelectorAll("#chat-log .chat-work-earlier")) node.click(); });
+		await page.waitForTimeout(150);
+		const decidedTexts = await page.evaluate(() => [...document.querySelectorAll("#chat-log .chat-response .approval-decided")].map((node) => node.textContent.trim()).sort());
+		assert.deepEqual(decidedTexts, [
+			"Command: allowed for this chat",
+			"Command: allowed once",
+			"Command: allowed once",
+			"Command: allowed once",
+			"Command: denied",
+		], "every fixture decision draws its named line inside the turn");
 		await captureState(page, "Chat", "decided-in-turn-open", size, true, "#chat-log");
 		// Item 343: a finished answer with numbered sources, its source folds and its
 		// end line (item 388: Done, the time, Copy, Speak, the ratings); pointing at it moves no text.

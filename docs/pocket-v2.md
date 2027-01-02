@@ -31,7 +31,7 @@ the PC can read any of it.
 
 A name that is not here is not accepted. "Waits" is the rule of
 [direct-transport-v1](direct-transport-v1.md) section 7.1: over the relay it is answered 409
-`direct_route_required`. The LAN counts as direct.
+`direct_route_required`. A local route counts as direct.
 
 Clipboard and Look are available to the current Pro pairing when supported by the platform.
 
@@ -47,7 +47,7 @@ Clipboard and Look are available to the current Pro pairing when supported by th
 | 403 | `needs_pro` | this pairing is Free; see "Plan" |
 | 409 | `task_changed` | someone edited the task since this phone read it |
 | 409 | `task_limit` | the PC already keeps 100 tasks |
-| 409 | `direct_route_required` | Look needs the LAN or a direct route |
+| 409 | `direct_route_required` | Look needs a local or direct route |
 | 409 | `screen_locked`, `no_screen`, `clipboard_busy` | the PC cannot do it now; try again later |
 | 409 | `confirmation_required` | see "Confirm on the phone"; the card stays open |
 | 501 | | this PC is older than this page |

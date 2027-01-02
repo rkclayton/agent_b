@@ -213,8 +213,9 @@ function brokerRows(context) {
 		"paused": "Paired · paused",
 	}[status.state === "phone connected" && status.route_settling ? "connecting" : status.state] || String(status.state || "Not paired");
 	const lamp = status.state === "phone connected" && !status.route_settling ? "live" : status.state === "broker unreachable" || status.state === "paused" ? "alarm" : "";
-	// items 352, 3ct: the linked phone's route as this PC pinned it, nothing else
-	const route = status.state === "phone connected" && !status.route_settling && ["local", "lan", "direct", "relay"].includes(status.route) ? status.route : "";
+	// items 352, 3ct, rel-1.73.15: the linked phone's route as this PC pinned it — the
+	// person's three words local, direct or relay, once settled; any other word shows nothing
+	const route = status.state === "phone connected" && !status.route_settling && ["local", "direct", "relay"].includes(status.route) ? status.route : "";
 	const connectionEvidence = [
 		status.relay_allowance ? html(status.relay_allowance) : "",
   offer.code || status.pairing_ended ? "" : status.last_error ? html(status.last_error) : "",

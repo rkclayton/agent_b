@@ -19,3 +19,17 @@ func TestTheRelayIsNamedOnlyOnPro(t *testing.T) {
 		}
 	}
 }
+
+// rel-1.73.15: the person's three words for how the phone is connected — local on the
+// same network, direct straight to the PC, relay through the server. The wire word lan
+// becomes local at this boundary; direct and relay stay; any other word passes through
+// unchanged for the page to hide.
+func TestPhoneRouteWordsForPeople(t *testing.T) {
+	client := &BrokerClient{}
+	client.lan.plan.Plan = "paid"
+	for wire, want := range map[string]string{broker.RouteLAN: "local", broker.RouteDirect: "direct", broker.RouteRelay: "relay", "odd": "odd"} {
+		if got := client.shownRoute(broker.Status{State: "phone connected", Route: wire}).Route; got != want {
+			t.Errorf("wire %q shows %q, want %q", wire, got, want)
+		}
+	}
+}

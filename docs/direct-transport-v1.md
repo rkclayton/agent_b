@@ -433,7 +433,7 @@ back: a broker connection that is missing or lost never ends a LAN session. A br
 reports the other end gone or connected again makes the PC ping, and the route ends only if nothing
 comes back in 3 seconds. A lost LAN route is recovered as a lost direct one is (section 8).
 
-Every kind of section 7.1's waiting list travels on the LAN. The UI shows `local` for LAN and a direct route whose selected private pair shares the local subnet. Wire and telemetry words remain `lan` and `direct`.
+Every kind of section 7.1's waiting list travels on the LAN. The UI shows `local` for LAN and a direct route whose selected private pair shares the local subnet. Settings names the phone's route with three words only: **local**, on the same network; **direct**, straight to the PC over the internet; **relay**, through the agent_b server — once the route has settled, and no word at all for anything else. Wire and telemetry words remain `lan` and `direct`.
 
 ## 14 Pairing tickets and plan tokens
 

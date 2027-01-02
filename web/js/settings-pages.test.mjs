@@ -566,17 +566,20 @@ test("Permissions lists what is always allowed with Revoke and Revoke all 30x", 
   assert.doesNotMatch(empty, /revoke-all-standing-grants|revoke-standing-grant/);
 });
 
-// Item 352 check 5: the linked phone's route is shown beside its connection, as the word
-// the PC pinned — direct or relay — and nothing when no phone is connected or the word is
-// anything else. No new row.
-test("the paired phone's connection shows its route as direct or relay 352", () => {
+// Item 352 check 5, rel-1.73.15: the linked phone's route is shown beside its connection,
+// as the person's word the PC pinned — local, direct or relay — and nothing when no phone
+// is connected or the word is anything else, the wire's own lan included. No new row.
+test("the paired phone's connection shows its route as local, direct or relay 352", () => {
   const rows = (status) => {
     const context = pageContext();
     context.brokerStatus = { paired_device: "Phone", ...status };
     return renderSecurityPage("phone", null, context);
   };
+  assert.match(rows({ state: "phone connected", route: "local" }), /Phone connected · local/);
   assert.match(rows({ state: "phone connected", route: "direct" }), /Phone connected · direct/);
   assert.match(rows({ state: "phone connected", route: "relay" }), /Phone connected · relay/);
+  // rel-1.73.15: the wire word lan is not a person's word; an unknown route shows no word
+  assert.doesNotMatch(rows({ state: "phone connected", route: "lan" }), /· lan/);
   assert.doesNotMatch(rows({ state: "holding", route: "relay" }), /· relay/);
   // operator 2026-12-23: while the route is being found it says connecting and names no route
   const settling = rows({ state: "phone connected", route: "relay", route_settling: true });

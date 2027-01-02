@@ -271,6 +271,11 @@ if (directProbeOnly) {
 } else {
 const selectedTasks = args.task ? manifest.filter((task) => task.id === args.task) : manifest;
 assert.ok(selectedTasks.length, `unknown --task ${args.task}`);
+// A comparison runs one suite over two builds. The jobs come from this suite and the
+// program comes from the tree under test, so that tree is named separately; with no
+// --build-tree the two are the same tree, which is what a single run means.
+const buildRoot = path.resolve(args["build-tree"] || repoRoot);
+assert.ok(fs.existsSync(path.join(buildRoot, "go.mod")), `--build-tree is not an agent_b tree: ${buildRoot}`);
 const sid = mustRun("whoami.exe", ["/user", "/fo", "csv", "/nh"]).stdout.match(/S-(?:\d+-)*\d+/)?.[0];
 assert.ok(sid, "could not resolve the launching Windows SID");
 
@@ -289,16 +294,16 @@ try {
   // host ACL cmdlets; the install still performs its full copy/config/registration path.
   for (const root of [applicationRoot, dataRoot, workspaceRoot, startRoot]) fs.mkdirSync(root, { recursive: true });
   // The installer never builds (item 2eu); the release step's build runs first.
-  powershell(["-File", path.join(repoRoot, "tools", "build-candidate.ps1"), "-SourceDirectory", repoRoot]);
-  powershell(["-File", path.join(repoRoot, "scripts", "install-Agent_b.ps1"),
-    "-SourceDirectory", repoRoot, "-ApplicationDirectory", applicationRoot, "-DataDirectory", dataRoot,
+  powershell(["-File", path.join(buildRoot, "tools", "build-candidate.ps1"), "-SourceDirectory", buildRoot]);
+  powershell(["-File", path.join(buildRoot, "scripts", "install-Agent_b.ps1"),
+    "-SourceDirectory", buildRoot, "-ApplicationDirectory", applicationRoot, "-DataDirectory", dataRoot,
     "-WorkspaceDirectory", workspaceRoot, "-StartMenuDirectory", startRoot, "-UninstallRegistryPath", registryPath,
     "-TestMode", "-TranscriptPath", transcript]);
 
   const port = await freePort();
   const connection = structuredClone(sourceConnection);
   delete connection.system_prompt_override;
-  const made = runConfig({ root: repoRoot, port, connection, disposableRoot, name: `${args.connection || "default connection"}` });
+  const made = runConfig({ root: buildRoot, port, connection, disposableRoot, name: `${args.connection || "default connection"}` });
   const config = made.config;
   writeExclusive(path.join(evidenceRoot, "deviations.json"), `${JSON.stringify({ notes: made.notes, deviations: made.deviations }, null, 2)}\n`);
   for (const line of made.notes) process.stdout.write(`CONFIG ${line}\n`);
@@ -334,14 +339,14 @@ try {
   // The build under test is the build in this tree, so the pin reads the tree:
   // the commit the binary reports must be the commit checked out. --expect-tag
   // still names a build by tag when someone wants that written down.
-  const tree = treeTag(repoRoot);
+  const tree = treeTag(buildRoot);
   const expectedTag = args["expect-tag"] || tree.tag;
-  const headCommit = mustRun("git.exe", ["-C", repoRoot, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  const headCommit = mustRun("git.exe", ["-C", buildRoot, "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
   if (state.build?.known === false) process.stdout.write(`BUILD the build under test does not say what it is: ${JSON.stringify(state.build)}\n`);
-  else if (state.build?.commit) assert.equal(state.build.commit, headCommit, `the build under test must be this tree (${headCommit}); it reported ${state.build.commit}`);
+  else if (state.build?.commit) assert.equal(state.build.commit, headCommit, `the build under test must be its tree's ${headCommit}; it reported ${state.build.commit}`);
   else assert.equal(state.build?.tag, expectedTag, `the build under test must be the ${expectedTag} tree; it reported ${JSON.stringify(state.build)}`);
-  if (!tree.exact) process.stdout.write(`BUILD this tree is not on a release tag; pinned by commit ${headCommit.slice(0, 12)} (nearest tag ${tree.tag})\n`);
-  writeExclusive(path.join(evidenceRoot, "runtime-build.json"), `${JSON.stringify({ expected_tag: expectedTag, head_commit: headCommit, ...state.build }, null, 2)}\n`);
+  if (!tree.exact) process.stdout.write(`BUILD the build under test is not on a release tag; pinned by commit ${headCommit.slice(0, 12)} (nearest tag ${tree.tag})\n`);
+  writeExclusive(path.join(evidenceRoot, "runtime-build.json"), `${JSON.stringify({ expected_tag: expectedTag, head_commit: headCommit, build_tree: path.relative(repoRoot, buildRoot) || ".", ...state.build }, null, 2)}\n`);
   const headers = { "Content-Type": "application/json", "X-AgentB-Mutation-Token": mutationToken };
 
   // The run learns what the server can do the way the app does: by probing it.

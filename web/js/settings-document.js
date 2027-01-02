@@ -6,7 +6,7 @@ import { confirmSettingsDeparture, stageAction } from "./settings-save.js";
 
 const key = "skill-document";
 function request(view, action, extra = {}) {
-  return api("/api/skill-editor", { action, name: view.name, agent_id: view.owner, revision: view.current?.Revision, ...extra });
+  return api("/api/skills/editor", { action, name: view.name, agent_id: view.owner, revision: view.current?.Revision, ...extra });
 }
 export function cancelDocument() {
   const view = settingsState.document;

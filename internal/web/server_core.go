@@ -631,7 +631,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("/api/connections/", s.replayGuard(s.connection))
 	mux.HandleFunc("/api/profiles", s.replayGuard(s.profileEndpoint))
 	mux.HandleFunc("/api/fonts", s.replayGuard(s.fontsEndpoint))
-	mux.HandleFunc("/api/skill-editor", s.replayGuard(s.skillEditor))
+	mux.HandleFunc("/api/skills/editor", s.replayGuard(s.skillEditor))
 	mux.HandleFunc("/api/skills", s.replayGuard(s.skillsEndpoint))
 	mux.HandleFunc("/api/files/captures/send-anyway", s.replayGuard(s.sendCaptureDuplicate))
 	mux.HandleFunc("/api/files/captures/review", s.replayGuard(s.captureReviewPage))

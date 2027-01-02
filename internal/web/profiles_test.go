@@ -174,7 +174,7 @@ func TestSkillEditorOwned784(t *testing.T) {
 			t.Fatal(err)
 		}
 		w := httptest.NewRecorder()
-		server.skillEditor(w, httptest.NewRequest(http.MethodPost, "/api/skill-editor", strings.NewReader(string(req))))
+		server.skillEditor(w, httptest.NewRequest(http.MethodPost, "/api/skills/editor", strings.NewReader(string(req))))
 		var doc skills.Document
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &doc) != nil {
 			t.Fatal(w.Code, w.Body.String())

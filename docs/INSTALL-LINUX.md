@@ -44,3 +44,7 @@ Saved API keys and sign-in caches use private account-only files. For browser si
 Install Chromium, Chrome or Edge on the Linux host to use agent_b's headless browser tools. They keep a separate profile; no graphical desktop is required.
 
 On Ubuntu, install `libgomp1` for a local CPU model and `librsvg2-bin` for SVG illustration rendering when using the headless archive.
+
+## Jobs between machines
+
+Pair the installs in **Settings → Network**: create a network on one machine, then join from the other with its number. In the same page's Agents group, turn on **Agents talk to each other** and choose what **Incoming jobs** does — "Ask, wait for me", "Ask, then run after 5 min" (the default), "Run", or "Off". On a headless install every one of these is reached from the forwarded browser window, and a job that asks waits in its chat for your answer there. Jobs exchange files only over a local or direct route; a relayed pair answers text without them. Sending and taking jobs between paired machines is not enabled in this release yet; the settings above are what it will use.

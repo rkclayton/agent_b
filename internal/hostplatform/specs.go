@@ -15,6 +15,24 @@ type Specs struct {
 	CPUName   string
 }
 
+// cpuName reads the name the kernel states for the first CPU: x86 systems write
+// "model name", ARM systems "Processor". A file without either leaves it empty.
+func cpuName(body string) string {
+	for _, line := range strings.Split(body, "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(key) {
+		case "model name", "Processor":
+			if name := strings.TrimSpace(value); name != "" {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
 // osRelease reads the distribution and its version from an os-release file.
 func osRelease(body string) string {
 	id, version := "", ""

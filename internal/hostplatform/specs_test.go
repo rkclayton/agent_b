@@ -2,6 +2,20 @@ package hostplatform
 
 import "testing"
 
+func TestTheCpuNameIsTheFirstOneTheKernelStates3cs(t *testing.T) {
+	for body, want := range map[string]string{
+		"processor\t: 0\nvendor_id\t: AuthenticAMD\ncpu family\t: 25\nmodel name\t: AMD Ryzen 7 5800X3D 8-Core Processor\n": "AMD Ryzen 7 5800X3D 8-Core Processor",
+		"Processor\t: ARMv7 Processor rev 5 (v7l)\nBogoMIPS\t: 48.00\n":                                                      "ARMv7 Processor rev 5 (v7l)",
+		"model name\t: \nProcessor\t: fallback\n":                                                                            "fallback",
+		"cpu model\t: something else\n": "",
+		"": "",
+	} {
+		if got := cpuName(body); got != want {
+			t.Errorf("%q: %q, want %q", body, got, want)
+		}
+	}
+}
+
 func TestOSReleaseIsAListedNameAndANumber3cs(t *testing.T) {
 	for body, want := range map[string]string{
 		"ID=ubuntu\nVERSION_ID=\"24.04\"\n":         "ubuntu 24.04",

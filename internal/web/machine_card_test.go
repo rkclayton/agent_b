@@ -14,6 +14,25 @@ import (
 	"time"
 )
 
+// A machine with no graphics card names none on its card and carries no video
+// memory; a machine whose graphics are unknown names nothing at all.
+func TestMachineCardWithoutAGraphicsCardNamesNone(t *testing.T) {
+	s, _, _ := twoAgents(t)
+	c := s.makeCard("Headless", cardFacts{System: "ubuntu 24.04", Graphics: "none"}, config.AgentJobsRun)
+	raw, err := json.Marshal(c)
+	if err != nil || !c.valid() {
+		t.Fatal(err)
+	}
+	if c.Facts.Graphics != "none" || c.Facts.VRAM != 0 || bytes.Contains(raw, []byte("graphicsBytes")) || !bytes.Contains(raw, []byte(`"graphics":"none"`)) {
+		t.Fatal(string(raw))
+	}
+	empty := s.makeCard("Unknown", cardFacts{System: "linux"}, config.AgentJobsRun)
+	raw, err = json.Marshal(empty)
+	if err != nil || !empty.valid() || bytes.Contains(raw, []byte("graphics")) || bytes.Contains(raw, []byte("processor")) {
+		t.Fatal(string(raw), err)
+	}
+}
+
 func TestMachineCardPrivacy(t *testing.T) {
 	s, _, _ := twoAgents(t)
 	cfg := s.cfg

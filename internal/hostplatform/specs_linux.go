@@ -15,6 +15,9 @@ func ReadSpecs(context.Context) Specs {
 	if body, err := os.ReadFile("/etc/os-release"); err == nil {
 		specs.OS = osRelease(string(body))
 	}
+	if body, err := os.ReadFile("/proc/cpuinfo"); err == nil {
+		specs.CPUName = cpuName(string(body))
+	}
 	if body, err := os.ReadFile("/proc/meminfo"); err == nil {
 		for _, line := range strings.Split(string(body), "\n") {
 			if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "MemTotal:" {

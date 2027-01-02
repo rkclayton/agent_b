@@ -207,6 +207,9 @@ func (s *Server) ResumeAgentMail() {
 		client.learnPlan(context.Background())
 	}
 	for _, j := range jobs {
+		if j.Cross != nil {
+			continue
+		}
 		if j.State == "running" || j.State == "waiting" {
 			n.dropThread(j)
 			s.closeInterruptedJob(j, agentInterrupted)
@@ -214,7 +217,7 @@ func (s *Server) ResumeAgentMail() {
 	}
 	seen := map[string]bool{}
 	for _, j := range jobs {
-		if (j.State == "sent" || j.State == "reply") && !seen[j.To] {
+		if j.Cross == nil && (j.State == "sent" || j.State == "reply") && !seen[j.To] {
 			seen[j.To] = true
 			s.drainAgentMail(j.To)
 		}

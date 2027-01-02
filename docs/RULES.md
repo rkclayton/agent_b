@@ -51,6 +51,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | User override unavailable | A tool has no implementation for running as the signed-in user. | `error: tool %s has no user-identity override` | always | not asked for; found 2026-12-17 |
 | You decline | You answer No on a call approval card. No is never remembered: the next call asks again. | `error: call denied by user` | each card | not asked for; found 2026-11-29 |
 | Agent job declined | You answer Deny on a job another agent on this PC sent. The run ends before its first model call and the sender's chat gets one line. | `job from X not allowed` | each card | planner, item 3cj |
+| Incoming machine jobs | Only a verified member on a jobs-only session can submit a task. The receiver selects Off, Ask, Ask with a five-minute timer or Run. Incoming work uses Ask permissions and carries outside content. Removing its sender stops that work. | The receiving machine reports a refusal, asks or returns the answer. | Receiving machine, per sending machine | you 2026-12-30 20:41 “yes” to waiting unless the timer is turned on for that link, item rel-1.73.122 |
 | Agent message hop limit | With Agent network on, a message between agents, replies included, has been passed on more times than the limit (4 by default). It is not sent. | `Message from X not sent: it was passed on more than N times, the hop limit in Settings.` in both chats | Settings → About → Agent network → Hop limit | you 2026-12-22 “yes limit”, item 3cj |
 | Incoming agent jobs off | An agent sends a job to an agent whose incoming jobs are Off. | the sender's tool call says so | Settings → About → Agent network | planner, item 3cj |
 | Agent job from outside content | A job came from a chat that read a web page, a file, an email or a service reply. It never runs on the 5-minute timer or by Always allow; it waits for your answer. | the card, with no countdown | always while Agent network is on | planner, item 3cj |
@@ -235,7 +236,7 @@ internal/delivery 378 7226bb7812849511115d99c7cc0f936e6323a06c8150efb039868e736f
 internal/detection 7 e7c2e41758898ae3032dfe954173e2263e65db625bbf517c0c56199865721d3e
 internal/direct 245 7d7fdd8eefa18a9cb095458afa97373d4174338e7f0a8bab352f3b84445de622
 internal/entra 65 40d9cc9e322cf13fc30a313035102b9100bc970f1f4da46832399729608e922b
-internal/events 482 1f02c9195bad22e0fad0fbd4a8d277c6fcea0e7291e2437adb6e6b90bbf1b557
+internal/events 483 4dd193ff3c7575455fc5f2ead629e0341645b5fd593cd2f849a9da4b388c3fe0
 internal/failure 37 354b70159b5fe59643370ee710d3f6bc02389acb853553a7a9d7081de9b12064
 internal/frame 279 c4391a8e7b7bb97b6fb01feb45c51cc8acf81f0e3ddb7c6eef6d8840ee0f1096
 internal/google 76 89183382ec5aff817f541d98c54e2656fb87493d1723fd6e032e0cf1fc9f92af
@@ -266,6 +267,6 @@ internal/testdelivery 10 dd9916f2b9595d3ae8a3b22f35b8a3b69489d13c5cb2d84109fbe68
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
 internal/tools 4099 2b32aca6db4765e47623565021bb98d1682ea5aaf2f5a1479454514bf073b610
 internal/updater 371 75f55e8efa0314038a5570b2314d88cca0b38f82c01d37c6ff983c8b49775718
-internal/web 5207 bff8f427862d7300190e300905b33905a0765a53b2cbe65b751efcfe3ca7162f
+internal/web 5511 aebe3be5c9ed2cc1a437dfc20a21bae4fc121e651138152eff62db632fd19e92
 internal/workspace 62 f20e4d741a92fb278e4147feb44bf67d5895ee29e716d74e0b24b82dff927470
 -->

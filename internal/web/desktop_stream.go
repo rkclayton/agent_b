@@ -51,6 +51,7 @@ func desktopRoute(method, target string) (direct, ok bool) {
 // Frames are carried inside the existing authenticated session. File units use
 // the same direct-only envelope as other multipart data, on both send paths.
 type desktopFrame struct {
+	Purpose     string   `json:"purpose,omitempty"`
 	Kind        string   `json:"kind"`
 	ID          string   `json:"id,omitempty"`
 	Method      string   `json:"method,omitempty"`
@@ -201,6 +202,10 @@ func (d *desktopWindow) receive(raw []byte) {
 		d.sync(f)
 		return
 	}
+	if d.purpose.Load() == jobLease {
+		d.handleJob(f)
+		return
+	}
 	if f.Kind != "desktop.response" && f.Kind != "part" || len(f.Data) > desktopChunk || f.Status < 200 || f.Status > 599 {
 		return
 	}
@@ -218,6 +223,13 @@ func (d *desktopWindow) receive(raw []byte) {
 }
 
 func (d *desktopWindow) send(ctx context.Context, frame desktopFrame) error {
+	if d.purpose.Load() == jobLease {
+		if frame.Kind == "desktop.roster" {
+			frame.Purpose = jobProtocol
+		} else if frame.Kind != jobProtocol && frame.Kind != "part" || frame.Target != "" || frame.Method != "" {
+			return errJobFrame
+		}
+	}
 	raw, err := json.Marshal(frame)
 	if err != nil {
 		return err
@@ -226,6 +238,10 @@ func (d *desktopWindow) send(ctx context.Context, frame desktopFrame) error {
 }
 
 func (d *desktopWindow) forward(w http.ResponseWriter, r *http.Request, target string) {
+	if d.purpose.Load() == jobLease {
+		http.Error(w, "job link", http.StatusForbidden)
+		return
+	}
 	direct, ok := desktopRoute(r.Method, target)
 	if !ok {
 		writeError(w, 403, "Use this setting on the host.", "desktop")

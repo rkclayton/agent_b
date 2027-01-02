@@ -27,6 +27,7 @@ var errAgentFull = errors.New("the agent message store is full; the job was not 
 // Each transition replaces one file. Keep room for a closing line even when
 // all slots belong to unfinished jobs.
 type agentJobRecord struct {
+	Cross                      *machineRecord `json:",omitempty"`
 	Sequence                   uint64
 	To, Target, State, Outcome string
 	Mail                       events.AgentMail
@@ -180,7 +181,7 @@ func (n *agentNetwork) loadSpool(root string) {
 	slices.SortFunc(jobs, compareAgentJobs)
 	for _, j := range jobs {
 		p.index(j)
-		if j.State == "ended" {
+		if j.Cross != nil || j.State == "ended" {
 			continue
 		}
 		if j.State == "sent" || j.State == "reply" {

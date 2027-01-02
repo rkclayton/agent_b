@@ -24,10 +24,14 @@ type desktopLinks struct {
 	stopSocket context.CancelFunc
 	hosts      map[string]*desktopLease
 	window     *desktopWindow
+	jobs       map[string]*desktopWindow
 	addresses  map[string][]string
 }
 
 type desktopLease struct {
+	purpose  atomic.Uint32
+	job      atomic.Pointer[jobPipe]
+	older    atomic.Bool
 	ctx      context.Context
 	cancel   context.CancelFunc
 	client   *BrokerClient
@@ -60,7 +64,16 @@ func randomDesktopID() string {
 }
 
 func (l *desktopLease) allowed() bool {
-	return l.ctx.Err() == nil && l.client.paidPlan() && l.server.ConfigSnapshot().AgentNetwork.DesktopEnabled
+	if l.ctx.Err() != nil || !l.client.paidPlan() {
+		return false
+	}
+	switch l.purpose.Load() {
+	case jobLease:
+		return l.server.machineJobsOn()
+	case windowLease:
+		return l.server.ConfigSnapshot().AgentNetwork.DesktopEnabled
+	}
+	return l.server.machineLinksOn()
 }
 
 func (l *desktopLease) renew(link broker.DesktopLinkTicket, ticket string) {
@@ -99,6 +112,9 @@ func (c *BrokerClient) shareDesktopRemovalLocked(roster broker.DesktopRoster, en
 	}
 	if d := c.account.links.window; d != nil {
 		queue(d.desktopLease)
+	}
+	for _, job := range c.account.links.jobs {
+		queue(job.desktopLease)
 	}
 }
 
@@ -175,6 +191,11 @@ func (l *desktopLease) reconcile(f desktopFrame) (desktopFrame, bool, error) {
 }
 
 func (d *desktopWindow) sync(f desktopFrame) {
+	if d.purpose.Load() == jobLease && f.Purpose != jobProtocol {
+		d.older.Store(true)
+		d.cancel()
+		return
+	}
 	answer, equal, err := d.reconcile(f)
 	if err != nil {
 		d.cancel()
@@ -182,6 +203,9 @@ func (d *desktopWindow) sync(f desktopFrame) {
 	}
 	if equal && len(f.Entries) == 0 {
 		d.synced.Store(true)
+		if d.purpose.Load() == jobLease {
+			d.attachJob(d.device.Route)
+		}
 		d.once.Do(func() { close(d.ready) })
 		return
 	}
@@ -203,6 +227,10 @@ func (c *BrokerClient) invalidateDesktopLinksLocked() {
 	if d := a.links.window; d != nil {
 		check(d.desktopLease)
 	}
+	for _, job := range a.links.jobs {
+		check(job.desktopLease)
+	}
+	c.revokeMachineJobsLocked()
 }
 
 func (a *accountClient) endDesktopLinksLocked() {
@@ -217,6 +245,10 @@ func (a *accountClient) endDesktopLinksLocked() {
 	for _, h := range a.links.hosts {
 		h.cancel()
 	}
+	for _, job := range a.links.jobs {
+		job.cancel()
+	}
+	a.links.jobs = nil
 	a.links.hosts = nil
 	a.links.addresses = nil
 }
@@ -231,7 +263,7 @@ func (c *BrokerClient) refreshDesktopLinksLocked(ctx context.Context) {
 	c.mu.Unlock()
 	own := hex.EncodeToString(c.identity.KeyID())
 	_, member := a.desktop.roster.Members()[own]
-	if server == nil || !c.paidPlan() || a.session.Token == "" || !server.ConfigSnapshot().AgentNetwork.DesktopEnabled || a.desktop.forked || !member || ctx.Err() != nil {
+	if server == nil || !c.paidPlan() || a.session.Token == "" || !server.machineLinksOn() || a.desktop.forked || !member || ctx.Err() != nil {
 		a.endDesktopLinksLocked()
 		return
 	}
@@ -299,6 +331,10 @@ func (c *BrokerClient) refreshDesktopLinksLocked(ctx context.Context) {
 			continue
 		}
 		if link.Host != own {
+			if d := links.jobs[link.Host]; d != nil && d.ctx.Err() == nil && d.link.Pairing == link.Pairing {
+				d.renew(link, v.Ticket)
+				seen[link.Pairing] = true
+			}
 			if d := links.window; d != nil && d.ctx.Err() == nil && d.link.Pairing == link.Pairing && d.ID == link.Host {
 				d.renew(link, v.Ticket)
 				seen[link.Pairing] = true
@@ -323,6 +359,12 @@ func (c *BrokerClient) refreshDesktopLinksLocked(ctx context.Context) {
 			delete(links.hosts, id)
 		}
 	}
+	for id, job := range links.jobs {
+		if !seen[job.link.Pairing] || job.ctx.Err() != nil {
+			job.cancel()
+			delete(links.jobs, id)
+		}
+	}
 	if d := links.window; d != nil && !seen[d.link.Pairing] {
 		d.cancel()
 		links.window = nil
@@ -342,12 +384,20 @@ func (c *BrokerClient) startDesktopHost(l *desktopLease, pair broker.Pairing) {
 	host := &desktopHost{handler: l.server.routes(), allowed: func() bool { return l.synced.Load() && l.allowed() }}
 	var sessionMu sync.Mutex
 	var session context.Context
-	client := broker.NewClient(c.identity, pair, dial, func(_ []byte, raw []byte) []byte {
+	var client *broker.Client
+	client = broker.NewClient(c.identity, pair, dial, func(_ []byte, raw []byte) []byte {
 		var f desktopFrame
 		if json.Unmarshal(raw, &f) != nil {
 			return nil
 		}
 		if f.Kind == "desktop.roster" {
+			kind := uint32(windowLease)
+			if f.Purpose == jobProtocol {
+				kind = jobLease
+			}
+			if !l.purpose.CompareAndSwap(0, kind) && l.purpose.Load() != kind {
+				return nil
+			}
 			response, equal, err := l.reconcile(f)
 			if err != nil {
 				l.cancel()
@@ -356,7 +406,16 @@ func (c *BrokerClient) startDesktopHost(l *desktopLease, pair broker.Pairing) {
 			l.synced.Store(equal)
 			if l.send(response) != nil {
 				l.cancel()
+			} else if equal && kind == jobLease {
+				l.attachJob(client.Route)
 			}
+			return nil
+		}
+		if l.purpose.Load() == jobLease {
+			l.handleJob(f)
+			return nil
+		}
+		if l.purpose.Load() != windowLease {
 			return nil
 		}
 		sessionMu.Lock()
@@ -371,9 +430,15 @@ func (c *BrokerClient) startDesktopHost(l *desktopLease, pair broker.Pairing) {
 		if !l.allowed() {
 			return broker.ErrDesktopTicket
 		}
+		if l.purpose.Load() == jobLease && f.Kind == "desktop.roster" {
+			f.Purpose = jobProtocol
+		}
 		raw, err := json.Marshal(f)
 		if err != nil {
 			return err
+		}
+		if l.purpose.Load() == jobLease && f.Kind == "part" {
+			return client.DeliverWhenDirect(raw)
 		}
 		return client.Deliver(raw)
 	}
@@ -389,6 +454,7 @@ func (c *BrokerClient) startDesktopHost(l *desktopLease, pair broker.Pairing) {
 		if session == ctx {
 			session = nil
 			l.synced.Store(false)
+			l.job.Store(nil)
 		}
 		sessionMu.Unlock()
 	})
@@ -454,8 +520,11 @@ func (c *BrokerClient) serveDesktopLAN(ctx context.Context, client *broker.Clien
 }
 
 func (s *Server) openDesktopLocked(ctx context.Context, c *BrokerClient, id string) (*desktopWindow, error) {
+	return s.openMachineLinkLocked(ctx, c, id, false)
+}
+func (s *Server) openMachineLinkLocked(ctx context.Context, c *BrokerClient, id string, jobs bool) (*desktopWindow, error) {
 	a := &c.account
-	if !validDesktopKeyID(id) || !c.paidPlan() || !s.ConfigSnapshot().AgentNetwork.DesktopEnabled || a.session.Token == "" {
+	if !validDesktopKeyID(id) || !c.paidPlan() || (jobs && !s.machineJobsOn() || !jobs && !s.ConfigSnapshot().AgentNetwork.DesktopEnabled) || a.session.Token == "" {
 		return nil, broker.ErrDesktopTicket
 	}
 	trust, err := c.desktopTrustLocked()
@@ -483,11 +552,26 @@ func (s *Server) openDesktopLocked(ctx context.Context, c *BrokerClient, id stri
 	if err != nil || link.Host != id || link.Opener != own {
 		return nil, broker.ErrDesktopTicket
 	}
-	if old := a.links.window; old != nil {
+	if old := a.links.jobs[id]; old != nil && old.ctx.Err() == nil && old.link.Pairing == link.Pairing {
+		if jobs {
+			return old, nil
+		}
+		return nil, errors.New("This link is being used for jobs.")
+	}
+	if jobs && a.links.window != nil && a.links.window.ctx.Err() == nil && a.links.window.link.Pairing == link.Pairing {
+		return nil, errors.New("This link is being used for a window.")
+	}
+	if old := a.links.window; !jobs && old != nil {
 		old.cancel()
 	}
 	d := &desktopWindow{desktopLease: c.newDesktopLeaseLocked(s, link, result.Link.Ticket), Handle: randomDesktopID(), Name: host.Name, ID: id,
 		device: broker.NewDeviceClient(trust.control, pair), pending: make(map[string]*desktopResponse), ready: make(chan struct{})}
+	if jobs {
+		d.purpose.Store(jobLease)
+		d.Handle = ""
+	} else {
+		d.purpose.Store(windowLease)
+	}
 	d.desktopLease.send = func(f desktopFrame) error { return d.send(d.ctx, f) }
 	go d.sendRemovals()
 	d.device.EnableDirect(c.stun)
@@ -496,7 +580,7 @@ func (s *Server) openDesktopLocked(ctx context.Context, c *BrokerClient, id stri
 	d.device.SetLAN(a.links.addresses[id], func(addresses []string) {
 		a.Lock()
 		defer a.Unlock()
-		if a.links.window == d && d.allowed() {
+		if (a.links.window == d || a.links.jobs[id] == d) && d.allowed() {
 			if a.links.addresses == nil || len(a.links.addresses) >= 16 {
 				a.links.addresses = map[string][]string{}
 			}
@@ -504,7 +588,14 @@ func (s *Server) openDesktopLocked(ctx context.Context, c *BrokerClient, id stri
 		}
 	})
 	d.device.OnClosed(func(error) { d.cancel() })
-	a.links.window = d
+	if jobs {
+		if a.links.jobs == nil {
+			a.links.jobs = map[string]*desktopWindow{}
+		}
+		a.links.jobs[id] = d
+	} else {
+		a.links.window = d
+	}
 	return d, nil
 }
 
@@ -514,6 +605,7 @@ func (d *desktopWindow) connect(ctx context.Context) error {
 	err := d.device.Connect(d.ctx, d.client.dial, d.receive, func(event string) {
 		if strings.HasPrefix(event, "session ") {
 			d.synced.Store(false)
+			d.job.Store(nil)
 			go func() {
 				head, _, err := d.reconcile(desktopFrame{})
 				if err != nil || d.send(d.ctx, head) != nil {
@@ -534,6 +626,9 @@ func (d *desktopWindow) connect(ctx context.Context) error {
 		d.cancel()
 		return ctx.Err()
 	case <-d.ctx.Done():
+		if d.older.Load() {
+			return errJobVersion
+		}
 		return broker.ErrDesktopTicket
 	}
 }

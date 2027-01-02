@@ -323,6 +323,7 @@ write internal/web/broker_host.go 4
 write internal/web/chat_mirror.go 2
 write internal/web/folder_windows.go 2
 write internal/web/kokoro.go 8
+write internal/web/machine_jobs.go 3
 write internal/web/measure.go 2
 write internal/web/phone_journal.go 4
 write internal/web/phone_photo.go 1

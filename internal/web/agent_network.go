@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"harness/internal/agent"
@@ -35,6 +36,7 @@ const (
 )
 
 type agentNetwork struct {
+	remote                  atomic.Pointer[machineJobs]
 	delivery                sync.Mutex
 	spool                   agentSpool
 	threadOrder, allowOrder []string
@@ -115,6 +117,14 @@ func agentNamed(cfg config.Config, name string) (config.Agent, error) {
 }
 
 func (s *Server) talkToAgent(ctx context.Context, chat *session.Session, name, text string, files []string) (string, error) {
+	if jobs := s.agentNet.remote.Load(); jobs != nil && text != "" {
+		if sent, err := jobs.replyFrom(chat, name, text, files); sent || err != nil {
+			if err != nil {
+				return "", err
+			}
+			return "Sent to " + name + ".", nil
+		}
+	}
 	cfg := s.ConfigSnapshot()
 	target, resolveErr := agentNamed(cfg, name)
 	from, known := cfg.AgentByOwnerID(chat.OwnerIDCopy())
@@ -294,6 +304,9 @@ func (s *Server) admitAgentMail(ctx context.Context, chat *session.Session, runI
 	if mail.Reply {
 		return ""
 	}
+	if mail.Machine != "" {
+		return s.admitMachineJob(ctx, chat, runID, message)
+	}
 	snapshot := chat.Snapshot()
 	mode, gate := cfg.IncomingFor(snapshot.AgentID), s.runner.Gate()
 	grant := agent.AgentJobGrant(mail.FromID, mail.From, snapshot.AgentID, snapshot.AgentName)
@@ -362,6 +375,9 @@ func (s *Server) agentRunEnded(chat *session.Session, runID, reason, detail stri
 	}
 	if reason != "app_closed" && reason != "app_ended" {
 		s.drainAgentMail(chat.ID)
+		if jobs := n.remote.Load(); jobs != nil {
+			jobs.retryAnswers(chat.ID)
+		}
 	}
 }
 
@@ -386,6 +402,10 @@ func (s *Server) finishAgentJob(chat *session.Session, run *agentMailRun, reason
 	}
 	if run.why != "" {
 		s.agentNet.log.add(s.agentNetworkDir(), agentNetworkEntry{Kind: "job", AgentID: snapshot.AgentID, Agent: snapshot.AgentName, From: run.mail.From, Chat: chat.ID, Title: snapshot.Label, Why: run.why, Files: len(files), Commands: commands, Outcome: reason})
+	}
+	if run.mail.Machine != "" && !run.mail.Reply {
+		s.finishMachineJob(chat, run, reason, detail, answer)
+		return
 	}
 	if run.mail.Reply || run.replied {
 		return

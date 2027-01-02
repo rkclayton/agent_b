@@ -28,6 +28,7 @@ type desktopRelay struct {
 	peers   [2]*desktopEnd
 	queries [2]bool
 	pair    string
+	capture func([]byte)
 }
 type desktopEnd struct {
 	r     *desktopRelay
@@ -66,6 +67,9 @@ func (e *desktopEnd) Send(raw []byte) error {
 	r := e.r
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.capture != nil {
+		r.capture(raw)
+	}
 	f, err := broker.Decode(raw)
 	if err != nil {
 		return err
@@ -97,6 +101,9 @@ func (e *desktopEnd) Send(raw []byte) error {
 }
 
 func TestDesktopServerAloneCannotOpenAndTrustedPeerChats(t *testing.T) {
+	testSignedDesktopLink(t, nil)
+}
+func testSignedDesktopLink(t *testing.T, jobs func(context.Context, *Server, *Server, *BrokerClient, *BrokerClient, *desktopRelay, broker.DesktopMember, broker.DesktopMember)) {
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	local, _, _ := twoAgents(t)
@@ -182,6 +189,10 @@ func TestDesktopServerAloneCannotOpenAndTrustedPeerChats(t *testing.T) {
 	appendEntry(broker.DesktopEntry{Type: "admit", Member: &other})
 	pc.account.desktop.roster = roster
 	rack.account.desktop.roster = roster
+	if jobs != nil {
+		jobs(ctx, local, host, pc, rack, relay, a, b)
+		return
+	}
 	local.cfg.AgentNetwork.Enabled = true
 	if !local.AgentNetworkOn() {
 		t.Fatal("local jobs should work with opening machines off")

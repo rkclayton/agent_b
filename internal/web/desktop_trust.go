@@ -30,8 +30,8 @@ type desktopDirectory struct {
 		Control string `json:"control_key_id"`
 		Online  bool   `json:"online"`
 	} `json:"installs"`
-	ToRemove  []string         `json:"to_remove"`
-	Networks  []desktopNetwork `json:"networks"`
+	ToRemove []string         `json:"to_remove"`
+	Networks []desktopNetwork `json:"networks"`
 }
 
 // desktopNetwork is one of the account's networks as the account view names it.
@@ -333,7 +333,7 @@ func (c *BrokerClient) reconcileDesktopTrustLocked(ctx context.Context) {
 	if server == nil {
 		return
 	}
-	if !server.ConfigSnapshot().AgentNetwork.DesktopEnabled {
+	if !server.machineLinksOn() {
 		if trust.enabled && c.removeDesktopMemberLocked(ctx, trust, own, true) == nil {
 			trust.enabled = false
 		}
@@ -366,7 +366,7 @@ func (c *BrokerClient) enrollDesktopLocked(ctx context.Context, pending bool) {
 	c.mu.Lock()
 	server := c.server
 	c.mu.Unlock()
-	if server == nil || !server.ConfigSnapshot().AgentNetwork.DesktopEnabled || (!c.paidPlan() && !pending) {
+	if server == nil || !server.machineLinksOn() || (!c.paidPlan() && !pending) {
 		return
 	}
 	trust, err := c.desktopTrustLocked()

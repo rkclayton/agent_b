@@ -309,6 +309,7 @@ func (m *AgentMail) Job() *AgentJob {
 
 // AgentMail marks a user-role message another agent on this install sent (item 3cj).
 type AgentMail struct {
+	Machine   string `json:"machine,omitempty"`
 	JobID     string `json:"job_id,omitempty"`
 	From      string `json:"from"`
 	FromID    string `json:"from_id"`

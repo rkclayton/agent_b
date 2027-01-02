@@ -57,6 +57,7 @@ export const settingsState = {
   deferredSettingsRender: false,
   pressedControl: null,
   agentTab: "auto",
+  document: null,
   skillPreview: null,
   skillPreviewPath: "",
   workspaceState: [],

@@ -2963,6 +2963,17 @@ option[data-setting-face] { min-height: 26px; }
 .settings-content .agent-capability-menu input[type="checkbox"] { flex:none;width:16px;min-height:16px;height:16px;margin:0;padding:0; }
 .agent-capability-menu:is(.agent-tool-menu,.agent-skill-menu) { width:min(360px,calc(100vw - 16px)); }
 .setting-origin { margin: 0; padding: 8px; color: var(--mute); font: 500 12px/18px var(--sans); }
+.skill-title button { padding:0; border:0; background:transparent; color:var(--ink); text-decoration:underline; text-underline-offset:3px; text-align:left; white-space:normal; overflow-wrap:anywhere; max-width:100%; }
+.skill-document { min-width:0; max-width:84ch; overflow-wrap:anywhere; display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+.skill-document :is(p,h4,pre) { margin:0; }
+.skill-document h4 { margin-top:8px; }
+.skill-document pre,.skill-document textarea { font:inherit; line-height:1.45; white-space:pre-wrap; overflow-wrap:anywhere; }
+.skill-document textarea,.skill-document input { display:block; width:100%; min-width:0; box-sizing:border-box; }
+.skill-document textarea { padding:8px; resize:vertical; color:var(--ink); background:var(--well, var(--panel)); border:1px solid var(--hairline); field-sizing:content; min-height:8em; }
+.skill-document label textarea { min-height:4em; }
+.settings-pattern-label .skill-controls { display:flex; flex-wrap:wrap; gap:6px; margin:0; }
+.skill-document button { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+.skill-versions { display:flex; flex-wrap:wrap; gap:6px; }
 .skill-directory { max-width: 980px; container-type:inline-size; }
 .skill-directory .setting-origin { color:var(--ink); padding-top:14px; border-top:1px solid var(--hairline); }
 .skill-directory .skill-columns,.skill-directory .settings-capability-row {

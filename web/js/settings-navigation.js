@@ -140,6 +140,7 @@ export function selectSettingsSection(section, agentID = "") {
   const target = sectionAliases[requested.replaceAll(" ", "-")] || requested;
   if (!sectionLabels.some(([id]) => id === target)) return;
   if (target === "skills" && target !== settingsState.activeSection) settingsState.agentDataKey = "";
+  if (target !== "skills") settingsState.document = null;
   settingsState.activeSection = target;
   if (target === "agents") {
     const chosen = agentID || new URLSearchParams(query).get("agent");

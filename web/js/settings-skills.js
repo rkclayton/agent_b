@@ -1,8 +1,10 @@
+import { skillDocument } from "./settings-skill-view.js";
 import { actionTable } from "./settings-action-table.js";
 import { agentKey } from "./panel-lifetime.js";
 import { capabilityRow, capabilitySwitch, patternGroup, patternListRow } from "./settings-pattern.js";
 
 export const skillActions = actionTable([
+  "document-open", "document-edit", "document-cancel", "document-back", "document-file", "document-folder", "document-reset", "document-version", "document-restore",
   "skill-toggle", "skill-agents", "capture-pause", "skill-add-pick", "skill-add-confirm", "skill-add-cancel", "skill-remove", "owned-delete", "owned-share",
   "code-install", "code-verify", "image-test", "image-timeout-learn", "image-use-automatic",
 ]);
@@ -89,6 +91,14 @@ export function renderSkillsGroup(context) {
   const { html, attr, store, errors, errorMarkup, agentData, skillPreview } = context;
   const off = store.replay ? "disabled" : "";
   const agents = store.config?.agents || [];
+  const view = context.skillDocument;
+  if (view) {
+    const owner = agents.find(agent => agentKey(agent) === view.owner);
+    const list = owner ? agentData?.get(view.owner)?.owned : store.skills;
+    const skill = list?.find(item => (item.folder || item.name) === view.name);
+    const on = skill && (owner ? [owner] : agents).filter(agent => !agent.skills_disabled && skill.valid !== false && skillEnabled({ ...skill, owned: !!owner, key: (owner ? ownedPrefix : "") + skill.name }, agent, context)).map(agent => agent.name).join(", ");
+    return skillDocument(view, context, skill, owner, on);
+  }
   const row = (skill, owner) => {
     const name = skill.name || "Invalid skill";
     const key = owner ? ownedPrefix + name : name;
@@ -97,9 +107,9 @@ export function renderSkillsGroup(context) {
     const actions = owner ? `<button type="button" data-action="owned-share" ${owned}>Move to shared</button><button type="button" data-action="owned-delete" data-confirm="skill ${attr(name)}" ${owned}>Delete</button>`
       : skill.included ? "" : `<button type="button" data-action="skill-remove" ${data} data-confirm="skill ${attr(name)}" ${off}>Remove</button>`;
     const flow = skill.capture ? `Workflow · ${skill.capture_folder || "phone only"}` : "";
-    const description = [captureDestination(skill), skill.description, flow, skill.capture_error, skill.valid === false && skill.reason, ...(skill.warnings || [])].filter(Boolean).join(" · ");
+    const description = [captureDestination({ ...skill, capture_service_host: '' }), skill.description, flow, skill.capture_error, skill.valid === false && skill.reason, ...(skill.warnings || [])].filter(Boolean).join(" · ");
     const control = skillAssignments({ ...skill, key, owned: !!owner }, owner ? [owner] : agents, context);
-    return `<div class="settings-capability-row" role="row" data-${owner ? "owned-" : ""}skill="${attr(name)}"><div role="cell" class="skill-title">${html(name)}</div><div role="cell" class="skill-description" title="${attr(description)}">${html(description)}</div><div role="cell" class="skill-actions">${actions}</div><div role="cell" class="skill-target">${control}</div></div>`;
+    return `<div class="settings-capability-row" role="row" data-${owner ? "owned-" : ""}skill="${attr(name)}"><div role="cell" class="skill-title"><button type="button" data-action="document-open" data-id="${attr(skill.folder || name)}" data-agent-id="${owner ? attr(agentKey(owner)) : ""}" ${off}>${html(name)}</button></div><div role="cell" class="skill-description" title="${attr(description)}">${html(description)}</div><div role="cell" class="skill-actions">${actions}</div><div role="cell" class="skill-target">${control}</div></div>`;
   };
   const owned = agents.map(agent => {
     const saved = agentData?.get(agentKey(agent));

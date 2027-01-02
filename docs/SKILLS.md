@@ -7,6 +7,10 @@ description: Builds a consistent report when a task asks for an invented fixture
 ---
 Follow the report procedure here.
 ```
+In Settings → Skills, open the name to read the instructions and supporting files. Edit changes a draft until you press Save. Editing an included skill makes a personal copy. Use Go back to the included one to remove the override. Each save, restore or return keeps the preceding version under `skills/.versions/<name>/<UTC timestamp>` in the same profile or agent directory. The ten newest remain. Restore replaces the text of matching files and leaves capture configuration alone.
+
+The editor supports up to 512 entries, 1 MiB per file and 8 MiB total. Agent-written instructions keep their 64 KiB limit. It rejects linked files and stale edits. Open folder selects SKILL.md on disk. A change takes effect on the next read and the next run uses the new description.
+
 Only one concise index line is placed in the system prompt for each enabled skill. A shared root plus the line's `i` or `u` marker identifies the exact `SKILL.md`; `s` identifies a private state folder. The prompt tells the agent to read that file with `read_file` when the description matches. Supporting files stay out of the prompt and are read only when `SKILL.md` names them. A script is run only when the skill explicitly says to run it.
 
 Fresh profiles include and enable these skills:

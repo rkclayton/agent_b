@@ -1,4 +1,5 @@
 // split from settings.js (item 3bh): a pure move
+import { cancelDocument, documentAction } from "./settings-document.js";
 import { api, reduce, store } from "./bus.js";
 import { openCard, requestConfirmation } from "./card.js";
 import { connectionActions, connectionFailureSentence, setImageReadiness, setImageTestLine, setImageTesting, savedImageTimeout } from "./settings-connections.js";
@@ -132,6 +133,7 @@ const settingsActions = {
 
 // The section tables select the original action body without changing it.
 export async function runAction(event, button, action, id) {
+  if (action.startsWith("document-")) return documentAction(action, button, id);
   if(action==="contained-toggle"){
     const saved=!!store.containedPermissions?.enabled;
     const enabled=!pendingValue("contained-mode",saved);
@@ -207,6 +209,7 @@ export async function runAction(event, button, action, id) {
 	if (action === "close") return void leaveSettingsForChat();
   if (action === "settings-save") return void savePage();
   if(action==="settings-discard"){
+    cancelDocument();
     discardConnectionDrafts([...drafts.keys()]);contextDrafts.clear();pendingActions.clear();settingsState.webhookDraft="";
     settingsState.settingsSaveMessage="";settingsState.settingsSaveAlarm=false;return render();
   }

@@ -134,6 +134,61 @@ test("a skill folder is added, removed, and an agent's own skill is shared and d
   } finally { await app.stop(); }
 });
 
+test("a skill opens, rejects a bad save and restores earlier instructions", async () => {
+  test.setTimeout(120_000);
+  const app = await start({ exe, appRoot: repo, data: join(root, "editor") });
+  try {
+    const page = await app.context.newPage();
+    const action = id => page.locator('[data-action="' + id + '"]').first().click();
+    const view = page.locator(".skill-document");
+    const proof = async name => {
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        if (name === "versions") await page.locator(".skill-versions").scrollIntoViewIfNeeded();
+        if (process.env.PROOF) await page.screenshot({ path: join(process.env.PROOF, name + "-" + width + ".png") });
+        expect(auditLayoutSnapshot(await page.evaluate(collectLayoutSnapshot, ".skill-document")), name + width).toEqual([]);
+      }
+    };
+    await page.goto(app.base + "/chat?setup=skip#settings/skills");
+    await page.locator('[data-skill="debug"] .skill-title button').click();
+    await expect(view).toContainText("Included with agent_b");
+    const original = await view.locator("pre").textContent();
+    await proof("open");
+    await action("document-edit");
+    const body = view.getByLabel("Instructions");
+    await body.fill("Check the total against the original invoice.\n");
+    await proof("edit");
+    await view.getByLabel("Description").fill("");
+    await action("settings-save");
+    await expect(view.getByRole("alert")).toContainText("description");
+    await expect(body).toHaveValue("Check the total against the original invoice.\n");
+    await proof("refused");
+    await view.getByLabel("Description").fill("Check an invoice");
+    await action("settings-save");
+    await expect(view).toContainText("Changed by you");
+    await expect(page.locator("[data-save-status]")).toHaveText("Saved");
+    await proof("versions");
+    await action("document-version");
+    await expect(view.locator("pre")).toHaveText(original);
+    await action("document-restore");
+    await expect(view).toContainText("Changed by you");
+    await expect(view.locator("pre")).toHaveText(original);
+    await action("document-reset");
+    await page.locator("[data-card=confirm]").getByRole("button", { name: "Remove my copy" }).click();
+    await expect(view).toContainText("Included with agent_b");
+    await action("document-back");
+    await page.locator('[data-skill="price-watch"] .skill-title button').click();
+    await expect(view).toContainText("Your approval rule for commands applies.");
+    await action("document-file");
+    await action("document-edit");
+    await expect(view.getByLabel("compare.ps1")).toBeVisible();
+    await action("document-cancel");
+    await action("document-back");
+    await page.locator('[data-skill="capture-invoice"] .skill-title button').click();
+    await expect(view.locator("li").first()).toBeVisible();
+  } finally { await app.stop(); }
+});
+
 test("a language server is installed, checked and given its own command from Settings", async () => {
   test.setTimeout(120_000);
   const app = await start({ exe, appRoot: repo, data: join(root, "servers") });

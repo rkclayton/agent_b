@@ -21,6 +21,7 @@ import (
 
 type Setting = config.SkillSetting
 type Skill struct {
+	Folder        string       `json:"folder,omitempty"`
 	Name          string       `json:"name"`
 	Description   string       `json:"description"`
 	Exclusion     string       `json:"exclusion,omitempty"`
@@ -204,7 +205,7 @@ func Scan(root, stateRoot string, settings map[string]Setting) ([]Skill, string)
 			path = filepath.Join(root, ".included", folder, "SKILL.md")
 		}
 		data, err := os.ReadFile(path)
-		skill := Skill{Path: path, Source: "written here", Valid: false, Included: isIncluded}
+		skill := Skill{Folder: folder, Path: path, Source: "written here", Valid: false, Included: isIncluded}
 		if isIncluded {
 			skill.Source = "included"
 		}

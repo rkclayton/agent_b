@@ -154,6 +154,40 @@ func TestSettingsMemoryOriginFollowsTheRememberArgument744(t *testing.T) {
 	}
 }
 
+func TestSkillEditorOwned784(t *testing.T) {
+	root := t.TempDir()
+	cfg := config.Defaults(root)
+	server := newTestServer(t, &cfg, filepath.Join(root, "harness.json"), root, RuntimeRoots{Data: root, Profile: root}, events.NewBus())
+	server.SetWorkspaceState(nil, memory.New(root, server.ConfigSnapshot, nil))
+	profile := server.ConfigSnapshot().Agents[0]
+	owner := skills.OwnerRoot(server.agentSkillsBase(), profile.OwnerID)
+	if _, err := skills.WriteOwned(owner, "check", "---\nname: check\ndescription: Old instructions\n---\nCheck.\n"); err != nil {
+		t.Fatal(err)
+	}
+	id := profile.StableID()
+	if !strings.Contains(server.Index(id), "Old instructions") {
+		t.Fatal("missing original index")
+	}
+	edit := func(action, revision string) skills.Document {
+		req, err := json.Marshal(map[string]any{"action": action, "agent_id": id, "name": "check", "revision": revision, "description": "Revised instructions", "files": map[string]string{"SKILL.md": "Updated."}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := httptest.NewRecorder()
+		server.skillEditor(w, httptest.NewRequest(http.MethodPost, "/api/skill-editor", strings.NewReader(string(req))))
+		var doc skills.Document
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &doc) != nil {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		return doc
+	}
+	first := edit("open", "")
+	next := edit("save", first.Revision)
+	if next.Instructions != "Updated." || strings.Contains(server.CachedSkillIndex(id), "Old instructions") || !strings.Contains(server.Index(id), "Revised instructions") {
+		t.Fatal("owned edit or index refresh failed")
+	}
+}
+
 func TestOwnedSkillMenuSwitchOnlyChangesTheOwnedSkill744(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Defaults(root)

@@ -1,3 +1,4 @@
+import { editDocument } from "./settings-document.js";
 import { renderEffectivePromptEntry } from "./settings-effective-prompt.js";
 import { api, reduce, store, subscribe } from "./bus.js";
 import { navigationSurfaceReady, recordViewMount } from "./navigation-telemetry.js";
@@ -265,6 +266,7 @@ export function initSettings(entry = {}) {
     }
   });
   sheet.addEventListener("input", (event) => {
+    if (event.target.matches("[data-skill-text]")) return editDocument(event.target);
     if(settingsState.newAgent && event.target.closest("[data-add-agent]") && event.target.name) {
       settingsState.newAgent[event.target.name] = event.target.multiple ? [...event.target.selectedOptions].map(option=>option.value) : ["private","skills"].includes(event.target.name) ? event.target.value==="true" : event.target.value; return;
     }
@@ -412,6 +414,7 @@ export function openSettings(section = "") {
   if (settingsState.open && section && section.split("/")[0] !== settingsState.activeSection) { void showSettingsDestination("settings-section", section); return; }
   const started = performance.now();
   if (!settingsState.open) {
+    settingsState.document = null;
     errors.clear();
     probeMessages.clear();
     settingsState.agentDataKey = "";
@@ -756,7 +759,7 @@ export function settingsPageContext(active) {
   const currentProfile = (store.profiles || store.config.profiles)?.active || "";
   const currentPermissions = settingsState.permissionProfile === currentProfile;
   return {
-    active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor: settingsState.trustedFolderEditor, connectorEditor: settingsState.connectorEditor, connectorBusy: settingsState.connectorBusy, workspaceState: settingsState.workspaceState, registeredFolders: currentPermissions ? settingsState.registeredFolders : [], operatorFileState: settingsState.operatorFileState, standingGrants: (currentPermissions && settingsState.rememberedApprovals) || store.standing_grants || [], grantKindFilter: settingsState.grantKindFilter, actionDrafts, skillPreview: settingsState.skillPreview, shareableNotes: settingsState.shareableNotes, languageSetup: settingsState.languageSetup,
+    active, store, selectedAgent: settingsAgentID(), expanded, advancedConnections, drafts, errors, probeMessages, typedModels, checkingWindows, windowErrors, capabilityWrites, trustedFolderEditor: settingsState.trustedFolderEditor, connectorEditor: settingsState.connectorEditor, connectorBusy: settingsState.connectorBusy, workspaceState: settingsState.workspaceState, registeredFolders: currentPermissions ? settingsState.registeredFolders : [], operatorFileState: settingsState.operatorFileState, standingGrants: (currentPermissions && settingsState.rememberedApprovals) || store.standing_grants || [], grantKindFilter: settingsState.grantKindFilter, actionDrafts, skillDocument: settingsState.document, skillPreview: settingsState.skillPreview, shareableNotes: settingsState.shareableNotes, languageSetup: settingsState.languageSetup,
     memoryFacts: settingsState.memorySelectionKey === agentMemorySelection().key ? settingsState.memoryFacts : null,
     brokerStatus: settingsState.brokerStatus, brokerMessage: settingsState.brokerMessage, brokerAlarm: settingsState.brokerAlarm, phoneAccess: settingsState.phoneAccess, phoneAccessError: settingsState.phoneAccessError,
     credentialList: settingsState.credentialList, credentialQuery, credentialMessage: settingsState.credentialMessage, credentialAlarm: settingsState.credentialAlarm, credentialErrorField: settingsState.credentialErrorField, credentialDevice: settingsState.credentialDevice, credentialProvider: settingsState.credentialProvider, credentialKind: settingsState.credentialKind, credentialEditName: settingsState.credentialEditName, browserDataBytes: settingsState.browserDataBytes, storageUsage: settingsState.storageUsage, storageDeleteResult: settingsState.storageDeleteResult,

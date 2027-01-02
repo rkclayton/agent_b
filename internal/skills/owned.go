@@ -46,7 +46,7 @@ func ReadOwnedCatalog(root string, settings map[string]Setting) ([]Skill, string
 	if err != nil {
 		return nil, "", err
 	}
-	entries, readErr := directory.ReadDir(ownedSkillLimit)
+	entries, readErr := directory.ReadDir(ownedSkillLimit + 1)
 	_ = directory.Close()
 	if errors.Is(readErr, io.EOF) {
 		readErr = nil
@@ -54,7 +54,7 @@ func ReadOwnedCatalog(root string, settings map[string]Setting) ([]Skill, string
 	var list []Skill
 	for _, entry := range entries {
 		name := entry.Name()
-		if !entry.IsDir() || !ValidName(name) {
+		if !entry.IsDir() || !ValidName(name) || len(list) >= ownedSkillLimit {
 			continue
 		}
 		relative := filepath.Join(name, "SKILL.md")
@@ -115,9 +115,18 @@ func WriteOwned(root, name, body string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		names, _ := directory.Readdirnames(ownedSkillLimit)
+		names, readErr := directory.Readdirnames(ownedSkillLimit + 1)
 		_ = directory.Close()
-		if len(names) >= ownedSkillLimit {
+		if readErr != nil && !errors.Is(readErr, io.EOF) {
+			return "", readErr
+		}
+		count := len(names)
+		for _, entry := range names {
+			if entry == ".versions" {
+				count--
+			}
+		}
+		if count >= ownedSkillLimit {
 			return "", errors.New("this agent has reached its 64-skill limit")
 		}
 		change = "Created"

@@ -109,7 +109,7 @@ func (x *runState) mergeConversation(summaries []events.Message, line float64) (
 	maxTokens := max(500, int(.03*float64(max(0, window-fixed))))
 	var schemas []any
 	if x.offers("recall") {
-		schemas = x.r.tools.Schemas(map[string]bool{"recall": true})
+		schemas = x.r.tools.ForSession(x.s).Schemas(map[string]bool{"recall": true})
 	}
 	recalls := 0
 	retried := false

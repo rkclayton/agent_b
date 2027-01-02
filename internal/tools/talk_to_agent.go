@@ -35,6 +35,9 @@ func (TalkToAgent) Schema() map[string]any {
 func (t TalkToAgent) AlwaysAvailable() bool { return t.On != nil && t.On() }
 
 func (t TalkToAgent) Call(ctx context.Context, chat *session.Session, args map[string]any) (string, error) {
+	if chat != nil && chat.ParentSessionID != "" {
+		return "", errors.New("talk_to_agent is not available to helpers")
+	}
 	if !t.AlwaysAvailable() || t.Send == nil {
 		return "", errors.New("the agent network is off")
 	}

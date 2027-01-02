@@ -118,7 +118,7 @@ func (d *Delegate) DescriptionFor(enabled map[string]bool) string {
 }
 func (*Delegate) Name() string { return "delegate" }
 func (*Delegate) Description() string {
-	return fmt.Sprintf("Start a helper for a side task whose result you need but whose contents you don't: mapping a large file, finding every use of something, summarising a log, a review or a test. It reads in its own context and returns a short answer, which keeps yours small. Once you hand files to a helper, use its answer instead of reading them yourself. On this chat's model it runs no faster than you; set model to a different server to work in parallel. It runs alongside you and its answers and check-ins arrive by themselves in your next turn. Keep work your next step depends on for yourself. Use action wait with a helper ref or all only when you cannot continue without its answer. Set write true for file changes; the answer lists the files and any collisions. A helper checks in after %d tool calls or %d minutes. Use cancel or instruct with a helper ref to stop it or send a new task.", DelegateCheckInCalls, int(DelegateCheckInInterval/time.Minute))
+	return fmt.Sprintf("Start a helper for a side task whose result you need but whose contents you don't: mapping a large file, finding every use of something, summarising a log, a review or a test. It reads in its own context and returns a short answer, which keeps yours small. Once you hand files to a helper, use its answer instead of reading them yourself. On this chat's model it runs no faster than you; set model to a different server to work in parallel. Answers and check-ins arrive next turn. Keep work your next step depends on. Use action wait with a helper ref or all when blocked. Without write true a helper only reads files. File changes, commands (including git log) and scripts need write true. The answer lists files and collisions. Check-ins every %d tool calls or %d minutes. Use cancel or instruct with a helper ref.", DelegateCheckInCalls, int(DelegateCheckInInterval/time.Minute))
 }
 func (*Delegate) Schema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{
@@ -127,7 +127,7 @@ func (*Delegate) Schema() map[string]any {
 		"ref":    map[string]any{"description": "Reference of the running helper, or all when action is wait.", "type": "string"},
 		"thoroughness": map[string]any{"description": "Quick for a short check (default), thorough for a deeper investigation.", "type": "string", "enum": []string{"quick", "thorough"},
 			"default": "quick"},
-		"write":        map[string]any{"description": "Enable file changes for the helper; defaults to read-only.", "type": "boolean", "default": false},
+		"write":        map[string]any{"description": "Without write true the helper only reads files. Set write true for commands (including git log), scripts and file changes.", "type": "boolean", "default": false},
 		"model":        map[string]any{"type": "string", "description": "The model the helper runs on, by the name the agent picker shows; leave out for this chat's model. A service to read goes in read_service, not here"},
 		"tools":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Tools the helper must have, such as web_search; one it cannot have is named with why before it starts"},
 		"read_service": map[string]any{"type": "string", "description": "One registered HTTP service name or https origin the helper may read with GET or HEAD"},

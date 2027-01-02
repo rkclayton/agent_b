@@ -28,7 +28,7 @@ type helperPlan struct {
 
 func (r *Runner) offeredTools(parent *session.Session) map[string]bool {
 	offered := parent.EnabledTools()
-	for _, name := range r.tools.Names(offered) {
+	for _, name := range r.tools.ForSession(parent).Names(offered) {
 		offered[name] = true
 	}
 	return offered

@@ -628,6 +628,7 @@ func (x *runState) callModelStep() runOutcome {
 	cancelStreamRecovery := func() {}
 	defer func() { cancelStreamRecovery() }()
 	var streamFailure *llm.StreamFailure
+	originalMessages := x.request.Messages
 	attempts := 0
 	r.stage(x.s, x.runID, x.turn, "call_model", func() {
 		for attempt := 0; ; attempt++ {
@@ -773,6 +774,15 @@ func (x *runState) callModelStep() runOutcome {
 			if x.callErr == nil || (x.answerBegan && !failure.Transient()) || attempt+1 >= tries ||
 				(streamFailure.Transient() && attempts >= tries) || !retryableModelCall(x.callErr) {
 				break
+			}
+			// A reply consisting only of unoffered calls retries before per-call
+			// feedback. Give the helper the refusal on that same retry.
+			if x.s.ParentSessionID != "" && failure != nil && failure.CallFault != nil && failure.CallFault.Fault == "unoffered" {
+				line := "The requested tool is outside this helper's plan."
+				if failure.CallFault.Name == "talk_to_agent" {
+					line = "talk_to_agent: name was not offered to this helper."
+				}
+				x.request.Messages = append(originalMessages[:len(originalMessages):len(originalMessages)], llm.Message{Role: llm.RoleDeveloper, Content: line}, llm.Message{Role: llm.RoleDeveloper, Content: llm.ContinueNote})
 			}
 			next := attempt + 2
 			if streamFailure.Transient() {

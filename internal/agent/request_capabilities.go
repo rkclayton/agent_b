@@ -43,13 +43,17 @@ type effectiveRequestCapabilities struct {
 func (r *Runner) effectiveRequestCapabilities(ctx context.Context, chat *session.Session, connection *config.Connection, settings config.Config, scheduled, ownedState bool) effectiveRequestCapabilities {
 	workspace, _ := chat.WorkspaceLocation()
 	enabled := chat.EnabledTools()
+	if chat.ParentSessionID != "" {
+		delete(enabled, "talk_to_agent")
+	}
 	if scheduled {
 		delete(enabled, "cronjob")
 	}
-	if ownedState {
+	if ownedState && chat.ParentSessionID == "" {
 		enabled["schedule_state"] = true
 	}
-	names := r.tools.Names(enabled)
+	registry := r.tools.ForSession(chat)
+	names := registry.Names(enabled)
 	for _, name := range names {
 		enabled[name] = true
 	}
@@ -64,7 +68,7 @@ func (r *Runner) effectiveRequestCapabilities(ctx context.Context, chat *session
 		Unattended: r.gate.unattended(chat),
 		Helper:     chat.ParentSessionID != "",
 	}
-	schemas := r.tools.Schemas(enabled, connection.Context.NCtx)
+	schemas := registry.Schemas(enabled, connection.Context.NCtx)
 	if chat.Permissions() == "contained" {
 		for _, schema := range schemas {
 			wrapper, _ := schema.(map[string]any)

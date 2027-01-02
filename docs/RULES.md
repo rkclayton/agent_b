@@ -118,6 +118,7 @@ A run waits for a model slot when its connection reaches the Runs at once settin
 | Built-in skill replacement | A replace or a skill proposal names an included skill. | `cannot be replaced` | always | planner, item 30s |
 | Skill proposal | A proposed skill folder has no valid SKILL.md or cannot be read. | `skill proposal refused` | always | not asked for; found 2026-12-17 |
 | Delegate helper | The writing helper cannot start. | `writing helper refused` | always | not asked for; found 2026-11-29 |
+| Helper tool list | Helpers receive only planned tools. A helper cannot send an agent message, even when the agent network is on. | `talk_to_agent` | delegate tools | you 2027-01-01 “agreed helpers shouldnt message” item rel-1.73.118 |
 | Helper tools | A helper is asked to have a tool it would not get: one that is off for the agent, a writing tool without write, or call_service on its own. Named with its reason before the helper starts. | `the helper cannot have` | the agent's tools; delegate tools | planner, item 2rt |
 | Helper read service | read_service names an MCP service, a service without GET or HEAD, something that is not an https origin, or call_service is off. Refused before the helper starts. | `read_service` | delegate read_service | planner, item 347 |
 | Helper read grant | A helper with a read-only service calls anything but GET or HEAD on that one service, or another destination. Checked before any key or network use; a redirect to another origin is not followed. | `this helper may only read` | delegate read_service | planner, item 347 |
@@ -216,7 +217,7 @@ cmd/harness 2260 8b50c4ad4aaf3e6f48ae0cf54b6c296ddafa99043871cb942dfb77fb4df4a29
 cmd/projector-pins-import 3 6742d2d739d1442a3e8c566daa92a99a5b2ad176cb1dbd3f20355a4286709ca7
 cmd/projector-pins-update 3 040267ee0093689aa371a2e2bd3579e1c46bd0a0feb9a27be882fe31f485c980
 cmd/projector-sweep 3 9a07fd56cc8704cf97e4aa8818d1443e785ad2479acc55ef7a947555cc320d85
-internal/agent 1983 54212521fc8d8a89337462789e518de4203b6b128f5c2e41617aa81112956a29
+internal/agent 1984 30815e546ba3fef06bb990503608270b574380f469c8de0679d25cd0c48f79b0
 internal/attachment 184 d98039e561193ec162c3bf0010ace4d18a146a3f2956aad7c91d7232e795b652
 internal/broker 1567 ffd74a17fc2c09dfccb8a731153d608c1e53a8b0415db2b88041117901f25dd8
 internal/buildinfo 13 967bbbf270d65bdcce19c36b2528416dea13811e435e748a71125e2c5925e866
@@ -263,7 +264,7 @@ internal/stats 97 efc5011b32b35b3b8a7c5c2a5c3439296def172d4a7d81da0684ae6ee126e9
 internal/telemetry 159 36178e9bb122028d2d61d921dd0a71e1899a5ce9345d2c87adb71d5ac3988f73
 internal/testdelivery 10 dd9916f2b9595d3ae8a3b22f35b8a3b69489d13c5cb2d84109fbe6823c49cd04
 internal/testdrive 9 e0121e47cb48818d8c82761a4fdc79086eafd0e53fae900e2f88a4a1b64ead2e
-internal/tools 4092 5d2f41466da715403c474e407a29005a060cecefade0cc596160480c91589f84
+internal/tools 4096 7379fcaadacbafb212eae43b506515b34310c34a96475cb7810f31c93d2eda27
 internal/updater 371 75f55e8efa0314038a5570b2314d88cca0b38f82c01d37c6ff983c8b49775718
 internal/web 5029 3d0b19bbbb0828b2344eebb9fb5b4bb6cd004436abc7db4a6a2ca3abc902689d
 internal/workspace 62 f20e4d741a92fb278e4147feb44bf67d5895ee29e716d74e0b24b82dff927470

@@ -1720,8 +1720,8 @@ func (r *Runner) withRecordDirectory(system string, s *session.Session) (string,
 
 func (r *Runner) measureSession(ctx context.Context, p *config.Connection, s *session.Session, currentReasoning map[string]bool, mark bool) (events.Budget, error) {
 	enabled := s.EnabledTools()
-	toolNames := r.tools.Names(enabled)
-	schemas := r.tools.Schemas(enabled)
+	toolNames := r.tools.ForSession(s).Names(enabled)
+	schemas := r.tools.ForSession(s).Schemas(enabled)
 	base := r.prompt.RenderSkillParts(p, s, toolNames, "", "")
 	project := r.prompt.RenderSkillParts(p, s, toolNames, s.ProjectBlock, "")
 	skillsBlock := r.skillIndex(s, r.skillsDisabled(ctx, s))
@@ -1763,16 +1763,16 @@ func (r *Runner) measureSession(ctx context.Context, p *config.Connection, s *se
 
 func (r *Runner) withoutToolSystems(p *config.Connection, s *session.Session, enabled map[string]bool, memory string, facts *EffectiveRequestFacts) map[string]string {
 	out := map[string]string{}
-	for _, name := range r.tools.Names(enabled) {
+	for _, name := range r.tools.ForSession(s).Names(enabled) {
 		without := make(map[string]bool, len(enabled))
 		for candidate, value := range enabled {
 			without[candidate] = value
 		}
 		without[name] = false
 		if facts != nil {
-			out[name] = r.prompt.renderRequestParts(*facts, true, p, s, r.tools.Names(without), s.ProjectBlock, "", memory)
+			out[name] = r.prompt.renderRequestParts(*facts, true, p, s, r.tools.ForSession(s).Names(without), s.ProjectBlock, "", memory)
 		} else {
-			out[name] = r.prompt.Render(p, s, r.tools.Names(without), memory)
+			out[name] = r.prompt.Render(p, s, r.tools.ForSession(s).Names(without), memory)
 		}
 	}
 	return out

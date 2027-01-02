@@ -76,8 +76,9 @@ type detailedOperatorOverride interface {
 }
 
 type Registry struct {
-	ordered []Tool
-	byName  map[string]Tool
+	ordered  []Tool
+	byName   map[string]Tool
+	planOnly bool
 }
 type configurable interface{ Configure(config.Config) }
 type enabledDescription interface{ DescriptionFor(map[string]bool) string }
@@ -90,7 +91,21 @@ type questionTool interface {
 }
 type runProcessCleaner interface{ KillRun(string, string) }
 
-func toolAvailable(tool Tool, enabled map[string]bool) bool {
+// ForSession keeps the shared registry immutable. Only ordinary chats inherit
+// tools from switches outside their own tool list.
+func (r *Registry) ForSession(s *session.Session) *Registry {
+	if s.ParentSessionID == "" {
+		return r
+	}
+	view := *r
+	view.planOnly = true
+	return &view
+}
+
+func (r *Registry) toolAvailable(tool Tool, enabled map[string]bool) bool {
+	if r.planOnly {
+		return enabled[tool.Name()] && tool.Name() != "talk_to_agent"
+	}
 	if available, ok := tool.(alwaysAvailable); ok && available.AlwaysAvailable() {
 		return true
 	}
@@ -133,7 +148,7 @@ func (r *Registry) PolicyApprovalRequired(name, mode string, args map[string]any
 	return ok && tool.PolicyApprovalRequired(mode, args)
 }
 func (r *Registry) Question(s *session.Session, name string, args map[string]any) (string, []string, error) {
-	if r.byName[name] == nil || !toolAvailable(r.byName[name], s.EnabledTools()) {
+	if r.byName[name] == nil || !r.ForSession(s).toolAvailable(r.byName[name], s.EnabledTools()) {
 		return "", nil, fmt.Errorf("tool %s is not available", name)
 	}
 	tool, ok := r.byName[name].(questionTool)
@@ -145,7 +160,7 @@ func (r *Registry) Question(s *session.Session, name string, args map[string]any
 func (r *Registry) Names(enabled map[string]bool) []string {
 	out := []string{}
 	for _, tool := range r.ordered {
-		if toolAvailable(tool, enabled) {
+		if r.toolAvailable(tool, enabled) {
 			out = append(out, tool.Name())
 		}
 	}
@@ -206,7 +221,7 @@ func (r *Registry) Reads(name string, args map[string]any) bool {
 func (r *Registry) Schemas(enabled map[string]bool, windows ...int) []any {
 	out := []any{}
 	for _, tool := range r.ordered {
-		if toolAvailable(tool, enabled) {
+		if r.toolAvailable(tool, enabled) {
 			description := tool.Description()
 			if dynamic, ok := tool.(enabledDescription); ok {
 				description = dynamic.DescriptionFor(enabled)
@@ -277,11 +292,12 @@ func (r *Registry) CallDetailed(ctx context.Context, s *session.Session, name st
 		name = "search"
 	}
 	tool := r.byName[name]
-	available := tool != nil && toolAvailable(tool, s.EnabledTools())
+	view := r.ForSession(s)
+	available := tool != nil && view.toolAvailable(tool, s.EnabledTools())
 	if scoped, ok := tool.(interface {
 		AvailableIn(context.Context, *session.Session) bool
 	}); ok {
-		available = scoped.AvailableIn(ctx, s)
+		available = (!view.planOnly || available) && scoped.AvailableIn(ctx, s)
 	}
 	if !available {
 		return CallOutcome{Content: fmt.Sprintf("error: tool %s is not available", name), FailureClass: FailureNotFound}

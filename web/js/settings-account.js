@@ -1,4 +1,4 @@
-import { canEnrollDesktop, desktopMachineView, refreshDesktopMachines, showDesktopJoin, startDesktopList } from "./desktop-machines.js";
+import { canEnrollDesktop, desktopMachineView, moveDesktopMachine, refreshDesktopMachines, showDesktopJoin, startDesktopList, startDesktopNewNetwork } from "./desktop-machines.js";
 import { remoteWindow } from "./desktop-window.js";
 import { api, store } from "./bus.js";
 import { requestConfirmation } from "./card.js";
@@ -31,7 +31,7 @@ document.addEventListener("click", event => {
   requestAnimationFrame(() => redraw?.());
 });
 
-export const accountActions = actionTable(["account-machine-create", "account-machine-join", "account-machine-check", "account-sign-in", "account-provider", "account-verify", "account-cancel-code", "account-sign-out", "account-delete", "account-remove", "account-pair", "account-allow", "account-deny"]);
+export const accountActions = actionTable(["account-machine-create", "account-machine-join", "account-machine-check", "account-machine-new-network", "account-machine-move", "account-sign-in", "account-provider", "account-verify", "account-cancel-code", "account-sign-out", "account-delete", "account-remove", "account-pair", "account-allow", "account-deny"]);
 
 function setAccount(value) {
   if (account.authorize_url !== value?.authorize_url) browserFailed = false;
@@ -41,6 +41,8 @@ function setAccount(value) {
   if (account.signed_out) void refreshProviders();
   if (account.device_state) timer = setTimeout(() => void refreshAccount(redraw), 15000);
 }
+
+export function accountState() { return { account, error }; }
 
 export function refreshAccount(onChange) {
   if (onChange) redraw = onChange;
@@ -124,9 +126,12 @@ export async function runAccountAction(action, button, sheet, onChange) {
     try {
       error = "";
       if (name === "machine-create") await startDesktopList(button);
+      else if (name === "machine-new-network") await startDesktopNewNetwork(button);
+      else if (name === "machine-move") await moveDesktopMachine(button);
       else if (name === "machine-check") {
         const join = desktopMachineView().joins?.find(row => row.id === button.dataset.id);
         if (join) await showDesktopJoin(button, join);
+        else await showDesktopJoin(button);
       } else await showDesktopJoin(button);
     } catch (problem) { error = problem.message; }
     finally { button.disabled = false; redraw?.(); }
@@ -159,17 +164,7 @@ export function renderAccountPage({html,attr,row}) {
     const signedOut = account.signed_out && !account.challenge ? `<p class="settings-feedback alarm" role="status">${html(account.signed_out)}</p>` : "";
     return patternGroup("Account",`${signedOut}${account.challenge ? code : (others ? row("Sign in", `<span class="account-controls">${others}</span>`) : "") + email}${problem}`);
   }
-  const directory = desktopMachineView();
-  const machineList = () => {
-    if (remoteWindow || !canEnrollDesktop(account)) return "";
-    if (directory.state === "create") return patternGroup("Your machines", "", button("machine-create","Set up machine list"));
-    if (directory.state === "join") return patternGroup("Your machines", "", button("machine-join", directory.joining ? "Check number" : "Join machine list"));
-    if (directory.state !== "ready") return "";
-    const rows = (directory.machines || []).map(m => patternListRow(html(m.name), m.id === directory.current ? "This machine" : m.online ? "Online" : "Offline", ""));
-    const requests = (directory.joins || []).map(j => patternListRow(html(j.name), "Join request", button("machine-check","Check number",j.id)));
-    return patternGroup("Your machines", requests.concat(rows).join(""));
-  };
-  if (account.device_state !== "approved") return patternGroup("Account",row("Status","Waiting for approval on an existing device")+button("sign-out","Sign out")+problem) + machineList();
+  if (account.device_state !== "approved") return patternGroup("Account",row("Status","Waiting for approval on an existing device")+button("sign-out","Sign out")+problem);
   const relay = account.relay || {};
   const count = value => new Intl.NumberFormat().format(Number(value || 0));
   const usage = row("Relay this month", `${count(relay.month_bytes)} bytes`);
@@ -181,5 +176,5 @@ export function renderAccountPage({html,attr,row}) {
     const pair = !account.paired && ["ios","android"].includes(device.kind) ? button("pair","Connect",id) : "";
     return patternListRow(html(device.name),`${details}${id === account.pc ? " · This PC" : ""}`,pair+(id === account.pc ? "" : button("remove","Remove",id)));
   }).join("");
-  return patternGroup("Account",(account.email ? row("Email",html(account.email)) : row("Signed in with",(account.sign_in || []).map(id => providerNames[id] || "").filter(Boolean).join(", ")))+usage+allowance+problem)+machineList()+patternGroup("Devices on this account",devices || '<p class="settings-pattern-empty">No devices</p>')+`<div class="account-actions settings-pattern-account-actions">${button("sign-out","Sign out")}${button("delete","Delete account")}</div>`;
+  return patternGroup("Account",(account.email ? row("Email",html(account.email)) : row("Signed in with",(account.sign_in || []).map(id => providerNames[id] || "").filter(Boolean).join(", ")))+usage+allowance+problem)+patternGroup("Devices on this account",devices || '<p class="settings-pattern-empty">No devices</p>')+`<div class="account-actions settings-pattern-account-actions">${button("sign-out","Sign out")}${button("delete","Delete account")}</div>`;
 }

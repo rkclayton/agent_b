@@ -1,5 +1,5 @@
 import { api, store } from "./bus.js";
-import { openCard, requestText } from "./card.js";
+import { openCard, requestConfirmation, requestText } from "./card.js";
 
 const endpoint = "/api/broker/desktop";
 let view = {};
@@ -29,26 +29,73 @@ async function change(action, extra) {
   return view;
 }
 
+function networkSelect(options, label) {
+  const node = document.createElement("select");
+  node.setAttribute("aria-label", label);
+  for (const name of options) {
+    const option = document.createElement("option");
+    option.value = name;
+    option.textContent = name;
+    node.append(option);
+  }
+  return node;
+}
+
 export async function startDesktopList(anchor) {
   const name = await requestText("Name this machine", "Name", "", { anchor });
   if (name !== null) await change("create", { name });
 }
 
+export async function startDesktopNewNetwork(anchor) {
+  const name = await requestText("Name the new network", "Network name", "", { anchor });
+  if (name !== null) await change("new_network", { network: name });
+}
+
+export async function moveDesktopMachine(anchor) {
+  const others = (view.networks || []).filter(item => item.name !== view.network).map(item => item.name);
+  if (!others.length) return;
+  const answer = await requestConfirmation("Move this machine to another network?", { detail: "Moving asks for the number again.", anchor, confirmLabel: "Move", select: { label: "Network", node: networkSelect(others, "Network") } });
+  if (!answer?.main) return;
+  await change("move", { network: answer.choice });
+  if (view.joining) await showDesktopJoin(anchor);
+}
+
 export async function showDesktopJoin(anchor, request = null) {
   const joining = !request;
-  const id = joining
-    ? (view.joining || (await change("start_join")).joining)?.id
-    : request.id;
+  let id;
+  let named = "";
+  if (joining) {
+    let attempt = view.joining;
+    if (!attempt && (view.networks || []).length > 1) {
+      const answer = await requestConfirmation("Add this machine to a network?", { detail: "Machines in the same network see each other.", anchor, confirmLabel: "Continue", select: { label: "Network", node: networkSelect(view.networks.map(item => item.name), "Network") } });
+      if (!answer?.main) return;
+      named = answer.choice;
+      attempt = (await change("start_join", { network: named })).joining;
+    } else {
+      attempt = (await change("start_join")).joining;
+    }
+    id = attempt?.id;
+  } else {
+    id = request.id;
+    if (!request.checking) await change("challenge", { id });
+  }
   if (!id) throw new Error("The machine join request is unavailable.");
-  if (!joining && !request.checking) await change("challenge", { id });
+
+  const networks = view.networks || [];
+  const networkName = named || (request && request.network) || (networks.length === 1 ? networks[0].name : "");
+  const say = networkName
+    ? (joining ? `Add this machine to ${networkName}?` : `${request.name} wants to join ${networkName}`)
+    : "Compare the number on both machines";
+  const why = joining ? "Your other machine shows the same number." : `Check that ${request.name} shows the same number. This also approves it on your account.`;
 
   let timer;
   let accepted = false;
   const card = openCard(document, {
     kind: "confirm",
-    who: "Machine list",
-    say: "Compare the number on both machines",
-    box: { rows: [["Check number", "Waiting for the other machine"]] },
+    who: "Network",
+    say,
+    why,
+    box: { rows: [["Number", "Waiting for the other machine"]] },
     trigger: anchor,
     onClose: () => clearTimeout(timer),
     actions: [
@@ -59,7 +106,7 @@ export async function showDesktopJoin(anchor, request = null) {
         if (!joining || view.state === "ready") card.close();
         else render();
       } },
-      { label: "Cancel", tone: "no", async run() {
+      { label: "Not now", tone: "no", async run() {
         await change("cancel_join", { id });
         card.close();
       } },

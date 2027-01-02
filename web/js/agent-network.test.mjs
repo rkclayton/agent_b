@@ -23,7 +23,7 @@ const measure = async (paid) => {
   details.querySelector("summary").click();
   found.hops = details.innerText.trim().split(/\s+/).join(" ");
   found.robot = !!document.querySelector(".chat-agent-mail .agent-robot");
-  document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "about" } }));
+  document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "network" } }));
   while (!document.querySelector(paid ? ".agent-network-list" : ".agent-network button.switch:disabled")) await wait(20);
   const section = document.querySelector(".agent-network");
   found.section = section.innerText;

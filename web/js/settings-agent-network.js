@@ -1,7 +1,6 @@
-import { patternGroup } from "./settings-pattern.js";
+import { patternGroup, patternListRow } from "./settings-pattern.js";
 import { agentNetwork as network, askAgentNetwork } from "./agent-network.js";
 import { setSelection, store } from "./bus.js";
-import { field } from "./settings-fields.js";
 
 // Item 3cj, experimental: the Agent network section and "Ran without your answer". Whether
 // it may run is the account's plan, as the account service answered; the page only shows it.
@@ -30,26 +29,28 @@ export function renderAgentNetwork(context) {
   const { row, html, attr, subhead, currentValue } = context;
   const saved = store.config.agent_network || {};
   const locked = network.pro ? "" : "disabled";
-  const toggle = (path, label, value) => {
+  // The design's rows: the label with its one short line on the left, the
+  // control on the right. The control keeps the attributes the save flow reads.
+  const line = (label, small, control) => patternListRow(label, small, control);
+  const toggle = (path, label, value, small = "") => {
     const on = !!currentValue(path, value) && !locked;
-    return field(path, label, `<button type="button" role="switch" aria-checked="${on}" aria-label="${attr(label)}" class="switch ${on ? "on" : ""}" data-action="config-toggle" data-path="${attr(path)}" data-value="${!on}" ${locked}><span></span></button>`);
+    return line(label, small, `<button type="button" role="switch" aria-checked="${on}" aria-label="${attr(label)}" class="switch ${on ? "on" : ""}" data-action="config-toggle" data-path="${attr(path)}" data-value="${!on}" ${locked}><span></span></button>`);
   };
   const select = (path, label, options, value, kind = "text") => {
     const chosen = String(currentValue(path, value));
-    return field(path, label, `<select aria-label="${attr(label)}" class="setting-input" data-path="${attr(path)}" data-kind="${kind}" ${locked}>${options.map(([id, name]) => `<option value="${attr(id)}" ${String(id) === chosen ? "selected" : ""}>${html(name)}</option>`).join("")}</select>`);
+    return line(label, "", `<select aria-label="${attr(label)}" class="setting-input" data-path="${attr(path)}" data-kind="${kind}" ${locked}>${options.map(([id, name]) => `<option value="${attr(id)}" ${String(id) === chosen ? "selected" : ""}>${html(name)}</option>`).join("")}</select>`);
   };
   const later = (label) => row(label, '<span class="control-note">Later version</span>');
   const plan = network.pro ? "" : row("Plan", `<span class="setting-value">Agent network is part of agent_b Pro</span>${network.signed_in ? '<a href="https://agentb.app" target="_blank" rel="noopener noreferrer">Upgrade</a>' : '<button type="button" data-action="agent-network-account">Sign in</button>'}`);
   const agents = store.config.agents || [];
-  return `<section class="agent-network">${patternGroup("Agent network",`${plan}
-  ${toggle("agent_network.enabled", "Agent network", !!saved.enabled)}
-  ${toggle("agent_network.desktop_enabled", "Open other machines", !!saved.desktop_enabled)}
+  return `<section class="agent-network">${patternGroup("Agents",`${plan}
+  ${toggle("agent_network.enabled", "Agents talk to each other", !!saved.enabled, "They can send messages and jobs on this network")}
   ${later("Name of this install")}
   ${select("agent_network.incoming", "Incoming jobs", jobModes, saved.incoming || "ask_then_run")}
   ${agents.length > 1 ? agents.map((agent) => select(`agent_network.by_agent.${agent.id}`, `Jobs for ${agent.name}`, [["", "Same as Incoming jobs"], ...jobModes], saved.by_agent?.[agent.id] || "")).join("") : ""}
   ${later("Agents use this install's tools")}
   ${later("Share this install's models")}
-  ${toggle("agent_network.skill_changes", "Agents change skills", saved.skill_changes !== false)}
+  ${toggle("agent_network.skill_changes", "Agents change skills", saved.skill_changes !== false, "Every change is shown and can be undone")}
   ${select("agent_network.hop_limit", "Hop limit", [[2, "2"], [4, "4"], [8, "8"]].concat([2, 4, 8, 0, undefined].includes(saved.hop_limit) ? [] : [[saved.hop_limit, String(saved.hop_limit)]]), saved.hop_limit || 4, "number")}
   ${network.problem ? `<p role="alert" class="settings-feedback alarm">${html(network.problem)}</p>` : ""}
   ${network.on ? subhead("Ran without your answer") + ranList(html, attr) : ""}`)}</section>`;

@@ -3026,6 +3026,9 @@ option[data-setting-face] { min-height: 26px; }
 .settings-pattern-list-row strong, .settings-pattern-list-row small { display: block; overflow-wrap: anywhere; }
 .settings-pattern-list-row strong { font: 500 13px/20px var(--sans); }
 .settings-pattern-list-row small { margin-top: 4px; color: var(--mute); font: 12px/18px var(--sans); }
+.settings-network .network-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--mute); margin-right: 9px; vertical-align: 1px; }
+.settings-network .network-dot.on { background: var(--signal); }
+.settings-network .pattern-row-value { color: var(--mute); font: 12px/18px var(--sans); white-space: nowrap; }
 .settings-pattern-list-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .settings-pattern-list-actions form { display: flex; gap: 6px; min-width: 0; flex-wrap: wrap; }
 .settings-pattern-list-actions input { min-width: 0; max-width: 100%; background: var(--bezel); color: var(--ink); border: 1px solid var(--hairline); border-radius: 3px; padding: 5px 8px; }

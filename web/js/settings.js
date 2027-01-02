@@ -20,7 +20,8 @@ import { setWaitProgress, waitElement } from "./wait.js";
 import { agentKey } from "./panel-lifetime.js";
 import { chooseSettingsAgent, mountPanels, settingsAgentID, unmountPanels } from "./app.js";
 import { registerMenu } from "./menu-behavior.js";
-import { refreshAgentNetwork, renderAgentNetwork } from "./settings-agent-network.js";
+import { refreshAgentNetwork } from "./settings-agent-network.js";
+import { renderNetworkPage } from "./settings-network.js";
 import { confirmSettingsDeparture, html, layOutSettings, pageChanged, pendingValue, refreshSaveStatus, stageAction, stageAgentField } from "./settings-save.js";
 import { patternGroup } from "./settings-pattern.js";
 import { actionDrafts, appliedSettings, approvalChoices, choices, connectionReason, copyRow, currentValue, discardConnectionDrafts, errorMarkup, field, issue, menuSetting, number, numberControl, placeSettingTip, proposedFields, row, secret, selectSetting, subhead, switchContextDraft, text, textarea, toggle } from "./settings-fields.js";
@@ -139,7 +140,7 @@ export const connectionList = () => Array.isArray(store.connections) ? store.con
 export const sectionLabels = [
   ["agents", "Agents & models", "Agent"],
   ["permissions", "Permissions", "Safety"], ["credentials", "Keys and sign-ins"],
-  ["appearance", "Look & voice", "App"], ["notifications", "Notifications"], ["devices", "Account & devices"], ["storage", "Storage"],
+  ["appearance", "Look & voice", "App"], ["notifications", "Notifications"], ["devices", "Account & devices"], ["network", "Network"], ["storage", "Storage"],
   ["activity", "Activity", "System"], ["about", "About"]
 ];
 
@@ -147,6 +148,7 @@ export const sectionLabels = [
 export const sectionLines = {
   permissions: "What the agent may do without asking.",
   credentials: "Saved on this PC only. Agents use them without seeing them.",
+  network: "Your machines, and what they may do with each other.",
 };
 // Addresses and callers that still name a page by its earlier id.
 export const sectionAliases = { connections: "agents", models: "agents", profiles: "agents", users: "agents", chats: "appearance", shell: "permissions", security: "permissions", repos: "storage", phone: "devices", account: "devices", "sign-in": "devices", advanced: "about" };
@@ -436,8 +438,9 @@ export function openSettings(section = "") {
   watchBrokerPairing();
   void refreshCredentials().then(() => { if (settingsState.open && ["agents", "credentials"].includes(settingsState.activeSection)) render(); });
   if (settingsState.activeSection === "storage") void refreshStorage();
-  if (settingsState.activeSection === "about") { refreshAbout(); showAgentNetwork(); }
+  if (settingsState.activeSection === "about") refreshAbout();
   if (settingsState.activeSection === "devices") void refreshAccount(renderActiveAccount);
+  if (settingsState.activeSection === "network") { void refreshAccount(renderActiveAccount); showAgentNetwork(); }
   if (imageSkillsVisible()) void refreshImageReadiness();
   if (imageTimingVisible()) void refreshImageTiming();
   requestAnimationFrame(() => {
@@ -558,10 +561,11 @@ export function render(force = false) {
       const context = settingsPageContext(active);
       return renderAccountPage(context) + renderSecurityPage("phone", active, context);
     },
+    network: () => renderNetworkPage(settingsPageContext(active)),
     storage: () => renderWorkspacePage(settingsPageContext(active)),
     about: () => {
       const context = settingsPageContext(active);
-      return renderAboutPage({...context, effectivePromptEntry: renderEffectivePromptEntry()}) + renderSecurityPage("advanced", active, {...context, experimentalRows: renderMergeSummariesRow(context)}) + renderAgentNetwork(context);
+      return renderAboutPage({...context, effectivePromptEntry: renderEffectivePromptEntry()}) + renderSecurityPage("advanced", active, {...context, experimentalRows: renderMergeSummariesRow(context)});
     },
     session: () => renderSecurityPage("session", active, settingsPageContext(active)),
   };
@@ -748,7 +752,7 @@ function adoptPanels() {
 }
 
 export function showAgentNetwork() {
-  void refreshAgentNetwork(() => { if (settingsState.open && settingsState.activeSection === "about") render(); });
+  void refreshAgentNetwork(() => { if (settingsState.open && settingsState.activeSection === "network") render(); });
 }
 
 export function settingsPageContext(active) {

@@ -72,7 +72,7 @@ export function controlKey(node) {
 // in sectionLabels and so cannot be the active section at all -- and left Agents
 // and Notifications, which an operator reaches from the nav, saying nothing. The
 // test was written second and found it.
-export const perProfileSections = new Set(["agents", "appearance", "notifications", "about"]);
+export const perProfileSections = new Set(["agents", "appearance", "notifications", "about", "network"]);
 
 // separate d connection is configured at all. It decides what the section SHOWS.
 // probePhaseLine turns one discovery attempt into the phase the operator is waiting
@@ -165,7 +165,8 @@ export async function showSettingsDestination(action, id, agentID) {
   if (settingsState.activeSection === "storage") void refreshStorage();
   if (settingsState.activeSection === "permissions") void refreshPermissionLists();
   if (agentMemoryVisible()) void refreshAgentMemory();
-  if (settingsState.activeSection === "about") { refreshAbout(); showAgentNetwork(); }
+  if (settingsState.activeSection === "about") refreshAbout();
+  if (settingsState.activeSection === "network") { void refreshAccount(renderActiveAccount); showAgentNetwork(); }
   if (settingsState.activeSection === "devices") { void refreshAccount(renderActiveAccount); void refreshBrokerStatus(true).then(renderActiveAccount); }
   if (imageSkillsVisible()) void refreshImageReadiness();
   if (imageTimingVisible()) void refreshImageTiming();
@@ -175,7 +176,7 @@ export async function showSettingsDestination(action, id, agentID) {
 }
 
 export function renderActiveAccount() {
-  if (settingsState.open && settingsState.activeSection === "devices") render();
+  if (settingsState.open && ["devices", "network"].includes(settingsState.activeSection)) render();
 }
 
 export function visibleAgentTab() {

@@ -125,6 +125,18 @@ func TestDesktopRosterServerVectors(t *testing.T) {
 			Head     string `json:"head"`
 			Machines int    `json:"machines"`
 		} `json:"entries"`
+		Network2 struct {
+			Entries []struct {
+				Entry    string `json:"entry"`
+				Head     string `json:"head"`
+				Machines int    `json:"machines"`
+			} `json:"entries"`
+			Roster string `json:"roster"`
+		} `json:"network2"`
+		Networks []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"networks"`
 		Join struct {
 			ApproverNonce string `json:"approver_nonce"`
 			Number        string `json:"check_number"`
@@ -173,6 +185,30 @@ func TestDesktopRosterServerVectors(t *testing.T) {
 			if _, _, err := roster.DesktopPairing(vector.Link.Ticket, desk.Install.KeyID, vector.Link.Server, now); !errors.Is(err, ErrDesktopTicket) {
 				t.Fatalf("removed host accepted: %v", err)
 			}
+		}
+	}
+	// O221: a second network begins with a create that names it, grows by an admit, and
+	// its name is renamed by a rename carrying the old network name and no key_id.
+	if len(vector.Network2.Entries) != 3 {
+		t.Fatal("unexpected network vector layout")
+	}
+	var work DesktopRoster
+	for i, entry := range vector.Network2.Entries {
+		work, err = work.Accept([]string{entry.Entry})
+		if err != nil || work.Head() != entry.Head || len(work.Members()) != entry.Machines {
+			t.Fatalf("network entry %d did not match server vector: %v", i+1, err)
+		}
+	}
+	if work.ID() != vector.Network2.Roster {
+		t.Fatal("the named network did not take its own id")
+	}
+	// The account view's networks array names every list, Default first.
+	if len(vector.Networks) != 2 || vector.Networks[0].Name != "Default" || vector.Networks[1].Name != "Work" {
+		t.Fatalf("networks vector differs from the document: %+v", vector.Networks)
+	}
+	for _, network := range vector.Networks {
+		if network.ID != roster.ID() && network.ID != work.ID() {
+			t.Fatalf("network %q names a list neither vector replayed", network.Name)
 		}
 	}
 }

@@ -133,6 +133,14 @@ type DesktopEntry struct {
 	Member      *DesktopMember `json:"member,omitempty"`
 	KeyID       string         `json:"key_id,omitempty"`
 	Name        string         `json:"name,omitempty"`
+	Network     string         `json:"network,omitempty"` // O221: in create, the network this list starts; in rename without a key_id, the old network name being renamed
+}
+
+// validDesktopNetworkName is the document's rule for a network name: 1 to 40
+// characters, nothing trimmed away, no control or format characters.
+func validDesktopNetworkName(name string) bool {
+	return utf8.RuneCountInString(name) >= 1 && utf8.RuneCountInString(name) <= 40 && strings.TrimSpace(name) == name && utf8.ValidString(name) &&
+		!strings.ContainsFunc(name, func(ch rune) bool { return unicode.IsControl(ch) || unicode.Is(unicode.Cf, ch) })
 }
 
 type DesktopRoster struct {
@@ -238,6 +246,9 @@ func readDesktopEntry(raw []byte) (DesktopEntry, bool) {
 	switch entry.Type {
 	case "create":
 		fields = append(fields, "member")
+		if entry.Network != "" {
+			fields = append(fields, "network")
+		}
 	case "admit":
 		fields = append(fields, "roster", "prev", "member")
 		if entry.Version == 2 {
@@ -247,7 +258,15 @@ func readDesktopEntry(raw []byte) (DesktopEntry, bool) {
 			fields = append(fields, "via")
 		}
 	case "rename":
-		fields = append(fields, "roster", "prev", "key_id", "name")
+		fields = append(fields, "roster", "prev")
+		if entry.Network != "" && entry.KeyID == "" {
+			// O221: a network rename carries the old name in network and the
+			// new name in name, with no key_id. A member rename carries the
+			// key_id and the new name, with no network.
+			fields = append(fields, "name", "network")
+		} else {
+			fields = append(fields, "key_id", "name")
+		}
 	case "remove":
 		fields = append(fields, "roster", "prev", "key_id")
 		if entry.KeepAccount && entry.By == entry.KeyID {
@@ -318,6 +337,9 @@ func (r DesktopRoster) append(sealed string) (DesktopRoster, DesktopEntry, error
 		if len(next) >= 16 || !member.Valid() {
 			return r, entry, ErrDesktopRosterEntry
 		}
+		if entry.Network != "" && !validDesktopNetworkName(entry.Network) {
+			return r, entry, ErrDesktopRosterEntry
+		}
 		for _, existing := range next {
 			if existing.Install.KeyID == member.Install.KeyID || existing.Control.KeyID == member.Install.KeyID ||
 				existing.Install.KeyID == member.Control.KeyID || member.Control.KeyID != "" && existing.Control.KeyID == member.Control.KeyID ||
@@ -327,6 +349,14 @@ func (r DesktopRoster) append(sealed string) (DesktopRoster, DesktopEntry, error
 		}
 		next[member.Install.KeyID] = member
 	case "rename":
+		if entry.Network != "" && entry.KeyID == "" {
+			// O221: a network rename changes the name on the account only; no
+			// member is renamed and the list keeps its id.
+			if !validDesktopNetworkName(entry.Name) {
+				return r, entry, ErrDesktopRosterEntry
+			}
+			break
+		}
 		if !exists || !validDesktopName(entry.Name) {
 			return r, entry, ErrDesktopRosterEntry
 		}

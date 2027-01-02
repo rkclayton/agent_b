@@ -182,7 +182,7 @@ func (f *fakeNetworks) handle(t *testing.T, w http.ResponseWriter, r *http.Reque
 			if join.network != network {
 				continue
 			}
-			joins = append(joins, desktopJoinRequest{DesktopMember: join.member, ID: id, Commit: join.commit, By: join.by, Nonce: join.joined})
+			joins = append(joins, desktopJoinRequest{DesktopMember: join.member, ID: id, Commit: join.commit, By: join.by, Nonce: join.joined, Roster: f.rosterID(join.network)})
 		}
 		encode(map[string][]desktopJoinRequest{"joins": joins})
 	case r.Method == http.MethodPost && strings.HasSuffix(path, "/challenge"):
@@ -323,6 +323,12 @@ func TestDesktopNetworksIsolationMoveAndNewNetwork(t *testing.T) {
 	moved := mustAct(rack, desktopAction{Action: "move", Network: "Work"})
 	if moved.State != "join" || moved.Joining == nil {
 		t.Fatalf("after move = %+v", moved)
+	}
+	if moved.Joining.Network != "Work" {
+		t.Fatalf("the moving machine's join does not name its network: %+v", moved.Joining)
+	}
+	if mid := mustAct(desk, desktopAction{}); len(mid.Joins) != 1 || mid.Joins[0].Network != "Work" {
+		t.Fatalf("the answering install sees the request without its network: %+v", mid.Joins)
 	}
 	mustAct(desk, desktopAction{Action: "challenge", ID: moved.Joining.ID})
 	if mustAct(rack, desktopAction{}).Joining.Number == "" {

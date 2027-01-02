@@ -33,6 +33,7 @@ type desktopJoinRequest struct {
 	Commit string `json:"commit"`
 	By     string `json:"by"`
 	Nonce  string `json:"nonce"`
+	Roster string `json:"roster"`
 }
 
 func validDesktopKeyID(id string) bool {

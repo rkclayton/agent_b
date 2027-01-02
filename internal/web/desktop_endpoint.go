@@ -22,6 +22,7 @@ type desktopMachine struct {
 type desktopJoinView struct {
 	ID        string `json:"id"`
 	Name      string `json:"name,omitempty"`
+	Network   string `json:"network,omitempty"`
 	Number    string `json:"number,omitempty"`
 	Confirmed bool   `json:"confirmed,omitempty"`
 	Checking  bool   `json:"checking,omitempty"`
@@ -274,7 +275,7 @@ func (c *BrokerClient) desktopControlLocked(ctx context.Context, input desktopAc
 			current.State = "create"
 		}
 		if attempt := trust.joining; attempt.ID != "" && now.Before(attempt.Expires) {
-			current.Joining = &desktopJoinView{ID: attempt.ID, Number: number, Confirmed: attempt.Confirmed}
+			current.Joining = &desktopJoinView{ID: attempt.ID, Number: number, Confirmed: attempt.Confirmed, Network: attempt.Network}
 		}
 		return current, nil
 	}
@@ -308,6 +309,12 @@ func (c *BrokerClient) desktopControlLocked(ctx context.Context, input desktopAc
 			continue
 		}
 		join := desktopJoinView{ID: request.ID, Name: request.Name}
+		for _, network := range directory.Networks {
+			if network.ID == request.Roster {
+				join.Network = network.Name
+				break
+			}
+		}
 		if request.ID == trust.approving.ID {
 			join.Number = code
 			join.Checking = true

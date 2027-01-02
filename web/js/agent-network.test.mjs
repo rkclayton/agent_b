@@ -8,7 +8,7 @@ const agents = [{ name: "Alpha", id: "alpha", b: "one" }, { name: "Beta", id: "b
 const session = chat("a", {
   agent_id: "beta",
   chat: [
-    { type: "user", key: "m1", text: "Summarize notes.md", agent_mail: { from: "Alpha", hop: 1, limit: 4 } },
+    { type: "user", key: "m1", text: "Summarize notes.md", agent_mail: { from: "Alpha", from_title: "Weekly report", hop: 1, limit: 4 } },
     { type: "assistant", key: "m2", text: "Done." },
     { type: "notice", key: "agent-network:9", text: line },
   ],
@@ -17,7 +17,12 @@ const measure = async (paid) => {
   const wait = (ms) => new Promise((done) => setTimeout(done, ms));
   const text = (selector) => [...document.querySelectorAll(selector)].map((node) => node.textContent.trim());
   if (paid) while (!text(".agent-ran-badge:not([hidden])").includes("1")) await wait(20);
-  const found = { mail: text(".chat-agent-mail"), chat: document.body.innerText, badge: text(".agent-ran-badge:not([hidden])") };
+  const found = { mail: text(".chat-agent-mail strong"), route: text(".chat-agent-mail > span:not(.agent-robot)"), chat: document.body.innerText, badge: text(".agent-ran-badge:not([hidden])") };
+  const details = document.querySelector(".chat-agent-mail details");
+  found.closed = !details.open;
+  details.querySelector("summary").click();
+  found.hops = details.innerText.trim().split(/\s+/).join(" ");
+  found.robot = !!document.querySelector(".chat-agent-mail .agent-robot");
   document.dispatchEvent(new CustomEvent("settings.open", { detail: { section: "about" } }));
   while (!document.querySelector(paid ? ".agent-network-list" : ".agent-network button.switch:disabled")) await wait(20);
   const section = document.querySelector(".agent-network");
@@ -34,7 +39,10 @@ const open = (network, enabled) => measurePage({
 test("a job, its hop line, the badge and the list are shown while the network is on 3cj", async () => {
   const entries = [{ id: "1", at: "2026-12-22T14:31:00Z", kind: "job", agent: "Beta", from: "Alpha", title: "weekly report", why: "no answer in 5 min", files: 3, commands: 1, outcome: "done", chat: "a" }];
   const { value, calls } = await open({ pro: true, signed_in: true, on: true, entries, unseen: { beta: 1 } }, true);
-  assert.deepEqual(value.mail, ["from Alpha · hop 1 of 4"]);
+  assert.deepEqual(value.mail, ["Alpha"]);
+  assert.deepEqual(value.route, ["from “Weekly report”"]);
+  assert.ok(value.robot && value.closed);
+  assert.equal(value.hops, "Details Hop 1 of 4");
   assert.ok(value.chat.includes(line));
   assert.deepEqual(value.badge, ["1"]);
   assert.match(value.section, /Beta ran "weekly report" from Alpha · no answer in 5 min · 3 files written, 1 command/);

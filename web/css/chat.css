@@ -1862,7 +1862,6 @@ dialog.command-card.capture-review-card { width: min(1040px, calc(100vw - 32px))
 
 .job-pair, .job-mail-heading { display:flex; align-items:center; gap:4px; }
 .job-pair { gap:1px; width:max-content; color:var(--mute); }
-.job-pair .agent-robot, .job-mail-heading .agent-robot { display:inline-flex; width:16px; height:16px; flex:none; }
 .job-message { max-width:100%; padding:8px 10px; border:1px dashed var(--mute); border-radius:var(--raised-radius); background:var(--well); overflow-wrap:anywhere; }
 .outgoing-job { border-color:var(--signal); }
 .job-mail-heading { flex-wrap:wrap; margin-bottom:6px; color:var(--blue); }

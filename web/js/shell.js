@@ -1,3 +1,4 @@
+import { installChatMotion } from "./chat-motion.js";
 import { createFinishedFiles } from "./finished-files.js";
 import { api, reduce, setSelection, setSurface, store, subscribe } from "./bus.js";
 import { appRobotActivity, appRobotStatus, chatName, chatRowText, chatWaitKind, isRunning, isUnstartedChat, sessionTitle } from "./chat-lifecycle.js";
@@ -316,6 +317,7 @@ function createShell(options = {}) {
   }
   const syncPageMotion = () => document.documentElement.toggleAttribute("data-page-hidden", document.hidden);
   syncPageMotion();
+  installChatMotion();
   document.addEventListener("visibilitychange", syncPageMotion);
   document.addEventListener("visibilitychange", scheduleLamp);
   sessionHeading.onclick = () => {

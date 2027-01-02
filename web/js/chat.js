@@ -1,3 +1,4 @@
+import { scheduleChatPaint } from "./chat-motion.js";
 import { installComposerResize } from "./composer-resize.js";
 import { api, historyWindowEntries, loadHistoryEntry, loadSessionHistory, reduce, store, subscribe, subscribeBeforePatch } from "./bus.js";
 import { partialNoteMemory } from "./file-changes.js";
@@ -98,15 +99,12 @@ let messageSearch = null;
 let highlightedSearchMessage = null;
 let searchHighlightTimer = 0;
 let frame = 0;
-let renderTimer = 0;
 let clockTimer = 0;
 export const cancelledUploads = new Set();
 let dragDepth = 0;
 export const attachmentQueues = new Map();
 export const withdrawing = new Map();
-let lastRender = 0;
 let mounted = false;
-const renderIntervalMS = 50;
 export const thinkingRenderer = createThinkingRenderer({
   document,
   expanded,
@@ -181,7 +179,7 @@ subscribe((_state, event) => {
   if (event.type === "selection.changed" || event.type === "snapshot") bindComposerDraft(selectedID());
   if (event.type === "selection.changed") {
     cancelMessageSearch();
-    if (mounted && renderTimer) { clearTimeout(renderTimer); renderTimer = 0; }
+    scheduleChatPaint(null);
     if (mounted && !frame) frame = requestAnimationFrame(renderNow);
     return;
   }
@@ -223,8 +221,7 @@ let firstChatPaintReported = false;
 function renderNow() {
   if (!mounted) return;
   if (frame) { cancelAnimationFrame(frame); frame = 0; }
-  if (renderTimer) { clearTimeout(renderTimer); renderTimer = 0; }
-  lastRender = performance.now();
+  scheduleChatPaint(null);
   render();
 }
 
@@ -278,16 +275,7 @@ new MutationObserver(() => { if (renderedCovered && !covered()) { renderedCovere
 export function schedule() {
   if (!mounted) return;
   if (covered()) { renderedCovered = true; return; }
-  if (frame || renderTimer) return;
-  const delay = Math.max(0, renderIntervalMS - (performance.now() - lastRender));
-  renderTimer = setTimeout(() => {
-    renderTimer = 0;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      lastRender = performance.now();
-      render();
-    });
-  }, delay);
+  if (!frame) scheduleChatPaint(render);
 }
 
 export function render() {
@@ -417,9 +405,8 @@ export function unmountChat() {
   mounted = false;
   speech.stop();
   if (frame) cancelAnimationFrame(frame);
-  if (renderTimer) clearTimeout(renderTimer);
+  scheduleChatPaint(null);
   frame = 0;
-  renderTimer = 0;
   if (clockTimer) clearInterval(clockTimer);
   clockTimer = 0;
   dragDepth = 0;

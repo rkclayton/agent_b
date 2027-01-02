@@ -189,8 +189,9 @@ timer web/js/app.js 1
 timer web/js/approval.js 1
 timer web/js/bus.js 1
 timer web/js/captures.js 2
+timer web/js/chat-motion.js 1
 timer web/js/chat-transcript.js 1
-timer web/js/chat.js 4
+timer web/js/chat.js 3
 timer web/js/chats-window.js 1
 timer web/js/desktop-machines.js 2
 timer web/js/finished-files.js 2

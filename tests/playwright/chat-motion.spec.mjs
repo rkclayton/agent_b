@@ -3,12 +3,44 @@ import { chat, servePage } from "../page-fixture.mjs";
 
 test("a hidden tab or covered host pauses all chat motion until both return", async ({ page }) => {
   const session = chat("live", { run: { status: "running", run_id: "one" } });
-  const fixture = await servePage({ selected: "live", state: { sessions: { live: session } } });
+  const fixture = await servePage({ selected: "live", state: { sessions: { live: session }, active: "live", config: { agents: [{ name: "agent_b", b: "one" }], connections: [] } } });
   try {
     await page.goto(fixture.url + "?setup=skip");
     await page.locator(".chat-list-working").first().waitFor();
     const running = () => page.evaluate(() => document.getAnimations().filter(a => a.playState === "running").length);
     expect(await running()).toBeGreaterThan(3);
+    // Observe the live timelines on each display frame. A frozen robot
+    // or an independently running sweep must both fail this check.
+    const sample = () => page.evaluate(async () => {
+      const animations = document.getAnimations().filter(a =>
+        /^(agent-robot-|etch-current|scan-|chat-line-sweep)/.test(a.animationName));
+      const previous = animations.map(a => a.currentTime);
+      const times = [];
+      const start = performance.now();
+      while (performance.now() - start < 600) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const changed = animations.map((a, i) => {
+          const delta = a.currentTime - previous[i];
+          previous[i] = a.currentTime;
+          return delta;
+        });
+        if (changed.some(Boolean)) times.push(changed);
+      }
+      return { names: animations.map(a => a.animationName), times };
+    });
+    await page.locator("body.run-active .etch-current").waitFor({ timeout: 5000 });
+    await page.waitForFunction(() => document.getAnimations().some(a => a.animationName === "chat-line-sweep") &&
+      document.getAnimations().filter(a => a.animationName).every(a => a.playbackRate === 0), null, { timeout: 5000 });
+    const { names, times } = await sample();
+    expect(names).toContain("etch-current");
+    expect(names).toContain("scan-1");
+    expect(names).toContain("chat-line-sweep");
+    expect(names.some(name => name.startsWith("agent-robot-"))).toBeTruthy();
+    expect(times.length).toBeGreaterThan(0);
+    for (const deltas of times) {
+      expect(Math.min(...deltas), JSON.stringify({ names, deltas })).toBeGreaterThan(0);
+      expect(Math.max(...deltas) - Math.min(...deltas)).toBeLessThan(1);
+    }
     const intervals = await page.locator(".chat-list-working").first().evaluate(node =>
       node.getAnimations({ subtree: true }).flatMap(animation => {
         const frames = animation.effect.getKeyframes();
@@ -31,6 +63,7 @@ test("a hidden tab or covered host pauses all chat motion until both return", as
     expect(await running()).toBe(0);
     await page.evaluate(() => document.documentElement.removeAttribute("data-host-hidden"));
     await expect.poll(running).toBeGreaterThan(3);
+    expect((await sample()).times.length).toBeGreaterThan(0);
   } finally {
     await page.close();
     await fixture.close();

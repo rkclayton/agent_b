@@ -37,6 +37,9 @@ type desktopView struct {
 	Machines []desktopMachine  `json:"machines"`
 	Joins    []desktopJoinView `json:"joins,omitempty"`
 	Joining  *desktopJoinView  `json:"joining,omitempty"`
+	// JoinGone says once, in one line, that a machine check the account lost —
+	// a restart between the two presses — is over; a new check is one press.
+	JoinGone string `json:"join_gone,omitempty"`
 }
 
 type desktopAction struct {
@@ -186,6 +189,11 @@ func (c *BrokerClient) desktopControlLocked(ctx context.Context, input desktopAc
 		input.Action = ""
 	}
 	number, err := c.readDesktopJoinLocked(ctx, trust, directory, now)
+	// A machine check the account lost is said once on this page, whether the
+	// flag was set before this call or by the read just now.
+	if trust.joinGone {
+		current.JoinGone = desktopError(accountProblem{"join_missing"})
+	}
 	if err != nil && input.Action != "start_join" && input.Action != "cancel_join" {
 		return current, err
 	}
@@ -264,6 +272,8 @@ func (c *BrokerClient) desktopControlLocked(ctx context.Context, input desktopAc
 		return current, errors.New("Unknown machine action.")
 	}
 	if input.Action != "" {
+		// An action of this install's own takes the gone notice off the page.
+		trust.joinGone = false
 		return c.desktopControlLocked(ctx, desktopAction{}, now)
 	}
 	if !member {
@@ -307,7 +317,7 @@ func (c *BrokerClient) desktopControlLocked(ctx context.Context, input desktopAc
 	// now, so the waiting check is over and its row leaves the page.
 	if trust.approving.ID != "" {
 		if _, listed := trust.roster.Members()[trust.candidate.Install.KeyID]; listed {
-			trust.approving, trust.candidate, trust.commit = desktopJoinAttempt{}, broker.DesktopMember{}, ""
+			clearDesktopApproval(trust)
 		}
 	}
 	requests, err := c.pendingDesktopJoinsLocked(ctx)
@@ -331,6 +341,23 @@ func (c *BrokerClient) desktopControlLocked(ctx context.Context, input desktopAc
 				}
 				break
 			}
+		}
+	}
+	// A join this install approved that the account no longer lists is gone —
+	// a restart between the two presses loses it. Clear it and say so once;
+	// a new check is one press.
+	if trust.approving.ID != "" {
+		found := false
+		for _, request := range requests {
+			if request.ID == trust.approving.ID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			clearDesktopApproval(trust)
+			trust.joinGone = true
+			current.JoinGone = desktopError(accountProblem{"join_missing"})
 		}
 	}
 	code, _ := c.approvedDesktopJoinCodeLocked(trust, requests, now)

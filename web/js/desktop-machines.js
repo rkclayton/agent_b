@@ -125,6 +125,16 @@ export async function showDesktopJoin(anchor, request = null) {
       card.close();
       return;
     }
+    if (view.join_gone && !active) {
+      // The check the account lost is said here in one line; a new check is
+      // one press from the page. Nothing on this card can still be done.
+      number.textContent = "";
+      status.textContent = view.join_gone;
+      confirm.disabled = true;
+      const no = card.querySelector(".command-actions .no");
+      if (no) no.disabled = true;
+      return;
+    }
     number.textContent = active?.number || "Waiting for the other machine";
     if (joining && (accepted || active?.confirmed)) status.textContent = "Waiting for admission";
   }

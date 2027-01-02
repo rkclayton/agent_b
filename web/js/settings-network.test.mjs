@@ -58,3 +58,16 @@ test("the join cards are drawn as the design words them", () => {
   assert.match(machinesSource, /Add this machine to/);
   assert.match(machinesSource, /wants to join/);
 });
+
+test("a machine check the account lost is said once on both screens, in one line", () => {
+  // JOB 10: the Network page carries the account's one plain line and offers
+  // one press for a new check; the join card says the same line and nothing
+  // on it can still be done.
+  assert.match(networkSource, /directory\.join_gone/);
+  const body = /function machinesBody\([\s\S]*?\n\}/.exec(networkSource)?.[0] ?? "";
+  assert.ok(body, "no machinesBody");
+  assert.match(body, /field-error/);
+  // The line passes through html() like every other value the page draws.
+  assert.match(body, /html\(directory\.join_gone\)/);
+  assert.match(machinesSource, /view\.join_gone && !active/);
+});

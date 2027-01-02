@@ -27,13 +27,16 @@ export function renderNetworkPage(context) {
 function machinesBody({ html, attr, directory, account, error, many }) {
   const button = (action, label, id = "") => `<button type="button" data-action="account-${action}" data-id="${attr(id)}">${label}</button>`;
   const problem = error ? `<p class="field-error" role="status">${html(error)}</p>` : "";
+  // A machine check the account lost is said once here, in one line; a new
+  // check is one press.
+  const gone = directory.join_gone ? `<p class="field-error" role="status">${html(directory.join_gone)}</p>` : "";
   if (remoteWindow || !canEnrollDesktop(account)) {
     return (account.device_state
       ? '<p class="settings-pattern-empty">Turn on Remote to set up your machines</p>'
       : patternListRow("Not signed in", "", '<button type="button" data-action="settings-section" data-id="devices">Account &amp; devices</button>')) + problem;
   }
-  if (directory.state === "create") return button("machine-create", "Set up machine list") + problem;
-  if (directory.state === "join") return (directory.joining ? button("machine-check", "Check number") : button("machine-join", "Join machine list")) + problem;
+  if (directory.state === "create") return button("machine-create", "Set up machine list") + problem + gone;
+  if (directory.state === "join") return (directory.joining ? button("machine-check", "Check number") : button("machine-join", "Join machine list")) + problem + gone;
   if (directory.state !== "ready") return "";
   const dot = (online) => `<span class="network-dot${online ? " on" : ""}" aria-hidden="true"></span>`;
   const rows = (directory.machines || []).map(m => {
@@ -42,7 +45,7 @@ function machinesBody({ html, attr, directory, account, error, many }) {
     return patternListRow(dot(self || m.online) + html(m.name), "", `<span class="pattern-row-value">${html(value)}</span>` + (self && many ? button("machine-move", "Move") : ""));
   });
   const requests = (directory.joins || []).map(j => patternListRow(html(j.name), "Join request", button("machine-check", "Check number", j.id)));
-  return requests.concat(rows).join("") + problem;
+  return requests.concat(rows).join("") + problem + gone;
 }
 
 function remoteSwitch({ saved, currentValue }) {

@@ -134,6 +134,32 @@ func (c *BrokerClient) desktopJoinEndedLocked(trust *desktopTrust, err error) er
 	return err
 }
 
+// clearDesktopApproval ends this install's side of a machine check: the
+// approval, the candidate it names, the commit it checked and any admission
+// held for that join.
+func clearDesktopApproval(trust *desktopTrust) {
+	trust.approving, trust.candidate, trust.commit, trust.held = desktopJoinAttempt{}, broker.DesktopMember{}, "", ""
+}
+
+// desktopJoinMissingErr answers whether the account says this join is not
+// there any more: lost by a restart, or its ten minutes over.
+func desktopJoinMissingErr(err error) bool {
+	var problem accountProblem
+	return errors.As(err, &problem) && problem.Code == "join_missing"
+}
+
+// desktopJoinGoneLocked clears a join the account has lost and marks it said
+// once on the page: the person is told in one line, and a new check is one
+// press. The notice stands until an action of this install's own takes it off.
+func (c *BrokerClient) desktopJoinGoneLocked(trust *desktopTrust) error {
+	clearDesktopApproval(trust)
+	trust.joinGone = true
+	if trust.joining.ID != "" {
+		return c.saveDesktopJoinLocked(trust, desktopJoinAttempt{})
+	}
+	return nil
+}
+
 func (c *BrokerClient) readDesktopJoinLocked(ctx context.Context, trust *desktopTrust, directory desktopDirectory, now time.Time) (string, error) {
 	attempt := trust.joining
 	if attempt.ID == "" || trust.forked {
@@ -170,7 +196,16 @@ func (c *BrokerClient) readDesktopJoinLocked(ctx context.Context, trust *desktop
 		}
 		path := desktopJoinsPath + "/" + attempt.ID
 		if err := c.accountRequest(ctx, http.MethodGet, path, nil, &answer, true); err != nil {
-			return "", c.desktopJoinEndedLocked(trust, err)
+			if _, ended := desktopJoinEnded(err); ended {
+				return "", c.desktopJoinEndedLocked(trust, err)
+			}
+			if desktopJoinMissingErr(err) {
+				// The join is gone: clear it, say so once, a new check one press.
+				if err := c.desktopJoinGoneLocked(trust); err != nil {
+					return "", err
+				}
+			}
+			return "", err
 		}
 		if answer.Challenge == "" {
 			return "", nil
@@ -196,6 +231,27 @@ func (c *BrokerClient) readDesktopJoinLocked(ctx context.Context, trust *desktop
 		}
 		attempt.Revealed = true
 		if err := c.saveDesktopJoinLocked(trust, attempt); err != nil {
+			return "", err
+		}
+	}
+	if !directory.Member {
+		// After the reveal this install makes no further contact, so a join the
+		// account lost — a restart between the two presses — would wait forever.
+		// One read per refresh checks the join is still there; when it is gone
+		// the attempt clears and the page says so in one line.
+		var probe struct {
+			Roster string `json:"roster"`
+		}
+		if err := c.accountRequest(ctx, http.MethodGet, desktopJoinsPath+"/"+attempt.ID, nil, &probe, true); err != nil {
+			if _, ended := desktopJoinEnded(err); ended {
+				return "", c.desktopJoinEndedLocked(trust, err)
+			}
+			if desktopJoinMissingErr(err) {
+				if err := c.desktopJoinGoneLocked(trust); err != nil {
+					return "", err
+				}
+				return "", nil
+			}
 			return "", err
 		}
 	}
@@ -225,6 +281,13 @@ func (c *BrokerClient) confirmDesktopJoinLocked(ctx context.Context, trust *desk
 	}
 	if _, ended := desktopJoinEnded(err); ended {
 		return c.desktopJoinEndedLocked(trust, err)
+	}
+	if desktopJoinMissingErr(err) {
+		// The join is gone — a restart between the two presses. Clear it and
+		// say so once; a new check is one press.
+		if goneErr := c.desktopJoinGoneLocked(trust); goneErr != nil {
+			return goneErr
+		}
 	}
 	if err != nil {
 		return err
@@ -274,6 +337,7 @@ func (c *BrokerClient) challengeDesktopJoinLocked(ctx context.Context, trust *de
 		trust.approving = desktopJoinAttempt{ID: id, Nonce: nonce, Roster: trust.roster.ID(), Expires: now.Add(10 * time.Minute)}
 		trust.candidate = request.DesktopMember
 		trust.commit = request.Commit
+		trust.held = ""
 		return nil
 	}
 	return accountProblem{"join_missing"}
@@ -338,15 +402,30 @@ func (c *BrokerClient) admitDesktopJoinLocked(ctx context.Context, trust *deskto
 	if err := c.accountRequest(ctx, http.MethodPost, desktopRosterPath, struct {
 		Entry string `json:"entry"`
 	}{sealed}, &held, true); err != nil {
-		if _, ended := desktopJoinEnded(err); ended {
-			trust.approving, trust.candidate, trust.commit = desktopJoinAttempt{}, broker.DesktopMember{}, ""
+		var problem accountProblem
+		_, ended := desktopJoinEnded(err)
+		switch {
+		case ended:
+			clearDesktopApproval(trust)
+		case errors.As(err, &problem) && problem.Code == "join_taken" && trust.held == id:
+			// A second press while the admission is held counts as the first:
+			// the hold is already there, and the card stays as it is. join_taken
+			// from another member's answer keeps its message.
+			return nil
+		case desktopJoinMissingErr(err):
+			// The join is gone — a restart between the two presses loses it.
+			// Say so once and clear, so a new check is one press.
+			if err := c.desktopJoinGoneLocked(trust); err != nil {
+				return err
+			}
 		}
 		return err
 	}
 	if held.Held {
+		trust.held = id
 		return nil
 	}
-	trust.approving, trust.candidate, trust.commit = desktopJoinAttempt{}, broker.DesktopMember{}, ""
+	clearDesktopApproval(trust)
 	next, err := trust.roster.Accept([]string{sealed})
 	if err != nil {
 		return err
@@ -368,7 +447,7 @@ func (c *BrokerClient) cancelDesktopJoinLocked(ctx context.Context, trust *deskt
 			return err
 		}
 	} else {
-		trust.approving, trust.candidate, trust.commit = desktopJoinAttempt{}, broker.DesktopMember{}, ""
+		clearDesktopApproval(trust)
 	}
 	err := c.accountRequest(ctx, http.MethodPost, desktopJoinsPath+"/"+id+"/refuse", map[string]string{"why": why}, nil, true)
 	if _, ended := desktopJoinEnded(err); ended {

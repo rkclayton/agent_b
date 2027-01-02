@@ -97,6 +97,8 @@ type desktopTrust struct {
 	approving    desktopJoinAttempt
 	candidate    broker.DesktopMember
 	commit       string
+	held         string // the join this install's admission is held for; "" when none
+	joinGone     bool   // a machine check the account lost, said once on the page
 }
 
 // desktopSessionDigest keys the once-per-sign-in automatic join ask to a session

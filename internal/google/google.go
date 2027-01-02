@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os/exec"
@@ -19,6 +18,7 @@ import (
 
 	"harness/internal/credential"
 	"harness/internal/identity"
+	"harness/internal/loopback"
 )
 
 const signedOut = "auth_error: not signed in; sign in in Settings › Keys and sign-ins"
@@ -79,11 +79,6 @@ func (m *Manager) Interactive(ctx context.Context, name string, openURL func(str
 	if err != nil {
 		return "", err
 	}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return "", err
-	}
-	defer listener.Close()
 	state, err := randomURLString(24)
 	if err != nil {
 		return "", err
@@ -93,20 +88,12 @@ func (m *Manager) Interactive(ctx context.Context, name string, openURL func(str
 		return "", err
 	}
 	digest := sha256.Sum256([]byte(verifier))
-	redirect := "http://" + listener.Addr().String() + "/oauth2/callback"
-	callback := make(chan url.Values, 1)
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
-			_ = r.ParseForm()
-			callback <- r.Form
-		} else {
-			callback <- r.URL.Query()
-		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = io.WriteString(w, "Sign-in complete. You can close this page.")
-	})}
-	go func() { _ = server.Serve(listener) }()
-	defer server.Close()
+	listener, err := loopback.Listen("/oauth2/callback", nil, func(url.Values) string { return "Sign-in complete. You can close this page." })
+	if err != nil {
+		return "", err
+	}
+	defer listener.Close()
+	redirect := listener.Base() + "/oauth2/callback"
 	query := url.Values{"client_id": {definition.ClientID}, "redirect_uri": {redirect}, "response_type": {"code"}, "scope": {strings.Join(definition.Scopes, " ")}, "state": {state}, "code_challenge": {base64.RawURLEncoding.EncodeToString(digest[:])}, "code_challenge_method": {"S256"}, "access_type": {"offline"}, "prompt": {"consent"}}
 	if openURL == nil {
 		openURL = openBrowser
@@ -114,11 +101,9 @@ func (m *Manager) Interactive(ctx context.Context, name string, openURL func(str
 	if err := openURL(m.authorizeURL + "?" + query.Encode()); err != nil {
 		return "", err
 	}
-	var values url.Values
-	select {
-	case <-ctx.Done():
-		return "", ctx.Err()
-	case values = <-callback:
+	values, err := listener.Answer(ctx)
+	if err != nil {
+		return "", err
 	}
 	if values.Get("state") != state || values.Get("code") == "" {
 		return "", errors.New("Google sign-in callback was invalid")

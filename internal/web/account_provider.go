@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -37,9 +38,22 @@ func publicAccountIdentity(identity broker.Identity) accountIdentity {
 }
 
 func (c *BrokerClient) startProvider(ctx context.Context, provider string, identity broker.Identity) (providerStart, error) {
+	return c.startProviderWithReturn(ctx, provider, identity, "", "")
+}
+
+// startProviderWithReturn starts a sign-in whose browser answer comes back to a
+// listener on this PC. The contract names return_address and verifier_hash
+// together and never apart; without both, the service answers exactly as it
+// always has.
+func (c *BrokerClient) startProviderWithReturn(ctx context.Context, provider string, identity broker.Identity, returnAddress, verifierHash string) (providerStart, error) {
 	var started providerStart
 	kind, name := accountInstallIdentity()
-	err := c.accountRequest(ctx, http.MethodPost, accountPath+"/provider/start", map[string]any{"provider": provider, "name": name, "kind": kind, "identity": publicAccountIdentity(identity)}, &started, false)
+	body := map[string]any{"provider": provider, "name": name, "kind": kind, "identity": publicAccountIdentity(identity)}
+	if returnAddress != "" && verifierHash != "" {
+		body["return_address"] = returnAddress
+		body["verifier_hash"] = verifierHash
+	}
+	err := c.accountRequest(ctx, http.MethodPost, accountPath+"/provider/start", body, &started, false)
 	if err != nil {
 		return started, err
 	}
@@ -51,6 +65,23 @@ func (c *BrokerClient) startProvider(ctx context.Context, provider string, ident
 		return started, errors.New("Account service sent an invalid answer.")
 	}
 	return started, nil
+}
+
+// signInVerifier is the text the contract keeps for one challenge: the base64url
+// of 32 random bytes. Its SHA-256 goes to the service as verifier_hash with the
+// return address, never apart; the text itself is never logged, never saved and
+// never put in the page.
+func signInVerifier() (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+func verifierHashOf(verifier string) string {
+	sum := sha256.Sum256([]byte(verifier))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 // offeredProviders asks which providers the account service has set up, at most once an hour. It asks

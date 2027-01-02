@@ -40,6 +40,8 @@ function setAccount(value) {
   clearTimeout(timer);
   if (account.signed_out) void refreshProviders();
   if (account.device_state) timer = setTimeout(() => void refreshAccount(redraw), 15000);
+  // the nothing-to-type sign-in: the section redraws itself when the browser answer lands
+  else if (account.waiting) timer = setTimeout(() => void refreshAccount(redraw), 2000);
 }
 
 export function accountState() { return { account, error }; }
@@ -152,7 +154,7 @@ export async function runAccountAction(action, button, sheet, onChange) {
 }
 
 export function renderAccountPage({html,attr,row}) {
-  const message = error || (browserFailed ? "Could not open the default browser." : "");
+  const message = error || account.signin_error || (browserFailed ? "Could not open the default browser." : "");
   const problem = message ? `<p class="field-error" role="status">${html(message)}</p>` : "";
   const button = (action,label,id = "") => `<button type="button" data-action="account-${action}" data-id="${attr(id)}" ${action === "delete" ? 'class="alarm"' : ""}>${label}</button>`;
   if (!account.device_state) {
@@ -160,9 +162,14 @@ export function renderAccountPage({html,attr,row}) {
     const email = row("Email", `<span class="account-controls"><input id="account-email" type="email" value="${attr(typed)}" class="setting-input" aria-label="Email" autocomplete="email">${button("sign-in","Send code")}</span>`);
     const others = providers.map(id => button("provider",`Sign in with ${providerNames[id]}`,id)).join("");
     const again = account.authorize_url ? row("Get the code", `<a class="account-code-link" href="${attr(account.authorize_url)}" target="_blank" rel="noopener noreferrer">Open ${providerNames[account.provider]}</a>`) : "";
-    const code = again + row("Code", `<span class="account-controls"><input id="account-code" class="setting-input" aria-label="Code" inputmode="numeric" maxlength="6" autocomplete="one-time-code">${button("verify","Sign in")}${button("cancel-code","Back")}</span>`);
+    // the six-digit box stays for a mailed code, another machine's window and a
+    // listener that could not start; each says why (JOB 7)
+    const note = account.code_note ? `<p class="settings-feedback" role="status">${html(account.code_note)}</p>` : "";
+    const back = row("Sign-in", button("cancel-code","Back"));
+    const typedCode = again + note + row("Code", `<span class="account-controls"><input id="account-code" class="setting-input" aria-label="Code" inputmode="numeric" maxlength="6" autocomplete="one-time-code">${button("verify","Sign in")}${button("cancel-code","Back")}</span>`);
+    const waiting = again + `<p class="settings-feedback" role="status">Finish signing in in your browser.</p>` + back;
     const signedOut = account.signed_out && !account.challenge ? `<p class="settings-feedback alarm" role="status">${html(account.signed_out)}</p>` : "";
-    return patternGroup("Account",`${signedOut}${account.challenge ? code : (others ? row("Sign in", `<span class="account-controls">${others}</span>`) : "") + email}${problem}`);
+    return patternGroup("Account",`${signedOut}${account.challenge ? (account.waiting ? waiting : typedCode) : (others ? row("Sign in", `<span class="account-controls">${others}</span>`) : "") + email}${problem}`);
   }
   if (account.device_state !== "approved") return patternGroup("Account",row("Status","Waiting for approval on an existing device")+button("sign-out","Sign out")+problem);
   const relay = account.relay || {};

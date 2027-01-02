@@ -31,6 +31,7 @@ import (
 	"harness/internal/credential"
 	"harness/internal/failure"
 	"harness/internal/hostplatform"
+	"harness/internal/loopback"
 )
 
 const accountPath = "/v1/account"
@@ -67,7 +68,13 @@ type accountView struct {
 	// the provider page of a sign-in waiting for its code, for the default browser (item 3cu)
 	Provider  string   `json:"provider,omitempty"`
 	Authorize string   `json:"authorize_url,omitempty"`
-	SignIn    []string `json:"sign_in,omitempty"`
+	// the nothing-to-type sign-in: waiting for its browser answer, the fixed
+	// reason the six-digit box is there when it stays, and one plain line when
+	// an answer said the sign-in failed
+	Waiting     bool   `json:"waiting,omitempty"`
+	CodeNote    string `json:"code_note,omitempty"`
+	SigninError string `json:"signin_error,omitempty"`
+	SignIn      []string `json:"sign_in,omitempty"`
 	PC        string   `json:"pc"`
 	Paired    bool     `json:"paired"`
 }
@@ -98,6 +105,13 @@ type accountClient struct {
 	stopPolling context.CancelFunc
 	pollDone    chan struct{}
 	plan        atomic.Pointer[accountPlan] // last answered; nil until then, and when signed out
+	// the nothing-to-type sign-in (JOB 7): one listener for one challenge, the
+	// verifier the contract keeps for it in memory only, the fixed reason the
+	// six-digit box stays, and one plain line when an answer said it failed
+	listener    *loopback.Listener
+	verifier    string
+	codeNote    string
+	signinError string
 }
 
 // paidPlan never waits for the network: it is the plan the account service last answered.
@@ -420,28 +434,57 @@ func (s *Server) accountEndpoint(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &input) {
 		return
 	}
-	pc := hex.EncodeToString(c.identity.KeyID())
 	send := func(method, path string, body any) error { return c.accountRequest(ctx, method, path, body, nil, true) }
 	var err error
 	switch input.Action {
 	case "cancel-code":
-		a.challenge, a.provider, a.authorize = "", "", ""
+		c.endSignInLocked()
+		a.challenge, a.provider, a.authorize, a.signinError = "", "", "", ""
 	case "provider":
 		if !slices.Contains(accountProviders, input.Provider) {
 			err = errors.New("Unknown account action.")
 			break
 		}
+		c.endSignInLocked() // a new sign-in ends any listener still open
+		a.signinError = ""
+		var listener *loopback.Listener
+		var verifier, returnAddress, verifierHash string
+		if accountFromAnotherMachine(r) {
+			a.codeNote = "agent_b is being viewed from another machine."
+		} else {
+			var listenErr error
+			listener, verifier, listenErr = c.beginSignInLocked()
+			if listenErr != nil || listener == nil {
+				// the six-digit box stays for this case and says what failed
+				listener, verifier = nil, ""
+				a.codeNote = "The sign-in listener could not start on this PC."
+			} else {
+				returnAddress, verifierHash = listener.Base()+signInReturnPath, verifierHashOf(verifier)
+			}
+		}
 		var started providerStart
-		started, err = c.startProvider(ctx, input.Provider, c.identity)
+		if err == nil {
+			started, err = c.startProviderWithReturn(ctx, input.Provider, c.identity, returnAddress, verifierHash)
+		}
 		var refused accountProblem
 		if errors.As(err, &refused) && refused.Code == "not_configured" {
 			c.withdrawProvider(input.Provider)
+			c.endSignInLocked()
+			a.codeNote = ""
 		}
 		if err == nil {
 			a.challenge, a.provider, a.authorize = started.Challenge, input.Provider, started.Authorize
 			a.expires = time.Now().Add(time.Duration(min(started.Seconds, 600)) * time.Second)
+			if listener != nil {
+				a.listener, a.verifier = listener, verifier
+				c.waitSignInLocked(listener, a.expires)
+			}
+		} else if listener != nil {
+			listener.Close()
 		}
 	case "sign-in":
+		c.endSignInLocked() // a new sign-in ends any listener still open
+		a.signinError = ""
 		var challenge struct {
 			ID      string `json:"challenge_id"`
 			Seconds int    `json:"expires_in_s"`
@@ -453,35 +496,7 @@ func (s *Server) accountEndpoint(w http.ResponseWriter, r *http.Request) {
 			a.expires = time.Now().Add(time.Duration(min(challenge.Seconds, 600)) * time.Second)
 		}
 	case "verify":
-		code := strings.TrimSpace(input.Code)
-		if time.Now().After(a.expires) || len(code) != 6 || strings.ContainsFunc(code, func(ch rune) bool { return ch < '0' || ch > '9' }) {
-			err = accountProblem{"invalid_code"}
-			break
-		}
-		var loggedIn accountSession
-		err = c.accountRequest(ctx, http.MethodPost, accountPath+"/verify", map[string]string{"challenge_id": a.challenge, "code": code, "signature": c.accountSignature("agentb/account-verify/v1", a.challenge, code, pc)}, &loggedIn, false)
-		if err == nil {
-			if loggedIn.Token == "" {
-				err = errors.New("Account service sent an invalid answer.")
-				break
-			}
-			loggedIn.SignedOut = ""
-			a.session = loggedIn
-			a.session.Origin = a.base
-			a.challenge, a.provider, a.authorize = "", "", ""
-			a.attempted = ""
-			if a.save() != nil {
-				a.session = accountSession{}
-				err = errors.New("Account session could not be saved.")
-			} else {
-				c.mu.Lock()
-				attached := c.server != nil
-				c.mu.Unlock()
-				if attached {
-					c.startAccountPollingLocked()
-				}
-			}
-		}
+		err = c.verifyCodeLocked(ctx, a.challenge, strings.TrimSpace(input.Code))
 	case "sign-out", "delete", "remove", "decision", "pair":
 		if a.session.Token == "" {
 			err = accountProblem{"invalid_session"}
@@ -502,6 +517,155 @@ func (s *Server) accountEndpoint(w http.ResponseWriter, r *http.Request) {
 	}
 	c.reconcileAccountPairing(ctx, &view, true)
 	writeJSON(w, 200, view)
+}
+
+// signInReturnPath is the one path the contract names for a browser answer on
+// this PC; anything else that arrives gets a plain 404 and changes nothing.
+const signInReturnPath = "/agentb-signin"
+
+// accountFromAnotherMachine says whether the request that starts a sign-in came
+// from a browser on another machine: the nothing-to-type listener is on this
+// PC's 127.0.0.1 only, so anywhere else keeps the typed code with its reason.
+func accountFromAnotherMachine(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return true // a call without an address is not this PC's browser
+	}
+	ip := net.ParseIP(host)
+	return ip == nil || !ip.IsLoopback()
+}
+
+// signInListener is the shared one-shot listener (JOB 7). A check replaces it to
+// say what happens when this PC cannot open one; nothing else does.
+var signInListener = loopback.Listen
+
+// beginSignInLocked opens the one-shot listener for a nothing-to-type sign-in
+// and makes the verifier the contract keeps for it. When either fails, the
+// caller says what failed and the six-digit box stays, as today.
+func (c *BrokerClient) beginSignInLocked() (*loopback.Listener, string, error) {
+	verifier, err := signInVerifier()
+	if err != nil {
+		return nil, "", err
+	}
+	a := &c.account
+	listener, err := signInListener(signInReturnPath, func(values url.Values) bool {
+		a.Lock()
+		defer a.Unlock()
+		return a.challenge != "" && values.Get("challenge_id") == a.challenge
+	}, c.accountSigninPage)
+	if err != nil {
+		return nil, "", err
+	}
+	return listener, verifier, nil
+}
+
+// endSignInLocked ends the nothing-to-type sign-in's listener and forgets what
+// it kept: Back, a new sign-in starting and the app quitting end it. The caller
+// holds the account lock.
+func (c *BrokerClient) endSignInLocked() {
+	a := &c.account
+	if a.listener != nil {
+		a.listener.Close()
+		a.listener = nil
+	}
+	a.verifier, a.codeNote = "", ""
+}
+
+// waitSignInLocked ends the listener when the challenge expires with no answer.
+// Success, an error and one answer already ending it come from the listener
+// itself; the app quitting ends whatever is left in Server.Close.
+func (c *BrokerClient) waitSignInLocked(listener *loopback.Listener, until time.Time) {
+	ctx, cancel := context.WithDeadline(context.Background(), until)
+	go func() {
+		defer cancel()
+		_, _ = listener.Answer(ctx)
+	}()
+}
+
+// verifyCodeLocked is the sign-in with a code, whether it was typed or arrived
+// at the listener: the signature recipe never changes, and the verifier goes
+// with it only when this challenge was started with a return address.
+func (c *BrokerClient) verifyCodeLocked(ctx context.Context, challenge, code string) error {
+	a := &c.account
+	if time.Now().After(a.expires) || len(code) != 6 || strings.ContainsFunc(code, func(ch rune) bool { return ch < '0' || ch > '9' }) {
+		return accountProblem{"invalid_code"}
+	}
+	pc := hex.EncodeToString(c.identity.KeyID())
+	body := map[string]string{"challenge_id": challenge, "code": code, "signature": c.accountSignature("agentb/account-verify/v1", challenge, code, pc)}
+	if a.verifier != "" {
+		body["verifier"] = a.verifier
+	}
+	var loggedIn accountSession
+	if err := c.accountRequest(ctx, http.MethodPost, accountPath+"/verify", body, &loggedIn, false); err != nil {
+		return err
+	}
+	if loggedIn.Token == "" {
+		return errors.New("Account service sent an invalid answer.")
+	}
+	loggedIn.SignedOut = ""
+	a.session = loggedIn
+	a.session.Origin = a.base
+	a.challenge, a.provider, a.authorize = "", "", ""
+	a.verifier, a.codeNote = "", ""
+	a.attempted = ""
+	if a.save() != nil {
+		a.session = accountSession{}
+		return errors.New("Account session could not be saved.")
+	}
+	c.mu.Lock()
+	attached := c.server != nil
+	c.mu.Unlock()
+	if attached {
+		c.startAccountPollingLocked()
+	}
+	return nil
+}
+
+// accountSigninPage runs once, on the listener's own goroutine, for the one
+// matching answer: it does what the answer says and returns the line the
+// browser tab shows. The verifier and the code are never logged and never put
+// in the page.
+func (c *BrokerClient) accountSigninPage(values url.Values) string {
+	a := &c.account
+	challenge := values.Get("challenge_id")
+	failed := func() bool { return a.challenge != "" && challenge != "" && a.challenge == challenge }
+	switch {
+	case values.Get("mailed") == "1":
+		a.Lock()
+		if failed() {
+			a.codeNote = "A code was emailed because this address already has an account."
+			a.listener = nil // the answer has landed; nothing waits on the browser now
+		}
+		a.Unlock()
+		return "Check your email for the sign-in code and enter it in agent_b."
+	case values.Get("error") != "":
+		line := accountError(accountProblem{values.Get("error")})
+		a.Lock()
+		if failed() {
+			a.signinError = line
+			a.challenge, a.provider, a.authorize = "", "", ""
+			a.verifier, a.codeNote = "", ""
+			a.listener = nil
+		}
+		a.Unlock()
+		return line
+	default:
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		a.Lock()
+		err := c.verifyCodeLocked(ctx, challenge, strings.TrimSpace(values.Get("code")))
+		line := "The sign-in did not complete. Return to agent_b."
+		if err == nil {
+			line = "Signed in to agent_b. You can close this tab."
+		} else if failed() {
+			a.signinError = accountError(err)
+			a.challenge, a.provider, a.authorize = "", "", ""
+			a.verifier, a.codeNote = "", ""
+		}
+		a.listener = nil
+		a.Unlock()
+		return line
+	}
 }
 
 func (c *BrokerClient) accountChange(ctx context.Context, action, device string, approve bool, send func(string, string, any) error) error {
@@ -579,7 +743,9 @@ func (c *BrokerClient) accountState(ctx context.Context) (accountView, error) {
 	view.PC, view.Challenge = hex.EncodeToString(c.identity.KeyID()), a.challenge != "" && time.Now().Before(a.expires)
 	if view.Challenge {
 		view.Provider, view.Authorize = a.provider, a.authorize
+		view.Waiting, view.CodeNote = a.listener != nil, a.codeNote
 	}
+	view.SigninError = a.signinError
 	c.mu.Lock()
 	view.Paired = c.pairing != nil || c.cancel != nil
 	c.mu.Unlock()

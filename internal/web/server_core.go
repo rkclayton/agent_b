@@ -234,6 +234,7 @@ func (s *Server) Close() {
 		client.account.Lock()
 		done := client.account.stopPollingLocked()
 		client.cancelAccountJoin("")
+		client.endSignInLocked() // the app quitting ends the sign-in listener too
 		client.account.Unlock()
 		if done != nil {
 			<-done
